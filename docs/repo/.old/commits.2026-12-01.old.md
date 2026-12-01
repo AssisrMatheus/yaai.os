@@ -2,7 +2,7 @@
 description: Earlier commit message checks.
 tags: [repo, commits, old]
 superseded_by: '[[repo/commits#What runs]]'
-commit: pending
+commit: ee68d26
 ---
 
 # Commit message checks

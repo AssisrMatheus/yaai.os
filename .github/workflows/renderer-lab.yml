@@ -1,0 +1,30 @@
+# spec: docs/repo/ci.md#renderer-lab
+name: Renderer lab
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: renderer-lab-main
+  cancel-in-progress: true
+jobs:
+  product:
+    if: vars.YAAI_RENDER_LAB_RUNNER != ''
+    runs-on: ${{ vars.YAAI_RENDER_LAB_RUNNER }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Measure Linux focus and scroll
+        env:
+          YAAI_RENDER_LAB: '1'
+        run: bash .github/ci/renderer-lab.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: renderer-lab-${{ github.run_id }}-${{ github.run_attempt }}
+          path: target/renderer-lab-*
+          if-no-files-found: warn
+          retention-days: 7

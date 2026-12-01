@@ -7,12 +7,12 @@ tags: [repo, ci, testing]
 
 Every pull request and push to main starts four independent jobs on Ubuntu. New runs cancel superseded runs for the same pull request or branch. The owner requires the single check `CI passed` on main. It succeeds only when every job succeeds ([[best-practices/ci.rules]], [[invariants/ci.invariants]]).
 
-| Job       | Local command after a frozen install                                                             |
-| --------- | ------------------------------------------------------------------------------------------------ |
-| Lint      | `bin/lint && bin/doc-links check && pnpm format:check && actionlint .github/workflows/check.yml` |
-| Typecheck | `pnpm exec turbo run typecheck --continue && pnpm exec tsc --noEmit`                             |
-| Build     | `pnpm exec turbo run build --continue`                                                           |
-| Test      | `bash .github/ci/test.sh 1 2`, then repeat with shard 2                                          |
+| Job       | Local command after a frozen install                                                         |
+| --------- | -------------------------------------------------------------------------------------------- |
+| Lint      | `bin/lint && bin/doc-links check && pnpm format:check && actionlint .github/workflows/*.yml` |
+| Typecheck | `pnpm exec turbo run typecheck --continue && pnpm exec tsc --noEmit`                         |
+| Build     | `pnpm exec turbo run build --continue`                                                       |
+| Test      | `bash .github/ci/test.sh 1 2`, then repeat with shard 2                                      |
 
 Use the Rust toolchain in `rust-toolchain.toml`, Node from `.nvmrc`, pnpm from `packageManager` and Bun 1.4.3. Install with `pnpm install --frozen-lockfile`. Lint also needs cargo-deny 0.20.2, cargo-machete 0.9.2 and actionlint 1.7.12. Lint checks the whole repository, including docs on every change. Root TypeScript checking always runs.
 
@@ -21,6 +21,14 @@ Use the Rust toolchain in `rust-toolchain.toml`, Node from `.nvmrc`, pnpm from `
 The shared Ubuntu setup checks for Fontconfig, FreeType, XCB, xkbcommon and xkbcommon-x11 using `pkg-config`. When any are missing, it installs `pkg-config`, `libfontconfig-dev` and `libxkbcommon-x11-dev`, then repeats the check. The latter two packages pull in the FreeType, XCB and xkbcommon development files on Ubuntu 24.04. [Fontconfig package dependencies](https://packages.ubuntu.com/noble/libfontconfig-dev), [xkbcommon X11 package dependencies](https://packages.ubuntu.com/noble/libxkbcommon-x11-dev).
 
 On 2026-12-01 the published 0.3.14 platform archive forwarded the X11 and Wayland features to its Linux crate. The Linux crate enables the Wayland backend’s dynamic loading feature. **Inference.** Compiling this graph requires no Wayland development package. The sharded tests run the benchmark CLI’s Cargo correctness tests. Live presentation measurements require a separate compositor session as described in [[tooling/ui-bench.tool]]. [Platform manifest](https://docs.rs/crate/gpui-pre-platform/0.3.14/source/Cargo.toml), [Linux manifest](https://docs.rs/crate/gpui-pre-linux/0.3.14/source/Cargo.toml).
+
+## Renderer lab
+
+The measured Linux workstation can also run the real product regression through `YAAI_RENDER_LAB=1 pnpm test`. After the deterministic tests finish, the test command builds the release Linux app, starts an isolated compositor per resolution and writes screenshots, traces and JSON reports under a fresh `target/renderer-lab-*` directory. Leave the variable unset for the ordinary test run.
+
+Provision an isolated self-hosted Linux x64 runner matching the recorded CPU, GPU, graphics driver and compositor of [[research/sample-library-performance]]. Install Git, Cargo, the project's renderer build prerequisites, jq, and the Fakeland CLI built at `e374fc0ad1190f081cddf498bbe8fe96fdb94902` on its PATH. Set the repository Actions variable `YAAI_RENDER_LAB_RUNNER` to a label unique to that runner **after it is online**. Clear it when retiring the runner. A separate workflow runs the suite on pushes to main. With the variable unset the job skips before runner allocation. The lab never executes pull-request code. Its longer measurements have their own result alongside the required hosted checks. An offline configured runner can delay the optional lab result.
+
+Each of the four measured workstation sizes gets 24 focus moves and 24 scrolls at the recorded two-millisecond dispatch phase. The gate requires p95 within 16.667 ms, zero eligible misses and at most 27 instrumented elements at 480p or 37 on the larger outputs. It verifies the reported CPU, GPU, driver and renderer against the measured machine before accepting the report. A different machine needs a separate measured baseline. The lab retries an invalid compositor measurement up to twice, keeping each attempt. A valid over-budget result fails immediately for that size. CI retains raw evidence for seven days on success and failure. See [[tooling/ui-bench.tool]] for trace semantics and the time limits in [[invariants/ci.invariants]] for hosted checks.
 
 ## Affected tests
 

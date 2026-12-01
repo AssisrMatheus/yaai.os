@@ -12,7 +12,7 @@
     "lint:fix": "turbo run lint:fix && oxlint --fix --deny-warnings",
     "lint:root": "bin/lint",
     "prepare": "husky",
-    "test": "turbo run test && bun test .agents/hooks",
+    "test": "turbo run test && bun test .agents/hooks && bash .github/ci/renderer-lab.sh",
     "typecheck": "turbo run typecheck && tsc --noEmit"
   },
   "devDependencies": {

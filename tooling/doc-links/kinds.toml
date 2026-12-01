@@ -178,3 +178,18 @@ keys = ["description", "tags"]
 pattern = '^\*\*(?P<id>[^*]+)\*\*: \S'
 also = ['^_Avoid_: \S']
 example = "**Term**: what it is, in one or two sentences."
+
+[[folder]]
+path = "docs/components"
+kind = "component"
+
+[[kind]]
+name = "component"
+ending = ".component.md"
+folders = ["docs/components"]
+stem = '^[a-z0-9]+(-[a-z0-9]+)*$'
+stem_hint = "kebab-case theme and component"
+keys = ["description", "tags"]
+h2 = ["Theme", "Use", "Variants and states", "Parts", "Tokens", "Input and accessibility", "Example", "Covers?"]
+ordered = true
+closed = true

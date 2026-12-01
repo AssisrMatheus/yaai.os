@@ -12,17 +12,18 @@ and says what to add, naming the kind and its heading on this page ([[repo/doc-l
 
 ## The kinds
 
-| Kind       | File                             | Folder                 | Requires                                                                          |
-| ---------- | -------------------------------- | ---------------------- | --------------------------------------------------------------------------------- |
-| screen     | `<name>.screen.md`               | `docs/screens/`        | Every section of the template as an H2, in order; `Covers` optional, last         |
-| adr        | `NNNN-<slug>.adr.md`             | `docs/adr/`            | `status`; one H1; an opening paragraph; only `Considered options`, `Consequences` |
-| invariants | `<domain>.invariants.md`         | `docs/invariants/`     | Every H2 is `INV-<DOMAIN>-NNN: <rule>`, with a status line and a body             |
-| old        | `<name>.<YYYY-MM-DD>[-N].old.md` | any `.old/`            | `superseded_by` and `commit`                                                      |
-| spec       | `<name>.spec.md`                 | `docs/specs/`          | H2s `Rules` then `Covers`; `References` optional                                  |
-| tool       | `<name>.tool.md`                 | `docs/tooling/`        | H2s `Synopsis`, `Commands`, `Options`, `Exit codes`, `Output`, `Covers` in order  |
-| rules      | `<topic>.rules.md`               | `docs/best-practices/` | Every H3 is `<PREFIX>-NNN: <rule>` with `Why:` and `Check:` lines                 |
-| index      | `SKILL.md`                       | any scope folder       | `name`; a `Which file to read` table, a wikilink in every row                     |
-| glossary   | `glossary.md`                    | `docs/`                | Every paragraph under an H2 is a `**Term**:` entry; terms unique                  |
+| Kind       | File                             | Folder                 | Requires                                                                                               |
+| ---------- | -------------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------------ |
+| screen     | `<name>.screen.md`               | `docs/screens/`        | Every section of the template as an H2, in order; `Covers` optional, last                              |
+| component  | `<name>.component.md`            | `docs/components/`     | Theme, use, variants and states, parts, tokens, input and accessibility, example, then optional Covers |
+| adr        | `NNNN-<slug>.adr.md`             | `docs/adr/`            | `status`; one H1; an opening paragraph; only `Considered options`, `Consequences`                      |
+| invariants | `<domain>.invariants.md`         | `docs/invariants/`     | Every H2 is `INV-<DOMAIN>-NNN: <rule>`, with a status line and a body                                  |
+| old        | `<name>.<YYYY-MM-DD>[-N].old.md` | any `.old/`            | `superseded_by` and `commit`                                                                           |
+| spec       | `<name>.spec.md`                 | `docs/specs/`          | H2s `Rules` then `Covers`; `References` optional                                                       |
+| tool       | `<name>.tool.md`                 | `docs/tooling/`        | H2s `Synopsis`, `Commands`, `Options`, `Exit codes`, `Output`, `Covers` in order                       |
+| rules      | `<topic>.rules.md`               | `docs/best-practices/` | Every H3 is `<PREFIX>-NNN: <rule>` with `Why:` and `Check:` lines                                      |
+| index      | `SKILL.md`                       | any scope folder       | `name`; a `Which file to read` table, a wikilink in every row                                          |
+| glossary   | `glossary.md`                    | `docs/`                | Every paragraph under an H2 is a `**Term**:` entry; terms unique                                       |
 
 `bin/doc-links kinds` prints the same table from the kinds file, with every pattern (`--json` for one JSON result).
 
@@ -31,6 +32,10 @@ and says what to add, naming the kind and its heading on this page ([[repo/doc-l
 H2s in this order, none other: `Name`, `Description`, `View`, `Data`, `States`, `Lifecycle`, `Props`, `Events`,
 `Hooks and callbacks`, `Behaviours`, `Navigation`, `Input and accessibility`, then `Covers` once code exists. Each
 holds text. The file name is kebab-case. Copy [[screens/_template.screen]] ([[screens/SKILL]]).
+
+### component
+
+One page per theme component. Follow [[components/_template.component]]. The ordered sections identify the owning theme, intended use, variants and states, parts, tokens, input and accessibility, and an example. Add Covers when code exists.
 
 ### adr
 

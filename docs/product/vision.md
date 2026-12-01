@@ -22,9 +22,8 @@ touch screen.
 
 ## Not decided yet
 
-- The features beyond being the homepage of the media center.
-- The architecture: which devices it runs on, how it is built, how it reaches media and apps.
-- What role AI plays in the product.
+The role of AI remains open.
 
-Each of these becomes a doc here, an ADR in [[adr/SKILL]], or a screen doc in [[screens/SKILL]] once the user decides
-it. Until then, treat them as open and ask.
+## How the home OS works
+
+The household starts its apps and plays media from selected sources. Plugins register capabilities in a small core. A code-defined theme chooses navigation and how to present them. The whole UI uses TEA. Linux and Android TV are the first platform investigations. macOS, iOS, Apple TV and native Windows are product targets. See [[architecture/layers]] and [[invariants/ui.invariants]].

@@ -15,8 +15,10 @@ Explained in [[repo/structure]].
 
 ## INV-STRUCTURE-002: Rust first; otherwise TypeScript with oxfmt and oxlint
 
-Active · Decided: 2026-11-26, owner
+Active · Decided: 2026-12-01, owner
 
 New apps, packages, and tooling default to Rust. Where Rust is not the right fit, use TypeScript formatted with `oxfmt`, linted with `oxlint`, executed with `bun`, and managed with `pnpm`; never introduce alternative JS package managers or TypeScript runners.
+
+A platform shell may use Kotlin, Swift or C# as required by its OS, solely to start Rust and host native surfaces.
 
 Explained in [[best-practices/rust.rules]], [[best-practices/typescript.rules]], and [[adr/0002-rust-first.adr]].

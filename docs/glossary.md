@@ -74,8 +74,7 @@ _Avoid_: script, utility
 
 **Vendor**: External source code copied into `vendor/` to read, never edited and never committed.
 
-**Data store**: Anything that keeps the product's data across runs, such as a database or an embedded store. None
-is chosen yet; its shape will be a data-model spec.
+**Data store**: Anything that keeps the product's data across runs, such as a database or an embedded store. The device store uses SQLite. Its schema belongs in a data-model spec.
 _Avoid_: DB, persistence layer
 
 ## Agents
@@ -95,3 +94,89 @@ reporting a code change done. Its findings block until each is fixed or justifie
 
 **Code mode**: Running many tool calls as one script instead of one call per turn. psychoscript is the code mode of
 this repository.
+
+## Product architecture
+
+**Plugin**: An installable unit that declares capabilities and registers contributions with the core.
+_Avoid_: module, package, extension
+
+**Contribution**: One named capability a plugin makes available to the registry.
+_Avoid_: widget
+
+**Registry**: The core's inventory of validated contributions, indexed by identity and kind.
+_Avoid_: global service locator
+
+**Theme**: A program that owns navigation, tokens and components for one presentation of the entire app.
+_Avoid_: skin
+
+**Mode**: A named set of semantic overrides inside one theme.
+_Avoid_: theme
+
+**Source**: A plugin capability that supplies the requested media and negotiates a playback plan.
+_Avoid_: provider feed
+
+**Behaviour**: One renderer-free interaction that proposes changes with reasons.
+_Avoid_: handler
+
+**Control primitive**: A renderer-free control combining behaviours, state, parts and accessibility semantics.
+_Avoid_: unstyled component
+
+**Part**: A named surface of a control primitive exposed to a renderer adapter.
+_Avoid_: DOM node
+
+**Component**: One theme's typed presentation of a primitive, with documented variants and localised labels.
+_Avoid_: widget, service
+
+**Token**: A typed appearance decision belonging to one theme.
+_Avoid_: style constant
+
+**Primitive token**: A raw value in one theme's private palette or scale.
+_Avoid_: control primitive
+
+**Semantic token**: A purpose in one theme resolved to a primitive token.
+_Avoid_: palette value
+
+**Component token**: A knob for one component whose value is a semantic token.
+_Avoid_: raw override
+
+**Service**: Business logic that receives its external dependencies from the composition root.
+_Avoid_: manager
+
+**Adapter**: An implementation of a seam. A platform adapter wraps an external API, a repository implements a data seam, and a renderer adapter projects primitive parts.
+_Avoid_: helper
+
+**Repository**: The data-access seam that owns queries and transactions.
+_Avoid_: service
+
+**Command**: Plain data describing work issued by update and interpreted by the command runner.
+_Avoid_: callback
+
+**Locale**: Language and regional conventions for the interface.
+_Avoid_: content language
+
+**Message catalogue**: A namespace of typed ICU messages and translations shipped by one owner.
+_Avoid_: string table
+
+**Model**: Plain data describing UI state.
+_Avoid_: entity
+
+**Message**: A typed input to update.
+_Avoid_: event callback
+
+**Update**: The pure transition from model and message to next state and commands.
+_Avoid_: handler
+
+**View function**: A pure projection from model to the presentation a renderer consumes.
+_Avoid_: GPUI view
+
+**Screen diagram**: The implementation-neutral arrangement in a screen document’s View section.
+_Avoid_: view function
+
+**GPUI view**: A renderer-owned entity that implements Render and can be cached as one region.
+_Avoid_: model
+
+**Subscription**: A runtime-owned source of outside messages.
+_Avoid_: listener in state
+
+**Popup behaviour**: The interaction for opening and dismissing an anchored surface. The user-facing surface is a subview.
+_Avoid_: popup screen

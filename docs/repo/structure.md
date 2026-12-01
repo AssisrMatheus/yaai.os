@@ -23,7 +23,7 @@ Rust. Each top-level directory has one role (INV-STRUCTURE-001, ADR 0011).
 ## Languages
 
 Rust first (INV-STRUCTURE-002, ADR 0002; [[best-practices/rust.rules]]). Use TypeScript only when Rust does not fit:
-formatted by `oxfmt`, linted by `oxlint`, run with `bun`, packages installed by `pnpm`. Other languages follow
+formatted by `oxfmt`, linted by `oxlint`, run with `bun`, packages installed by `pnpm`. Platform shells may use the OS-required language to start Rust and host native surfaces. Other languages follow
 [[best-practices/typescript.rules]], which refers to the Rust page. The Rust toolchain is pinned in `rust-toolchain.toml`.
 
 ## Package names

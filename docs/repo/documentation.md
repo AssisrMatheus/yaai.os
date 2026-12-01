@@ -109,7 +109,7 @@ each page, heading, wikilink and backticked code path a node or an edge.
 
 ## References footer
 
-When the owner gave references for a topic, its page ends with `## References` listing the same references
+When the owner gave public references for a topic, its page ends with `## References` listing the same references
 (INV-DOCS-006), so a later session can fetch current information.
 
 - Prefer a markdown or `llms.txt` version of each page (`https://code.claude.com/docs/en/hooks.md`) and list only that

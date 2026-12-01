@@ -22,3 +22,6 @@ Each invariant carries an immutable ID of the form `INV-<DOMAIN>-NNN` cited by c
 | Check structured logging rules across apps, packages, and tooling                       | [[invariants/logging.invariants]]   |
 | Check `.agents/` single source, audience split, index routing, and code mode rules      | [[invariants/agents.invariants]]    |
 | Check CI latency, affected tests and job independence                                   | [[invariants/ci.invariants]]        |
+| UI invariants                                                                           | [[invariants/ui.invariants]]        |
+| layers invariants                                                                       | [[invariants/layers.invariants]]    |
+| playback invariants                                                                     | [[invariants/playback.invariants]]  |

@@ -47,9 +47,11 @@ Explained in [[repo/documentation]] and [[adr/0004-obsidian-vault-and-skill-inde
 
 ## INV-DOCS-006: A doc written from owner-given references lists them in References
 
-Active · Decided: 2026-11-26, owner
+Active · Decided: 2026-12-01, owner
 
 Whenever the owner supplies reference URLs for a topic, the resulting page ends with a `## References` section listing those URLs so future sessions can fetch up-to-date material. Prefer an `llms.txt` or `.md` endpoint over HTML when one exists, and use only that URL.
+
+Sources the owner marks private are never named, quoted or linked anywhere in the repository, including references, briefs, comments and commit messages.
 
 Explained in [[repo/documentation]].
 

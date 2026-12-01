@@ -7,7 +7,7 @@ tags: [best-practices, index]
 # Coding best practices
 
 The rules code in `apps/`, `packages/` and `tooling/` follows. Rust is the base language; other languages map to it.
-No app architecture or UI framework is chosen yet, so these rules name principles, not libraries.
+The product uses TEA over GPUI, with renderer-free behaviours and theme-owned design systems. See [[architecture/layers]] and [[invariants/ui.invariants]].
 
 Each rule is one checkable statement under a stable id, `BP-<AREA>-NNN`, in its heading: the rule, a `Why:` line, and
 a `Check:` line. `Check: lint` means a compiler or linter rule can enforce it, `Check: test` means a test enforces

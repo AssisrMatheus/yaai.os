@@ -63,6 +63,8 @@ A diagnostic from a stock lint group uses the group's governing rule when it has
 3. For custom rules, add a scope module and exercise both a valid file and an invalid file.
 4. Run the lint on an invalid example and check its rule reference, then run the repository checks.
 
+Cargo supplies `OUT_DIR` to build scripts. The environment-template check treats this generated directory like Cargo package metadata.
+
 ## Covers
 
 - `packages/lints/`

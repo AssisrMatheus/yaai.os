@@ -21,7 +21,7 @@ Check: review
 
 Build interactive controls from named primitive parts. Each part supplies its role, action and state through the renderer adapter.
 Why: Hand-built hit targets can lose keyboard activation or assistive semantics.
-Check: review
+Check: lint
 
 ### BP-UI-003: Use one behaviour layer
 

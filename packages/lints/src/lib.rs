@@ -8,7 +8,7 @@ pub mod rust;
 mod rust_errors;
 pub mod security;
 pub use rust_errors::main_exit_code::missing_status;
-pub use syn::parse_file as parse;
+pub use syn::{File as SyntaxFile, parse_file as parse};
 
 /// Embedded catalog shared with the diagnostic runner.
 pub const BINDINGS: &str = include_str!("../bindings.json");
@@ -20,3 +20,5 @@ pub const BINDINGS: &str = include_str!("../bindings.json");
 pub fn check_entry(source: &str) -> Result<Option<usize>, syn::Error> {
     Ok(missing_status(&syn::parse_file(source)?))
 }
+
+pub mod architecture;

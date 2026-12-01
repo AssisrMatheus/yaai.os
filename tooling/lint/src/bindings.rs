@@ -197,21 +197,23 @@ pub(super) fn check(catalog: &Catalog) -> Result<(), Failure> {
                     }
             }
             "oxlint" => matches!(name, "categories" | "type-check") || ox_enabled(&config, name),
-            "yaai" => matches!(
-                name,
-                "main-exit-code"
-                    | "granular-exports"
-                    | "workspace-lints"
-                    | "package-manager"
-                    | "env-template"
-                    | "task-env"
-                    | "verify-hooks"
-                    | "check-mode"
-                    | "frozen-install"
-                    | "tracked-lockfiles"
-                    | "tracked-env"
-                    | "vendor-changes"
-            ),
+            "yaai" => {
+                matches!(
+                    name,
+                    "main-exit-code"
+                        | "granular-exports"
+                        | "workspace-lints"
+                        | "package-manager"
+                        | "env-template"
+                        | "task-env"
+                        | "verify-hooks"
+                        | "check-mode"
+                        | "frozen-install"
+                        | "tracked-lockfiles"
+                        | "tracked-env"
+                        | "vendor-changes"
+                ) || super::architecture::DIAGNOSTICS.contains(&name)
+            }
             _ => matches!(
                 key.as_str(),
                 "doc-links::E_CITE"

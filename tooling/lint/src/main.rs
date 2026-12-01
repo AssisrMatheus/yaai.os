@@ -1,5 +1,6 @@
 //! Run workspace checks and annotate diagnostics.
 //! spec: docs/repo/lint-rules.md#diagnostics
+mod architecture;
 mod bindings;
 mod dependencies;
 mod directives;
@@ -27,6 +28,9 @@ struct Args {
     /// Emit the findings as JSON.
     #[arg(long)]
     json: bool,
+    /// Check a proposed commit message for protected source names.
+    #[arg(long, conflicts_with = "paths")]
+    commit_message: Option<PathBuf>,
     /// Repository-relative source files. Omit to check the entire workspace.
     paths: Vec<PathBuf>,
 }
@@ -401,6 +405,11 @@ fn main() -> ExitCode {
             paths = args.paths.len(),
             "check started"
         );
+        if let Some(message) = &args.commit_message {
+            let mut findings = Vec::new();
+            architecture::commit_message(message, &mut findings)?;
+            return emit(&args, findings);
+        }
         let root = std::env::current_dir()?.canonicalize()?;
         let mut inputs = Vec::new();
         for path in &args.paths {

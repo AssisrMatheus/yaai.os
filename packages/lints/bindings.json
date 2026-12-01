@@ -146,7 +146,10 @@
   "rustdoc::redundant_explicit_links": ["docs/best-practices/rust.rules.md#BP-RUST-029"],
   "rustdoc::unescaped_backticks": ["docs/best-practices/rust.rules.md#BP-RUST-029"],
   "rustfmt::check": ["docs/best-practices/rust.rules.md#BP-RUST-041"],
+  "yaai::behaviour-dependency": ["docs/best-practices/behaviours.rules.md#BP-BEH-001"],
   "yaai::check-mode": ["docs/best-practices/ci.rules.md#BP-CI-015"],
+  "yaai::component-gallery": ["docs/best-practices/ui.rules.md#BP-UI-029"],
+  "yaai::control-input": ["docs/best-practices/ui.rules.md#BP-UI-002"],
   "yaai::env-template": [
     "docs/best-practices/configuration.rules.md#BP-CONF-001",
     "docs/best-practices/configuration.rules.md#BP-CONF-002"
@@ -156,15 +159,30 @@
     "docs/best-practices/dependencies.rules.md#BP-DEPS-013"
   ],
   "yaai::granular-exports": ["docs/best-practices/code-organization.rules.md#BP-ORG-007"],
+  "yaai::layer-dependency": ["docs/best-practices/layers.rules.md#BP-LAYER-001"],
   "yaai::main-exit-code": ["docs/best-practices/rust-errors.rules.md#BP-RUST-057"],
   "yaai::package-manager": [
     "docs/best-practices/typescript.rules.md#BP-TS-056",
     "docs/best-practices/dependencies.rules.md#BP-DEPS-018"
   ],
+  "yaai::pure-dependency": [
+    "docs/best-practices/tea.rules.md#BP-TEA-001",
+    "docs/best-practices/ui-state.rules.md#BP-STATE-010"
+  ],
+  "yaai::pure-source": [
+    "docs/best-practices/tea.rules.md#BP-TEA-001",
+    "docs/best-practices/ui-state.rules.md#BP-STATE-010"
+  ],
+  "yaai::raw-visual": [
+    "docs/best-practices/design-tokens.rules.md#BP-TOKEN-004",
+    "docs/best-practices/motion.rules.md#BP-MOTION-002"
+  ],
+  "yaai::screen-dependency": ["docs/best-practices/ui.rules.md#BP-UI-004"],
   "yaai::task-env": ["docs/best-practices/configuration.rules.md#BP-CONF-005"],
   "yaai::tracked-env": ["docs/best-practices/security.rules.md#BP-SEC-001"],
   "yaai::tracked-lockfiles": ["docs/best-practices/dependencies.rules.md#BP-DEPS-013"],
   "yaai::vendor-changes": ["docs/best-practices/dependencies.rules.md#BP-DEPS-021"],
   "yaai::verify-hooks": ["docs/best-practices/ci.rules.md#BP-CI-002"],
+  "yaai::visible-copy": ["docs/best-practices/i18n.rules.md#BP-I18N-001"],
   "yaai::workspace-lints": ["docs/best-practices/rust.rules.md#BP-RUST-037"]
 }

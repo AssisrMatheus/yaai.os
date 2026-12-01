@@ -27,7 +27,7 @@ pub(super) fn files(args: &[&str]) -> Result<Vec<PathBuf>, Failure> {
 }
 
 /// Add a rule violation to the report.
-fn report(
+pub(super) fn report(
     out: &mut Vec<Finding>,
     catalog: &Catalog,
     path: &Path,
@@ -79,6 +79,7 @@ fn rust_source(
 ) -> Result<(), Failure> {
     let source = fs::read_to_string(path)?;
     let syntax = yaai_lints::parse(&source)?;
+    super::architecture::rust(path, &syntax, catalog, out);
     let Some(dir) = path
         .ancestors()
         .skip(1)
@@ -233,12 +234,14 @@ pub(super) fn check(
     } else {
         paths.to_vec()
     };
+    super::architecture::check(paths, catalog, out)?;
     super::directives::check(&inputs, catalog, out)?;
     let turbo = serde_json::from_slice(&fs::read("turbo.json")?)?;
     for path in inputs.into_iter().collect::<BTreeSet<_>>() {
         if !path.is_file() || path.starts_with("vendor") {
             continue;
         }
+        super::architecture::private(&path, out)?;
         if path.ends_with("Cargo.toml") && !inherit::workspace_policy(&fs::read_to_string(&path)?)?
         {
             report(

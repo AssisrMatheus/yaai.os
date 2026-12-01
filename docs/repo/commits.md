@@ -24,11 +24,11 @@ use `!` or a `BREAKING CHANGE:` footer. The spec is the
 
 ## What runs
 
-| Hook                 | Runs                                                                               | On                               |
-| -------------------- | ---------------------------------------------------------------------------------- | -------------------------------- |
-| `.husky/pre-commit`  | `lint-staged`                                                                      | staged files only                |
-| `.husky/commit-msg`  | `commitlint --edit`, then `bin/doc-links commit <msg-file>` when the binary exists | the message and staged docs/code |
-| `.husky/post-commit` | graphify rebuild in the background ([[repo/graphify]])                             | the repository                   |
+| Hook                 | Runs                                                                                                                       | On                               |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
+| `.husky/pre-commit`  | `lint-staged`                                                                                                              | staged files only                |
+| `.husky/commit-msg`  | `bin/lint --commit-message <msg-file>`, `commitlint --edit`, then `bin/doc-links commit <msg-file>` when the binary exists | the message and staged docs/code |
+| `.husky/post-commit` | graphify rebuild in the background ([[repo/graphify]])                                                                     | the repository                   |
 
 `lint-staged.config.mjs` maps files to commands:
 

@@ -30,7 +30,7 @@ impl Collector {
     fn record(&mut self, lit: &LitStr) {
         // Cargo provides build metadata to rustc and integration tests independently of user configuration.
         let name = lit.value();
-        if name == "CARGO_MANIFEST_DIR"
+        if matches!(name.as_str(), "CARGO_MANIFEST_DIR" | "OUT_DIR")
             || name.starts_with("CARGO_PKG_")
             || name.starts_with("CARGO_BIN_EXE_")
         {

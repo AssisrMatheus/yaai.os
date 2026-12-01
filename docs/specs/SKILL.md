@@ -21,20 +21,23 @@ Use the contracts indexed below.
 
 ## Which file to read
 
-| You want to                     | Read                                     |
-| ------------------------------- | ---------------------------------------- |
-| Write or change a spec page     | [[repo/documentation#Add a page]]        |
-| Cite a spec from code or a test | [[repo/doc-links#Citing docs from code]] |
-| Implement listbox               | [[specs/listbox.spec]]                   |
-| Implement roving-focus          | [[specs/roving-focus.spec]]              |
-| Implement selection             | [[specs/selection.spec]]                 |
-| Implement ui-kernel             | [[specs/ui-kernel.spec]]                 |
-| Plugin registry                 | [[specs/plugin-registry.spec]]           |
-| Message catalogue               | [[specs/message-catalogue.spec]]         |
-| Command runner                  | [[specs/command-runner.spec]]            |
-| Example service                 | [[specs/example-service.spec]]           |
-| Player                          | [[specs/player.spec]]                    |
-| TEA runtime                     | [[specs/tea-runtime.spec]]               |
-| GPUI adapter                    | [[specs/gpui-adapter.spec]]              |
-| Theme contract                  | [[specs/theme-contract.spec]]            |
-| Token machinery                 | [[specs/token-machinery.spec]]           |
+| You want to                                     | Read                                     |
+| ----------------------------------------------- | ---------------------------------------- |
+| Write or change a spec page                     | [[repo/documentation#Add a page]]        |
+| Cite a spec from code or a test                 | [[repo/doc-links#Citing docs from code]] |
+| Implement listbox                               | [[specs/listbox.spec]]                   |
+| Implement roving-focus                          | [[specs/roving-focus.spec]]              |
+| Implement selection                             | [[specs/selection.spec]]                 |
+| Implement ui-kernel                             | [[specs/ui-kernel.spec]]                 |
+| Plugin registry                                 | [[specs/plugin-registry.spec]]           |
+| Message catalogue                               | [[specs/message-catalogue.spec]]         |
+| Command runner                                  | [[specs/command-runner.spec]]            |
+| Example service                                 | [[specs/example-service.spec]]           |
+| Player                                          | [[specs/player.spec]]                    |
+| TEA runtime                                     | [[specs/tea-runtime.spec]]               |
+| GPUI adapter                                    | [[specs/gpui-adapter.spec]]              |
+| Theme contract                                  | [[specs/theme-contract.spec]]            |
+| Token machinery                                 | [[specs/token-machinery.spec]]           |
+| Check pure layers and design-system constraints | [[specs/architecture-checks.spec]]       |
+
+| Theme entry and return | [[specs/hearth-flow.spec]], [[specs/orbit-flow.spec]] |

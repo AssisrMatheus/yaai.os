@@ -47,6 +47,10 @@ Text.
 
 Text.
 
+### component
+
+One theme-owned control.
+
 ### Plain pages
 
 Text.

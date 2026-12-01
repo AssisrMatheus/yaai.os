@@ -18,3 +18,5 @@ Each theme owns both its token vocabulary and the components that consume it. Sh
 Appearance belongs in tokens; direction, alignment and arrangement belong in structure. A plugin contributes logical content, intents and catalogue keys. Each theme maps supported capabilities to documented components and may omit incompatible contributions. This lets a rail and a vertical list host the same selection contract. A theme must make every action it elects to show operable with directions, OK and Back.
 
 The compiler carries tier edges, nominal identities and exclusive variants. Workspace boundaries separate plugins, primitive controls and themes. Syntax checks cover raw appearance and hard-coded strings. Documentation checks and gallery coverage connect every component to its allowed combinations. Review the complete matrix in [[best-practices/design-tokens.rules]], [[best-practices/ui.rules]] and [[components/SKILL]].
+
+The executable contracts are [[specs/token-machinery.spec]], [[specs/theme-contract.spec]] and [[specs/architecture-checks.spec]].

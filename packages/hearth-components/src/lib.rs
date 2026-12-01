@@ -1,4 +1,5 @@
 //! Choice component and theme-owned route.
+//! spec: docs/specs/hearth-flow.spec.md
 //! spec: docs/components/hearth-choice.component.md#api
 #![no_std]
 

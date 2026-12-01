@@ -573,7 +573,8 @@ mod tests {
                 "tool",
                 "rules",
                 "index",
-                "glossary"
+                "glossary",
+                "component"
             ]
         );
         let kinds = root.join("tooling/doc-links/kinds.toml");

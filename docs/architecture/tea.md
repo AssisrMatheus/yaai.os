@@ -36,7 +36,7 @@ Keep collection content and viewport separate from the focused-ID projection. Wi
 | Partition render owners while preserving a single ordered stream | The published GPUI desktop benchmark reports about 3.6 ms per 1,000 live elements and roughly 20× lower unrelated update cost across a cached view. This motivates the split. The listbox allocation test establishes zero reducer allocations for a pair of focus moves. Neither establishes a TV frame budget.                                     |
 | Ownership of the next model                                      | Exclusive update of 4,096 u64 rows across 1,000 focus moves allocated zero bytes. Cloning before the same messages allocated 32,768,000 bytes in 1,000 allocations. Use an exclusive model borrow in the loop and return small Copy primitive state by value. Reproduce with `cargo test --release -p yaai-command-runner --test focus_allocations`. |
 
-Test by feeding a message sequence into update and comparing its final model, effects and affected regions. No window or wall clock is needed. See [[research/tea]], [[specs/listbox.spec]] and [[invariants/ui.invariants]].
+Test by feeding a message sequence into update and comparing its final model, effects and affected regions. No window or wall clock is needed. See [[research/tea]], [[specs/tea-runtime.spec]], [[specs/listbox.spec]] and [[invariants/ui.invariants]].
 
 ## References
 

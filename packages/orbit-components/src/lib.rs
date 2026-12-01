@@ -1,4 +1,5 @@
 //! Station component and theme-owned route.
+//! spec: docs/specs/orbit-flow.spec.md
 //! spec: docs/components/orbit-station.component.md#api
 #![no_std]
 

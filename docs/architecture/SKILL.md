@@ -22,3 +22,4 @@ Find the product boundaries and the contracts each implementation reproduces.
 | Decisions awaiting evidence or acceptance     | [[architecture/open-decisions]]  |
 | Budget focus, scroll and rendering separately | [[architecture/performance]]     |
 | Requested media and app launching             | [[architecture/sources]]         |
+| Add a contribution or a rendering capability  | [[architecture/extend]]          |

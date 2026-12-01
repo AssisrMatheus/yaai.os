@@ -2,7 +2,7 @@
 description: Browse placeholder titles and change a saved selection using a remote.
 tags: [screens, old]
 superseded_by: '[[screens/sample-library.screen]]'
-commit: pending
+commit: '2e09501'
 ---
 
 # Sample library

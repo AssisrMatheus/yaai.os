@@ -1,0 +1,10 @@
+{
+  "name": "@yaai/i18n",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p yaai-i18n",
+    "test": "cargo test --locked -p yaai-i18n",
+    "lint": "../../bin/lint packages/i18n"
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "app-name": "yaai.os",
+  "back": "Voltar",
+  "cancel": "Cancelar",
+  "gallery": "Galeria",
+  "language-name": "{locale, select, en {English} fr_CA {Français (Canada)} pt_BR {Português (Brasil)} other {{locale}}}",
+  "mode": "Modo",
+  "retry": "Tentar novamente",
+  "selected": "Selecionado",
+  "theme": "Tema"
+}

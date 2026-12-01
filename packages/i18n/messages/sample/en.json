@@ -1,0 +1,16 @@
+{
+  "actions": "Actions",
+  "gallery-long-name": "Sample library gallery: every component, state and mode at its longest translated length",
+  "interface-language": "Interface language",
+  "item-name": "Title {number, number}",
+  "library": "Library",
+  "library-size": "{size, number} items in the library",
+  "sample-library": "Sample library",
+  "status": "{status, select, idle {Idle} pending {Pending} cancelling {Cancelling} failed {Failed} cancelled {Cancelled} saved {Saved} other {Unknown}}",
+  "task": "Task",
+  "task-count": "{count, plural, =0 {No tasks} one {# task} other {# tasks}}",
+  "task-due": "Due {due, date, long}",
+  "task-rank": "{rank, selectordinal, one {#st} two {#nd} few {#rd} other {#th}} in the queue",
+  "task-title": "Task: {title}",
+  "title": "Title"
+}

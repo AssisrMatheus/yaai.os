@@ -1,0 +1,16 @@
+{
+  "actions": "Ações",
+  "gallery-long-name": "Galeria da biblioteca de exemplo: todos os componentes, estados e modos no seu maior comprimento traduzido",
+  "interface-language": "Idioma da interface",
+  "item-name": "Título {number, number}",
+  "library": "Biblioteca",
+  "library-size": "{size, number} itens na biblioteca",
+  "sample-library": "Biblioteca de exemplo",
+  "status": "{status, select, idle {Ocioso} pending {Pendente} cancelling {Cancelando} failed {Falhou} cancelled {Cancelado} saved {Salvo} other {Desconhecido}}",
+  "task": "Tarefa",
+  "task-count": "{count, plural, =0 {Nenhuma tarefa} one {# tarefa} other {# tarefas}}",
+  "task-due": "Prazo: {due, date, long}",
+  "task-rank": "{rank, selectordinal, other {#ª}} na fila",
+  "task-title": "Tarefa: {title}",
+  "title": "Título"
+}

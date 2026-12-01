@@ -2,7 +2,7 @@
 description: Run the pull request and main checks, reproduce their selection and maintain test timings.
 tags: [repo, ci, testing, old]
 superseded_by: '[[repo/ci#Affected tests]]'
-commit: pending
+commit: 3c6ff48
 ---
 
 # Continuous integration: Affected tests

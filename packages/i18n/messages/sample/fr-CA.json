@@ -1,0 +1,16 @@
+{
+  "actions": "Actions",
+  "gallery-long-name": "Galerie de la bibliothèque d’exemple : chaque composant, état et mode à sa longueur traduite la plus longue",
+  "interface-language": "Langue de l’interface",
+  "item-name": "Titre {number, number}",
+  "library": "Bibliothèque",
+  "library-size": "Éléments dans la bibliothèque : {size, number}",
+  "sample-library": "Bibliothèque d’exemple",
+  "status": "{status, select, idle {Inactif} pending {En attente} cancelling {Annulation en cours} failed {Échec} cancelled {Annulé} saved {Enregistré} other {Inconnu}}",
+  "task": "Tâche",
+  "task-count": "{count, plural, =0 {Aucune tâche} one {# tâche} other {# tâches}}",
+  "task-due": "Échéance : {due, date, long}",
+  "task-rank": "{rank, selectordinal, one {#re} other {#e}} dans la file",
+  "task-title": "Tâche : {title}",
+  "title": "Titre"
+}

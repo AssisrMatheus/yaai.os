@@ -2,7 +2,7 @@
 description: Previous licence policy for the workspace dependency gate.
 tags: [repo, lint, old]
 superseded_by: '[[repo/lint-rules#Bindings]]'
-commit: pending
+commit: 3c6ff48
 ---
 
 # Lint rules

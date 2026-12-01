@@ -52,13 +52,26 @@ impl Trace {
         let enabled = std::env::var_os("YAAI_BENCH_TRACE").as_deref() == Some("1".as_ref());
         let (sender, worker) = if enabled {
             let (sender, receiver) = async_channel::bounded::<Counts>(8);
-            let worker=std::thread::Builder::new().name("yaai-render-trace".into()).spawn(move || {
-                while let Ok(Counts{root,collection,focus,rows,live})=receiver.recv_blocking() {
-                    let elements:usize=live.into_iter().sum();
-                    let _=writeln!(std::io::stderr().lock(),
-                        "YAAI_BENCH {{\"root\":{root},\"collection\":{collection},\"focus\":{focus},\"rows\":{rows},\"items\":{items},\"live_elements\":{elements}}}");
-                }
-            })?;
+            let worker = std::thread::Builder::new()
+                .name("yaai-render-trace".into())
+                .spawn(move || {
+                    while let Ok(counts) = receiver.recv_blocking() {
+                        let elements: usize = counts.live.into_iter().sum();
+                        let _ = writeln!(
+                            std::io::stderr().lock(),
+                            concat!(
+                                r#"YAAI_BENCH {{"root":{},"collection":{},"focus":{},"#,
+                                r#""rows":{},"items":{},"live_elements":{}}}"#,
+                            ),
+                            counts.root,
+                            counts.collection,
+                            counts.focus,
+                            counts.rows,
+                            items,
+                            elements
+                        );
+                    }
+                })?;
             (Some(sender), Some(worker))
         } else {
             (None, None)

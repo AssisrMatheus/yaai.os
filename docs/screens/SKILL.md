@@ -17,7 +17,7 @@ code is a reproduction of it and cites it with `screen: docs/screens/<name>.scre
   Swift app or a TUI. Light pseudocode may explain a behaviour.
 - When behaviour changes, the doc changes first; the old text moves to `docs/screens/.old/` ([[repo/history]]).
 
-No screen exists yet.
+The shared screen contract is rendered through each supporting theme's flow. See [[adr/0016-semantic-screen-contract.adr]].
 
 ## Which file to read
 

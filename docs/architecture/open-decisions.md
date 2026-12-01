@@ -1,0 +1,25 @@
+---
+description: Which choices can proceed and which require owner review or hardware evidence.
+tags: [architecture]
+---
+
+# Decisions awaiting evidence or acceptance
+
+## Owner decisions
+
+Plugin is the installable unit. Ship bundled plugins and themes with runtime activation. Host shared logical contributions in theme-owned flows. The approved sample screen and both component contracts are indexed in [[screens/SKILL]] and [[components/SKILL]]. [[architecture/sources]] describes source negotiation. The Twitch and YouTube references are selected in [[adr/0021-service-stream-references.adr]].
+
+## Proposals
+
+| Question             | Recommendation and consequence                                                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Android TV renderer  | [[adr/0020-native-android-tv.adr]] proposes native rendering over shared Rust TEA. Approve the shell exception before implementation.                                     |
+| Linux renderer       | [[adr/0019-gpui-renderer.adr]] pins a measured snapshot. [[research/renderer-dependencies]] separates exact dependency exceptions from unresolved maintenance advisories. |
+| Plugin compatibility | [[adr/0017-version-capabilities.adr]] uses SemVer for releases and major versions per capability family.                                                                  |
+| SQLite access        | [[adr/0018-sqlite-query-builder.adr]] recommends Diesel's schema-typed builder, off the UI thread.                                                                        |
+| Initial locales      | Exercise English and French in this slice. Select additional shipping locales with the household's needs and translation ownership before adding them.                    |
+| Linux playback       | The X11 SDR experiment used an installed LibVLC. Review native library redistribution and verify Wayland embedding before shipping a player.                              |
+
+## Evidence still needed
+
+Measure on the slow TV. Verify HDR10, HDR10+ and Dolby Vision profile/container combinations and receiver output on hardware, with subtitles and controls. Verify screen-reader operation and the native shell catalogue export on each supported platform. Set platform-specific budgets only from representative device traces. Resolve provider authorisation before distributing the selected service integrations.

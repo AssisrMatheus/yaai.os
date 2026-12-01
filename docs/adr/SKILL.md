@@ -33,3 +33,6 @@ Statuses: `proposed` (under discussion), `accepted` (in force), `superseded` (re
 | Host logical contributions in theme-owned flows                                       | [[adr/0016-semantic-screen-contract.adr]]         |
 | Version releases and protocols independently                                          | [[adr/0017-version-capabilities.adr]]             |
 | Use Diesel's typed builder on a database worker                                       | [[adr/0018-sqlite-query-builder.adr]]             |
+| Pin the measured Linux GPUI snapshot                                                  | [[adr/0019-gpui-renderer.adr]]                    |
+| Render Android TV with a native adapter over Rust TEA                                 | [[adr/0020-native-android-tv.adr]]                |
+| Follow the selected Twitch and YouTube TV clients                                     | [[adr/0021-service-stream-references.adr]]        |

@@ -180,3 +180,18 @@ _Avoid_: listener in state
 
 **Popup behaviour**: The interaction for opening and dismissing an anchored surface. The user-facing surface is a subview.
 _Avoid_: popup screen
+
+**Shell model**: The TEA owner that receives environment input and routes messages to themes and screen instances.
+_Avoid_: native shell
+
+**Platform shell**: The OS-specific entry point that starts Rust and hosts platform surfaces.
+_Avoid_: shell model
+
+**Task**: A visible instance of a command with an owner, request identity and terminal outcome.
+_Avoid_: detached job
+
+**Intent**: A present-tense message asking the owner of state to perform an action.
+_Avoid_: direct mutation
+
+**Result message**: A past-participle message carrying a command's identity and terminal outcome.
+_Avoid_: callback state

@@ -83,7 +83,7 @@ Check: review
 
 ### BP-DATA-012: Reach the external system only through its service
 
-Code outside the adapter's module imports only the service and the domain model, never the adapter, its client or its generated types (module privacy or import rules).
+Only the composition root imports the concrete adapter for wiring. Services consume its interface and domain values. UI describes commands using the domain model.
 Why: one leak makes the seam decorative.
 Check: review
 

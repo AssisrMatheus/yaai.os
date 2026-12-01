@@ -17,3 +17,14 @@ The app is the composition root. Construct dependencies there once, inject them 
 A service accepts functions or a generic dependency when the caller knows its type. Erasure is confined to a heterogeneous registry entry where runtime lookup needs it. A fake counts as a second implementation. A service never constructs another service. The composition root can reach concrete implementations. Shared shipped code must support non-Unix hosts.
 
 Read [[best-practices/module-design.rules]], [[best-practices/data-boundaries.rules]] and [[best-practices/data-store.rules]] before adding a seam.
+
+See [[best-practices/layers.rules]], [[specs/plugin-registry.spec]] and [[adr/0015-bundle-plugins.adr]].
+
+## References
+
+- [Rust design patterns](https://refactoring.guru/design-patterns/rust)
+- [Refactoring techniques](https://refactoring.guru/refactoring/techniques)
+- [Code smells](https://refactoring.guru/refactoring/smells)
+- [Service Layer](https://martinfowler.com/eaaCatalog/serviceLayer.html)
+- [Repository](https://martinfowler.com/eaaCatalog/repository.html)
+- [Dependency injection and composition](https://martinfowler.com/articles/injection.html)

@@ -12,7 +12,7 @@ time and cite them by heading and rule id.
 
 ## 1. Check that it applies
 
-No data store is chosen yet. This skill applies once a store exists and its data-model spec is listed in
+SQLite is the chosen device store. This skill applies once its persistent schema exists and its data-model spec is listed in
 `docs/specs/SKILL.md` (pages `docs/specs/<name>.spec.md`).
 
 - No spec yet, and the change adds the first store or a new one: the spec comes first. Stop, tell the user, and

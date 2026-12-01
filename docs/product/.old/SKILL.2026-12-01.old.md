@@ -2,7 +2,7 @@
 description: What yaai.os is and the principles every feature keeps. Use when deciding whether a feature fits the product, writing user-facing copy, or naming a product concept.
 tags: [product, index, old]
 superseded_by: '[[product/SKILL]]'
-commit: pending
+commit: fe2b9a5
 ---
 
 # Product

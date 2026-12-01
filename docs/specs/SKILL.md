@@ -25,3 +25,7 @@ No spec exists yet.
 | ------------------------------- | ---------------------------------------- |
 | Write or change a spec page     | [[repo/documentation#Add a page]]        |
 | Cite a spec from code or a test | [[repo/doc-links#Citing docs from code]] |
+| Implement listbox               | [[specs/listbox.spec]]                   |
+| Implement roving-focus          | [[specs/roving-focus.spec]]              |
+| Implement selection             | [[specs/selection.spec]]                 |
+| Implement ui-kernel             | [[specs/ui-kernel.spec]]                 |

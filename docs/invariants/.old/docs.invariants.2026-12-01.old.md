@@ -2,7 +2,7 @@
 description: Documentation encyclopedia, history, link, screen, and glossary invariants.
 tags: [invariants, docs, old]
 superseded_by: '[[invariants/docs.invariants]]'
-commit: pending
+commit: c365814
 ---
 
 # docs invariants

@@ -2,7 +2,7 @@
 description: How the docs encyclopedia works, how agents find a page, and how to add a page or a scope.
 tags: [repo, docs, old]
 superseded_by: '[[repo/documentation]]'
-commit: pending
+commit: c365814
 ---
 
 # The documentation encyclopedia

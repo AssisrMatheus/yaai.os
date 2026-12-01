@@ -2,7 +2,7 @@
 description: The workspace kinds of the monorepo, what each owns, how to add a workspace, and which language to use.
 tags: [repo, structure, old]
 superseded_by: '[[repo/structure]]'
-commit: pending
+commit: c365814
 ---
 
 # Repository structure

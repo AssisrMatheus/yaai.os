@@ -2,7 +2,7 @@
 description: The domain language of yaai.os; names in code and docs use these terms.
 tags: [glossary, old]
 superseded_by: '[[glossary]]'
-commit: pending
+commit: c365814
 ---
 
 # Glossary

@@ -2,7 +2,7 @@
 description: Coding rules for every app, package and tool, Rust first. Use when writing or reviewing code, choosing a pattern, adding a dependency, test, log line, cache, form or screen, or mapping a rule to a lint.
 tags: [best-practices, index, old]
 superseded_by: '[[best-practices/SKILL]]'
-commit: pending
+commit: c365814
 ---
 
 # Coding best practices

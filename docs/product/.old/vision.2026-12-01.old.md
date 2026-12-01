@@ -2,7 +2,7 @@
 description: What yaai.os is, who it is for, and what is still undecided.
 tags: [product, vision, old]
 superseded_by: '[[product/vision]]'
-commit: pending
+commit: c365814
 ---
 
 # Vision

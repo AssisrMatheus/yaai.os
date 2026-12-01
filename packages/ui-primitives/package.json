@@ -1,0 +1,10 @@
+{
+  "name": "@yaai/ui-primitives",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --locked --release -p ui-primitives",
+    "test": "cargo test --locked -p ui-primitives",
+    "lint": "../../bin/lint packages/ui-primitives"
+  }
+}

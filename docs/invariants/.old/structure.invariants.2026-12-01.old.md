@@ -2,7 +2,7 @@
 description: Monorepo directory layout, workspace boundary, and language-choice invariants.
 tags: [invariants, structure, old]
 superseded_by: '[[invariants/structure.invariants]]'
-commit: pending
+commit: c365814
 ---
 
 # structure invariants

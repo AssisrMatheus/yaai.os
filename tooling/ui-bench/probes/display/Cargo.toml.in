@@ -1,0 +1,22 @@
+[package]
+name = "render-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.14", default-features = false }
+platform = { package = "gpui-pre-platform", version = "=0.3.14", default-features = false, features = ["wayland","x11"] }
+
+[[bin]]
+name = "regions"
+path = "regions.rs"
+
+[[bin]]
+name = "overlay"
+path = "overlay.rs"
+
+[lints]
+workspace = true

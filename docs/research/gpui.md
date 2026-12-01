@@ -34,7 +34,7 @@ The GPUI, GPUI platform and Linux backend crates declare Apache-2.0. An isolated
 
 The December upstream manifest itself requires tiny-skia-path 0.12 and resvg 0.49. Its lockfile resolves tiny-skia-path through arrayref 0.3.9. Pinning the newer source therefore leaves at least the BSD-2-Clause issue open. That path check is not a full audit of the December revision.
 
-**Owner decision.** First remove optional features and consolidate compatible duplicate versions. For remaining dependencies, request exceptions by crate and resolved version, with notices and implementation obligations recorded. Recheck whenever resolution changes. The all-target table includes future shells. Restrict any shipping approval to the actual platform graph. The native player library is a separate distribution question under LGPL-2.1.
+**Owner decision.** The owner authorised exact Linux GPUI dependency exceptions. Remove optional features and consolidate compatible duplicates first. Bind remaining exceptions to their crate and resolved version, with notices and implementation obligations recorded. Recheck whenever resolution changes. The all-target table includes future shells. Restrict any shipping approval to the actual platform graph. The native player library is a separate distribution question under LGPL-2.1.
 
 ## References
 

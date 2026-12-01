@@ -22,6 +22,16 @@ All four captures contained 345,600 grey pixels outside the two windows. The con
 
 **Inference.** This X11 configuration can composite an interactive overlay without a GPUI fork. Two top-level windows aligned for an experiment do not establish atomic resize, fullscreen, stacking under other windows or hotplug handling. A shipping adapter must own the relationship over the whole surface lifecycle. A native Wayland sub-surface remains unverified. A separately positioned Wayland top-level would leave placement to the compositor. The sample used SDR with audio disabled. HDR metadata, Dolby profiles, subtitle blending, passthrough, a real display and the receiver were outside this probe.
 
+### Reproduce the X11 capture
+
+Prepare and build the display fixture using [[research/rendering-performance#Reproduction]]. The capture needs an X11-enabled VLC 3 binary, Xvfb with xauth, xcompmgr, xdotool, ffmpeg, ImageMagick and a Vulkan driver that can present to Xvfb. Use Mesa's software Vulkan driver for the measured configuration. On distributions with multiple installed Vulkan drivers, select the lavapipe ICD using `VK_DRIVER_FILES`. The script creates and authenticates its own isolated display. It saves four PNGs and checks the picture and control RGB values before reporting success.
+
+```sh
+sh tooling/ui-bench/probes/display/video.sh "$scratch/display/target/release/overlay" "$scratch/video"
+```
+
+A second run used VLC's dummy interface to create the same native X11 video target instead of an embedding host calling libVLC. The reproduction script uses that command-line route.
+
 ## Android TV window and D-pad
 
 Google Android Emulator 37.3.10 launched a headless KVM Android TV x86_64 API 36 image (revision 4), profile `tv_1080p`, at 1920 × 1080 with SwiftShader. Android advertised both `android.software.leanback_only` and arm64-v8a through its native translation bridge. The attached target reported boot complete. The stock Zed platform selector has no Android implementation. The community mobile backend at `5f6afdb570ac2d14f239c8b1e81e483392e9afdd` uses `gpui-pre =0.3.12`. Its Android key table maps the four arrows, centre to Enter and Back to Escape. The example CI APK includes only arm64 libraries and declares the regular launcher activity.
@@ -45,7 +55,12 @@ The community crate expressly offers Apache-2.0 alongside GPL and AGPL. The depe
 
 The upstream mobile example stopped before the controls could draw. No composed Android frame or input reached the proposed control surface. Media3's recommended native picture target is a SurfaceView. Android documents that a TextureView may convert HDR to SDR. The next eligible experiment needs a selected renderer backend and an independently owned video SurfaceView under a translucent control surface, then focus, Back and surface recreation tests. Physical HDR and audio tests need the actual TV and receiver.
 
-**Recommendation.** Keep Android TV at the spike. If the owner approves renderer dependency exceptions, test a native arm64 TV before funding a platform crate. If GPUI still fails or licensing prevents using it, prefer a native TV UI in TEA over the shared Rust model and behaviours. A custom GPUI backend, potentially using SDL for window, GPU and input services, adds ongoing platform and accessibility maintenance. Changing the renderer or permitting exceptions requires an owner decision.
+**Recommendation.** Keep Android TV at the spike. The owner requested the native TV TEA proposal in [[adr/0020-native-android-tv.adr]]. It reuses the shared Rust model and behaviours. If reconsidering mobile GPUI, test a matching-ABI device before funding a platform crate. A custom GPUI backend, potentially using SDL for window, GPU and input services, adds ongoing platform and accessibility maintenance. Changing the renderer or permitting exceptions requires an owner decision.
+
+## Covers
+
+- `tooling/ui-bench/probes/display/overlay.rs`
+- `tooling/ui-bench/probes/display/video.sh`
 
 ## References
 

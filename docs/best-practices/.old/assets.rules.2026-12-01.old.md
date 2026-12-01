@@ -2,7 +2,7 @@
 description: How images, artwork, icons, fonts and video embeds are described, sized, loaded, optimised and kept accessible.
 tags: [best-practices, ui, assets, old]
 superseded_by: '[[best-practices/assets.rules]]'
-commit: pending
+commit: d5ac4ee
 ---
 
 # Images, icons, fonts and embeds

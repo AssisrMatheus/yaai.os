@@ -2,7 +2,7 @@
 description: How a form validates with one shared schema, submits through the trusted side, maps errors back to fields and behaves for keyboard, touch and password managers.
 tags: [best-practices, ui, forms, old]
 superseded_by: '[[best-practices/forms.rules]]'
-commit: pending
+commit: d5ac4ee
 ---
 
 # Forms

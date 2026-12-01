@@ -2,7 +2,7 @@
 description: When to animate, which easing and duration to use, which properties may move, and how motion respects reduced-motion settings and performance.
 tags: [best-practices, ui, motion, old]
 superseded_by: '[[best-practices/motion.rules]]'
-commit: pending
+commit: d5ac4ee
 ---
 
 # Motion

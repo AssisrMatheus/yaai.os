@@ -29,3 +29,7 @@ Statuses: `proposed` (under discussion), `accepted` (in force), `superseded` (re
 | Understand why Conventional Commits are enforced by husky (0012)                      | [[adr/0012-conventional-commits-with-husky.adr]]  |
 | Understand why code-doc links are mechanically checked (0013)                         | [[adr/0013-checked-doc-code-links.adr]]           |
 | Choose a custom Rust lint implementation (0014)                                       | [[adr/0014-stable-syntax-lints.adr]]              |
+| Bundle executable plugins and themes                                                  | [[adr/0015-bundle-plugins.adr]]                   |
+| Host logical contributions in theme-owned flows                                       | [[adr/0016-semantic-screen-contract.adr]]         |
+| Version releases and protocols independently                                          | [[adr/0017-version-capabilities.adr]]             |
+| Use Diesel's typed builder on a database worker                                       | [[adr/0018-sqlite-query-builder.adr]]             |

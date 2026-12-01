@@ -2,7 +2,7 @@
 description: How speed, size and load are prioritised, budgeted and measured, and which levers apply to user-facing surfaces.
 tags: [best-practices, performance, old]
 superseded_by: '[[best-practices/performance.rules]]'
-commit: pending
+commit: d5ac4ee
 ---
 
 # Performance

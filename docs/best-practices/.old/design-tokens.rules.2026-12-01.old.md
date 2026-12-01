@@ -2,7 +2,7 @@
 description: How styles read design tokens, how themes and variants are declared, where styles live, and the typography and polish rules every surface follows.
 tags: [best-practices, ui, design, old]
 superseded_by: '[[best-practices/design-tokens.rules]]'
-commit: pending
+commit: d5ac4ee
 ---
 
 # Design tokens and styling

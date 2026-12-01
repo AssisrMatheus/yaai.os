@@ -2,7 +2,7 @@
 description: Framework-neutral rules for where UI state lives, when an effect is allowed, how subscriptions are disposed, and how async data and loading states behave.
 tags: [best-practices, ui, state, old]
 superseded_by: '[[best-practices/ui-state.rules]]'
-commit: pending
+commit: d5ac4ee
 ---
 
 # UI state, effects and async data

@@ -17,7 +17,7 @@ A spec page is `docs/specs/<name>.spec.md` ([[repo/doc-kinds#spec]]) and contain
 3. `## Covers`: the code paths it governs ([[repo/doc-links#Listing covered code]]).
 4. `## References` when the owner gave references ([[repo/documentation#References footer]]).
 
-No spec exists yet.
+Use the contracts indexed below.
 
 ## Which file to read
 
@@ -29,3 +29,5 @@ No spec exists yet.
 | Implement roving-focus          | [[specs/roving-focus.spec]]              |
 | Implement selection             | [[specs/selection.spec]]                 |
 | Implement ui-kernel             | [[specs/ui-kernel.spec]]                 |
+| Plugin registry                 | [[specs/plugin-registry.spec]]           |
+| Message catalogue               | [[specs/message-catalogue.spec]]         |

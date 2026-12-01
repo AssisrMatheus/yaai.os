@@ -1,0 +1,13 @@
+[package]
+name = "yaai-core"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+semver = { version = "1", default-features = false }
+thiserror = { version = "2", default-features = false }

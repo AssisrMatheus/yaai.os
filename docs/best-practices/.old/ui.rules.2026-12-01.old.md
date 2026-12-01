@@ -2,7 +2,7 @@
 description: Framework-neutral rules for where a component comes from, how it is composed and named, and how it is made ready for people and agents to operate.
 tags: [best-practices, ui, old]
 superseded_by: '[[best-practices/ui.rules]]'
-commit: pending
+commit: d5ac4ee
 ---
 
 # User interface components

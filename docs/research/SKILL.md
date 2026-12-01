@@ -10,7 +10,14 @@ Inspect primary evidence, measurements and limits before choosing an implementat
 
 ## Which file to read
 
-| You want to             | Read                |
-| ----------------------- | ------------------- |
-| TEA from Elm to GPUI    | [[research/tea]]    |
-| Port a UI SDK behaviour | [[research/ui-sdk]] |
+| You want to                                      | Read                          |
+| ------------------------------------------------ | ----------------------------- |
+| TEA from Elm to GPUI                             | [[research/tea]]              |
+| Port a UI SDK behaviour                          | [[research/ui-sdk]]           |
+| Enforcing theme token ownership in Rust          | [[research/design-tokens]]    |
+| Layout and directional focus at viewing distance | [[research/responsive-input]] |
+| Design guidance for the TV interface             | [[research/ui-rule-sources]]  |
+| Localisation research                            | [[research/localisation]]     |
+| Media sources in surveyed clients                | [[research/media-sources]]    |
+| Plugin systems surveyed                          | [[research/plugin-systems]]   |
+| Video playback in surveyed clients               | [[research/video-playback]]   |

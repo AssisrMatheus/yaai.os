@@ -1,0 +1,10 @@
+{
+  "name": "@yaai/plugin-sample",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p plugin-sample",
+    "test": "cargo test --locked -p plugin-sample",
+    "lint": "../../bin/lint packages/plugin-sample"
+  }
+}

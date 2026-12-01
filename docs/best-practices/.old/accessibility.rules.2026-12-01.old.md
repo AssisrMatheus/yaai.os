@@ -2,7 +2,7 @@
 description: The accessibility rules every screen and control meets, for keyboard, pointer, touch and remote users and assistive technology.
 tags: [best-practices, ui, accessibility, old]
 superseded_by: '[[best-practices/accessibility.rules]]'
-commit: pending
+commit: d5ac4ee
 ---
 
 # Accessibility

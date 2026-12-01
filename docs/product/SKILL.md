@@ -6,8 +6,7 @@ tags: [product, index]
 
 # Product
 
-What yaai.os is, for whom, and the principles that hold for every feature. Features and architecture are not decided
-yet; this scope grows as the user decides them.
+What yaai.os is, for whom, and the principles that hold for every feature. Its architecture is in [[architecture/SKILL]].
 
 ## Which file to read
 

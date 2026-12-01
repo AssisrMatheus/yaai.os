@@ -2,7 +2,7 @@
 description: How links, prefetching, click feedback and screen transitions behave so navigation is never frozen and never changes response status.
 tags: [best-practices, ui, navigation, old]
 superseded_by: '[[best-practices/navigation.rules]]'
-commit: pending
+commit: d5ac4ee
 ---
 
 # Navigation

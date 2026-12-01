@@ -2,7 +2,7 @@
 description: Fill-in template for a screen or subview doc; copy it to docs/screens/<name>.screen.md.
 tags: [screens, template, old]
 superseded_by: '[[screens/_template.screen]]'
-commit: pending
+commit: d5ac4ee
 ---
 
 # Screen template

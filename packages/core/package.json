@@ -1,0 +1,10 @@
+{
+  "name": "@yaai/core",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p yaai-core",
+    "test": "cargo test --locked -p yaai-core",
+    "lint": "../../bin/lint packages/core"
+  }
+}

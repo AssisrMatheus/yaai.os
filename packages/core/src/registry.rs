@@ -1,6 +1,6 @@
 //! Validate manifests before publishing a dependency-ordered batch.
 //! spec: docs/specs/plugin-registry.spec.md#rules
-use crate::{Capability, Contribution, ContributionKind, LocalId, Manifest, PluginId};
+use crate::{BundleId, BundleKind, Capability, Contribution, ContributionKind, LocalId, Manifest};
 use alloc::{
     collections::{BTreeMap, BTreeSet, btree_map::Entry},
     vec::Vec,
@@ -11,8 +11,8 @@ use thiserror::Error;
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum RegistrationError {
     /// The registry already has this ID or the batch repeats it.
-    #[error("duplicate plugin {0}")]
-    DuplicatePlugin(PluginId),
+    #[error("duplicate bundle {0}")]
+    DuplicatePlugin(BundleId),
     /// The registry does not understand the manifest format.
     #[error("unsupported manifest format {0}")]
     UnsupportedManifest(u16),
@@ -30,36 +30,48 @@ pub enum RegistrationError {
     MissingCategory(LocalId),
     /// The selected bundle lacks a dependency.
     #[error("missing dependency {0}")]
-    MissingDependency(PluginId),
+    MissingDependency(BundleId),
+    /// Only plugins may publish contributions and capability families.
+    #[error("theme {0} declares plugin capabilities or contributions")]
+    ThemeContributions(BundleId),
+    /// Both bundle kinds may depend only on plugins.
+    #[error("a theme cannot be a dependency: {0}")]
+    ThemeDependency(BundleId),
     /// The selected release fails the plugin's version requirement.
     #[error("incompatible dependency {0}")]
-    IncompatibleDependency(PluginId),
+    IncompatibleDependency(BundleId),
     /// No remaining plugin can load before its dependencies.
     #[error("dependency cycle in remaining plugins: {0:?}")]
-    DependencyCycle(Vec<PluginId>),
+    DependencyCycle(Vec<BundleId>),
     /// An enable/disable request names no registered plugin.
-    #[error("unknown plugin {0}")]
-    UnknownPlugin(PluginId),
+    #[error("unknown bundle {0}")]
+    UnknownPlugin(BundleId),
+    /// The selected ID has no bundled theme program.
+    #[error("unknown bundled theme {0}")]
+    UnknownTheme(BundleId),
+    /// Every registered theme has been disabled.
+    #[error("no bundled theme is enabled")]
+    NoEnabledTheme,
     /// A required plugin is currently disabled.
     #[error("enable dependency {0} first")]
-    DisabledDependency(PluginId),
+    DisabledDependency(BundleId),
     /// An enabled plugin depends on the requested plugin.
     #[error("disable dependent {0} first")]
-    ActiveDependent(PluginId),
+    ActiveDependent(BundleId),
 }
 
 /// Supported format and capability major for the first manifest.
 const FORMAT_ONE: u16 = 1;
 
-/// Committed plugins in a stable dependency order and their runtime state.
+/// Committed releases in a stable dependency order and their runtime state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Registry {
-    /// All registered manifests, including disabled plugins.
-    plugins: BTreeMap<PluginId, Manifest>,
+    /// All registered manifests, including disabled releases.
+    bundles: BTreeMap<BundleId, Manifest>,
     /// Dependency-first order for published manifests.
-    order: Vec<PluginId>,
+    order: Vec<BundleId>,
     /// Plugins hidden by a runtime disable transition.
-    disabled: BTreeSet<PluginId>,
+    disabled: BTreeSet<BundleId>,
 }
 
 impl Registry {
@@ -74,7 +86,7 @@ impl Registry {
         let mut pending = BTreeMap::new();
         for manifest in manifests {
             validate(&manifest)?;
-            if self.plugins.contains_key(&manifest.id) {
+            if self.bundles.contains_key(&manifest.id) {
                 return Err(RegistrationError::DuplicatePlugin(manifest.id));
             }
             match pending.entry(manifest.id.clone()) {
@@ -90,8 +102,11 @@ impl Registry {
             for (id, requirement) in &manifest.dependencies {
                 let dependency = pending
                     .get(id)
-                    .or_else(|| self.plugins.get(id))
+                    .or_else(|| self.bundles.get(id))
                     .ok_or_else(|| RegistrationError::MissingDependency(id.clone()))?;
+                if dependency.kind == BundleKind::Theme {
+                    return Err(RegistrationError::ThemeDependency(id.clone()));
+                }
                 if !requirement.matches(&dependency.version) {
                     return Err(RegistrationError::IncompatibleDependency(id.clone()));
                 }
@@ -99,7 +114,7 @@ impl Registry {
             }
         }
         let order = dependency_order(&pending)?;
-        self.plugins.append(&mut pending);
+        self.bundles.append(&mut pending);
         self.order.extend(order);
         Ok(())
     }
@@ -108,9 +123,9 @@ impl Registry {
     ///
     /// # Errors
     /// Returns the unresolved dependency or unknown plugin. On failure no entries change.
-    pub fn set_enabled(&mut self, id: &PluginId, enabled: bool) -> Result<(), RegistrationError> {
+    pub fn set_enabled(&mut self, id: &BundleId, enabled: bool) -> Result<(), RegistrationError> {
         let manifest = self
-            .plugins
+            .bundles
             .get(id)
             .ok_or_else(|| RegistrationError::UnknownPlugin(id.clone()))?;
         if enabled {
@@ -135,14 +150,33 @@ impl Registry {
         self.order
             .iter()
             .filter(|id| !self.disabled.contains(*id))
-            .filter_map(|id| self.plugins.get(id))
+            .filter_map(|id| self.bundles.get(id))
+    }
+
+    /// Resolve a known preferred theme, falling back to the first enabled theme in ID order.
+    ///
+    /// # Errors
+    /// Returns an error for an unknown theme or if all bundled themes are disabled.
+    pub fn select_theme(&self, preferred: &BundleId) -> Result<&Manifest, RegistrationError> {
+        let requested = self
+            .bundles
+            .get(preferred)
+            .filter(|entry| entry.kind == BundleKind::Theme)
+            .ok_or_else(|| RegistrationError::UnknownTheme(preferred.clone()))?;
+        if !self.disabled.contains(preferred) {
+            return Ok(requested);
+        }
+        self.bundles
+            .values()
+            .find(|entry| entry.kind == BundleKind::Theme && !self.disabled.contains(&entry.id))
+            .ok_or(RegistrationError::NoEnabledTheme)
     }
 
     /// Discover visible contributions of a capability family with their namespace.
     pub fn contributions(
         &self,
         family: Capability,
-    ) -> impl Iterator<Item = (&PluginId, &Contribution)> {
+    ) -> impl Iterator<Item = (&BundleId, &Contribution)> {
         self.active().flat_map(move |manifest| {
             manifest
                 .contributions
@@ -153,7 +187,7 @@ impl Registry {
     }
 
     /// Require a dependency to be active once the batch is published.
-    fn require_enabled(&self, dependency: &PluginId) -> Result<(), RegistrationError> {
+    fn require_enabled(&self, dependency: &BundleId) -> Result<(), RegistrationError> {
         if self.disabled.contains(dependency) {
             Err(RegistrationError::DisabledDependency(dependency.clone()))
         } else {
@@ -166,6 +200,11 @@ impl Registry {
 fn validate(manifest: &Manifest) -> Result<(), RegistrationError> {
     if manifest.format != FORMAT_ONE {
         return Err(RegistrationError::UnsupportedManifest(manifest.format));
+    }
+    if manifest.kind == BundleKind::Theme
+        && !(manifest.capabilities.is_empty() && manifest.contributions.is_empty())
+    {
+        return Err(RegistrationError::ThemeContributions(manifest.id.clone()));
     }
     for (&family, &major) in &manifest.capabilities {
         if major != FORMAT_ONE {
@@ -197,8 +236,8 @@ fn validate(manifest: &Manifest) -> Result<(), RegistrationError> {
 
 /// Choose the least eligible ID at each step. Dependencies outside the batch are already installed.
 fn dependency_order(
-    pending: &BTreeMap<PluginId, Manifest>,
-) -> Result<Vec<PluginId>, RegistrationError> {
+    pending: &BTreeMap<BundleId, Manifest>,
+) -> Result<Vec<BundleId>, RegistrationError> {
     let mut remaining: BTreeSet<_> = pending.keys().collect();
     let mut result = Vec::with_capacity(remaining.len());
     while !remaining.is_empty() {

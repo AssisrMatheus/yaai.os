@@ -21,6 +21,9 @@
 //! ```
 #![no_std]
 
+mod manifest;
+pub use manifest::manifest;
+
 pub mod knobs;
 mod primitives;
 pub mod semantics;

@@ -8,7 +8,7 @@ mod manifest;
 mod registry;
 
 pub use manifest::{
-    Capability, Contribution, ContributionKind, InvalidId, LocalId, Manifest, PluginId, Version,
-    VersionReq,
+    BundleId, BundleId as PluginId, BundleKind, Capability, Contribution, ContributionKind,
+    InvalidId, LocalId, Manifest, Version, VersionReq,
 };
 pub use registry::{RegistrationError, Registry};

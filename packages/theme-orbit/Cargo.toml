@@ -10,3 +10,4 @@ workspace = true
 
 [dependencies]
 token-kit = { version = "0.1.0", path = "../token-kit" }
+yaai-core = { version = "0.1.0", path = "../core" }

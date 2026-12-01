@@ -17,7 +17,7 @@ misuse; tests check contrast and modes.
   (BP-TOKEN-001).
 - A theme is a zero-sized type implementing `Theme`. Its `Key` type has a private constructor, so only the theme's
   own crate can call `Primitive::new` for it. Code outside the theme that forges a key fails to compile.
-- A theme crate depends on `token-kit` only. No theme, plugin or other package depends on a theme crate except a
+- A theme crate uses `token-kit` for its visual system and the core manifest types for bundled registration. No theme, plugin or other package depends on a theme crate except a
   composition root or that theme's own component package.
 
 ### Kinds

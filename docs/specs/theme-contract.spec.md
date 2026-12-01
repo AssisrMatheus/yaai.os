@@ -9,6 +9,8 @@ A theme owns its navigation model, components, tokens and modes. A plugin contri
 
 ## Rules
 
+- Each bundled theme supplies the release manifest in [[specs/plugin-registry.spec]]. Resolve the initial program from enabled themes before opening a window. Build the theme switcher's focus and activation order from the enabled alternatives. With a single enabled theme, only its available category and mode can appear on the menu.
+
 - Read registered contributions by their namespaced IDs and capability families. A theme may omit a contribution. Its route is reachable only when its category, supported screen and required parts are available. If a requested part is unavailable, omit the route and restore a valid focus target; never instantiate a partial screen with an unreachable action.
 - The hosted screen supplies plain data, logical parts and typed intent/result messages. It can identify a choice, an action, a setting or a status. It cannot name a component, theme, token or visual value. The host supplies a localised accessible name, an accessible part renderer and its own component for every supported part.
 - A theme owns its host route and stable screen address. A screen receives remote actions, environment changes and results by that address while it remains live. Back is a request to the host, which decides where to return and restores the entry target. Closing a screen instance cancels its owned work. Hiding a live instance preserves its pending results.

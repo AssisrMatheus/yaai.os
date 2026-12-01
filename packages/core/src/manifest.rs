@@ -35,11 +35,11 @@ impl fmt::Display for LocalId {
     }
 }
 
-/// An identity in the bundle's plugin namespace.
+/// An identity in the shared installation namespace for plugins and themes.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct PluginId(LocalId);
+pub struct BundleId(LocalId);
 
-impl FromStr for PluginId {
+impl FromStr for BundleId {
     type Err = InvalidId;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
@@ -47,7 +47,7 @@ impl FromStr for PluginId {
     }
 }
 
-impl fmt::Display for PluginId {
+impl fmt::Display for BundleId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(formatter)
     }
@@ -102,17 +102,28 @@ pub struct Contribution {
     pub kind: ContributionKind,
 }
 
+/// Executable role supplied by the bundled release.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BundleKind {
+    /// Registers contributions.
+    Plugin,
+    /// Owns a UI program selected at composition time.
+    Theme,
+}
+
 /// Bundle-supplied declarative inventory for one release.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
     /// Major of the manifest format.
     pub format: u16,
-    /// Unique plugin identity.
-    pub id: PluginId,
+    /// Identity unique across bundled plugins and themes.
+    pub id: BundleId,
+    /// Role provided by this release.
+    pub kind: BundleKind,
     /// Semantic version of the bundled release.
     pub version: Version,
     /// Required releases of other plugins.
-    pub dependencies: BTreeMap<PluginId, VersionReq>,
+    pub dependencies: BTreeMap<BundleId, VersionReq>,
     /// Protocol major per advertised family.
     pub capabilities: BTreeMap<Capability, u16>,
     /// Names local to this plugin, each belonging to one family.
@@ -122,14 +133,24 @@ pub struct Manifest {
 impl Manifest {
     /// Create a version-one manifest with no requirements or contributions.
     #[must_use]
-    pub fn new(id: PluginId, version: Version) -> Self {
+    pub fn new(id: BundleId, version: Version) -> Self {
         Self {
             format: 1,
+            kind: BundleKind::Plugin,
             id,
             version,
             dependencies: BTreeMap::new(),
             capabilities: BTreeMap::new(),
             contributions: Vec::new(),
+        }
+    }
+
+    /// Create a theme release using the same format and dependency protocol as plugins.
+    #[must_use]
+    pub fn theme(id: BundleId, version: Version) -> Self {
+        Self {
+            kind: BundleKind::Theme,
+            ..Self::new(id, version)
         }
     }
 }

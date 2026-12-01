@@ -136,3 +136,19 @@ fn setting_labels_include_translated_values_in_every_shipped_locale() {
         assert_eq!(labels.language_setting.as_ref(), language);
     }
 }
+
+/// Resolving either theme preserves the calibrated text scale and focus outline at all viewport rems.
+#[test]
+fn theme_metrics_preserve_measured_interface_dimensions() {
+    for theme in [Theme::Hearth, Theme::Orbit] {
+        for alternate in [false, true] {
+            let style = Appearance::new(theme, alternate).metrics;
+            assert_eq!(style.body.size, gpui::rems(1.25));
+            assert_eq!(style.body.weight, gpui::FontWeight::NORMAL);
+            assert_eq!(style.heading.size, gpui::rems(1.875));
+            assert_eq!(style.heading.weight, gpui::FontWeight::BOLD);
+            assert_eq!(style.rest, px(1.));
+            assert_eq!(style.control, px(2.));
+        }
+    }
+}

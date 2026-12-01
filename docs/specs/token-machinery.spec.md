@@ -22,7 +22,7 @@ misuse; tests check contrast and modes.
 
 ### Kinds
 
-- Every token has a kind: `Colour` (an opaque 8-bit sRGB value, `Srgb`) or `Length` (logical pixels, `Px`). A kind
+- Each token kind specifies its unit. Colour carries opaque sRGB, length carries logical pixels, relative length scales with the window rem, opacity carries a fraction, and typography pairs a rem size with a font weight. A kind
   is a type parameter, so a token of one kind never stands for a token of another.
 - A new kind is a new type implementing `Kind`, with its raw value type.
 

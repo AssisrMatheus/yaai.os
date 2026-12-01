@@ -53,7 +53,7 @@ fn action(
         .role(Role::Button)
         .aria_label(name.clone())
         .rounded(px(paint.radius))
-        .border_2()
+        .border(appearance.metrics.control)
         .border_color(paint.edge)
         .bg(paint.surface)
         .text_color(paint.text)
@@ -71,14 +71,11 @@ impl Render for WindowView {
         let case = self.host.case % 72;
         let (active_locale, title_key) = self.host.title_context();
         let strings = translations(&self.strings, active_locale);
-        let appearance = Appearance(
-            theme,
-            if self.host.gallery {
-                (case >= 36) ^ self.host.alternate
-            } else {
-                self.host.alternate
-            },
-        );
+        let appearance = if self.host.gallery && case >= 36 {
+            Appearance::new(theme, !self.host.alternate)
+        } else {
+            self.collection.read(cx).appearance
+        };
         let base = appearance.paint("", Item::default());
         let title = strings.titles(title_key).page.clone();
         let root = div()
@@ -91,15 +88,16 @@ impl Render for WindowView {
             .overflow_hidden()
             .bg(base.surface)
             .text_color(base.text)
-            .text_xl()
+            .text_size(appearance.metrics.body.size)
+            .font_weight(appearance.metrics.body.weight)
             .child(
                 div()
                     .id("heading")
                     .role(Role::Heading)
                     .aria_level(1)
                     .aria_label(title.clone())
-                    .text_3xl()
-                    .font_weight(gpui::FontWeight::BOLD)
+                    .text_size(appearance.metrics.heading.size)
+                    .font_weight(appearance.metrics.heading.weight)
                     .child(title),
             );
         if self.host.gallery {
@@ -148,6 +146,15 @@ impl Render for WindowView {
             window,
             cx,
         );
+        if super::stacked(window.viewport_size()) {
+            return root.child(
+                settings
+                    .absolute()
+                    .left(gpui::relative(0.05))
+                    .right(gpui::relative(0.05))
+                    .bottom(gpui::relative(0.05)),
+            );
+        }
         root.child(
             div()
                 .flex()
@@ -183,11 +190,14 @@ fn gallery_sample(case: usize, appearance: Appearance, name: SharedString) -> im
         .text_color(paint.text)
         .border_color(paint.edge)
         .when(item.interaction == Interaction::Focused, |el| {
-            el.border_2().aria_active_descendant()
+            el.border(appearance.metrics.control)
+                .aria_active_descendant()
         })
-        .when(item.interaction != Interaction::Focused, Styled::border_1)
+        .when(item.interaction != Interaction::Focused, |el| {
+            el.border(appearance.metrics.rest)
+        })
         .when(item.interaction == Interaction::Disabled, |el| {
-            el.opacity(0.6)
+            el.opacity(appearance.metrics.disabled_opacity)
                 .a11y_synthetic_children(|tree| tree.parent_node().set_disabled())
         })
         .when(item.variant, Styled::p_2)
@@ -196,7 +206,12 @@ fn gallery_sample(case: usize, appearance: Appearance, name: SharedString) -> im
         .items_center()
         .gap_2()
         .when(item.selected, |sample| {
-            sample.child(div().size_2().rounded_full().bg(paint.text))
+            sample.child(
+                div()
+                    .size(appearance.metrics.marker)
+                    .rounded(appearance.metrics.marker_radius)
+                    .bg(paint.text),
+            )
         })
         .child(name)
 }
@@ -208,7 +223,7 @@ fn menu(
     appearance: Appearance,
     cx: &Context<'_, WindowView>,
 ) -> gpui::Div {
-    let theme = appearance.0;
+    let theme = appearance.theme();
     let settings = strings.theme(theme);
     div()
         .flex()

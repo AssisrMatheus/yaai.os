@@ -25,6 +25,8 @@ Listbox root, item and item indicator. The primitive supplies focus and selectio
 
 Use this theme's signal on field, orbit halo and a semantic-backed station halo knob. Its mode supplies the paired surface and foreground.
 
+Orbit supplies rail and title typography, station and halo widths, signal marker size and radius, and unavailable opacity through its semantic set.
+
 ## Input and accessibility
 
 Directions move through available items. OK proposes selection with a reason. Back goes to the host. Announce the translated name, option role, position and selected state. Show focus independently of selection.

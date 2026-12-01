@@ -78,3 +78,32 @@ impl Px {
         self.0
     }
 }
+
+/// Theme-owned type scale entry, carrying a rem size and a font weight together.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Typography {
+    /// Font size relative to the active viewing-distance rem.
+    pub rems: f32,
+    /// Numeric font weight in the font's weight scale.
+    pub weight: u16,
+}
+
+impl Kind for Typography {
+    type Raw = Self;
+}
+
+/// Dimensions relative to the viewing-distance rem.
+#[derive(Debug, Clone, Copy)]
+pub enum RelativeLength {}
+
+impl Kind for RelativeLength {
+    type Raw = f32;
+}
+
+/// Fraction of the original alpha retained by a surface.
+#[derive(Debug, Clone, Copy)]
+pub enum Opacity {}
+
+impl Kind for Opacity {
+    type Raw = f32;
+}

@@ -25,6 +25,8 @@ Listbox root, item and item indicator. The primitive supplies focus and selectio
 
 Use this theme's foreground on surface, focused edge, selected fill, and the option's semantic-backed edge knob. Its mode supplies the paired surface and foreground.
 
+Hearth supplies choice text and heading typography, action and option edge widths, marker size and radius, and unavailable opacity through its semantic set.
+
 ## Input and accessibility
 
 Directions move through available items. OK proposes selection with a reason. Back goes to the host. Announce the translated name, option role, position and selected state. Show focus independently of selection.

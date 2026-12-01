@@ -29,6 +29,11 @@ use yaai_sample_library::{Effect, Language, Model, Msg, View};
 /// The one retained instance's task owner.
 const OWNER: Owner = Owner(1);
 
+/// Compact portrait windows stack the list and settings in the same safe column.
+fn stacked(bounds: gpui::Size<gpui::Pixels>) -> bool {
+    bounds.width < bounds.height && bounds.width < px(672.)
+}
+
 /// Derive viewing density from available logical dimensions. The base font,
 /// header, row hitboxes and focus rail all scale together on TV-sized outputs.
 fn viewport(bounds: gpui::Size<gpui::Pixels>) -> (u16, NonZeroUsize) {
@@ -43,7 +48,14 @@ fn viewport(bounds: gpui::Size<gpui::Pixels>) -> (u16, NonZeroUsize) {
         gpui::AbsoluteLength::Pixels(bounds.height),
         px(f32::from(rem)),
     );
-    let reserve = rem.saturating_mul(7) / 2;
+    // Include room for the wrapped selector, live task status, task action and Back.
+    let heading = rem.saturating_mul(7) / 2;
+    let settings = if stacked(bounds) {
+        rem.saturating_mul(16)
+    } else {
+        0
+    };
+    let reserve = heading.saturating_add(settings);
     let rows = (1u16..=256)
         .take_while(|n| {
             px(f32::from(
@@ -145,7 +157,11 @@ impl Render for Surface {
                 0.05,
                 f32::from(gpui::rems(3.5).to_pixels(window.rem_size())),
             )))
-            .w(gpui::relative(0.54))
+            .w(gpui::relative(if stacked(window.viewport_size()) {
+                0.90
+            } else {
+                0.54
+            }))
             .h(gpui::rems(f32::from(rows.saturating_mul(ROW))));
         root.child(view.collection.clone().cached(bounds.clone()))
             .child(view.indicator.clone().cached(bounds))
@@ -167,7 +183,7 @@ impl WindowView {
         let view = host.screen.view();
         let (mut formats, strings, trace) = catalogues;
         update_title(&host, &strings, window);
-        let appearance = Appearance(host.route.theme(), host.alternate);
+        let appearance = Appearance::new(host.route.theme(), host.alternate);
         let rows = materialise(view, &mut formats, &strings[0], &[]);
         let owner = cx.weak_entity();
         let collection = cx.new(|_| Collection {
@@ -192,6 +208,7 @@ impl WindowView {
         cx.observe_window_bounds(window, |this, window, cx| {
             let rows = capacity(window);
             this.dispatch(Event::Screen(Msg::Resize(rows)), window, cx);
+            cx.notify();
         })
         .detach();
         cx.spawn_in(window, async move |owner, cx| {
@@ -256,8 +273,12 @@ impl WindowView {
             self.host.gallery,
             self.host.case,
         );
-        let appearance = Appearance(self.host.route.theme(), self.host.alternate);
         let appearance_changed = shell.0.theme() != next_shell.0.theme() || shell.1 != next_shell.1;
+        let appearance = if appearance_changed {
+            Appearance::new(self.host.route.theme(), self.host.alternate)
+        } else {
+            self.collection.read(cx).appearance
+        };
         if appearance_changed
             || (
                 previous.first,

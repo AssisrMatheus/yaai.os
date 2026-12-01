@@ -2,7 +2,7 @@
 //! spec: docs/specs/token-machinery.spec.md#pairs-and-modes
 use crate::{Orbit, primitives as p};
 use token_kit::{
-    kind::{Colour, Length},
+    kind::{Colour, Length, Opacity, RelativeLength, Typography},
     pair::Pair,
     tier::Semantic,
 };
@@ -37,6 +37,42 @@ pub struct Semantics {
 }
 
 impl Semantics {
+    /// The Orbit type signal purpose.
+    #[must_use]
+    pub const fn type_signal(self) -> Semantic<Orbit, Typography> {
+        Semantic::alias(p::TYPE_20_REGULAR)
+    }
+    /// The Orbit type rail title purpose.
+    #[must_use]
+    pub const fn type_rail_title(self) -> Semantic<Orbit, Typography> {
+        Semantic::alias(p::TYPE_30_BOLD)
+    }
+    /// The Orbit width station purpose.
+    #[must_use]
+    pub const fn width_station(self) -> Semantic<Orbit, Length> {
+        Semantic::alias(p::LINE_1)
+    }
+    /// The Orbit width halo purpose.
+    #[must_use]
+    pub const fn width_halo(self) -> Semantic<Orbit, Length> {
+        Semantic::alias(p::LINE_2)
+    }
+    /// The Orbit size signal mark purpose.
+    #[must_use]
+    pub const fn size_signal_mark(self) -> Semantic<Orbit, RelativeLength> {
+        Semantic::alias(p::MARK_HALF_REM)
+    }
+    /// The Orbit radius signal mark purpose.
+    #[must_use]
+    pub const fn radius_signal_mark(self) -> Semantic<Orbit, Length> {
+        Semantic::alias(p::RADIUS_FULL)
+    }
+    /// The Orbit opacity offline purpose.
+    #[must_use]
+    pub const fn opacity_offline(self) -> Semantic<Orbit, Opacity> {
+        Semantic::alias(p::ALPHA_60)
+    }
+
     /// Returns the rail's field (surface) and signal (foreground).
     #[must_use]
     pub const fn colour_rail(self) -> Pair<Orbit> {

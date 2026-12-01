@@ -54,7 +54,8 @@ impl Render for Collection {
             .flex()
             .flex_col()
             .size_full()
-            .text_xl()
+            .text_size(self.appearance.metrics.body.size)
+            .font_weight(self.appearance.metrics.body.weight)
             .id("titles")
             .children(
                 self.rows
@@ -84,10 +85,15 @@ impl Render for Collection {
                             .bg(paint.surface)
                             .text_color(paint.text)
                             .rounded(px(paint.radius))
-                            .border_1()
+                            .border(self.appearance.metrics.rest)
                             .border_color(paint.edge)
                             .when(selected, |row| {
-                                row.child(div().size_2().rounded_full().bg(paint.text))
+                                row.child(
+                                    div()
+                                        .size(self.appearance.metrics.marker)
+                                        .rounded(self.appearance.metrics.marker_radius)
+                                        .bg(paint.text),
+                                )
                             })
                             .child(row.title.clone())
                             .when(!accessible, |row| {
@@ -191,7 +197,7 @@ impl Render for Indicator {
                     .w_full()
                     .h(gpui::rems(f32::from(ROW)))
                     .rounded(px(self.paint.radius))
-                    .border_2()
+                    .border(self.collection.read(cx).appearance.metrics.control)
                     .border_color(self.paint.edge),
             )
         })

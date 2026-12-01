@@ -24,6 +24,12 @@ Distinguish physical _left/right_ from logical _previous/next_. In right-to-left
 
 Test a route to every action from entry and back, using six remote inputs alone. Include an absent item, modal dismissal, cancellation, a disabled control, repeated focus movement and return to a scrolled row. Review a compact phone, TV safe area and ultrawide monitor with expanded text. See [[best-practices/accessibility.rules]], [[best-practices/forms.rules]] and [[best-practices/navigation.rules]].
 
+## Linux renderer observation
+
+On 2026-12-01 the original 390 × 844 kiosk capture gave the French language action 126 pixels. Its label broke inside the word “interface” across six lines. The same label at 3440 × 1440 fit in the right-hand settings region. This motivated a single-column layout at compact portrait widths with original TV geometry preserved. See [[specs/gpui-adapter.spec]].
+
+The follow-up ran the release Linux app inside private Fakeland kiosk outputs at 390 × 844 and 3440 × 1440. From the initial Hearth library, OK selected the first title, Right focused the language setting, two OK presses changed English to Canadian French and then Brazilian Portuguese, and Back returned to the translated category menu. Captured pixels showed nine complete rows above the portrait settings. Its French label fit in two lines with no word split and the focus outline, saved status and Back action stayed inside the safe area. Ultrawide showed twelve complete rows beside the settings and the Portuguese language label fit on one line. These observations cover the three shipped locales at the default text scale on simulated Linux outputs.
+
 ## References
 
 - [Android TV focus system](https://developer.android.com/design/ui/tv/guides/styles/focus-system)

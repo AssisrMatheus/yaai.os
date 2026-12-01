@@ -960,22 +960,40 @@ fn emit_impl(
     for (body, patterns) in &arms {
         writeln!(out, "            {} => {body},", patterns.join(" | "))?;
     }
+    writeln!(out, "        }}\n    }}")?;
+    emit_locale_nodes(out, &manifest.locales, variants)
+}
+
+/// Give each locale its own exhaustive dispatch table as catalogues grow.
+fn emit_locale_nodes(out: &mut String, tags: &[String], variants: &[Variant<'_>]) -> fmt::Result {
     writeln!(
         out,
-        "        }}\n    }}\n\n    /// The nodes of this message in `locale`.\n    fn nodes(&self, locale: Locale) -> &'static [Node] {{\n        match (self, locale) {{"
+        "\n    /// The nodes of this message in `locale`.\n    fn nodes(&self, locale: Locale) -> &'static [Node] {{\n        match locale {{"
     )?;
-    for (variant, key, message) in variants {
-        for tag in &manifest.locales {
+    for (index, tag) in tags.iter().enumerate() {
+        writeln!(
+            out,
+            "            Locale::{} => self.nodes_{index}(),",
+            pascal(tag)
+        )?;
+    }
+    writeln!(out, "        }}\n    }}")?;
+    for (index, tag) in tags.iter().enumerate() {
+        writeln!(
+            out,
+            "\n    /// Message nodes for {tag}.\n    fn nodes_{index}(&self) -> &'static [Node] {{\n        match self {{"
+        )?;
+        for (variant, key, message) in variants {
             writeln!(
                 out,
-                "            ({}, Locale::{}) => {},",
+                "            {} => {},",
                 any_pattern(variant, message),
-                pascal(tag),
                 static_name(tag, key)
             )?;
         }
+        writeln!(out, "        }}\n    }}")?;
     }
-    writeln!(out, "        }}\n    }}\n}}\n")
+    writeln!(out, "}}\n")
 }
 
 /// Writes a node slice as a Rust expression.

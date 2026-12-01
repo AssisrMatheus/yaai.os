@@ -79,10 +79,12 @@ from the tag, not the tag itself.
 
 Both are in the workspace `cargo deny` allow-list (`packages/lints/cargo-deny.toml`).
 
+## Platform verification
+
+On 2026-12-01 the native Linux renderer switched all three locales by message. The catalogue also passed `cargo check --locked -p yaai-i18n --target x86_64-linux-android`. This cross-check covers Rust target compilation. Android Activity startup, platform resources and physical TV text rendering require separate tests.
+
 ## Open questions
 
-- Theme modes are not named in a theme crate yet; `hearth` declares `light` and `dark` as placeholders until its
-  `Mode` enum exists, and `orbit` has only its name.
 - Right-to-left layout is out of scope while no declared locale is right-to-left (`BP-I18N-018`).
 - Who reviews translations, and how a plugin ships its own catalogue, are process decisions for the owner.
 

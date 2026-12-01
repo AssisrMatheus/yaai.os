@@ -1,0 +1,16 @@
+{
+  "name": "@yaai/gallery",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --locked --release -p gallery",
+    "test": "cargo test --locked -p gallery && ../../bin/gallery check",
+    "lint": "../../bin/lint tooling/gallery",
+    "start": "../../bin/gallery"
+  },
+  "dependencies": {
+    "@yaai/hearth-components": "workspace:*",
+    "@yaai/i18n": "workspace:*",
+    "@yaai/orbit-components": "workspace:*"
+  }
+}

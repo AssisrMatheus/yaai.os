@@ -1,0 +1,13 @@
+# screen: docs/screens/sample-library.screen.md
+[package]
+name = "yaai-library-control"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ui-primitives = { version = "0.1.0", path = "../ui-primitives" }

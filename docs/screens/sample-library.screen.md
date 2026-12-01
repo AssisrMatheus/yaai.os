@@ -7,7 +7,7 @@ tags: [screens]
 
 ## Name
 
-Sample library, a contributed screen. Proposed for owner review.
+Sample library, a contributed screen. Approved by the owner.
 
 ## Description
 
@@ -24,7 +24,7 @@ The alternate theme places categories on a rail, then enters titles with OK. Bot
 
 ## Data
 
-Stable placeholder item IDs, localised names, selected ID and the last confirmed selection. The fixture has 10,000 logical items. Materialise only the visible range and overscan.
+Stable placeholder item IDs, localised names, selected ID and the last confirmed selection. The fixture has 10,000 logical items. Materialise only the visible range plus at most one overscan item at each edge. Repeated directional updates over this model and its presentation projection allocate no heap memory.
 
 ## States
 
@@ -48,11 +48,11 @@ The host starts visible work from a command. Completion is delivered to this scr
 
 ## Behaviours
 
-Move focus with roving focus. Reveal the destination when it crosses the viewport edge. Select through the listbox; moving focus alone never saves. OK on the language setting switches English and French. OK on Cancel cancels pending work. OK on Retry repeats the last failed action.
+Move focus with roving focus. Reveal the destination when it crosses the viewport edge. Select through the listbox; moving focus alone never saves. OK on the language setting cycles through English (en), Canadian French (fr-CA) and Brazilian Portuguese (pt-BR). OK on Cancel requests cancellation of the visible task. The terminal result reconciles the selection. An item cannot start another save while the current one is settling. OK on Retry repeats the last failed action.
 
 ## Navigation
 
-The theme opens the contribution from its registered category. Back returns to the prior theme location with focus restored. The example opens no subview. Settings and task actions are reachable neighbours at the collection boundary.
+The theme opens the contribution from its registered category. Back returns to the prior theme location with focus restored. The example opens no subview. Right from any item reaches the language setting. Down from the setting reaches Cancel or Retry when available. Left returns to the collection. Back returns to the theme. After an action disappears, focus returns to the language setting.
 
 ## Input and accessibility
 
@@ -63,4 +63,9 @@ The theme opens the contribution from its registered category. Back returns to t
 | Gamepad           | D-pad, primary, secondary                           |
 | Touch and pointer | Target an option, tap or click, visible Back action |
 
-Use up/down for the vertical collection and left/right for adjacent controls. The rail uses left/right within the rail and enters the collection with OK. Stop at edges. Announce the localised title, position and selection. Announce task completion once. Focus and selection remain distinguishable across the room.
+Use up/down for the vertical collection and left/right for adjacent controls. The rail uses left/right within the rail and enters the collection with OK. Stop at edges. Announce the localised title, position and selection. Announce task completion once. The host consumes the selection and language changes through [[specs/theme-contract.spec]]. Focus and selection remain distinguishable across the room.
+
+## Covers
+
+- `packages/sample-library/`
+- `packages/library-control/`

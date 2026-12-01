@@ -1,0 +1,15 @@
+# spec: docs/tooling/gallery.tool.md#commands
+[package]
+name = "gallery"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+hearth-components = { version = "0.1.0", path = "../../packages/hearth-components" }
+orbit-components = { version = "0.1.0", path = "../../packages/orbit-components" }
+yaai-i18n = { version = "0.1.0", path = "../../packages/i18n" }

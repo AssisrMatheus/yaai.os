@@ -7,7 +7,7 @@ tags: [components]
 
 ## Theme
 
-Hearth. Proposed for owner review.
+Hearth. Approved.
 
 ## Use
 
@@ -32,3 +32,15 @@ Directions move through available items. OK proposes selection with a reason. Ba
 ## Example
 
 Render one selected option followed by a focused unselected option. Moving focus preserves the selected indicator until the host accepts OK. The gallery also shows a disabled option and a long translated name.
+
+### API
+
+`Variant` chooses Standard or Compact. `State` chooses Enabled, Focused or Unavailable, and `Selection` independently chooses Selected or Unselected.
+`OptionPart::from_listbox` projects the translated name and primitive parts, including the zero-based position and complete logical count. The renderer announces the position starting at one.
+`describe` binds the option to this theme's semantic tokens. [[tooling/gallery.tool]] enumerates the cross-product in all three locales.
+
+The collection opens directly when available. Back restores the home entry. The host follows [[specs/theme-contract.spec]] when opening [[screens/sample-library.screen]]. It passes availability to `Route::entry` and to `Route::update` when opening or returning. An unavailable contribution leads to Home.
+
+## Covers
+
+- `packages/hearth-components/`

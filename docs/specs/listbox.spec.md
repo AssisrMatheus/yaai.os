@@ -14,6 +14,8 @@ The listbox composes [[specs/roving-focus.spec]] and [[specs/selection.spec]] ov
 - A virtualised list can describe any in-range position without materialising siblings. Rendering parts preserves model state. No part carries a colour, label or renderer handle. Components provide localised accessible names.
 - Input proposes separate focus and selection messages. Only update accepts those messages, revalidating the position against the current count. A host that refuses a proposal sees no change in subsequent parts.
 
+- The owning update can inspect logical focus and selection directly. An authoritative selection correction, including clearing selection after cancellation, leaves logical focus and item count intact. An out-of-range correction is ignored.
+
 ## Covers
 
 - `packages/ui-primitives/`

@@ -1,0 +1,13 @@
+{
+  "name": "@yaai/library-control",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --locked --release -p yaai-library-control",
+    "test": "cargo test --locked -p yaai-library-control",
+    "lint": "../../bin/lint packages/library-control"
+  },
+  "dependencies": {
+    "@yaai/ui-primitives": "workspace:*"
+  }
+}

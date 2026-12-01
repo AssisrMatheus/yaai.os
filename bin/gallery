@@ -1,0 +1,14 @@
+#!/bin/sh
+# spec: docs/tooling/gallery.tool.md#synopsis
+set -eu
+root=$(CDPATH='' cd -P -- "$(dirname -- "$0")/.." && pwd)
+if [ "$#" -eq 2 ] && [ "$1" = open ]; then
+    case "$2" in
+        hearth|orbit)
+            cargo build --manifest-path "$root/Cargo.toml" --locked --quiet --release -p yaai-linux --target-dir "$root/target" || exit 1
+            exec "$root/target/release/yaai-linux" --gallery --theme "$2"
+            ;;
+    esac
+fi
+cargo build --manifest-path "$root/Cargo.toml" --locked --quiet --release -p gallery --target-dir "$root/target" || exit 1
+exec "$root/target/release/gallery" "$@"

@@ -1,0 +1,12 @@
+[package]
+name = "theme-hearth"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+token-kit = { version = "0.1.0", path = "../token-kit" }

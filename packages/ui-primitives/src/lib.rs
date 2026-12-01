@@ -110,6 +110,27 @@ impl Listbox {
 }
 
 impl ListboxState {
+    /// Logical focus independent of the visible viewport.
+    #[must_use]
+    pub const fn focused(self) -> Option<Position> {
+        self.focused
+    }
+
+    /// Current controlled selection.
+    #[must_use]
+    pub const fn selected(self) -> Option<Position> {
+        self.selected
+    }
+
+    /// Reconcile the owner's confirmed value without moving focus.
+    #[must_use]
+    pub fn restore_selection(mut self, selected: Option<Position>) -> Self {
+        if selected.is_none_or(|position| position.0 < self.count) {
+            self.selected = selected;
+        }
+        self
+    }
+
     /// Accept a proposal from the host. Ignore stale positions outside the current range.
     #[must_use]
     pub fn update(mut self, msg: ListboxMsg) -> Self {
@@ -186,6 +207,10 @@ mod tests {
             Some(ListboxPart::ItemIndicator { visible: true })
         );
         assert_eq!(selected.root(), ListboxPart::Root { count: 2 });
+        let rolled_back = selected.restore_selection(None);
+        assert_eq!(rolled_back.focused(), Some(item));
+        assert_eq!(rolled_back.selected(), None);
+        assert_eq!(selected.restore_selection(Some(Position(2))), selected);
         assert_eq!(control.api.input(selected, Input::Back), None);
         assert_eq!(control.api.input(selected, Input::Press(Position(2))), None);
         assert_eq!(selected.item(Position(2)), None);

@@ -1,0 +1,14 @@
+{
+  "name": "@yaai/sample-library",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --locked --release -p yaai-sample-library",
+    "test": "cargo test --locked -p yaai-sample-library",
+    "lint": "../../bin/lint packages/sample-library"
+  },
+  "dependencies": {
+    "@yaai/library-control": "workspace:*",
+    "@yaai/tea": "workspace:*"
+  }
+}

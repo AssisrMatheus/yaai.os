@@ -1,0 +1,13 @@
+{
+  "name": "@yaai/theme-hearth",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --locked --release -p theme-hearth",
+    "test": "cargo test --locked -p theme-hearth",
+    "lint": "../../bin/lint packages/theme-hearth"
+  },
+  "dependencies": {
+    "@yaai/token-kit": "workspace:*"
+  }
+}

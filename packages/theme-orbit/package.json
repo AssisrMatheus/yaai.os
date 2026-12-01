@@ -1,0 +1,13 @@
+{
+  "name": "@yaai/theme-orbit",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --locked --release -p theme-orbit",
+    "test": "cargo test --locked -p theme-orbit",
+    "lint": "../../bin/lint packages/theme-orbit"
+  },
+  "dependencies": {
+    "@yaai/token-kit": "workspace:*"
+  }
+}

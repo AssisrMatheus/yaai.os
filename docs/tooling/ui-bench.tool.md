@@ -15,6 +15,8 @@ tags: [tooling, ui, performance, rust]
 
 Gate options: `[--baseline report.json] [--max-p95-regression PERCENT] [--budget-p95-ns NS] [--out report.json] [--json]`
 
+`YAAI_RENDER_LAB=1 bin/ui-bench lab` runs the four display configurations on the matched workstation. With the variable unset, the optional lab step exits successfully. The runner and thresholds are documented in [[repo/ci#Renderer lab]].
+
 ## Commands
 
 `run` drives a seeded remote script through the shipped listbox of [[specs/listbox.spec]]: bursts of Down, shorter bursts of Up, some OK and some Back. Only six-button input is sent (INV-UI-007). Each step times the listbox's input proposal, the host's pure update, the viewport's scroll-into-view and the projection of the visible rows' parts. The host follows TEA (INV-UI-001): the proposal is a message and only the update changes the model. No renderer runs, so the figure is **reducer latency only** and is never reported as input-to-frame. Plain output says `input_to_frame=unmeasured`.

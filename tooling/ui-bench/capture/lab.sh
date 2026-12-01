@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # spec: docs/repo/ci.md#renderer-lab
+# spec: docs/tooling/ui-bench.tool.md#commands
 set -euo pipefail
 [[ ${YAAI_RENDER_LAB:-0} == 1 ]] || exit 0
 

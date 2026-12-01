@@ -2,6 +2,10 @@
 # spec: docs/tooling/ui-bench.tool.md#synopsis
 set -eu
 root=$(CDPATH='' cd -P -- "$(dirname -- "$0")/.." && pwd)
+if [ "$#" -eq 1 ] && [ "$1" = lab ]; then
+    cd "$root"
+    exec bash tooling/ui-bench/capture/lab.sh
+fi
 binary=ui-bench
 if [ "${1:-}" = live ]; then
     binary=ui-bench-live

@@ -15,7 +15,7 @@ Research only. Read 2026-12-01. **Inference** marks a reading of the evidence.
 
 ## Implications
 
-**Inference.** Cancellation cannot undo a write that already landed. A service therefore checks a probe right before the irreversible step and reports `CancelledBeforeCommit` or `Committed`. When a cancel races a commit, the caller reconciles with an authoritative read. A UI model also discards stale results by request token (BP-RUST-092).
+**Inference.** Cancellation cannot undo a write that already landed. A service therefore claims the commit atomically against cancellation immediately before the irreversible step and reports `CancelledBeforeCommit` or `Committed`. When a cancel races a commit, the caller reconciles with an authoritative read. A UI model also discards stale results by request token (BP-RUST-092).
 
 These rules are in [[architecture/async]], [[specs/command-runner.spec]] and [[specs/example-service.spec]].
 

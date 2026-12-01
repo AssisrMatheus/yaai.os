@@ -2,7 +2,7 @@
 description: How code validates input at trust boundaries, layers services and adapters around external systems, models domain data, and reads or writes it.
 tags: [best-practices, data, old]
 superseded_by: '[[best-practices/data-boundaries.rules]]'
-commit: pending
+commit: e304f86
 ---
 
 # Data boundaries

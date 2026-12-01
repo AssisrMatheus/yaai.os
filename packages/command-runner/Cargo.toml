@@ -1,0 +1,18 @@
+# spec: docs/specs/command-runner.spec.md
+[package]
+name = "yaai-command-runner"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+yaai-tea = { version = "0.1.0", path = "../tea" }
+
+[dev-dependencies]
+allocation-counter = "0.8.1"
+ui-behaviours = { version = "0.1.0", path = "../ui-behaviours" }
+ui-kernel = { version = "0.1.0", path = "../ui-kernel" }

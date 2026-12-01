@@ -1,0 +1,17 @@
+{
+  "name": "@yaai/command-runner",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --locked --release -p yaai-command-runner",
+    "test": "cargo test --locked -p yaai-command-runner",
+    "lint": "../../bin/lint packages/command-runner"
+  },
+  "dependencies": {
+    "@yaai/tea": "workspace:*"
+  },
+  "devDependencies": {
+    "@yaai/ui-behaviours": "workspace:*",
+    "@yaai/ui-kernel": "workspace:*"
+  }
+}

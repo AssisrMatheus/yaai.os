@@ -31,3 +31,10 @@ Use the contracts indexed below.
 | Implement ui-kernel             | [[specs/ui-kernel.spec]]                 |
 | Plugin registry                 | [[specs/plugin-registry.spec]]           |
 | Message catalogue               | [[specs/message-catalogue.spec]]         |
+| Command runner                  | [[specs/command-runner.spec]]            |
+| Example service                 | [[specs/example-service.spec]]           |
+| Player                          | [[specs/player.spec]]                    |
+| TEA runtime                     | [[specs/tea-runtime.spec]]               |
+| GPUI adapter                    | [[specs/gpui-adapter.spec]]              |
+| Theme contract                  | [[specs/theme-contract.spec]]            |
+| Token machinery                 | [[specs/token-machinery.spec]]           |

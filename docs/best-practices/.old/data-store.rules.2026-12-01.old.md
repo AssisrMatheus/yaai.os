@@ -2,7 +2,7 @@
 description: How code shapes, migrates, queries and writes a data store, stated stack-neutral, for when a store and its data-model spec exist.
 tags: [best-practices, data, store, old]
 superseded_by: '[[best-practices/data-store.rules]]'
-commit: pending
+commit: e304f86
 ---
 
 # Data store

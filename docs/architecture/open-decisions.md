@@ -9,16 +9,17 @@ tags: [architecture]
 
 Plugin is the installable unit. Ship bundled plugins and themes with runtime activation. Host shared logical contributions in theme-owned flows. The approved sample screen and both component contracts are indexed in [[screens/SKILL]] and [[components/SKILL]]. [[architecture/sources]] describes source negotiation. The Twitch and YouTube references are selected in [[adr/0021-service-stream-references.adr]].
 
+Ship English (`en`), Canadian French (`fr-CA`) and Brazilian Portuguese (`pt-BR`) in this scaffold. Declared locales must have complete catalogues.
+
 ## Proposals
 
-| Question             | Recommendation and consequence                                                                                                                                            |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Android TV renderer  | [[adr/0020-native-android-tv.adr]] proposes native rendering over shared Rust TEA. Approve the shell exception before implementation.                                     |
-| Linux renderer       | [[adr/0019-gpui-renderer.adr]] pins a measured snapshot. [[research/renderer-dependencies]] separates exact dependency exceptions from unresolved maintenance advisories. |
-| Plugin compatibility | [[adr/0017-version-capabilities.adr]] uses SemVer for releases and major versions per capability family.                                                                  |
-| SQLite access        | [[adr/0018-sqlite-query-builder.adr]] recommends Diesel's schema-typed builder, off the UI thread.                                                                        |
-| Initial locales      | Exercise English and French in this slice. Select additional shipping locales with the household's needs and translation ownership before adding them.                    |
-| Linux playback       | The X11 SDR experiment used an installed LibVLC. Review native library redistribution and verify Wayland embedding before shipping a player.                              |
+| Question             | Recommendation and consequence                                                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Android TV renderer  | [[adr/0020-native-android-tv.adr]] proposes native rendering over shared Rust TEA. Approve the shell exception before implementation.                                                             |
+| Linux renderer       | [[adr/0019-gpui-renderer.adr]] pins a measured snapshot. [[research/renderer-dependencies]] records exact renderer dependencies. The six approved maintenance exceptions expire after 2026-12-31. |
+| Plugin compatibility | [[adr/0017-version-capabilities.adr]] uses SemVer for releases and major versions per capability family.                                                                                          |
+| SQLite access        | [[adr/0018-sqlite-query-builder.adr]] recommends Diesel's schema-typed builder, off the UI thread.                                                                                                |
+| Linux playback       | The X11 SDR experiment used an installed LibVLC. Review native library redistribution and verify Wayland embedding before shipping a player.                                                      |
 
 ## Evidence still needed
 

@@ -5,7 +5,10 @@
   "gallery": "Galeria",
   "language-name": "{locale, select, en {English} fr_CA {Français (Canada)} pt_BR {Português (Brasil)} other {{locale}}}",
   "mode": "Modo",
+  "mode-setting": "Modo: {name}",
   "retry": "Tentar novamente",
   "selected": "Selecionado",
-  "theme": "Tema"
+  "theme": "Tema",
+  "theme-setting": "Tema: {name}",
+  "window-title": "{app} · {page}"
 }

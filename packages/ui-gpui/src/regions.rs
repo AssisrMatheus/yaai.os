@@ -1,0 +1,199 @@
+//! Separate cache boundaries for the visible options and the moving focus ring.
+//! screen: docs/screens/sample-library.screen.md
+
+use crate::{
+    WindowView,
+    appearance::{Appearance, Item, Paint},
+    host::Event,
+    trace::{Boundary, Trace},
+};
+use gpui::{Context, Entity, Render, Role, SharedString, WeakEntity, Window, div, prelude::*, px};
+use yaai_sample_library::{Msg, Region, View};
+
+/// Height of one title in rems, including its focus target.
+pub(super) const ROW: u16 = 3;
+
+/// One materialised title retained across overlapping viewports.
+#[derive(Clone)]
+pub(super) struct Row {
+    /// Stable logical position.
+    pub(super) index: usize,
+    /// Resolved catalogue text.
+    pub(super) title: SharedString,
+}
+
+/// Visible options retained independently of the logical stop.
+pub(super) struct Collection {
+    /// Theme and mode.
+    pub(super) appearance: Appearance,
+    /// Current listbox projection.
+    pub(super) view: View,
+    /// Materialised visible range only.
+    pub(super) rows: Vec<Row>,
+    /// Screen dispatcher.
+    pub(super) owner: WeakEntity<WindowView>,
+    /// Frame instrumentation.
+    pub(super) trace: Trace,
+}
+
+impl Render for Collection {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let count = self.view.end.saturating_sub(self.view.first);
+        let visible = self.view.first..self.view.end;
+        let marked = usize::from(self.view.selected.is_some_and(|id| visible.contains(&id)));
+        let accessible = window.is_a11y_active();
+        self.trace.built(
+            Boundary::Collection(count),
+            1usize
+                .saturating_add(count.saturating_mul(2))
+                .saturating_add(marked),
+            window,
+            cx,
+        );
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .text_xl()
+            .id("titles")
+            .children(
+                self.rows
+                    .iter()
+                    .filter(|row| visible.contains(&row.index))
+                    .map(|row| {
+                        let index = row.index;
+                        let selected = self.view.selected == Some(index);
+                        let paint = self.appearance.paint(
+                            &row.title,
+                            Item {
+                                index,
+                                count: self.view.count,
+                                selected,
+                                ..Item::default()
+                            },
+                        );
+                        let owner = self.owner.clone();
+                        div()
+                            .id(("title", index))
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .h(gpui::rems(f32::from(ROW)))
+                            .flex_shrink_0()
+                            .px_4()
+                            .bg(paint.surface)
+                            .text_color(paint.text)
+                            .rounded(px(paint.radius))
+                            .border_1()
+                            .border_color(paint.edge)
+                            .when(selected, |row| {
+                                row.child(div().size_2().rounded_full().bg(paint.text))
+                            })
+                            .child(row.title.clone())
+                            .when(!accessible, |row| {
+                                row.on_click(move |_, window, cx| {
+                                    let _ = owner.update(cx, |this, cx| {
+                                        this.dispatch(
+                                            Event::Screen(Msg::ActivateItem(index)),
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                })
+                            })
+                    }),
+            )
+    }
+}
+
+/// Focus outline over the currently visible stop.
+pub(super) struct Indicator {
+    /// Materialised labels shared with the visual list.
+    pub(super) collection: Entity<Collection>,
+    /// Visible row offset or no decoration.
+    pub(super) offset: Option<u16>,
+    /// Resolved component focus edge and radius.
+    pub(super) paint: Paint,
+    /// Frame instrumentation.
+    pub(super) trace: Trace,
+}
+
+impl Indicator {
+    /// Translate logical position to the bounded viewport.
+    pub(super) fn offset(view: View) -> Option<u16> {
+        (view.region == Region::Items)
+            .then_some(view.focused)
+            .flatten()
+            .and_then(|i| i.checked_sub(view.first))
+            .and_then(|i| u16::try_from(i).ok())
+    }
+}
+
+impl Render for Indicator {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        let mut accessible_rows = 0;
+        let mut root = div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .id("option-input")
+            .role(Role::ListBox);
+        if window.is_a11y_active() {
+            let list = self.collection.read(cx);
+            let visible = list.view.first..list.view.end;
+            accessible_rows = visible.len();
+            root = root.children(
+                list.rows
+                    .iter()
+                    .filter(|row| visible.contains(&row.index))
+                    .map(|row| {
+                        let index = row.index;
+                        let focused = self.offset.is_some_and(|offset| {
+                            list.view.first.saturating_add(usize::from(offset)) == index
+                        });
+                        let owner = list.owner.clone();
+                        div()
+                            .id(("option", index))
+                            .role(Role::ListBoxOption)
+                            .aria_label(row.title.clone())
+                            .aria_position_in_set(index.saturating_add(1))
+                            .aria_size_of_set(list.view.count)
+                            .aria_selected(list.view.selected == Some(index))
+                            .when(focused, StatefulInteractiveElement::aria_active_descendant)
+                            .w_full()
+                            .h(gpui::rems(f32::from(ROW)))
+                            .flex_shrink_0()
+                            .on_click(move |_, window, cx| {
+                                let _ = owner.update(cx, |this, cx| {
+                                    this.dispatch(
+                                        Event::Screen(Msg::ActivateItem(index)),
+                                        window,
+                                        cx,
+                                    );
+                                });
+                            })
+                    }),
+            );
+        }
+        self.trace.built(
+            Boundary::Focus,
+            1usize
+                .saturating_add(usize::from(self.offset.is_some()))
+                .saturating_add(accessible_rows),
+            window,
+            cx,
+        );
+        root.when_some(self.offset, |el, i| {
+            el.child(
+                div()
+                    .absolute()
+                    .top(gpui::rems(f32::from(i.saturating_mul(ROW))))
+                    .w_full()
+                    .h(gpui::rems(f32::from(ROW)))
+                    .rounded(px(self.paint.radius))
+                    .border_2()
+                    .border_color(self.paint.edge),
+            )
+        })
+    }
+}

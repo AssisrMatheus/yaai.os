@@ -29,6 +29,8 @@ ICU4X. Design: [[architecture/localisation]]. Survey: [[research/localisation]].
 - Fallback to the default happens only in `negotiate`, and only for an undeclared language (`BP-I18N-021`). A
   declared locale is never rendered from another locale's text.
 
+- Compose the shell’s theme, mode and interface-language setting labels as complete ICU messages with typed name arguments. Preformat these and the native window titles once per shipped locale before rendering. The active locale and component state select a cached value.
+
 ### Bundles
 
 - `messages/catalogue.json` declares each bundle and its owner: `host`, `theme` or `plugin`. The bundles are `core`

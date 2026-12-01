@@ -3,6 +3,7 @@
   "gallery-long-name": "Galeria da biblioteca de exemplo: todos os componentes, estados e modos no seu maior comprimento traduzido",
   "interface-language": "Idioma da interface",
   "item-name": "Título {number, number}",
+  "language-setting": "Idioma da interface: {name}",
   "library": "Biblioteca",
   "library-size": "{size, number} itens na biblioteca",
   "sample-library": "Biblioteca de exemplo",

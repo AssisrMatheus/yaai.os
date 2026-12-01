@@ -1,0 +1,20 @@
+{
+  "name": "@yaai/linux",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev": "cargo run --locked -p yaai-linux",
+    "build": "cargo build --locked --release -p yaai-linux",
+    "test": "cargo test --locked -p yaai-linux",
+    "lint": "../../bin/lint apps/linux"
+  },
+  "dependencies": {
+    "@yaai/adapter-memory": "workspace:*",
+    "@yaai/core": "workspace:*",
+    "@yaai/plugin-sample": "workspace:*",
+    "@yaai/services": "workspace:*",
+    "@yaai/theme-hearth": "workspace:*",
+    "@yaai/theme-orbit": "workspace:*",
+    "@yaai/ui-gpui": "workspace:*"
+  }
+}

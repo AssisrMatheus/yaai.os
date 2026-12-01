@@ -6,5 +6,8 @@
     "build": "cargo build --release --locked -p plugin-sample",
     "test": "cargo test --locked -p plugin-sample",
     "lint": "../../bin/lint packages/plugin-sample"
+  },
+  "dependencies": {
+    "@yaai/core": "workspace:*"
   }
 }

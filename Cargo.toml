@@ -1,12 +1,32 @@
 [workspace]
 members = [
+  "apps/linux",
+  "packages/adapter-memory",
+  "packages/command-runner",
+  "packages/core",
+  "packages/hearth-components",
+  "packages/i18n",
+  "packages/library-control",
   "packages/lints",
-  "packages/ui-kernel",
+  "packages/orbit-components",
+  "packages/player",
+  "packages/plugin-sample",
+  "packages/repositories",
+  "packages/sample-library",
+  "packages/services",
+  "packages/tea",
+  "packages/theme-hearth",
+  "packages/theme-orbit",
+  "packages/token-kit",
   "packages/ui-behaviours",
+  "packages/ui-gpui",
+  "packages/ui-kernel",
   "packages/ui-primitives",
   "tooling/doc-links",
+  "tooling/gallery",
   "tooling/lint",
-  "tooling/test-shard"
+  "tooling/test-shard",
+  "tooling/ui-bench"
 ]
 resolver = "3"
 

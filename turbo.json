@@ -53,6 +53,11 @@
     "@yaai/lint#lint": {
       "cache": false,
       "outputs": []
+    },
+    "@yaai/linux#dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["YAAI_BENCH_TRACE"]
     }
   },
   "ui": "stream"

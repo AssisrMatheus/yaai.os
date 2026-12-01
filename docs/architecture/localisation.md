@@ -68,7 +68,7 @@ interface-language setting, which shows the translated label and `name_message()
 
 Playback uses Media3 `SurfaceView` on Android and `AVPlayerLayer` on Apple, with yaai.os controls composited above
 ([[architecture/platforms]]), so every control label comes from this catalogue. Strings the operating system draws
-itself (permission dialogs, system media notifications, caption-style menus and, if the owner chooses them, native
+itself (permission dialogs, system media notifications, caption-style menus and native
 Apple TV controls) follow the app's language. Each shell therefore sets its app locale to the negotiated `Locale` and
 declares exactly the catalogue's locales: per-app language on Android, `CFBundleLocalizations` on Apple. Titles and
 descriptions shown by the system are content, in the content's own language (`BP-I18N-012`).

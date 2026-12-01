@@ -40,6 +40,8 @@
           "@yaai/core",
           "@yaai/plugin-sample",
           "@yaai/services",
+          "@yaai/theme-hearth",
+          "@yaai/theme-orbit",
           "@yaai/ui-gpui"
         ]
       },
@@ -93,11 +95,13 @@
       },
       "packages/theme-hearth": {
         "ignoreDependencies": [
+          "@yaai/core",
           "@yaai/token-kit"
         ]
       },
       "packages/theme-orbit": {
         "ignoreDependencies": [
+          "@yaai/core",
           "@yaai/token-kit"
         ]
       },

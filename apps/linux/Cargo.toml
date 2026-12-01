@@ -1,0 +1,19 @@
+# spec: docs/specs/gpui-adapter.spec.md
+[package]
+name = "yaai-linux"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+yaai-ui-gpui = { path = "../../packages/ui-gpui", version = "0.1.0" }
+yaai-services = { path = "../../packages/services", version = "0.1.0" }
+yaai-adapter-memory = { path = "../../packages/adapter-memory", version = "0.1.0" }
+yaai-core = { path = "../../packages/core", version = "0.1.0" }
+plugin-sample = { path = "../../packages/plugin-sample", version = "0.1.0" }
+theme-hearth = { version = "0.1.0", path = "../../packages/theme-hearth" }
+theme-orbit = { version = "0.1.0", path = "../../packages/theme-orbit" }

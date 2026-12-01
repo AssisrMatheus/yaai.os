@@ -209,7 +209,84 @@ importers:
         specifier: ~6.0.3
         version: 6.0.3
 
+  apps/linux:
+    dependencies:
+      '@yaai/adapter-memory':
+        specifier: workspace:*
+        version: link:../../packages/adapter-memory
+      '@yaai/core':
+        specifier: workspace:*
+        version: link:../../packages/core
+      '@yaai/plugin-sample':
+        specifier: workspace:*
+        version: link:../../packages/plugin-sample
+      '@yaai/services':
+        specifier: workspace:*
+        version: link:../../packages/services
+      '@yaai/theme-hearth':
+        specifier: workspace:*
+        version: link:../../packages/theme-hearth
+      '@yaai/theme-orbit':
+        specifier: workspace:*
+        version: link:../../packages/theme-orbit
+      '@yaai/ui-gpui':
+        specifier: workspace:*
+        version: link:../../packages/ui-gpui
+
+  packages/adapter-memory:
+    dependencies:
+      '@yaai/repositories':
+        specifier: workspace:*
+        version: link:../repositories
+
+  packages/command-runner:
+    dependencies:
+      '@yaai/tea':
+        specifier: workspace:*
+        version: link:../tea
+    devDependencies:
+      '@yaai/ui-behaviours':
+        specifier: workspace:*
+        version: link:../ui-behaviours
+      '@yaai/ui-kernel':
+        specifier: workspace:*
+        version: link:../ui-kernel
+
+  packages/core: {}
+
+  packages/hearth-components:
+    dependencies:
+      '@yaai/theme-hearth':
+        specifier: workspace:*
+        version: link:../theme-hearth
+      '@yaai/token-kit':
+        specifier: workspace:*
+        version: link:../token-kit
+      '@yaai/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+
+  packages/i18n: {}
+
+  packages/library-control:
+    dependencies:
+      '@yaai/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+
   packages/lints: {}
+
+  packages/orbit-components:
+    dependencies:
+      '@yaai/theme-orbit':
+        specifier: workspace:*
+        version: link:../theme-orbit
+      '@yaai/token-kit':
+        specifier: workspace:*
+        version: link:../token-kit
+      '@yaai/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
 
   packages/oxlint-config:
     dependencies:
@@ -227,7 +304,111 @@ importers:
         specifier: ^1.95.0
         version: 1.95.0(oxlint-tsgolint@7.0.2008)
 
+  packages/player: {}
+
+  packages/plugin-sample:
+    dependencies:
+      '@yaai/core':
+        specifier: workspace:*
+        version: link:../core
+
+  packages/repositories: {}
+
+  packages/sample-library:
+    dependencies:
+      '@yaai/library-control':
+        specifier: workspace:*
+        version: link:../library-control
+      '@yaai/tea':
+        specifier: workspace:*
+        version: link:../tea
+
+  packages/services:
+    dependencies:
+      '@yaai/repositories':
+        specifier: workspace:*
+        version: link:../repositories
+    devDependencies:
+      '@yaai/adapter-memory':
+        specifier: workspace:*
+        version: link:../adapter-memory
+
+  packages/tea: {}
+
+  packages/theme-hearth:
+    dependencies:
+      '@yaai/core':
+        specifier: workspace:*
+        version: link:../core
+      '@yaai/token-kit':
+        specifier: workspace:*
+        version: link:../token-kit
+
+  packages/theme-orbit:
+    dependencies:
+      '@yaai/core':
+        specifier: workspace:*
+        version: link:../core
+      '@yaai/token-kit':
+        specifier: workspace:*
+        version: link:../token-kit
+
+  packages/token-kit: {}
+
+  packages/ui-behaviours:
+    dependencies:
+      '@yaai/ui-kernel':
+        specifier: workspace:*
+        version: link:../ui-kernel
+
+  packages/ui-gpui:
+    dependencies:
+      '@yaai/command-runner':
+        specifier: workspace:*
+        version: link:../command-runner
+      '@yaai/hearth-components':
+        specifier: workspace:*
+        version: link:../hearth-components
+      '@yaai/i18n':
+        specifier: workspace:*
+        version: link:../i18n
+      '@yaai/orbit-components':
+        specifier: workspace:*
+        version: link:../orbit-components
+      '@yaai/sample-library':
+        specifier: workspace:*
+        version: link:../sample-library
+      '@yaai/token-kit':
+        specifier: workspace:*
+        version: link:../token-kit
+      '@yaai/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+
+  packages/ui-kernel: {}
+
+  packages/ui-primitives:
+    dependencies:
+      '@yaai/ui-behaviours':
+        specifier: workspace:*
+        version: link:../ui-behaviours
+      '@yaai/ui-kernel':
+        specifier: workspace:*
+        version: link:../ui-kernel
+
   tooling/doc-links: {}
+
+  tooling/gallery:
+    dependencies:
+      '@yaai/hearth-components':
+        specifier: workspace:*
+        version: link:../../packages/hearth-components
+      '@yaai/i18n':
+        specifier: workspace:*
+        version: link:../../packages/i18n
+      '@yaai/orbit-components':
+        specifier: workspace:*
+        version: link:../../packages/orbit-components
 
   tooling/lint:
     dependencies:
@@ -236,6 +417,12 @@ importers:
         version: link:../../packages/lints
 
   tooling/test-shard: {}
+
+  tooling/ui-bench:
+    dependencies:
+      '@yaai/ui-primitives':
+        specifier: workspace:*
+        version: link:../../packages/ui-primitives
 
 packages:
 

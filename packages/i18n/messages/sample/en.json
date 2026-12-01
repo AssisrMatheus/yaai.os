@@ -3,6 +3,7 @@
   "gallery-long-name": "Sample library gallery: every component, state and mode at its longest translated length",
   "interface-language": "Interface language",
   "item-name": "Title {number, number}",
+  "language-setting": "Interface language: {name}",
   "library": "Library",
   "library-size": "{size, number} items in the library",
   "sample-library": "Sample library",

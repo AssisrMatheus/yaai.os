@@ -34,9 +34,110 @@
   "packageManager": "pnpm@12.22.0",
   "knip": {
     "workspaces": {
+      "apps/linux": {
+        "ignoreDependencies": [
+          "@yaai/adapter-memory",
+          "@yaai/core",
+          "@yaai/plugin-sample",
+          "@yaai/services",
+          "@yaai/ui-gpui"
+        ]
+      },
+      "packages/adapter-memory": {
+        "ignoreDependencies": [
+          "@yaai/repositories"
+        ]
+      },
+      "packages/command-runner": {
+        "ignoreDependencies": [
+          "@yaai/tea",
+          "@yaai/ui-behaviours",
+          "@yaai/ui-kernel"
+        ]
+      },
+      "packages/hearth-components": {
+        "ignoreDependencies": [
+          "@yaai/theme-hearth",
+          "@yaai/token-kit",
+          "@yaai/ui-primitives"
+        ]
+      },
+      "packages/library-control": {
+        "ignoreDependencies": [
+          "@yaai/ui-primitives"
+        ]
+      },
+      "packages/orbit-components": {
+        "ignoreDependencies": [
+          "@yaai/theme-orbit",
+          "@yaai/token-kit",
+          "@yaai/ui-primitives"
+        ]
+      },
+      "packages/plugin-sample": {
+        "ignoreDependencies": [
+          "@yaai/core"
+        ]
+      },
+      "packages/sample-library": {
+        "ignoreDependencies": [
+          "@yaai/library-control",
+          "@yaai/tea"
+        ]
+      },
+      "packages/services": {
+        "ignoreDependencies": [
+          "@yaai/adapter-memory",
+          "@yaai/repositories"
+        ]
+      },
+      "packages/theme-hearth": {
+        "ignoreDependencies": [
+          "@yaai/token-kit"
+        ]
+      },
+      "packages/theme-orbit": {
+        "ignoreDependencies": [
+          "@yaai/token-kit"
+        ]
+      },
+      "packages/ui-behaviours": {
+        "ignoreDependencies": [
+          "@yaai/ui-kernel"
+        ]
+      },
+      "packages/ui-gpui": {
+        "ignoreDependencies": [
+          "@yaai/command-runner",
+          "@yaai/hearth-components",
+          "@yaai/i18n",
+          "@yaai/orbit-components",
+          "@yaai/sample-library",
+          "@yaai/token-kit",
+          "@yaai/ui-primitives"
+        ]
+      },
+      "packages/ui-primitives": {
+        "ignoreDependencies": [
+          "@yaai/ui-behaviours",
+          "@yaai/ui-kernel"
+        ]
+      },
+      "tooling/gallery": {
+        "ignoreDependencies": [
+          "@yaai/hearth-components",
+          "@yaai/i18n",
+          "@yaai/orbit-components"
+        ]
+      },
       "tooling/lint": {
         "ignoreDependencies": [
           "@yaai/lints"
+        ]
+      },
+      "tooling/ui-bench": {
+        "ignoreDependencies": [
+          "@yaai/ui-primitives"
         ]
       }
     }

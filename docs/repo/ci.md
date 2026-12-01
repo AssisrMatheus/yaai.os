@@ -16,9 +16,15 @@ Every pull request and push to main starts four independent jobs on Ubuntu. New 
 
 Use the Rust toolchain in `rust-toolchain.toml`, Node from `.nvmrc`, pnpm from `packageManager` and Bun 1.4.3. Install with `pnpm install --frozen-lockfile`. Lint also needs cargo-deny 0.20.2, cargo-machete 0.9.2 and actionlint 1.7.12. Lint checks the whole repository, including docs on every change. Root TypeScript checking always runs.
 
+## Linux renderer prerequisites
+
+The shared Ubuntu setup checks for Fontconfig, FreeType, XCB, xkbcommon and xkbcommon-x11 using `pkg-config`. When any are missing, it installs `pkg-config`, `libfontconfig-dev` and `libxkbcommon-x11-dev`, then repeats the check. The latter two packages pull in the FreeType, XCB and xkbcommon development files on Ubuntu 24.04. [Fontconfig package dependencies](https://packages.ubuntu.com/noble/libfontconfig-dev), [xkbcommon X11 package dependencies](https://packages.ubuntu.com/noble/libxkbcommon-x11-dev).
+
+On 2026-12-01 the published 0.3.14 platform archive forwarded the X11 and Wayland features to its Linux crate. The Linux crate enables the Wayland backend’s dynamic loading feature. **Inference.** Compiling this graph requires no Wayland development package. The sharded tests run the benchmark CLI’s Cargo correctness tests. Live presentation measurements require a separate compositor session as described in [[tooling/ui-bench.tool]]. [Platform manifest](https://docs.rs/crate/gpui-pre-platform/0.3.14/source/Cargo.toml), [Linux manifest](https://docs.rs/crate/gpui-pre-linux/0.3.14/source/Cargo.toml).
+
 ## Affected tests
 
-For a PR, check out its head with full history and export `TURBO_SCM_BASE` and `TURBO_SCM_HEAD` as the base and head commit IDs. Append `--affected` to the workspace commands. The test script asks Turbo for the dry-run test graph using the same filter. A changed workspace and every workspace depending on it can contribute a test script. Mirror Rust path dependencies in workspace manifests. Knip ignores the lint runner’s mirrored dependency because Cargo consumes it. Shared root configuration and CI definitions are global inputs. Root hook tests run for hook sources, runtime hook configs, the agent picker and shared root configuration. A docs-only edit runs the docs check without workspace or hook tests. Push jobs omit affected filtering.
+For a PR, check out its head with full history and export `TURBO_SCM_BASE` and `TURBO_SCM_HEAD` as the base and head commit IDs. Append `--affected` to the workspace commands. The test script asks Turbo for the dry-run test graph using the same filter. A changed workspace and every workspace depending on it can contribute a test script. Mirror Rust path dependencies in workspace manifests. Knip ignores each Cargo-consumed mirror only in the workspace that declares it. Shared root configuration and CI definitions are global inputs. Root hook tests run for hook sources, runtime hook configs, the agent picker and shared root configuration. A docs-only edit runs the docs check without workspace or hook tests. Push jobs omit affected filtering.
 
 ## Timing and caching
 

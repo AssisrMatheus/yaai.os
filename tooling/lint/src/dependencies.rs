@@ -1,14 +1,32 @@
 //! Delegate dependency analysis to its existing tools.
 //! spec: docs/repo/lint-rules.md#bindings
+mod renderer_advisories;
+
 use super::{Catalog, Failure, Finding, details, references};
 use serde_json::Value;
 use std::{path::Path, process::Command};
 
 /// Check advisories and license policy using Cargo's resolved graph.
 pub(super) fn check(catalog: &Catalog, findings: &mut Vec<Finding>) -> Result<(), Failure> {
+    audit(catalog, findings)?;
+    unused(catalog, findings)
+}
+
+/// Apply the full cargo-deny policy to the frozen resolution.
+fn audit(catalog: &Catalog, findings: &mut Vec<Finding>) -> Result<(), Failure> {
+    let lockfile = std::fs::read_to_string("Cargo.lock")?;
+    let lock: renderer_advisories::Lock = toml::from_str(&lockfile)?;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "The advisory gate evaluates the owner-approved expiry in UTC."
+    )]
+    let today = jiff::Timestamp::now()
+        .to_zoned(jiff::tz::TimeZone::UTC)
+        .date();
     let output = Command::new("cargo")
         .args([
             "deny",
+            "--locked",
             "--config",
             "packages/lints/cargo-deny.toml",
             "--format",
@@ -17,10 +35,33 @@ pub(super) fn check(catalog: &Catalog, findings: &mut Vec<Finding>) -> Result<()
         ])
         .output()?;
     let mut rejected = false;
+    let mut accepted = 0_u64;
+    let mut advisory_errors = None;
     for line in std::str::from_utf8(&output.stderr)?.lines() {
         let report: Value =
             serde_json::from_str(line).map_err(|e| format!("{e}: {}", details(&output)))?;
+        if report.get("type").and_then(Value::as_str) == Some("summary") {
+            advisory_errors = report
+                .pointer("/fields/advisories/errors")
+                .and_then(Value::as_u64);
+            continue;
+        }
         if report.pointer("/fields/severity").and_then(Value::as_str) != Some("error") {
+            continue;
+        }
+        if report
+            .get("fields")
+            .is_some_and(|fields| lock.accepts(fields, today))
+        {
+            let advisory = report
+                .pointer("/fields/advisory/id")
+                .and_then(Value::as_str);
+            tracing::info!(
+                scope = "lint.dependencies.rust",
+                advisory,
+                "accepted renderer advisory through 2026-12-31 UTC"
+            );
+            accepted = accepted.saturating_add(1);
             continue;
         }
         let code = report
@@ -44,9 +85,19 @@ pub(super) fn check(catalog: &Catalog, findings: &mut Vec<Finding>) -> Result<()
         });
         rejected = true;
     }
-    if !output.status.success() && !rejected {
+    // cargo-deny exit bit 1 is the advisory check. Require the summary to account for every error.
+    let only_accepted = output.status.code() == Some(1)
+        && accepted > 0
+        && advisory_errors == Some(accepted)
+        && std::fs::read_to_string("Cargo.lock")? == lockfile;
+    if !output.status.success() && !rejected && !only_accepted {
         return Err(details(&output).into());
     }
+    Ok(())
+}
+
+/// Report dependencies without a caller in the workspace.
+fn unused(catalog: &Catalog, findings: &mut Vec<Finding>) -> Result<(), Failure> {
     let mut cmd = Command::new("cargo");
     let _ = cmd.arg("machete");
     for directory in ["apps", "packages", "tooling"] {

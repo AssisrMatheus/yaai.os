@@ -8,6 +8,16 @@ inputs:
 runs:
   using: composite
   steps:
+    # spec: docs/repo/ci.md#linux-renderer-prerequisites
+    - name: Check Linux renderer build dependencies
+      shell: bash
+      run: |
+        modules=(fontconfig freetype2 xcb xkbcommon xkbcommon-x11)
+        if ! pkg-config --exists "${modules[@]}"; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libfontconfig-dev libxkbcommon-x11-dev
+          pkg-config --print-errors --exists "${modules[@]}"
+        fi
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
     - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
       with:

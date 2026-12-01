@@ -3,6 +3,85 @@
 allow = ["MIT", "Apache-2.0", "Unicode-3.0"]
 private = { ignore = true }
 
+exceptions = [
+  { name = "arrayref", version = "=0.3.9", allow = [
+    "BSD-2-Clause"
+  ] },
+  { name = "cbindgen", version = "=0.28.0", allow = [
+    "MPL-2.0"
+  ] },
+  { name = "dwrote", version = "=0.11.5", allow = [
+    "MPL-2.0"
+  ] },
+  { name = "encoding_rs", version = "=0.8.44", allow = [
+    "BSD-3-Clause"
+  ] },
+  { name = "exr", version = "=1.74.3", allow = [
+    "BSD-3-Clause"
+  ] },
+  { name = "foldhash", version = "=0.2.0", allow = [
+    "Zlib"
+  ] },
+  { name = "lebe", version = "=0.5.3", allow = [
+    "BSD-3-Clause"
+  ] },
+  { name = "libloading", version = "=0.8.9", allow = [
+    "ISC"
+  ] },
+  { name = "option-ext", version = "=0.2.0", allow = [
+    "MPL-2.0"
+  ] },
+  { name = "sha1_smol", version = "=1.0.1", allow = [
+    "BSD-3-Clause"
+  ] },
+  { name = "slotmap", version = "=1.1.1", allow = [
+    "Zlib"
+  ] },
+  { name = "subtle", version = "=2.6.1", allow = [
+    "BSD-3-Clause"
+  ] },
+  { name = "tiny-keccak", version = "=2.0.2", allow = [
+    "CC0-1.0"
+  ] },
+  { name = "tiny-skia", version = "=0.11.4", allow = [
+    "BSD-3-Clause"
+  ] },
+  { name = "tiny-skia-path", version = "=0.11.4", allow = [
+    "BSD-3-Clause"
+  ] }
+]
+
 [bans]
 multiple-versions = "deny"
 wildcards = "deny"
+skip = [
+  { name = "bitflags", version = "=1.3.2" },
+  { name = "font-types", version = "=0.11.3" },
+  { name = "getrandom", version = "=0.2.17" },
+  { name = "getrandom", version = "=0.3.4" },
+  { name = "hashbrown", version = "=0.14.5" },
+  { name = "hashbrown", version = "=0.16.1" },
+  { name = "heck", version = "=0.4.1" },
+  { name = "miniz_oxide", version = "=0.8.9" },
+  { name = "objc2", version = "=0.5.3" },
+  { name = "objc2-app-kit", version = "=0.2.2" },
+  { name = "objc2-foundation", version = "=0.2.2" },
+  { name = "png", version = "=0.17.16" },
+  { name = "r-efi", version = "=5.3.0" },
+  { name = "read-fonts", version = "=0.37.0" },
+  { name = "roxmltree", version = "=0.20.0" },
+  { name = "rustc-hash", version = "=1.1.0" },
+  { name = "serde_spanned", version = "=0.6.9" },
+  { name = "skrifa", version = "=0.40.0" },
+  { name = "spin", version = "=0.9.9" },
+  { name = "syn", version = "=2.0.119" },
+  { name = "thiserror", version = "=1.0.69" },
+  { name = "thiserror-impl", version = "=1.0.69" },
+  { name = "toml", version = "=0.8.23" },
+  { name = "toml_datetime", version = "=0.6.11" },
+  { name = "toml_edit", version = "=0.22.27" },
+  { name = "windows-sys", version = "=0.48.0" },
+  { name = "winnow", version = "=0.7.15" },
+  { name = "zbus", version = "=5.19.0" },
+  { name = "zbus_macros", version = "=5.19.0" }
+]

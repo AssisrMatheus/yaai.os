@@ -16,6 +16,17 @@ architecture, measured performance and product-specific semantics under review.
 Use oxlint for JS and TS syntax, Clippy for typed Rust, and the compiler for native diagnostics. Keep existing
 formatters, doc-links, cargo-machete and cargo-deny as the checks for their own inputs. The dependency gate permits
 MIT, Apache-2.0 and Unicode-3.0 for third-party crates. `packages/lints/cargo-deny.toml` records that policy.
+For the Linux GPUI build approved on 2026-12-01, allow the additional licence terms only for the exact
+crate releases identified by the all-target audit. For each duplicate family, skip only its listed older releases.
+Compare changed lockfiles with the audited cohorts and remove exceptions as upstream dependencies converge.
+See [[research/renderer-dependencies]] for the graph, shipping obligations and audit method.
+
+The owner approved six unmaintained-advisory exceptions for the measured renderer through 2026-12-31 UTC.
+The lint runner runs all cargo-deny checks with the lock frozen. It accepts an advisory only when its ID,
+affected crate release, crates.io source and every locked reverse dependency edge up to the two GPUI roots
+match the audit in [[research/renderer-dependencies]]. The exception ends at 2027-01-01 00:00 UTC.
+A raw cargo-deny check continues to report upstream advisories. The runner reports other findings normally.
+
 The custom Rust syntax trade-off is recorded in [[adr/0014-stable-syntax-lints.adr]].
 
 The consistency check resolves TypeScript's “Same as” entries against the Rust heading's classification. Bind the

@@ -5,7 +5,7 @@ tags: [best-practices, ui, forms]
 
 # Forms
 
-Holds for any UI framework. Validation at the trusted boundary is in [[best-practices/data-boundaries.rules]]; labels and
+TEA owns the draft and routes submit results. Validation at the trusted boundary is in [[best-practices/data-boundaries.rules]]; labels and
 announcements in [[best-practices/accessibility.rules]].
 
 ## Validation
@@ -16,28 +16,28 @@ One schema per form is used by the form and by the trusted side that handles it;
 Why: both sides make the same accept or reject decision, and control-level rules never reach the trusted side.
 Check: review
 
-### BP-FORM-002: Keep the schema importable by the trusted side
+### BP-FORM-002: Share the pure validation schema
 
-The schema sits beside the form in a module with no client-only marker; a schema used by several forms moves to a shared module.
-Why: the trusted side imports the same file.
+Keep the form’s validation types in a renderer-free package that the service can depend on. A UI model holds input and displays its validation results.
+Why: The service can validate requests without importing GPUI.
 Check: review
 
 ### BP-FORM-003: Translate schema messages
 
-Schema error messages are message keys or come from a translation factory, never literal text.
-Why: errors must read in the user's language ([[best-practices/i18n.rules]]).
+Return typed error data. Map it to catalogue keys and typed ICU arguments at the presentation boundary.
+Why: Services can report a failure in any interface language.
 Check: review
 
-### BP-FORM-004: Re-validate on the trusted side
+### BP-FORM-004: Revalidate input at the trusted boundary
 
-The handler parses its input with the same schema before calling the service; when the form validated with the identical schema, a trusted-side field failure returns one form-level message.
-Why: the client can be bypassed, and such a failure means a tampered request.
+A service validates input independently of the form using the shared schema. Return field errors with stable paths where recovery needs a particular field.
+Why: Other callers can bypass the UI.
 Check: review
 
-### BP-FORM-005: Let the schema be the only validator
+### BP-FORM-005: Keep validation in one schema
 
-Disable native validation on the form, put no `required` or pattern attributes on controls, and mark required fields with `aria-required`.
-Why: two validators disagree on messages and timing.
+The schema owns validation constraints. Expose required and invalid state through semantic part metadata and the native accessibility bridge.
+Why: Parallel validators give conflicting error messages.
 Check: review
 
 ### BP-FORM-006: Validate on touch or submit
@@ -48,28 +48,28 @@ Check: review
 
 ## Controls
 
-### BP-FORM-007: Use a native form
+### BP-FORM-007: Make submission reachable from a remote
 
-Wrap fields in a form element so Enter submits; a multi-line field submits with Cmd or Ctrl plus Enter.
-Why: keyboard users expect submission to work without the mouse.
+Give every form a focusable submit action activatable with OK. Enter can submit single-line editing when the platform provides that convention. A multiline editor preserves ordinary line breaks.
+Why: A TV remote has no keyboard shortcut.
+Check: test
+
+### BP-FORM-008: Receive platform editing changes as messages
+
+Let the OS editor manage its input method, composing range and keyboard surface. Route committed edits and submit or cancel as typed messages. The form’s update owns its draft and focus.
+Why: Writing independent state in the renderer can lose composed text.
 Check: review
 
-### BP-FORM-008: Leave editing to the platform
+### BP-FORM-009: Keep controls independent of the form host
 
-Use uncontrolled inputs where the platform handles editing; never combine a registered input with a manually set value.
-Why: half-controlled inputs lose keystrokes and cursor position.
+A control accepts typed value and error state and emits changes with a reason. Adapt it to the parent’s messages at composition.
+Why: The same primitive serves inline settings and full forms.
 Check: review
 
-### BP-FORM-009: Keep custom inputs library-neutral
+### BP-FORM-010: Describe the input purpose to the OS
 
-A custom input exposes plain value, change, blur and error props and is adapted to the form library at the use site.
-Why: the input works in any form and any test.
-Check: review
-
-### BP-FORM-010: Use the right input type and autocomplete
-
-Choose the input type matching the data (email, tel, url, number, search, password) and set `autocomplete` tokens on personal-data fields; turn off autocomplete and spellcheck where they do not apply.
-Why: the right keyboard and autofill appear, and noise does not.
+Advertise the correct content type, keyboard, spellcheck and autofill hints to the OS editor when supported. Mark secret fields appropriately.
+Why: Editor behaviour and password managers depend on field semantics.
 Check: review
 
 ### BP-FORM-011: Keep paste and password managers working
@@ -78,16 +78,16 @@ Never block paste or strip what a password manager fills in.
 Why: both are how people enter credentials safely.
 Check: review
 
-### BP-FORM-012: Size text inputs at 16 CSS px or more
+### BP-FORM-012: Make field values readable at viewing distance
 
-Text inputs use at least 16 CSS pixels.
-Why: smaller text makes mobile browsers zoom on focus.
+Use the theme’s semantic field text style at the active text scale. For a TV baseline of 960 by 540 logical units, use at least a 16-unit body role for entered text.
+Why: A readable phone field can be too small from a couch.
 Check: review
 
-### BP-FORM-013: Make the whole label clickable
+### BP-FORM-013: Activate a field as one target
 
-Clicking a label focuses or toggles its control, and a checkbox row has no dead zone between box and text.
-Why: small targets are missed.
+Its label and control share one focusable activation target. OK edits or toggles it and pressing its label has the same effect.
+Why: The whole row signals the same action.
 Check: review
 
 ### BP-FORM-014: Overlay input decorations
@@ -96,10 +96,10 @@ Icons and prefixes sit over the input with padding and focus the input when clic
 Why: the whole field behaves as one target.
 Check: review
 
-### BP-FORM-015: Autofocus only in dialogs and not on touch
+### BP-FORM-015: Choose initial focus without opening the editor
 
-Focus the first field when a dialog opens, but never autofocus on touch devices.
-Why: autofocus on touch opens the keyboard unasked.
+Focus the first meaningful control on entering a subview. Open a text editor or software keyboard only after edit intent from the user.
+Why: Auto-opening the keyboard obscures the rest of a TV form.
 Check: review
 
 ### BP-FORM-016: Prefill from context
@@ -112,14 +112,14 @@ Check: review
 
 ### BP-FORM-017: Return stable codes and field paths
 
-A failed submission returns a stable code, a message key and field paths; field errors go to their fields, everything else to a form-level message.
+A failed service command returns a stable code and any affected field paths. Update maps the error to a localised field or form-level message.
 Why: the form renders errors in place and in the user's language.
 Check: review
 
-### BP-FORM-018: Associate errors with their fields
+### BP-FORM-018: Associate errors with fields
 
-Each field error is linked to its control (invalid state and description), and form-level failures are announced through an alert or live region.
-Why: screen-reader users hear what went wrong and where.
+Expose each field’s invalid state and error description on the same semantic part. Announce a form-level error once; route focus to a correction or retry action.
+Why: A remote user needs a route from a failure to its remedy.
 Check: review
 
 ### BP-FORM-019: Say how to fix the input
@@ -136,9 +136,9 @@ Check: review
 
 ### BP-FORM-021: Prevent duplicate submission
 
-Disable submission while a request is pending and restore the controls when it completes.
-Why: double clicks send duplicate requests.
-Check: review
+Model pending submission explicitly and ignore duplicate activation. Keep Back or a cancel action usable and restore editing on failure.
+Why: Repeated OK presses must not duplicate a write.
+Check: test
 
 ### BP-FORM-022: Confirm or allow undoing destructive actions
 
@@ -148,22 +148,27 @@ Check: review
 
 ### BP-FORM-023: Upload files outside the form request
 
-Upload files directly to storage and submit references, never file bodies through the form handler.
-Why: handler request bodies have size limits and tie up the trusted side.
+Issue an upload command through the service and submit the returned reference. File bytes stay out of the form model and its messages.
+Why: large payloads would block interaction and make replay expensive.
 Check: review
 
-### BP-FORM-024: Colocate a form with its schema and handler
+### BP-FORM-024: Keep each form’s model and mapping together
 
-The form, its schema and a handler used only by it sit in one folder; a handler shared by several features goes to that domain's module.
-Why: the three change together and are reviewed together.
+Place the form model and its field-to-message mapping together. Share pure schema types with the service. Keep transport in a command behind the service boundary.
+Why: A local form edit cannot introduce service or transport work in the view.
 Check: review
 
-### BP-FORM-025: Submit through the resource's single transport
+### BP-FORM-025: Submit through a service command
 
-A form submits through the same transport the rest of the app uses for that resource.
-Why: one transport keeps one cache and one error model.
+Issue one cancellable command using the same service entry point as other callers for that resource. Expose its pending, confirmed, cancelled and failed outcomes in the model.
+Why: All callers receive consistent validation and recovery.
 Check: review
 
 ## Covers
 
 - `apps/`, `packages/` (forms, schemas and submit handlers)
+
+## References
+
+- [Impeccable](https://impeccable.style/)
+- [Android TV focus](https://developer.android.com/design/ui/tv/guides/styles/focus-system)

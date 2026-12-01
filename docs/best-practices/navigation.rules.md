@@ -1,70 +1,70 @@
 ---
-description: How links, prefetching, click feedback and screen transitions behave so navigation is never frozen and never changes response status.
+description: How themes route intents, restore focus and keep navigation responsive.
 tags: [best-practices, ui, navigation]
 ---
 
 # Navigation
 
-Links between screens, what happens while the next screen loads, and transitions. Holds for any UI framework.
+A theme routes screen intents using its TEA navigation model.
 
-### BP-NAV-001: Use native navigation semantics
+### BP-NAV-001: Give destinations and Back stable meanings
 
-Destinations are links and actions are buttons; navigation keeps history, back and forward, open-in-new and keyboard activation.
-Why: people and assistive technology rely on the platform's behaviour.
-Check: review
-
-### BP-NAV-002: Route internal links through one link component
-
-Every internal link renders through one app link component that owns locale, active state (`aria-current`), prefetch and click reporting; lower-level link and navigation helpers are imported only there.
-Why: one place enforces every link rule, and a lint can check it.
-Check: review
-
-### BP-NAV-003: Prefetch on intent, not on visibility
-
-Prefetch a destination on pointer enter, focus or touch start, not when the link scrolls into view; an explicit per-link choice wins.
-Why: visibility prefetch of a grid or menu bursts the source with requests nobody needed.
-Check: review
-
-### BP-NAV-004: Give feedback for every click
-
-After a click, show progress and the destination's loading view if the screen has not arrived after a short hold; a click that commits quickly shows nothing.
-Why: a frozen screen reads as a missed click.
-Check: review
-
-### BP-NAV-005: Report clicks to a store that outlives the link
-
-A link reports its click synchronously to a store that outlives it; the latest click wins and the entry clears on commit, on idle or after a safety timeout.
-Why: the link that started a navigation is often unmounted (a closing menu) before the screen arrives.
-Check: review
-
-### BP-NAV-006: Show the destination's own loading view
-
-The loading view shown on click is the same component the destination streams while loading, and a test fails when the two disagree.
-Why: one skeleton per screen, never two that drift.
+Destinations emit navigation intents, actions emit control intents. The theme owns history. Back dismisses the top subview, then pops a destination and restores its focus, then delegates root Back to the platform.
+Why: Remote users depend on a predictable route home.
 Check: test
 
-### BP-NAV-007: Settle on commit
+### BP-NAV-002: Route destination intents through the theme
 
-Clear pending navigation feedback when the new screen commits, before it paints.
-Why: stale feedback over a loaded screen looks broken.
+A contributed screen emits a destination intent. The active theme validates the contribution and updates its navigation model. Derive current-destination semantics from that model.
+Why: Themes can choose different paths to the same contribution.
 Check: review
 
-### BP-NAV-008: Decide the response status before any loading feedback
+### BP-NAV-003: Prefetch on deliberate intent
 
-Click feedback is painted on the client; no loading boundary is placed above the check that decides whether the destination exists.
-Why: once output streams, the status is sent, so a missing screen would answer success.
+Issue a cancellable, paced command on sustained focus or equivalent pointer or touch intent. Repeated focus traversal coalesces work. Avoid a fetch for every mounted poster.
+Why: A user crossing a virtualised grid should not request every destination.
 Check: review
 
-### BP-NAV-009: Keep the shared shell independent of the route
+### BP-NAV-004: Acknowledge every navigation intent
 
-The shell shared by all screens never reads the current route; per-screen state lives in per-screen scope.
-Why: a shell tied to the route re-renders and caches per screen.
+Immediately show focus, pressed feedback or the destination. For slow commands show pending state and offer cancellation through a reachable action.
+Why: Remote users can distinguish an accepted press from a missed one.
 Check: review
 
-### BP-NAV-010: Transition screens in per-screen scope
+### BP-NAV-005: Track pending navigation in the theme model
 
-Run screen transitions with the platform's transition mechanism in a scope remounted per screen, never in the persistent shell; query-only changes and refreshes do not animate.
-Why: a persistent scope never sees enter and exit.
+The theme assigns each pending navigation an identity. Its completion or cancellation returns as a message even if its originating control has gone away.
+Why: Closing a menu cannot erase a live task.
+Check: review
+
+### BP-NAV-006: Use one loading projection per destination
+
+Render the destination’s loading variant wherever its pending state is shown. Test the transition from pending to ready, failed and cancelled.
+Why: One projection keeps feedback stable across transitions.
+Check: test
+
+### BP-NAV-007: Clear pending feedback on commit
+
+In one update, accept the current result and replace its pending state with the destination’s ready model.
+Why: Stale progress should not obscure ready controls.
+Check: review
+
+### BP-NAV-008: Resolve unknown destinations before activation
+
+Resolve a contribution identity against the registry before entering its route. Missing or hidden contributions keep the previous usable focus and issue localised feedback.
+Why: A plugin may be unavailable in the active theme.
+Check: test
+
+### BP-NAV-009: Keep screen state local
+
+The theme model owns routing. Each screen owns its region models. A route change invalidates the affected regions and outgoing or incoming host views.
+Why: The entire shell need not repaint when a child route changes.
+Check: review
+
+### BP-NAV-010: Confine navigation motion to the destination
+
+Animate only the region that changes. Leave refreshes, focus moves and repeated settings adjustments immediate.
+Why: Animating the persistent shell disrupts orientation.
 Check: review
 
 ### BP-NAV-011: Respect reduced motion in transitions
@@ -73,24 +73,30 @@ Disable screen transitions under reduced motion, and swap without animating wher
 Why: transitions are decoration, never required.
 Check: review
 
-### BP-NAV-012: Scroll and focus deliberately on navigation
+### BP-NAV-012: Restore focus deliberately
 
-Scroll to the top when a new screen or its loading view shows, keep anchors clear of sticky headers, and move focus to the new screen's main content.
-Why: a navigation that leaves the viewport on blank space or focus on a removed element strands the user.
-Check: review
-
-### BP-NAV-013: Apply only the latest navigation's response
-
-A response for an earlier navigation is discarded once a later one started.
-Why: out-of-order responses show the wrong screen.
+Initial entry targets the first meaningful action. Back restores stable item identity, row position and scroll anchor, or its nearest available neighbour after removal. Modal focus stays in the top subview.
+Why: The next remote press must operate on a visible, predictable target.
 Check: test
 
-### BP-NAV-014: Verify navigation on a production build
+### BP-NAV-013: Accept results only for their owning navigation
 
-Check cold and warm navigation timings and missing-screen statuses on a production build, not a development server.
-Why: development servers compile on demand and stream differently.
+Deliver every result to its screen owner. Update the visible route only when its navigation identity still matches the pending one.
+Why: A late result for a background screen cannot replace a newer destination.
+Check: test
+
+### BP-NAV-014: Measure production navigation
+
+Exercise cold and warm entry, repeat traversal, Back and missing destinations in a release build with the six remote inputs.
+Why: Debug rendering and desktop pointer shortcuts hide couch-navigation failures.
 Check: test
 
 ## Covers
 
 - `apps/`, `packages/` (link components, routing and transitions)
+
+## References
+
+- [Emil Kowalski’s design engineering skills](https://github.com/emilkowalski/skills/tree/cdc447ac47ade70daa931b5134a56f9ba0b26e95/skills)
+- [Impeccable](https://impeccable.style/)
+- [Android TV focus](https://developer.android.com/design/ui/tv/guides/styles/focus-system)

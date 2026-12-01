@@ -5,152 +5,152 @@ tags: [best-practices, ui, design]
 
 # Design tokens and styling
 
-No styling stack is chosen; these rules hold for any. Motion values are in [[best-practices/motion.rules]].
+GPUI receives typed styles resolved within one theme. Motion values are in [[best-practices/motion.rules]].
 
 ## Tokens
 
-### BP-TOKEN-001: Own the tokens in the app
+### BP-TOKEN-001: Keep a complete token set inside each theme
 
-The app defines its tokens in its own stylesheet; no code selects a brand at run time.
-Why: the app is the brand, so there is nothing to select.
-Check: review
+Each theme owns all token names and values. Share only declaration and validation machinery. Plugins and other themes cannot import the set.
+Why: Independent themes can evolve without coordinating their visual vocabulary.
+Check: test
 
 ### BP-TOKEN-002: Layer tokens in three tiers
 
-Primitive tokens hold raw values (colour scales, type scale, radii, shadows, durations, easing); semantic tokens name a purpose and point at primitives; component tokens expose one component's knob.
-Why: a rebrand, a theme or a designer's tweak changes one tier in one file.
-Check: review
+Only a primitive token stores a raw value. A semantic token references a primitive of the same kind. A component token references a semantic token of that kind. Reject wrong-tier aliases at construction.
+Why: Skipping a tier bypasses mode overrides and obscures the value’s purpose.
+Check: test
 
 ### BP-TOKEN-003: Read semantic tokens in components
 
-Components read semantic tokens (`surface-primary`, `fg-muted`), never primitives.
-Why: a palette change then touches no component.
-Check: review
+Expose only purpose-typed semantic handles to components. Each component-specific adjustment resolves to a semantic handle. Keep the primitive module inaccessible to component and screen code.
+Why: Callers cannot depend on the underlying palette.
+Check: test
 
-### BP-TOKEN-004: Write no raw visual values in components
+### BP-TOKEN-004: Reject raw visual values in screens and components
 
-No literal colour, radius, shadow, duration or easing in a component; when a needed value has no token, add the token.
-Why: a literal skips every theme.
+Raw colours, font sizes, radii, shadows, durations and curves belong to the theme’s primitive definitions. Reject raw visual constructors and literals in all component and screen production code.
+Why: Bypassing a purpose token defeats contrast, mode and motion checks.
 Check: lint
 
-### BP-TOKEN-005: Keep semantic tokens redefinable
+### BP-TOKEN-005: Resolve semantic tokens for the active mode
 
-Declare semantic tokens so they resolve through the variable at use time, never inlined into each style.
-Why: a theme that redefines an inlined token changes nothing.
+Resolve typed roles through the immutable semantic set selected for the current mode. Rebuild the resolved set only when its inputs change.
+Why: All consumers change together without per-frame resolution.
 Check: review
 
-### BP-TOKEN-006: Drop default palettes
+### BP-TOKEN-006: Exclude renderer default palettes
 
-Remove a styling tool's default palette when the app has its own, so off-palette values fail to compile.
-Why: off-palette colours never ship by accident.
+Expose only a theme’s typed semantic interface at the component boundary. Construct renderer style values in the adapter from resolved roles.
+Why: An imported default colour would bypass the theme.
 Check: review
 
-### BP-TOKEN-007: Create a token for a value with a purpose
+### BP-TOKEN-007: Classify a value by purpose
 
-Add a token when a theme changes the value, three or more components share it with the same meaning, or a designer would adjust it; a one-off layout value stays inline.
-Why: tokens stay meaningful and few.
+In order, a value that changes with a mode, has one meaning across three components, or is adjusted by a designer earns a semantic token. A parent adjustment for one component uses a component token. Remaining structural values stay local.
+Why: The order avoids parallel names for one purpose.
 Check: review
 
-### BP-TOKEN-008: Tokenise appearance, not structure
+### BP-TOKEN-008: Tokenise appearance and hard-code structure
 
-Colour, type, radius, shadow and motion are tokens; display, position, alignment and cursor are plain styles.
-Why: structure does not vary by theme.
+Use semantic values for colour, type, radii, shadows and motion. Specify layout direction, placement and alignment directly.
+Why: Structural decisions express relationships between parts.
 Check: review
 
-### BP-TOKEN-009: Add a component token for a parent's knob
+### BP-TOKEN-009: Expose a component token for a parent adjustment
 
-When a parent or theme must retune one component, expose a component-level variable on its root defaulting to a semantic token.
-Why: the override stays scoped to that component.
+Give a retunable part a component-specific typed knob backed by a semantic token. Only that component consumes it.
+Why: Retuning one control cannot change a neighbouring control.
 Check: review
 
-### BP-TOKEN-010: Name tokens namespace, role, variant
+### BP-TOKEN-010: Name tokens by kind and role
 
-Token names follow namespace, then role, then variant (`color-surface-hover`, `radius-control`).
-Why: names sort and search predictably.
+Name semantic tokens by value kind, role, variant and state in that order. Name radii and shadows for their surfaces. Keep sizes and colour scales in primitive names.
+Why: The call site reveals whether the selected role belongs there.
 Check: review
 
-### BP-TOKEN-011: Fix contrast in tokens
+### BP-TOKEN-011: Fix contrast in token pairs
 
-A palette value that fails contrast is fixed with a semantic token whose value passes, never with a per-component override.
-Why: the fix then applies everywhere.
+Check text on its surface at 4.5:1 or 3:1 for large text. Check control edges, focus rings and meaningful state fills against adjacent colours at 3:1. Test each resolved pair in every mode.
+Why: A component override cannot fix every consumer of a failing pair.
+Check: test
+
+## Modes and variants
+
+### BP-TOKEN-012: Override semantic pairs in a mode
+
+A mode overrides semantic aliases. Require a surface and foreground together whenever either changes. Keep primitive definitions identical. Reject an incomplete pair or primitive override.
+Why: Partial overrides can hide text after a mode switch.
+Check: test
+
+### BP-TOKEN-013: Choose a purpose without inspecting the theme or mode
+
+A component reads its semantic set. Theme and mode matching belong to composition and semantic resolution respectively.
+Why: A branch in the component prevents consistent restyling.
 Check: review
 
-## Themes and variants
+### BP-TOKEN-014: Pass the selected set to the component tree
 
-### BP-TOKEN-012: Theme by redefining semantic tokens under one attribute
-
-A theme redefines semantic tokens under one attribute selector (`[data-theme='dark']`) set before the first paint; primitives and components stay as they are.
-Why: the renderer resolves the theme, so nothing flashes or mismatches.
-Check: review
-
-### BP-TOKEN-013: Ask for a purpose token instead of branching on the theme
-
-Components ask for a purpose token; a class that must differ per theme uses a variant tied to the theme attribute.
-Why: theme branches scattered in components drift.
-Check: review
-
-### BP-TOKEN-014: Pass a per-user theme down, never through module state
-
-A theme chosen per user or per request is read at the top and passed down.
-Why: module state leaks between users.
+A theme’s model selects the mode. Supply the corresponding immutable semantic set to that theme’s rendered tree.
+Why: Previewing two modes in one process cannot leak appearance between them.
 Check: review
 
 ### BP-TOKEN-015: Declare each variant axis once
 
-A class computed from a prop is a declared variant axis with a default, not a ternary in the component.
-Why: the axis is visible and exhaustive.
+Declare a typed enum and its default in the component interface. Map its variants exhaustively to semantic handles.
+Why: Adding a variant exposes every incomplete match at build time.
 Check: review
 
-### BP-TOKEN-016: Style exposed state from its attribute
+### BP-TOKEN-016: Style the primitive’s reported state
 
-State the markup already exposes (`data-open`, `aria-pressed`, `data-invalid`) is styled from that attribute, not from a prop or a toggled class.
-Why: one source for the state, and agents changing it get the same styles.
+Read focused, pressed, selected and invalid state from the part projection. Derive the component’s appearance without maintaining duplicate flags.
+Why: Feedback follows the exact state assistive technology announces.
 Check: review
 
-### BP-TOKEN-017: Merge classes through one module
+### BP-TOKEN-017: Resolve style precedence in one place
 
-Variants and class merging come from one module that knows the custom utilities; class strings are never concatenated by hand.
-Why: two mergers resolve conflicts two ways, and hand concatenation leaves conflicts unresolved.
+Resolve each typed part style once from its semantic baseline, variant, current state and documented component knob. Define precedence where a property can be retuned.
+Why: Conflicting writes to one renderer property otherwise depend on call order.
 Check: review
 
 ## Where styles live
 
-### BP-TOKEN-018: Colocate component styles
+### BP-TOKEN-018: Colocate appearance with its owning component
 
-Component styles live with the component; the global stylesheet holds only resets, the base layer, tokens and rich-content overrides.
-Why: a component-scoped selector in the global sheet leaks to every screen and outlives the component.
+Keep a component’s renderer style mapping beside the component. The theme’s token definitions are the shared source of values.
+Why: Appearance and its state projection can be reviewed together.
 Check: review
 
 ### BP-TOKEN-019: Style rich content only inside its container
 
-Rich-text styling applies only to containers of rendered rich content, mapped to the app's type tokens.
-Why: on app layout it restyles every descendant.
+Resolve each rich-text span through its owning theme’s semantic type roles. Scope that mapping to the rich-content component.
+Why: unrelated navigation and player controls must keep their own type hierarchy.
 Check: review
 
-### BP-TOKEN-020: Opt in to native control styling
+### BP-TOKEN-020: Style native controls through an explicit adapter
 
-Base styles for native form controls apply only where a class opts in.
-Why: they never leak onto primitive-layer controls.
+A shell-owned control uses the platform surface adapter. Expose only supported appearance and access options through that adapter.
+Why: Native controls may ignore or reinterpret arbitrary renderer styles.
 Check: review
 
-### BP-TOKEN-021: Use the top layer and a fixed stacking scale
+### BP-TOKEN-021: Give overlays a fixed stacking order
 
-Popups use the platform's top layer; elsewhere create stacking contexts with isolation and use a fixed z-index scale, never arbitrary values.
-Why: arbitrary z-indexes escalate forever.
+The host layers background, content, transient subviews and modal subviews in declared order. Only the top interactive subview receives activation. The native picture stays below the controls.
+Why: An arbitrary stacking number cannot guarantee input and visual order agree.
 Check: review
 
 ## Typography and polish
 
-### BP-TOKEN-022: Reference fonts through a token
+### BP-TOKEN-022: Resolve fonts through semantic tokens
 
-Fonts load as variables mapped by a token; styles use the token, never a literal family name.
-Why: generated family names differ from the literal, and weights silently fall back.
+Select a semantic type role whose resolved face has coverage for the active script and a fallback.
+Why: Typeface substitutions must preserve readability in every supported locale.
 Check: review
 
 ### BP-TOKEN-023: Keep weights constant and numbers tabular
 
-Never change font weight on hover or selection; use tabular numbers for values that change (timers, counters, progress).
-Why: both cause layout shift.
+Keep font weight stable during focus, hover and selection. Use tabular figures for changing timers, counters and progress.
+Why: changing glyph widths can move the focused target.
 Check: review
 
 ### BP-TOKEN-024: Pair letter spacing with size
@@ -167,20 +167,20 @@ Check: review
 
 ### BP-TOKEN-026: Draw fine lines deliberately
 
-Use shadows for borders that must blend with varying backgrounds, and a density-aware hairline variable for dividers.
+Use shadows for borders that must blend with varying backgrounds, and a density-aware semantic divider role for dividers.
 Why: hard borders and 1 px lines look heavy on dense screens.
 Check: review
 
-### BP-TOKEN-027: Fade with masks, never over scrolling content
+### BP-TOKEN-027: Keep scroll affordances and content legible
 
-Fade edges with masks or eased gradients; never fade a scrollable list's content, and never replace the page scrollbar (custom scrollbars only in small elements).
-Why: fades over scrollable content hide it, and custom page scrollbars break platform behaviour.
+Edge masks can soften decorative artwork. Keep scrolling titles, focus indicators and scroll affordances unobscured.
+Why: A faded current row can look disabled.
 Check: review
 
-### BP-TOKEN-028: Respect safe areas
+### BP-TOKEN-028: Respect platform and TV safe areas
 
-Pad edges with the device's safe-area insets, and set scroll margins equal to sticky headers.
-Why: notches, overscan and sticky bars otherwise cover content.
+Keep critical text, controls and focus rings inside platform insets. In TV mode reserve at least 5% on each edge unless the platform already accounts for overscan. Background artwork may bleed.
+Why: Display clipping can hide Back or the current focus.
 Check: review
 
 ### BP-TOKEN-029: Keep decoration out of input
@@ -191,4 +191,11 @@ Check: review
 
 ## Covers
 
-- `apps/`, `packages/` (stylesheets, tokens, themes and variant definitions)
+- `apps/`, `packages/` (theme tokens, components and variant definitions)
+
+## References
+
+- [Design system references](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill/tree/4229fa16b124c69762646bc0ad8eb5bb83dff072/.claude/skills/design-system/references)
+- [UI UX Pro Max](https://uupm.cc/)
+- [Android TV typography](https://developer.android.com/design/ui/tv/guides/styles/typography)
+- [Android TV layouts](https://developer.android.com/design/ui/tv/guides/styles/layouts)

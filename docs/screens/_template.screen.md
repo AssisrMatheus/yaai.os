@@ -111,12 +111,12 @@ _Link each named view by its wikilink once its doc exists._
 
 ## Input and accessibility
 
-| Input             | Mapping                        |
-| ----------------- | ------------------------------ |
-| Remote            | `<directions, OK, Back, Menu>` |
-| Keyboard          | `<keys>`                       |
-| Gamepad           | `<buttons>`                    |
-| Touch and pointer | `<gestures>`                   |
+| Input             | Mapping                       |
+| ----------------- | ----------------------------- |
+| Remote            | `<four directions, OK, Back>` |
+| Keyboard          | `<keys>`                      |
+| Gamepad           | `<buttons>`                   |
+| Touch and pointer | `<gestures>`                  |
 
 _Where focus starts, how it moves and wraps, what Back does at the edge, and what is read aloud for each focused
 element. Every action reachable by touch is reachable by remote, and the reverse._

@@ -1,5 +1,5 @@
 ---
-description: How images, artwork, icons, fonts and video embeds are described, sized, loaded, optimised and kept accessible.
+description: How images, artwork, icons, fonts and native video surfaces are described, sized, loaded, optimised and kept accessible.
 tags: [best-practices, ui, assets]
 ---
 
@@ -22,16 +22,16 @@ When a source lacks dimensions, use the slot's expected ratio; treat zero as mis
 Why: zero dimensions collapse the box and shift the layout.
 Check: review
 
-### BP-ASSET-003: Derive responsive sizes from the layout
+### BP-ASSET-003: Derive requested image size from layout
 
-Compute the `sizes` value from the layout (container, columns, gutters) through one helper; use the full viewport width only for full-bleed images.
-Why: a lazy viewport fraction fetches far more pixels than the slot shows.
+Choose the requested pixel bounds from the slot’s logical width, columns, gutters and device scale. Limit the request to available source dimensions.
+Why: A card should not download a full-screen poster.
 Check: review
 
-### BP-ASSET-004: Load images by their position
+### BP-ASSET-004: Load images within the visible budget
 
-Preload only the one critical image of the first screen, alone; load the rest of the first screen eagerly, the next region lazily and everything else lazily at low priority. When the critical image differs by screen size, preload neither.
-Why: loading follows what the user sees first, never a guess per component.
+Request visible thumbnails through a command, prefetch a bounded range around the viewport at lower priority, and cancel or coalesce requests as focus moves. Decode off the UI thread.
+Why: A fast scroll should not start one unbounded task per item.
 Check: review
 
 ### BP-ASSET-005: Use declared quality tiers
@@ -52,10 +52,10 @@ The ladder of generated widths stops at the largest size the source keeps.
 Why: upscaling re-encodes the same pixels at a larger cost.
 Check: review
 
-### BP-ASSET-008: Restrict image sources
+### BP-ASSET-008: Restrict image sources to authorised origins
 
-The image service accepts only configured origins and paths, rejects query strings it does not use, and reaches local addresses only in development.
-Why: an open optimiser can be made to fetch anything, under endless URLs.
+The source adapter accepts artwork only from configured origins and approved paths, including the household’s configured local media server. Restrict redirects to authorised origins.
+Why: Untrusted artwork metadata must not turn the media client into an arbitrary network fetcher.
 Check: review
 
 ### BP-ASSET-009: Cache long only when URLs change with content
@@ -76,18 +76,18 @@ Images from a service that resizes by URL are requested at the needed size from 
 Why: two transformations cost twice and lose quality.
 Check: review
 
-### BP-ASSET-012: Write a custom loader only without an optimiser
+### BP-ASSET-012: Use a loader with a measured purpose
 
-Use a custom image loader only where the built-in optimiser is unavailable, and restrict origins at that service.
-Why: a custom loader bypasses the optimiser's origin checks.
+Prefer a source adapter’s documented image variants. Add a custom decoder or resizer only when the source cannot meet the requested display size or format. Apply the same origin restrictions.
+Why: Every extra transformation adds cost and another input boundary.
 Check: review
 
 ## Icons
 
-### BP-ASSET-013: Make each icon a component
+### BP-ASSET-013: Use theme-owned icon components
 
-Each icon is a component wrapping inline vector markup that uses `currentColor`, keeps its `viewBox` and has no fixed width or height; it is sized at the use site.
-Why: icons take the surrounding colour and size, tree-shake per import and need no request.
+Render vector artwork through theme components with semantic colour, size and accessible purpose. Preserve its original view box and allow the layout to scale it.
+Why: An icon fits the theme and remains legible at different densities.
 Check: review
 
 ### BP-ASSET-014: Decide decorative or labelled at the use site
@@ -104,20 +104,20 @@ Check: review
 
 ### BP-ASSET-016: Keep one icon folder
 
-Icons live in one folder per kind (monotone, multicolour), imported by direct path, without a barrel.
-Why: icons are found in one place and tree-shake.
+Keep icons in their theme’s asset directory and reference each used asset by its typed identifier.
+Why: a theme can inventory exactly the icons it ships.
 Check: review
 
 ### BP-ASSET-017: Import stock icons by name
 
 Import stock icons by name; never import a whole set or look icons up by string; an external icon name maps through an explicit table.
-Why: by-name lookup bundles every icon.
+Why: open-ended asset lookup can require packaging an entire set.
 Check: review
 
-### BP-ASSET-018: Render static icons as components
+### BP-ASSET-018: Render static icons from declared assets
 
-Static icons are components, never `<img>` or the image optimiser; vector markup is never hand-written inside a view.
-Why: images cannot take `currentColor`, cost a request and skip the label check.
+Use a typed component over a declared vector or raster asset. Give each use an explicit decorative or named role. Keep vector path data out of screens.
+Why: Reusable assets share sizing, accessibility and validation.
 Check: review
 
 ### BP-ASSET-019: Sanitise remote vector markup before inlining
@@ -126,18 +126,18 @@ Inline a remote SVG only after fetching it on the trusted side, checking its con
 Why: SVG can carry scripts.
 Check: review
 
-## Fonts and embeds
+## Fonts and native surfaces
 
-### BP-ASSET-020: Self-host fonts with a matched fallback
+### BP-ASSET-020: Ship fonts with tested fallback coverage
 
-Self-host fonts, subset them to the characters and languages used, give them a size-adjusted fallback, and preload only the critical face.
-Why: fonts then load fast and swap without shifting text.
+Choose licensed faces by script, provide metric-compatible fallback where feasible and load only faces required for first paint. Test mixed-script titles and translated controls in the TV layout.
+Why: A missing glyph or mismatched fallback can conceal an action.
 Check: review
 
-### BP-ASSET-021: Embed video behind a facade
+### BP-ASSET-021: Open media on the native player’s surface
 
-Embed third-party video through a privacy-preserving host, showing a poster with a play button (with a fallback poster) and mounting the player only on click; other embeds are lazy with a title.
-Why: the player's code and tracking load only for people who play.
+Render a poster and focusable Play action until playback is requested. The command starts the native surface. Overlay controls must preserve output signal and audio format. Admit only explicitly requested content.
+Why: Starting playback early wastes resources and can expose unrelated content.
 Check: review
 
 ### BP-ASSET-022: Parse pasted media URLs into ids
@@ -148,4 +148,10 @@ Check: test
 
 ## Covers
 
-- `apps/`, `packages/` (image helpers, icon components, fonts and embeds)
+- `apps/`, `packages/` (image helpers, icon components, fonts and native surfaces)
+
+## References
+
+- [Frontend Design](https://agenticskills.io/skills/frontend-design)
+- [Impeccable](https://impeccable.style/)
+- [Android TV typography](https://developer.android.com/design/ui/tv/guides/styles/typography)

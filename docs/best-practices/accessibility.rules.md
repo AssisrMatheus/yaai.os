@@ -15,22 +15,22 @@ Engineer every screen to WCAG 2.2 AA, and honour reduced motion even though it i
 Why: one target covers legal baselines and the people who use a media centre from a distance.
 Check: review
 
-### BP-A11Y-002: Use native elements first
+### BP-A11Y-002: Use the primitive’s native role and action
 
-Use buttons for actions and links for destinations; never put click handlers on non-interactive elements (`jsx-a11y/no-static-element-interactions`, `click-events-have-key-events`).
-Why: native elements bring focus, keys and the right role for free.
+Expose a button or destination role through the renderer’s platform semantics bridge. Register activation through the primitive binding. Web tooling uses native interactive elements.
+Why: Assistive clients need the same activation path as the remote.
 Check: lint
 
-### BP-A11Y-003: Check hand-written widgets against their pattern
+### BP-A11Y-003: Verify composite controls against their interaction pattern
 
-A composite widget written in the app declares each part's role and is tested against its ARIA Authoring Practices pattern.
-Why: keyboard and ARIA wiring is where custom widgets fail.
+Test each primitive’s roles, states, possible actions and keyboard or remote transitions headlessly. Verify the platform accessibility tree separately with the actual adapter.
+Why: A correct model does not prove a working screen reader bridge.
 Check: test
 
-### BP-A11Y-004: Name every control from the visible label
+### BP-A11Y-004: Resolve names from visible labels
 
-Every control has a programmatic name from the translations, and the name contains the visible label text (`jsx-a11y/control-has-associated-label`, `label-has-associated-control`).
-Why: voice users say what they see.
+Supply the accessible name through the component’s translated label. Include the visible label in the spoken name. Enforce names for each interactive part whenever the adapter exposes semantics.
+Why: Speech input users name what they can see.
 Check: lint
 
 ### BP-A11Y-005: Give an icon-only control exactly one name
@@ -39,10 +39,10 @@ An icon-only control is named either by the icon's label or by the control's own
 Why: zero names make it silent; two make it read twice.
 Check: review
 
-### BP-A11Y-006: Give images the right alternative
+### BP-A11Y-006: Classify images by purpose
 
-Render source-provided alt text as is, empty alt for decoration, and translated alt for images the code supplies; never a generic or borrowed fallback (`jsx-a11y/alt-text`).
-Why: a wrong alternative is worse than an empty one.
+Keep source-provided descriptions in their original language, localise descriptions for shipped content, and explicitly exclude purely decorative images from the semantic tree.
+Why: Generic text adds noise without describing the content.
 Check: lint
 
 ### BP-A11Y-007: Write link text that stands alone
@@ -57,22 +57,22 @@ Each screen has one level-one heading and no skipped levels; composed sections t
 Why: headings are how assistive technology navigates a screen.
 Check: review
 
-### BP-A11Y-009: Provide landmarks and skip links
+### BP-A11Y-009: Expose navigable regions
 
-Each screen has a main landmark, and skip links are the first focusable element, pointing at targets that exist and can take focus.
-Why: keyboard users jump past repeated navigation.
+Expose the primary content region and a reachable path past repeated navigation. In the TV layout, a single directional move or an explicit skip action reaches content.
+Why: Long shelves of navigation can otherwise trap users.
 Check: test
 
-### BP-A11Y-010: Set the language
+### BP-A11Y-010: Set the language for speech
 
-The root element's language comes from the active locale, and text in another language carries its own language attribute.
-Why: speech uses the right pronunciation.
+Supply the interface locale on the native semantic root and content language on a text run when known and supported by the OS.
+Why: The speech engine can choose the correct pronunciation.
 Check: review
 
-### BP-A11Y-011: Title every frame
+### BP-A11Y-011: Title embedded surfaces
 
-Every embedded frame has a translated title (`jsx-a11y/iframe-has-title`).
-Why: an untitled frame is announced as "frame".
+A focusable embedded surface has a translated title. Web tooling titles an embedded frame. A native renderer exposes the surface title to the OS accessibility bridge.
+Why: A user entering the player needs to identify the surface.
 Check: lint
 
 ### BP-A11Y-012: Keep ids unique
@@ -83,10 +83,10 @@ Check: review
 
 ## Focus and keyboard
 
-### BP-A11Y-013: Show focus clearly
+### BP-A11Y-013: Show focus against its surroundings
 
-Show a visible focus indicator for keyboard focus (focus-visible); never remove the outline without a replacement, and keep it neutral (grey, black or white) at 3:1 against control and background.
-Why: an invisible focus strands keyboard and remote users.
+Show one persistent focus indicator for remote or keyboard navigation. Use an outline at least two logical units thick and at least 3:1 against adjacent surfaces. Test over the brightest and darkest artwork, in each mode.
+Why: An ambiguous or invisible ring strands the user on a TV.
 Check: review
 
 ### BP-A11Y-014: Keep focus clear of sticky elements
@@ -95,34 +95,34 @@ Sticky headers and banners never cover the focused element (scroll padding equal
 Why: a hidden focused element is a lost position.
 Check: review
 
-### BP-A11Y-015: Keep hidden content out of the tab order
+### BP-A11Y-015: Exclude hidden parts from focus and semantics
 
-Closed drawers, off-canvas menus and hidden panels are inert or unmounted; `aria-hidden` is never set on focusable content (`jsx-a11y/no-aria-hidden-on-focusable`).
-Why: focus disappearing into hidden content is invisible with a mouse and constant with a keyboard.
+Remove hidden controls from directional traversal, sequential focus and the accessibility tree. A covered modal background cannot receive activation.
+Why: A remote user cannot recover focus on an invisible action.
 Check: lint
 
-### BP-A11Y-016: Follow document order for focus
+### BP-A11Y-016: Derive focus order from visible structure
 
-Use the document order for focus; no `tabindex` above 0 (`jsx-a11y/tabindex-no-positive`).
-Why: positive values create an order nobody maintains.
+Declare stable reading and traversal order for each group. Physical directional input moves across its visible neighbours. Native sequential order follows reading order.
+Why: Separately numbered focus lists drift from the surface they describe.
 Check: lint
 
-### BP-A11Y-017: Manage focus in dialogs
+### BP-A11Y-017: Manage focus in modal subviews
 
-A dialog has a name, moves focus inside on open, traps it, closes on Escape and returns focus to its trigger.
-Why: focus otherwise escapes behind the dialog or is lost on close.
+Expose the name of the subview, move focus inside on open, constrain navigation to its contents, and restore the trigger on Back or Escape.
+Why: Remote focus must not escape behind an overlay.
 Check: test
 
-### BP-A11Y-018: Reach every action by keyboard
+### BP-A11Y-018: Complete every flow with six remote inputs
 
-Every action is reachable in a logical keyboard order, and moving focus scrolls the focused element into view.
-Why: keyboard and remote control users have no pointer.
+Every operation can be reached with Up, Down, Left, Right, OK and Back. Exercise a route from entry to each action and back, including retry, text entry, cancellation and dismissal. Moving focus reveals the entire target.
+Why: A TV remote lacks a pointer, Tab, modifier or dedicated menu key.
 Check: test
 
-### BP-A11Y-019: Support every input the product supports
+### BP-A11Y-019: Normalize supported input modalities
 
-Every action works with each supported input: pointer, touch, keyboard and remote; hover enhances but never enables a feature.
-Why: a hover-only feature does not exist on touch or remote.
+Accept the screen template’s four modalities: remote, keyboard, gamepad, and touch/pointer. Map gamepad D-pad, confirm and cancel to the same logical actions as the remote. Preserve touch versus pointer in event details. Hover and gestures are optional accelerators.
+Why: Changing input devices must preserve the user’s task.
 Check: review
 
 ### BP-A11Y-020: Offer keyboard equivalents for gestures
@@ -139,10 +139,10 @@ Check: review
 
 ## Perception
 
-### BP-A11Y-022: Meet target sizes
+### BP-A11Y-022: Size focus and touch targets for distance
 
-Primary touch targets are 44 by 44 CSS px; every target is at least 24 by 24 or has equivalent spacing; grow the hit area with padding, not by scaling the icon.
-Why: small targets are missed, especially by older users.
+In TV and touch layouts provide primary interactive bounds of at least 44 by 44 logical units. Keep adjacent rings distinguishable. At other distances ensure at least 24 by 24 or equivalent spacing. Evaluate TV bounds at the platform design density.
+Why: A tiny focus target is difficult to locate from a couch.
 Check: review
 
 ### BP-A11Y-023: Meet contrast ratios
@@ -157,16 +157,16 @@ Errors and states are shown by text, icon or shape as well as colour.
 Why: colour alone is invisible to colour-blind users.
 Check: review
 
-### BP-A11Y-025: Honour zoom and text scaling
+### BP-A11Y-025: Support system text scaling
 
-Layouts survive browser zoom and large text settings; no text is rendered into images.
-Why: low-vision users scale everything.
+Reflow content at large system text scales and preserve the currently focused item. Keep text out of images.
+Why: People need larger type without losing access to actions.
 Check: review
 
-### BP-A11Y-026: Caption speech and pause moving content
+### BP-A11Y-026: Expose text captions and control moving content
 
-Media with speech has captions; content that moves for more than five seconds (carousels, tickers, background video) has a pause control.
-Why: deaf users need captions, and motion distracts and disorients.
+Offer available text captions and an Off action on the native player. Never burn captions into video or expose bitmap tracks. Provide a pause for sustained motion.
+Why: People need control over speech access and distracting movement.
 Check: review
 
 ### BP-A11Y-027: Pause timed actions while hidden
@@ -175,10 +175,10 @@ A time-limited action freezes while its screen is hidden.
 Why: users who switch away must not lose their turn.
 Check: review
 
-### BP-A11Y-028: Keep feedback visible and announced
+### BP-A11Y-028: Show and announce feedback
 
-Feedback appears on screen, not only behind hover or in a dialog, and asynchronous status and errors are announced through a live region.
-Why: unseen feedback is no feedback.
+Show command progress, failure and cancellation on screen. Send significant status changes to the native accessibility bridge once. Do not announce per-frame progress.
+Why: Both sighted and screen reader users need timely confirmation.
 Check: review
 
 ### BP-A11Y-029: Make tooltips accessible
@@ -202,3 +202,10 @@ Check: review
 ## Covers
 
 - `apps/`, `packages/` (screens, components and their tests)
+
+## References
+
+- [Emil Kowalski’s design engineering skills](https://github.com/emilkowalski/skills/tree/cdc447ac47ade70daa931b5134a56f9ba0b26e95/skills)
+- [Impeccable](https://impeccable.style/)
+- [WCAG 2.2](https://www.w3.org/TR/WCAG22/)
+- [Android TV focus](https://developer.android.com/design/ui/tv/guides/styles/focus-system)

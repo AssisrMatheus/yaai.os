@@ -68,6 +68,16 @@ check that governed code cites its doc and the doc's `Covers` lists the path (IN
 `docs/glossary.md` (INV-DOCS-009), and that the change breaks no invariant. Done when every rule of every chosen page
 has been held against the diff.
 
+### Required UI review
+
+Before reporting a UI change done, apply INV-UI-004. Use the repository rule pages as the rubric. For UI-only best-practice checks requested by the owner, run the applicable deterministic checks and this rubric.
+
+1. Open the current UI, UI state, design tokens, motion, accessibility, navigation, forms and assets rule pages. Identify the rules exercised by the diff. Include TEA, behaviours, performance and localisation where their surfaces change.
+2. Trace an input through its behaviour, controlled change, message, update, command and result as applicable. Inspect the headless replay test and effect ownership. Check the renderer’s notification scope for focus and animation.
+3. For a component, open its doc and gallery. Check its enum variants, state and mode coverage, semantic tokens, translated names and platform semantics. Verify any new lint or compile-fail fixture fails for its intended cause.
+4. For a rendered change, exercise the relevant flow with only Up, Down, Left, Right, OK and Back. Include return focus after dismissal, reduced motion, a slow or failed operation, large text and the applicable viewing-distance class. Inspect the affected gallery states on the supported renderer and verify output against the screen or component doc.
+5. Report the concrete rule IDs, checks and observed UI states. Separate the headless evidence from renderer and hardware observations, and identify any unverified platform behaviour.
+
 ## 6. Score and filter
 
 Score each candidate finding 0 to 100 and drop anything below 75:

@@ -5,7 +5,7 @@ tags: [best-practices, ui]
 
 # User interface components
 
-No UI framework is chosen; these rules hold for any. State and effects are in [[best-practices/ui-state.rules]], links and
+GPUI renders the TEA view. State and effects are in [[best-practices/ui-state.rules]], links and
 transitions in [[best-practices/navigation.rules]], styling in [[best-practices/design-tokens.rules]], screens are specified in
 `docs/screens/` first (ADR 0006).
 
@@ -13,114 +13,114 @@ transitions in [[best-practices/navigation.rules]], styling in [[best-practices/
 
 ### BP-UI-001: Look before writing a component
 
-Walk this order and stop at the first yes: the app already has it; the chosen primitive layer ships it; a shared behaviour package has a primitive for it; write a primitive from shared behaviours; plain markup.
-Why: a second button or select in one app is the most expensive UI mistake.
+Look in the active theme first. For a missing interactive control, find the primitive, then its shared behaviours, then the upstream UI SDK implementation. Document a new behaviour only after checking for an existing one.
+Why: A second control duplicates interaction and accessibility fixes.
 Check: review
 
-### BP-UI-002: Build widgets from the primitive layer
+### BP-UI-002: Build controls from primitive parts
 
-Build dialogs, menus, listboxes, tabs, comboboxes and carousels from the chosen primitive layer, never from bare elements with roles.
-Why: focus trapping, dismissal and ARIA wiring are what hand-rolled versions get wrong.
+Build interactive controls from named primitive parts. Each part supplies its role, action and state through the renderer adapter.
+Why: Hand-built hit targets can lose keyboard activation or assistive semantics.
 Check: review
 
 ### BP-UI-003: Use one behaviour layer
 
-Composite widgets come from one primitive layer; a second headless library is not added beside it.
-Why: two layers mean two focus and dismissal models on one screen.
+Share renderer-free Rust behaviours and primitives across themes. Put focus, key, pointer, cancellation and timing policy there. Bindings translate events into messages.
+Why: Independent input policies produce inconsistent results on the same remote.
 Check: review
 
-### BP-UI-004: Wrap primitives once in app components
+### BP-UI-004: Expose theme components to screens
 
-The app's component is a thin, named, styled layer over the primitive's parts; screens import the app component, never the primitive directly.
-Why: styling and naming exist once.
+Only the component package can import primitive controls on behalf of a theme. The screen composes its theme’s components. Plugin code requests documented contribution capabilities.
+Why: A dependency boundary keeps raw controls and the wrong theme’s look out of screens.
+Check: lint
+
+### BP-UI-005: Import the shared behaviour
+
+Use the behaviour package from the primitive. Extend the shared implementation when its tested interaction changes.
+Why: A local copy loses later fixes.
 Check: review
 
-### BP-UI-005: Import behaviours, never copy them
+### BP-UI-006: Render from the model
 
-Use a shared behaviour by importing it; never copy its code into the app.
-Why: a copy misses every later fix.
-Check: review
-
-### BP-UI-006: Split presentation from data
-
-A presentational component renders from its inputs and emits typed actions; the container that reads app state and services lives in the app and passes props down. A presentational component never imports app state, services or another app's code.
-Why: the component renders the same in a story, a test and the app.
+A component receives typed state and emits typed intents. A screen routes them through update. Only a command can call a service.
+Why: Rendering the same model produces the same gallery and application state.
 Check: review
 
 ## Composition and props
 
-### BP-UI-007: Compose parts that share state
+### BP-UI-007: Compose parts around one state owner
 
-Use compound components (named parts sharing implicit state) when parts vary in order or presence; keep a simple fixed component as one piece.
-Why: composition scales without a prop for every part.
+Parts with variable order or presence receive one model projection. Their actions return to the same update function.
+Why: Reordering slots preserves the control’s state and focus.
 Check: review
 
-### BP-UI-008: Prefer children and slots to configuration objects
+### BP-UI-008: Use named slots for content
 
-Pass content as children or named slots, not as nested configuration props.
-Why: callers compose markup freely and the component stays small.
+Pass typed child content or named slots when callers supply parts. Declare which slots may be empty.
+Why: A slot describes the caller’s choice without an open-ended configuration tree.
 Check: review
 
 ### BP-UI-028: Accept rich content for displayed copy
 
-A prop rendered as visible copy (a label, title, description or formatted value) accepts the framework's renderable content type; a plain string is only for intrinsically textual values (accessible names, ids, URLs, serialised data).
-Why: callers keep localisation markup and composition in the copy ([[best-practices/i18n.rules#BP-I18N-008: Put markup in messages through tag callbacks]]).
+Pass localised text or typed rich-text spans for visible copy. Pass plain text for a resolved accessible name. A screen contribution can supply typed message references without importing a renderer.
+Why: callers keep localisation markup and composition in the copy ([[best-practices/i18n.rules]]).
 Check: review
 
-### BP-UI-009: Use explicit variants, not boolean props
+### BP-UI-009: Express exclusive choices as enums
 
-Express visual choices as named variant axes (`variant="primary"`, `size="lg"`), never as stacks of booleans.
-Why: impossible combinations disappear and the axis is declared once.
-Check: review
+Use a Rust enum for each variant axis and a single sum type for mutually exclusive states. Compile-fail tests exercise forbidden prop combinations.
+Why: Invalid combinations cannot reach a renderer.
+Check: test
 
 ### BP-UI-010: Name props consistently
 
-Use the same prop names across components (`disabled`, `open`, `value`, `onOpenChange`), positive booleans, and `on*` for handlers.
-Why: a caller who learned one component knows them all.
+Use the same option and change names across related controls, in Rust casing. A change carries its new value and reason.
+Why: Callers can interpret events across controls.
 Check: review
 
-### BP-UI-011: Extend the native element's props
+### BP-UI-011: Forward typed interaction semantics
 
-A component accepts its root element's native attributes, spreads the rest last, merges class names, and forwards events, focus and references to the real control.
-Why: callers add `aria-*`, `data-*` and handlers without the component growing a prop for each.
+The adapter forwards a part’s stable identity, role, accessible name, focus and input binding. Components expose only supported native options.
+Why: Propagation preserves access without exposing raw styling or arbitrary handlers.
 Check: review
 
 ### BP-UI-012: Choose safe defaults
 
-Defaults suit the common case and fail safe (a button's `type` is `button`, not `submit`).
-Why: a default that submits a form by accident is a bug in every caller.
+A plain activation cannot submit or destroy a value. An action with either effect requires an explicit intent. Check native activation in headless tests and retain explicit HTML button types in tooling.
+Why: An ambiguous default can commit a form unexpectedly.
 Check: lint
 
-### BP-UI-013: Render as another element through one convention
+### BP-UI-013: Use the shared renderer adapter
 
-When a component must render as a different element (a link styled as a button), use one project-wide mechanism for it.
-Why: one rule covers primitives and app components alike.
+Bind each control role through the same parts adapter. A destination styled as an action retains destination semantics.
+Why: A changed appearance preserves the advertised accessible action.
 Check: review
 
-### BP-UI-014: Mark parts with data attributes
+### BP-UI-014: Give every part a stable identity
 
-Every part carries a `data-slot`, and components with variants expose `data-variant` and `data-size`.
-Why: parents and styles target parts without depending on class names.
+Expose named part, state and variant through typed part metadata that the renderer and gallery can inspect.
+Why: A state remains identifiable when a theme rearranges its elements.
 Check: review
 
-### BP-UI-015: Extract repeated markup at the third copy
+### BP-UI-015: Extract repeated structure at the third copy
 
-Extract a component when the same markup appears in three places; not before.
+Extract a component when the same passive structure appears in three places; not before.
 Why: premature components freeze the wrong interface.
 Check: review
 
-### BP-UI-016: Bound complex regions with error boundaries
+### BP-UI-016: Keep region failures local
 
-Wrap each independently failing region in an error boundary with a local recovery.
-Why: one failing panel must not blank the screen.
+Represent each independently loading region’s error and recovery action in its model.
+Why: A failed panel can recover without replacing the surrounding screen.
 Check: review
 
 ## Layout
 
-### BP-UI-017: Lay out responsively in CSS
+### BP-UI-017: Lay out for constraints and viewing distance
 
-Switch layouts with media and container queries, never by detecting the viewport in code.
-Why: code-driven layout renders wrong first and shifts on hydration.
+Use the available logical bounds, text scale and distance class supplied as environment messages. Check phone, TV and super-ultrawide compositions. Keep text columns bounded and virtualise additional visible rows.
+Why: Pixel resolution alone cannot distinguish a monitor at arm’s length from a distant television.
 Check: review
 
 ### BP-UI-018: Let content set the height
@@ -129,22 +129,22 @@ Size text containers by padding and content, never by fixed heights.
 Why: translations and long titles get clipped.
 Check: review
 
-### BP-UI-019: Use current platform features with a stated fallback
+### BP-UI-019: Document a platform fallback
 
-Target current browsers and engines; where one lacks a feature, the component degrades to a fallback stated in its doc, without polyfills.
-Why: modern features remove code, and the fallback stays deliberate.
+For every platform-dependent capability, document how the user completes the same task if it is absent.
+Why: A missing device feature can otherwise remove a required action.
 Check: review
 
-### BP-UI-020: Keep refresh free of flashes
+### BP-UI-020: Resolve the initial appearance before showing content
 
-Set initial state before the first render (from storage or the server) so a reload shows no flash of wrong content or theme.
-Why: a flash on every reload reads as broken.
+Present a neutral loading state while a command loads persisted settings. The first content render uses the resolved theme, mode and locale.
+Why: A wrong first frame flashes on startup.
 Check: review
 
-### BP-UI-021: Keep hover-revealed content in the document
+### BP-UI-021: Provide a focus path to revealed content
 
-Content revealed on hover (submenus) exists in the document and is reachable by keyboard; hover only shows it.
-Why: assistive technology and keyboards cannot hover.
+Any content revealed by hover can also be opened by focus or OK. Back dismisses it and restores focus to the trigger.
+Why: A remote cannot hover.
 Check: review
 
 ## Ready for people and agents
@@ -167,10 +167,10 @@ After building or changing a component, read the screen's accessibility or agent
 Why: the snapshot shows unreachable controls at a fraction of a screenshot's cost.
 Check: review
 
-### BP-UI-025: Try worst-case content before calling it done
+### BP-UI-025: Exercise worst-case content
 
-Exercise missing values, long unbroken labels, dense lists, narrow sizes, large text, right-to-left layout and failed requests.
-Why: a happy-path screenshot hides clipping and overflow.
+Check both modes with no items, a missing poster, a long unbroken title, expanded translations, large text, dense content, failed commands and the smallest width. Record the specific state that broke and replay it after repair.
+Why: Ordinary demo content conceals real clipping, overflow and inaccessible recovery actions.
 Check: review
 
 ### BP-UI-026: Test touch surfaces on a real device
@@ -185,6 +185,18 @@ Each screen sets a unique, descriptive title through one title template; the app
 Why: titles identify screens in history, tabs and assistive technology.
 Check: review
 
+### BP-UI-029: Document each component and register its gallery cases
+
+Each theme component has its own component doc and executable gallery entry. Cover every variant, state and mode and make absent entries fail the component inventory check.
+Why: a caller can discover the intended control and inspect the appearance of every supported state.
+Check: lint
+
+### BP-UI-030: Use hierarchy to explain the task
+
+Choose the theme’s type and composition for the household’s content. Show the current task, its primary action and its focus target without decorative labels. Review the first frame and the focused state at viewing distance.
+Why: repeated cards, badges and promotional headings can obscure what the remote currently controls.
+Check: review
+
 ## Covers
 
 - `apps/`, `packages/` (components, screens and shared presentation code)
@@ -192,3 +204,10 @@ Check: review
 ## References
 
 - [Async UI and agent diagnostics](https://www.solidjs.com/blog/solid-2-0-the-long-hold/)
+
+- [Emil Kowalski’s design engineering skills](https://github.com/emilkowalski/skills/tree/cdc447ac47ade70daa931b5134a56f9ba0b26e95/skills)
+- [Frontend Design](https://agenticskills.io/skills/frontend-design)
+- [Impeccable](https://impeccable.style/)
+- [Design system references](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill/tree/4229fa16b124c69762646bc0ad8eb5bb83dff072/.claude/skills/design-system/references)
+- [UI SDK core](https://ui-sdk.dev/docs)
+- [Android TV focus](https://developer.android.com/design/ui/tv/guides/styles/focus-system)

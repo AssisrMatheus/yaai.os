@@ -49,3 +49,6 @@ Before reporting a code change done, review your diff against these pages with t
 | Animate or transition anything                                               | [[best-practices/motion.rules]]             |
 | Render an image, icon, font or video embed                                   | [[best-practices/assets.rules]]             |
 | Bind a rule to a lint or interpret its diagnostic                            | [[repo/lint-rules]]                         |
+| Implement tea rules                                                          | [[best-practices/tea.rules]]                |
+| Implement layers rules                                                       | [[best-practices/layers.rules]]             |
+| Implement behaviours rules                                                   | [[best-practices/behaviours.rules]]         |

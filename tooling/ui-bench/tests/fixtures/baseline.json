@@ -1,0 +1,1 @@
+{"version":1,"measure":"input-to-present","source":"synthetic fixture, not a measurement captured=2026-12-01","samples":4,"p50_ns":15999998,"p95_ns":16666666,"max_ns":16666666,"focus_moves":4,"focus_rerenders":8,"frames":5,"missed_refresh":0,"scrolls":null,"mounted":null,"regressions":[]}

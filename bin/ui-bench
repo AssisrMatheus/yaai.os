@@ -1,0 +1,11 @@
+#!/bin/sh
+# spec: docs/tooling/ui-bench.tool.md#synopsis
+set -eu
+root=$(CDPATH='' cd -P -- "$(dirname -- "$0")/.." && pwd)
+binary=ui-bench
+if [ "${1:-}" = live ]; then
+    binary=ui-bench-live
+    shift
+fi
+cargo build --bin "$binary" --manifest-path "$root/Cargo.toml" --release --locked --quiet -p ui-bench --target-dir "$root/target" || exit 1
+exec "$root/target/release/$binary" "$@"

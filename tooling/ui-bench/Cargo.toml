@@ -1,0 +1,23 @@
+# spec: docs/tooling/ui-bench.tool.md
+[package]
+name = "ui-bench"
+default-run = "ui-bench"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ui-primitives = { version = "0.1.0", path = "../../packages/ui-primitives" }
+
+tempfile = "3"
+
+[[bin]]
+name = "ui-bench-live"
+path = "capture/main.rs"
+
+[lints]
+workspace = true

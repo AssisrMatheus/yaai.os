@@ -1,0 +1,14 @@
+{
+  "name": "@yaai/ui-bench",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p ui-bench",
+    "test": "cargo test --locked -p ui-bench",
+    "lint": "../../bin/lint tooling/ui-bench",
+    "start": "cargo run --release --locked --quiet -p ui-bench --"
+  },
+  "dependencies": {
+    "@yaai/ui-primitives": "workspace:*"
+  }
+}

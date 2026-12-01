@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "source": "synthetic fixture, not a measurement",
+  "captured": "2026-12-01",
+  "refresh_hz": 60,
+  "inputs": [
+    { "received_ns": 1000000, "presented_ns": 17666666, "focus_renders": 2 },
+    { "received_ns": 18000000, "presented_ns": 34333332, "focus_renders": 2 },
+    { "received_ns": 35000000, "presented_ns": 50999998, "focus_renders": 2 },
+    { "received_ns": 52000000, "presented_ns": 67666664, "focus_renders": 2 }
+  ],
+  "frames": [1000000, 17666666, 34333332, 50999998, 67666664]
+}

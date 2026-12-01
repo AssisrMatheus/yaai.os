@@ -68,6 +68,8 @@ const ACTIVE: u8 = 0;
 const CANCELLED: u8 = 1;
 /// Value after the worker settles the outcome.
 const FINISHED: u8 = 2;
+/// Value after the interpreter claims an irreversible operation.
+const COMMITTING: u8 = 3;
 
 /// Cooperative probe supplied to the service interpreter.
 #[derive(Debug, Clone)]
@@ -80,7 +82,18 @@ impl Cancellation {
         self.0.load(Ordering::Acquire) == CANCELLED
     }
 
-    /// Claim cancellation once, unless the worker already settled.
+    /// Atomically reserve the irreversible part of this command.
+    ///
+    /// Call once immediately before the write. Only the successful claimant may proceed.
+    /// Cancellation after a successful claim preserves the interpreter's actual outcome.
+    #[must_use]
+    pub fn try_claim_commit(&self) -> bool {
+        self.0
+            .compare_exchange(ACTIVE, COMMITTING, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+    }
+
+    /// Claim cancellation once while the command is still reversible.
     fn cancel(&self) -> bool {
         self.0
             .compare_exchange(ACTIVE, CANCELLED, Ordering::AcqRel, Ordering::Acquire)

@@ -1,0 +1,13 @@
+{
+  "name": "@yaai/adapter-memory",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p yaai-adapter-memory",
+    "test": "cargo test --locked -p yaai-adapter-memory",
+    "lint": "../../bin/lint packages/adapter-memory"
+  },
+  "dependencies": {
+    "@yaai/repositories": "workspace:*"
+  }
+}

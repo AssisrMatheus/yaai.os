@@ -1,0 +1,13 @@
+# spec: docs/specs/example-service.spec.md
+[package]
+name = "yaai-adapter-memory"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+yaai-repositories = { version = "0.1.0", path = "../repositories" }
+
+[lints]
+workspace = true

@@ -1,0 +1,10 @@
+{
+  "name": "@yaai/player",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p yaai-player",
+    "test": "cargo test --locked -p yaai-player",
+    "lint": "../../bin/lint packages/player"
+  }
+}

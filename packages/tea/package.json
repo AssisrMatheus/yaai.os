@@ -1,0 +1,10 @@
+{
+  "name": "@yaai/tea",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p yaai-tea",
+    "test": "cargo test --locked -p yaai-tea",
+    "lint": "../../bin/lint packages/tea"
+  }
+}

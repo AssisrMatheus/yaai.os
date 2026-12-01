@@ -1,0 +1,50 @@
+---
+description: Native player negotiation, text delivery, controls and hardware verification baseline.
+tags: [specs, player]
+---
+
+# Player
+
+## Rules
+
+Baseline decided 2026-12-01.
+
+The native player owns the video surface. GPUI draws theme-owned controls on a transparent layer above it, and the OS composites both. Input and focus belong to controls. Apple TV uses AVKit controls and the same Rust state. Showing controls or text must preserve the display signal and audio passthrough on capable devices. The source adapter must never request subtitle burn-in.
+
+The source adapter resolves the requested media to a native endpoint and describes its delivered container, video codec, dynamic range or Dolby Vision profile, and audio tracks. Its candidate declares whether upstream processing burns subtitles into video. Reject burn-in before inspecting the initial selection, including Off. Only a validated plan can cross the player-control open boundary. See [[invariants/playback.invariants]] and [[adr/0021-service-stream-references.adr]].
+
+Offer text tracks in source order. Hide bitmap tracks and refuse explicit selection of one. The native player renders selected text on its own playback surface. Off disables that track. A source can offer a native embedded text track, a separate text endpoint, or a local media server's extraction or conversion of embedded text into an accepted SRT or WebVTT resource. The adapter supplies the resulting endpoint and format. Overlapping cues are valid. The UI receives identifiers and descriptions. Bitmap fallback, OCR and burn-in are excluded.
+
+Playback commands express play/pause intent, absolute seek, audio selection and subtitle selection or Off. Resolve track IDs against the opened stream before dispatch. Engine events supply position, buffering, active tracks, output format, end and failure. A screen folds these into TEA state. A theme owns controls and focus. Source format and successful decode cannot certify HDMI output. Display and receiver observations can arrive independently and remain unknown until reported.
+
+### Hardware verification plan
+
+Every row below is a target. Headless tests exercise negotiation and state only. No hardware combination has a verified result.
+
+| Input fixture                                                 | Observation required on capable hardware                                                                               |
+| ------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| HEVC HDR10 and HDR10+                                         | Record static HDR10 or HDR10+ dynamic mode at the display for each clip.                                               |
+| Dolby Vision profile 5 in MP4                                 | Confirm Dolby Vision at the display and correct colours.                                                               |
+| Dolby Vision profile 7 in MKV                                 | Record native profile, conversion to 8.1, HDR10 fallback, or failure separately.                                       |
+| Dolby Vision profile 8.1 in MP4 and MKV                       | Test both containers and record Dolby Vision or the observed fallback.                                                 |
+| AAC or multichannel PCM                                       | Record receiver PCM mode and channel count.                                                                            |
+| AC-3, E-AC-3 with Atmos, TrueHD with Atmos, DTS and DTS-HD MA | Record requested bitstream and actual receiver codec, channels and object-audio indication. Record decoded PCM as PCM. |
+
+For each target record fixture, shell/OS, engine version, decoder, display, receiver, HDMI route and settings. Replay the same segment with subtitles Off and selected text, each with controls hidden and visible. Seek, pause/resume, switch audio, then turn text off. Capture receiver and display readings at each transition. A changed signal, black picture, missing text, loss of audio or unavailable reading is an explicit result. Exercise Media3 on SurfaceView for Android and Android TV, AVPlayerLayer for iPhone, iPad and macOS, AVPlayer with AVKit on Apple TV, and LibVLC on Linux and Windows. Verify each desktop configuration individually.
+
+### Decisions from client evidence
+
+Moonfin's native desktop window preserves an HDR path its texture route can lose. Swiftfin uses an app overlay on a Dolby Vision path, while Silo Apple can expose bitmap cues. This baseline gives the native player ownership of picture and text so themes can change controls independently. A local server can prepare a separate text resource when embedded text is unsuitable. That operation leaves the video signal available for direct playback. Device-dependent decoding and profile conversion in the surveyed clients require independent sink observations. See [[research/video-playback]].
+
+## Covers
+
+- `packages/player/`
+
+## References
+
+- [Android HDR playback and surface requirements](https://developer.android.com/media/grow/hdr-playback)
+- [Media3 sample, container and subtitle formats](https://developer.android.com/media/media3/exoplayer/supported-formats)
+- [Apple HLS example streams](https://developer.apple.com/streaming/examples/)
+- [LibVLC native playback API](https://www.videolan.org/vlc/libvlc.html)
+- [Swiftfin player differences](https://github.com/jellyfin/Swiftfin/blob/f73445de9be2/Documentation/players.md)
+- [Moonfin native HDR overlay](https://github.com/Moonfin-Client/Moonfin-Core/blob/b01c2501e82a/windows/runner/hdr_overlay_window.cpp)

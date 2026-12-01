@@ -24,7 +24,8 @@ fn cancellation_returns_one_message_per_accepted_descriptor() {
         move |cmd, cancellation| {
             let _ = entered.send((cmd, thread::current().id() != ui_thread));
             if cmd == 1 && gate.recv_timeout(TIMEOUT).is_ok() {
-                let _ = observed.send(cancellation.is_cancelled());
+                let _ =
+                    observed.send((cancellation.is_cancelled(), cancellation.try_claim_commit()));
             }
             cmd
         },
@@ -58,7 +59,7 @@ fn cancellation_returns_one_message_per_accepted_descriptor() {
         assert_eq!(release.send(()), Ok(()));
         assert_eq!(awoken.recv_timeout(TIMEOUT), Ok(()));
         assert_eq!(awoken.recv_timeout(TIMEOUT), Ok(()));
-        assert_eq!(probes.recv_timeout(TIMEOUT), Ok(true));
+        assert_eq!(probes.recv_timeout(TIMEOUT), Ok((true, false)));
         assert_eq!(started.try_recv(), Err(mpsc::TryRecvError::Empty));
         assert_eq!(runner.submit(extra, 4), Err(Rejected::Full(4)));
         for id in [running, queued] {
@@ -122,6 +123,47 @@ fn completed_work_wins_late_cancellation_and_worker_survives_a_panic() {
                 outcome: Outcome::Returned(Err("service-error"))
             })
         );
+        assert!(runner.shutdown().join().is_ok());
+    });
+    assert_eq!(exercised.map_err(|err| err.kind()), Ok(()));
+}
+
+/// A cancel arriving inside a claimed write cannot mask its result with a rollback.
+#[test]
+fn claimed_write_delivers_its_result_after_cancel() {
+    let (claimed, committing) = mpsc::channel();
+    let (release, gate) = mpsc::channel();
+    let (wake, awoken) = mpsc::channel();
+    let started = Runner::start_with_wake(
+        NonZeroUsize::MIN,
+        move |(), cancellation| {
+            let granted = cancellation.try_claim_commit();
+            let _ = claimed.send(granted);
+            granted && gate.recv_timeout(TIMEOUT).is_ok()
+        },
+        move || {
+            let _ = wake.send(());
+        },
+    );
+    let exercised = started.map(|mut runner| {
+        let id = TaskId {
+            owner: Owner(1),
+            request: Token::first(),
+        };
+        assert_eq!(runner.submit(id, ()), Ok(()));
+        assert_eq!(committing.recv_timeout(TIMEOUT), Ok(true));
+        runner.cancel_owner(id.owner);
+        assert!(!runner.cancel(id));
+        assert_eq!(release.send(()), Ok(()));
+        assert_eq!(awoken.recv_timeout(TIMEOUT), Ok(()));
+        assert_eq!(
+            runner.try_take(),
+            Some(Completion {
+                id,
+                outcome: Outcome::Returned(true)
+            })
+        );
+        assert_eq!(runner.try_take(), None);
         assert!(runner.shutdown().join().is_ok());
     });
     assert_eq!(exercised.map_err(|err| err.kind()), Ok(()));

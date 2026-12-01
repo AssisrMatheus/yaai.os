@@ -1,0 +1,16 @@
+{
+  "name": "@yaai/services",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p yaai-services",
+    "test": "cargo test --locked -p yaai-services",
+    "lint": "../../bin/lint packages/services"
+  },
+  "dependencies": {
+    "@yaai/repositories": "workspace:*"
+  },
+  "devDependencies": {
+    "@yaai/adapter-memory": "workspace:*"
+  }
+}

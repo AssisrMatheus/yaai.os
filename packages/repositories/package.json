@@ -1,0 +1,10 @@
+{
+  "name": "@yaai/repositories",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p yaai-repositories",
+    "test": "cargo test --locked -p yaai-repositories",
+    "lint": "../../bin/lint packages/repositories"
+  }
+}

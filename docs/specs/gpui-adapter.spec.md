@@ -9,6 +9,7 @@ The Linux shell composes the fixture service and opens [[screens/sample-library.
 
 ## Rules
 
+- Before starting workers or the renderer, every app launch loads dotenv files from known build-time workspace roots, independent of the working directory. Preserve inherited environment values; then prefer `apps/linux/.env.local`, `apps/linux/.env`, root `.env.local`, root `.env`, `packages/ui-gpui/.env.local`, and `packages/ui-gpui/.env`, in that order. Missing files are optional; unreadable or malformed files stop startup with a diagnostic naming the file but never its contents. Parse dotenv assignments without executing shell commands.
 - On macOS development builds, enable the paired GPUI platform's `font-kit` feature automatically so visible text renders without extra build flags. Keep Linux platform features unchanged.
 - The sample application's `dev` script forwards theme and gallery arguments to the application, not Cargo.
 - Resolve theme-owned typography, outline widths, selection marker and disabled appearance when the active theme or mode changes. The renderer translates the resolved values to GPUI units. Keep rem-based type responsive to the viewing-distance class.

@@ -10,6 +10,8 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+# Parse local configuration without executing shell code; MIT, no transitive dependencies.
+dotenvy = { version = "0.15.7", default-features = false }
 yaai-ui-gpui = { path = "../../packages/ui-gpui", version = "0.1.0" }
 yaai-services = { path = "../../packages/services", version = "0.1.0" }
 yaai-adapter-memory = { path = "../../packages/adapter-memory", version = "0.1.0" }
@@ -18,3 +20,10 @@ plugin-sample = { path = "../../packages/plugin-sample", version = "0.1.0" }
 theme-hearth = { version = "0.1.0", path = "../../packages/theme-hearth" }
 theme-orbit = { version = "0.1.0", path = "../../packages/theme-orbit" }
 yaai-youtube-source = { path = "../../packages/youtube-source", version = "0.1.0" }
+
+[dev-dependencies]
+tempfile = "3.27.0"
+
+[[test]]
+name = "environment"
+harness = false

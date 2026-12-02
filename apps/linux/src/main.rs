@@ -2,6 +2,7 @@
 //! spec: docs/specs/gpui-adapter.spec.md
 
 mod bundle;
+mod environment;
 mod playback;
 mod youtube;
 
@@ -11,6 +12,7 @@ use yaai_ui_gpui::SaveResult;
 
 /// Inject the fixture service into the renderer's worker interpreter.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    environment::load()?;
     if std::env::args_os()
         .skip(1)
         .eq([std::ffi::OsStr::new("--youtube")])

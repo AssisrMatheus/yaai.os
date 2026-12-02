@@ -6,11 +6,13 @@ Use `--theme orbit` to open the category rail or `--gallery` for component cases
 
 ## YouTube proof of concept
 
-Enable YouTube Data API v3 in your Google Cloud project and create an OAuth client of type **TVs and Limited Input devices**. If your consent screen is in testing, add the Google account you plan to use as a test user. Set `YAAI_YOUTUBE_CLIENT_ID` and `YAAI_YOUTUBE_CLIENT_SECRET` in your local environment, then launch:
+Enable YouTube Data API v3 in your Google Cloud project and create an OAuth client of type **TVs and Limited Input devices**. If your consent screen is in testing, add the Google account you plan to use as a test user. Set `YAAI_YOUTUBE_CLIENT_ID` and `YAAI_YOUTUBE_CLIENT_SECRET` in `apps/linux/.env`, then launch:
 
 ```sh
 cargo run -p yaai-linux -- --youtube
 ```
+
+Every launch automatically loads `.env.local` before `.env` from the app, repository root, then `packages/ui-gpui`. Existing shell variables win. Paths are resolved from the build-time workspace location, including when launching the binary from another directory. Missing files are optional; invalid files stop startup. Files use dotenv syntax; shell commands are never executed.
 
 Install **mpv 0.42 or newer**, a current **yt-dlp with EJS** (`uv tool install 'yt-dlp[default]'`) and **Node.js 20 or newer**, all on PATH. mpv's yt-dlp hook resolves the selected video's streams and headers; mpv streams paired video and audio directly in its native window with hardware decoding requested and software fallback. Nothing downloads a complete video or transcodes it first.
 

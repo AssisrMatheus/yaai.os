@@ -5,6 +5,9 @@ use yaai_i18n::{Bundle, Formatters, Locale, Message, Negotiation, Owner, negotia
 
 /// Keys whose text is intentionally the same as English in a locale: names, and true cognates.
 const COGNATES: &[(Locale, &str)] = &[
+    (Locale::FrCa, "you-tube.timeline"),
+    (Locale::PtBr, "you-tube.timeline"),
+    (Locale::PtBr, "you-tube.volume-value"),
     (Locale::FrCa, "core.app-name"),
     (Locale::PtBr, "core.app-name"),
     (Locale::FrCa, "core.language-name"),
@@ -85,12 +88,22 @@ fn every_message(due: Date<Iso>) -> Vec<Message<'static>> {
         Message::YouTubeLoading,
         Message::YouTubeMore,
         Message::YouTubeOpenVerification,
+        Message::YouTubePause,
+        Message::YouTubePlay,
         Message::YouTubePlaybackFailed,
         Message::YouTubePlaying,
         Message::YouTubeRetry,
+        Message::YouTubeSeek,
         Message::YouTubeSignIn,
         Message::YouTubeSignOut,
+        Message::YouTubeTimeline {
+            elapsed: "0:10",
+            duration: "1:00",
+        },
         Message::YouTubeTitle,
+        Message::YouTubeVolumeDown,
+        Message::YouTubeVolumeUp,
+        Message::YouTubeVolumeValue { value: "75" },
     ]
 }
 

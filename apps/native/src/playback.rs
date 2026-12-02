@@ -47,13 +47,18 @@ fn validate(watch_url: &str) -> Result<(), PlaybackError> {
 }
 
 /// Translate the app's transport vocabulary to native player commands.
-fn command(control: YouTubePlaybackControl) -> &'static [&'static str] {
+fn command<T>(control: YouTubePlaybackControl, send: impl FnOnce(&[&str]) -> T) -> T {
     match control {
-        YouTubePlaybackControl::Pause => &["cycle", "pause"],
-        YouTubePlaybackControl::SeekBackward => &["seek", "-5"],
-        YouTubePlaybackControl::SeekForward => &["seek", "5"],
-        YouTubePlaybackControl::Louder => &["add", "volume", "5"],
-        YouTubePlaybackControl::Quieter => &["add", "volume", "-5"],
+        YouTubePlaybackControl::Pause => send(&["cycle", "pause"]),
+        YouTubePlaybackControl::SeekBackward => send(&["seek", "-5"]),
+        YouTubePlaybackControl::SeekForward => send(&["seek", "5"]),
+        YouTubePlaybackControl::SeekFraction(position) => send(&[
+            "seek",
+            &(position.clamp(0., 1.) * 100.).to_string(),
+            "absolute-percent+exact",
+        ]),
+        YouTubePlaybackControl::Louder => send(&["add", "volume", "5"]),
+        YouTubePlaybackControl::Quieter => send(&["add", "volume", "-5"]),
     }
 }
 
@@ -79,6 +84,7 @@ pub(super) fn play(
     let start = Instant::now();
     let mut player = native::Player::open(watch_url)?;
     let mut pixels = vec![0; (WIDTH as usize).saturating_mul(HEIGHT as usize)];
+    let mut next_sample = Duration::ZERO;
     loop {
         if cancelled.load(Ordering::Acquire) {
             return Err(PlaybackError::Cancelled);
@@ -87,10 +93,22 @@ pub(super) fn play(
             return Err(PlaybackError::TimedOut);
         }
         while let Some(control) = output.control(generation) {
-            player.command(command(control))?;
+            command(control, |args| player.command(args))?;
         }
         if player.finished()? {
             return Ok(());
+        }
+        if start.elapsed() >= next_sample {
+            next_sample = start.elapsed().saturating_add(Duration::from_millis(200));
+            output.sample(
+                generation,
+                yaai_ui_gpui::YouTubeTransportState {
+                    elapsed: player.number(c"time-pos").unwrap_or_default(),
+                    duration: player.number(c"duration").unwrap_or_default(),
+                    paused: player.paused(),
+                    volume: player.number(c"volume").unwrap_or(100.0),
+                },
+            );
         }
         if player.render(WIDTH, HEIGHT, &mut pixels)? {
             output.present(generation, WIDTH, HEIGHT, &pixels);
@@ -121,19 +139,18 @@ mod tests {
         ] {
             assert_eq!(validate(invalid), Err(PlaybackError::InvalidSelection));
         }
-        assert_eq!(command(YouTubePlaybackControl::Pause), ["cycle", "pause"]);
-        assert_eq!(
-            command(YouTubePlaybackControl::SeekBackward),
-            ["seek", "-5"]
-        );
-        assert_eq!(command(YouTubePlaybackControl::SeekForward), ["seek", "5"]);
-        assert_eq!(
-            command(YouTubePlaybackControl::Louder),
-            ["add", "volume", "5"]
-        );
-        assert_eq!(
-            command(YouTubePlaybackControl::Quieter),
-            ["add", "volume", "-5"]
-        );
+        for (control, expected) in [
+            (YouTubePlaybackControl::Pause, &["cycle", "pause"][..]),
+            (YouTubePlaybackControl::SeekBackward, &["seek", "-5"]),
+            (YouTubePlaybackControl::SeekForward, &["seek", "5"]),
+            (YouTubePlaybackControl::Louder, &["add", "volume", "5"]),
+            (YouTubePlaybackControl::Quieter, &["add", "volume", "-5"]),
+            (
+                YouTubePlaybackControl::SeekFraction(0.25),
+                &["seek", "25", "absolute-percent+exact"],
+            ),
+        ] {
+            command(control, |args| assert_eq!(args, expected));
+        }
     }
 }

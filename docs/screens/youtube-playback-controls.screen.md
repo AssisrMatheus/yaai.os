@@ -1,0 +1,65 @@
+---
+description: Control the current YouTube video from a strip over the picture.
+tags: [screens, youtube]
+---
+
+# YouTube playback controls
+
+## Name
+
+YouTube playback controls, a subview of YouTube liked videos.
+
+## Description
+
+Reveal a simple strip along the lower edge of the playing video. The picture keeps its size when the strip appears.
+
+## View
+
+```text
+|                         video                         |
+| [Pause]  elapsed [========------------] duration      |
+| [Volume down]  75%  [Volume up]                       |
+```
+
+## Data
+
+The current player supplies elapsed time, duration, pause state and volume. An unknown duration leaves the progress bar indeterminate and disables position selection.
+
+## States
+
+Hidden on entry. Pointer entry or movement reveals the strip. After three seconds without interaction it hides, including while paused. Seeking keeps it visible until release.
+
+## Lifecycle
+
+Each video starts with fresh controls. Leaving playback clears the timer and any pending seek gesture.
+
+## Props
+
+The parent supplies the active video session and its transport actions.
+
+## Events
+
+Pointer movement and control activation renew the timeout. Playback changes refresh the displayed values.
+
+## Hooks and callbacks
+
+A control sends its action to the current session. Updates from a previous video cannot affect this strip.
+
+## Behaviours
+
+- Activate Play or Pause to toggle playback. The button names the action available next.
+- Click the progress bar to seek to that position, or drag to preview a position and release to seek. The fill, handle and elapsed time follow pointer movement continuously, including directly over the track. On click or release, keep the chosen position visible while the player seeks.
+- Activate either volume button to adjust volume by five percentage points.
+- Clicking elsewhere on the picture retains its pause or resume action. Each control handles its own click once.
+
+## Navigation
+
+Shown over playback in [[screens/youtube-library.screen]]. Back returns to the selected title.
+
+## Input and accessibility
+
+OK or Enter toggles playback, Left and Right seek five seconds, and Up and Down adjust volume. Transport input reveals the controls. Buttons expose action names and a pointing cursor. The seek bar exposes its current value and gives drag feedback through release.
+
+## Covers
+
+- `packages/ui-gpui/src/youtube/overlay.rs`

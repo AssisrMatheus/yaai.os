@@ -68,6 +68,7 @@ In playback, OK pauses or resumes, Left/Right seek, Up/Down change volume and Ba
 ## Navigation
 
 Opening the app without arguments opens this MVP screen. Verification uses the system link handler; playback stays inside the app window.
+Moving the pointer over a video reveals [[screens/youtube-playback-controls.screen]].
 
 ## Input and accessibility
 

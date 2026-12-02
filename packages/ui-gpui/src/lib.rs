@@ -13,7 +13,7 @@ mod view;
 mod youtube;
 pub use youtube::{
     YouTubePlayback, YouTubePlaybackControl, YouTubePlaybackGeneration, YouTubePlayer,
-    YouTubeReply, YouTubeRequest, YouTubeVideo, run_youtube,
+    YouTubeReply, YouTubeRequest, YouTubeTransportState, YouTubeVideo, run_youtube,
 };
 
 use appearance::{Appearance, Interaction, Item};

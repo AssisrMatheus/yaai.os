@@ -180,6 +180,45 @@ impl Player {
         checked(unsafe { set(self.handle.as_ptr(), name.as_ptr(), value.as_ptr()) })
     }
 
+    /// Read an optional numeric transport property using `MPV_FORMAT_DOUBLE`.
+    pub(super) fn number(&self, name: &std::ffi::CStr) -> Option<f64> {
+        let get = symbol::<
+            unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut c_void) -> c_int,
+        >(&self.library, b"mpv_get_property\0")
+        .ok()?;
+        let mut value = 0.0_f64;
+        // SAFETY: the handle is live and format 5 writes a C double into aligned writable storage.
+        let status = unsafe {
+            get(
+                self.handle.as_ptr(),
+                name.as_ptr(),
+                5,
+                (&raw mut value).cast(),
+            )
+        };
+        (status >= 0 && value.is_finite()).then_some(value)
+    }
+
+    /// Read the pause flag in its native mpv representation.
+    pub(super) fn paused(&self) -> bool {
+        let Ok(get) = symbol::<
+            unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut c_void) -> c_int,
+        >(&self.library, b"mpv_get_property\0") else {
+            return false;
+        };
+        let mut value: c_int = 0;
+        // SAFETY: MPV_FORMAT_FLAG writes a C int, with a live handle and static property name.
+        let status = unsafe {
+            get(
+                self.handle.as_ptr(),
+                c"pause".as_ptr(),
+                3,
+                (&raw mut value).cast(),
+            )
+        };
+        status >= 0 && value != 0
+    }
+
     /// Queue a command without waiting on extraction or playback.
     pub(super) fn command(&self, args: &[&str]) -> Result<(), PlaybackError> {
         let strings = args

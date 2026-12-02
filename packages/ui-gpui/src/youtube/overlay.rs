@@ -1,0 +1,288 @@
+//! Native `YouTube` transport strip.
+//! screen: docs/screens/youtube-playback-controls.screen.md
+
+use super::{Library, YouTubePlaybackControl, YouTubeTransportState};
+use crate::{appearance::Item, control::NativeControl as _};
+use gpui::{
+    Context, CursorStyle, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Role, Window, div,
+    prelude::*, relative,
+};
+use std::time::{Duration, Instant};
+use yaai_i18n::{Locale, Message};
+
+/// Pointer state belongs to a single video.
+#[derive(Default)]
+pub(super) struct Overlay {
+    /// Latest native sample.
+    pub(super) state: YouTubeTransportState,
+    /// Controls currently shown.
+    pub(super) visible: bool,
+    /// Fraction of the track previewed until release.
+    seeking: Option<f32>,
+    /// Committed seek retained across queued samples from before the click.
+    pending: Option<(f32, Instant)>,
+}
+
+impl Overlay {
+    /// Sample transport independently while holding the optimistic timeline position.
+    pub(super) fn sample(&mut self, state: YouTubeTransportState, now: Instant) {
+        if let Some((target, issued)) = self.pending {
+            let distance = (state.elapsed - f64::from(target) * state.duration).abs();
+            if (state.duration > 0. && distance <= 0.25)
+                || now.saturating_duration_since(issued) >= Duration::from_secs(5)
+            {
+                self.pending = None;
+            }
+        }
+        self.state = state;
+    }
+
+    /// A new drag supersedes a committed seek until the native timeline catches up.
+    fn preview(&self) -> Option<f32> {
+        self.seeking
+            .or_else(|| self.pending.map(|(target, _)| target))
+    }
+}
+
+/// The seek track spans the viewport, including both endpoints.
+fn fraction(x: Pixels, width: Pixels) -> f32 {
+    (f32::from(x) / f32::from(width)).clamp(0., 1.)
+}
+
+/// Media timestamp for the transport strip.
+fn timestamp(seconds: f64) -> String {
+    let seconds = Duration::try_from_secs_f64(seconds)
+        .unwrap_or_default()
+        .as_secs();
+    format!("{}:{:02}", seconds / 60, seconds % 60)
+}
+
+impl Library {
+    /// Replace the inactivity timer after pointer or remote input.
+    pub(super) fn reveal(&mut self, cx: &mut Context<'_, Self>) {
+        self.overlay.visible = true;
+        self.hide_controls = None;
+        if self.overlay.seeking.is_none() {
+            let timer = cx.background_executor().timer(Duration::from_secs(3));
+            self.hide_controls = Some(cx.spawn(async move |owner, cx| {
+                timer.await;
+                let _ = owner.update(cx, |this, cx| {
+                    this.overlay.visible = false;
+                    cx.notify();
+                });
+            }));
+        }
+        cx.notify();
+    }
+
+    /// Keep the preview aligned with the pointer throughout a drag.
+    pub(super) fn move_pointer(&mut self, x: Pixels, window: &Window, cx: &mut Context<'_, Self>) {
+        if self.overlay.seeking.is_some() {
+            self.overlay.seeking = Some(fraction(x, window.viewport_size().width));
+        }
+        self.reveal(cx);
+    }
+
+    /// Commit a seek once, even when the pointer releases outside the track.
+    pub(super) fn finish_seek(
+        &mut self,
+        event: &MouseUpEvent,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        if self.overlay.seeking.take().is_some() {
+            let position = fraction(event.position.x, window.viewport_size().width);
+            if self
+                .playback
+                .send(YouTubePlaybackControl::SeekFraction(position))
+            {
+                self.overlay.pending = Some((position, super::now_at_boundary()));
+            }
+            self.reveal(cx);
+            cx.stop_propagation();
+        }
+    }
+
+    /// Render one transport action in the app's current palette.
+    fn transport_button(
+        &mut self,
+        id: &'static str,
+        message: Message<'_>,
+        control: YouTubePlaybackControl,
+        cx: &mut Context<'_, Self>,
+    ) -> gpui::AnyElement {
+        let label = message
+            .render(Locale::En, &mut self.formats)
+            .unwrap_or_default();
+        div()
+            .id(id)
+            .px_2()
+            .aria_label(label.clone())
+            .child(label)
+            .activate(
+                Role::Button,
+                true,
+                cx.listener(move |this, _, _, cx| {
+                    let _ = this.playback.send(control); // A closing or saturated worker drops input.
+                    this.reveal(cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .into_any_element()
+    }
+
+    /// Render the full-width seek target and its pointer preview.
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "GPUI lengths use f32 and the seek fraction is clamped to the unit interval."
+    )]
+    fn seek_bar(&mut self, progress: f64, cx: &mut Context<'_, Self>) -> gpui::AnyElement {
+        let paint = self.appearance.paint("", Item::default());
+        let label = Message::YouTubeSeek
+            .render(Locale::En, &mut self.formats)
+            .unwrap_or_default();
+        let bar = div()
+            .id("seek")
+            .control(Role::Slider)
+            .aria_label(label)
+            .w_full()
+            .h_4()
+            .bg(paint.edge);
+        if self.overlay.state.duration > 0. {
+            bar.cursor(if self.overlay.seeking.is_some() {
+                CursorStyle::ClosedHand
+            } else {
+                CursorStyle::PointingHand
+            })
+            .a11y_synthetic_children(move |tree| {
+                tree.parent_node().set_numeric_value(progress * 100.);
+            })
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                    this.overlay.seeking =
+                        Some(fraction(event.position.x, window.viewport_size().width));
+                    this.reveal(cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .child(
+                div()
+                    .relative()
+                    .h_full()
+                    .w(relative(progress as f32))
+                    .bg(paint.text)
+                    .child(div().absolute().right_0().h_full().w_1().bg(paint.surface)),
+            )
+        } else {
+            bar.unavailable()
+        }
+        .into_any_element()
+    }
+
+    /// Project native state into the progress bar and button row.
+    pub(super) fn controls(&mut self, cx: &mut Context<'_, Self>) -> gpui::AnyElement {
+        let paint = self.appearance.paint("", Item::default());
+        let state = self.overlay.state;
+        let progress = self
+            .overlay
+            .preview()
+            .map_or_else(|| (state.elapsed / state.duration).clamp(0., 1.), f64::from);
+        let elapsed = self
+            .overlay
+            .preview()
+            .map_or(state.elapsed, |_| progress * state.duration);
+        let duration = if state.duration > 0. {
+            timestamp(state.duration)
+        } else {
+            "—".into()
+        };
+        let timeline = Message::YouTubeTimeline {
+            elapsed: &timestamp(elapsed),
+            duration: &duration,
+        }
+        .render(Locale::En, &mut self.formats)
+        .unwrap_or_default();
+        let volume = Message::YouTubeVolumeValue {
+            value: &format!("{:.0}", state.volume),
+        }
+        .render(Locale::En, &mut self.formats)
+        .unwrap_or_default();
+        let bar = self.seek_bar(progress, cx);
+        div()
+            .id("transport-strip")
+            .absolute()
+            .bottom_0()
+            .w_full()
+            .bg(paint.surface)
+            .text_color(paint.text)
+            .block_mouse_except_scroll()
+            .on_mouse_move(
+                cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
+                    this.move_pointer(event.position.x, window, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .child(bar)
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .child(self.transport_button(
+                        "pause",
+                        if state.paused {
+                            Message::YouTubePlay
+                        } else {
+                            Message::YouTubePause
+                        },
+                        YouTubePlaybackControl::Pause,
+                        cx,
+                    ))
+                    .child(timeline)
+                    .child(self.transport_button(
+                        "quieter",
+                        Message::YouTubeVolumeDown,
+                        YouTubePlaybackControl::Quieter,
+                        cx,
+                    ))
+                    .child(volume)
+                    .child(self.transport_button(
+                        "louder",
+                        Message::YouTubeVolumeUp,
+                        YouTubePlaybackControl::Louder,
+                        cx,
+                    )),
+            )
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A paused video can deliver several identical old samples after click or drag release.
+    #[test]
+    fn released_seek_holds_its_position_until_native_confirmation() {
+        let now = super::super::now_at_boundary();
+        let mut overlay = Overlay {
+            pending: Some((0.75, now)),
+            ..Overlay::default()
+        };
+        let mut state = YouTubeTransportState {
+            duration: 100.,
+            elapsed: 10.,
+            paused: true,
+            volume: 75.,
+        };
+        overlay.sample(state, now);
+        assert_eq!(overlay.preview(), Some(0.75));
+        overlay.seeking = Some(0.25);
+        assert_eq!(overlay.preview(), Some(0.25));
+        overlay.seeking = None;
+        state.elapsed = 75.;
+        overlay.sample(state, now);
+        assert_eq!(overlay.preview(), None);
+    }
+}

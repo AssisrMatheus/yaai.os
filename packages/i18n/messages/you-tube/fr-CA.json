@@ -14,5 +14,12 @@
   "sign-out": "Se déconnecter",
   "title": "Vidéos aimées sur YouTube",
   "playing": "Ouverture de la lecture native. Entrée met en pause, les flèches règlent la position ou le volume, et Échap revient ici.",
-  "playback-failed": "Impossible de lire cette vidéo. Sélectionnez un titre pour réessayer. YouTube peut restreindre cette vidéo."
+  "playback-failed": "Impossible de lire cette vidéo. Sélectionnez un titre pour réessayer. YouTube peut restreindre cette vidéo.",
+  "pause": "Mettre en pause",
+  "play": "Lire",
+  "seek": "Position de lecture",
+  "volume-down": "Baisser le volume",
+  "volume-up": "Monter le volume",
+  "timeline": "{elapsed} / {duration}",
+  "volume-value": "{value} %"
 }

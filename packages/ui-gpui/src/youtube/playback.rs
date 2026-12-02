@@ -29,7 +29,7 @@ pub(super) struct Picture {
 }
 
 /// Transport intent from the app's focused playback view.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum YouTubePlaybackControl {
     /// Toggle pause.
     Pause,
@@ -37,10 +37,25 @@ pub enum YouTubePlaybackControl {
     SeekBackward,
     /// Seek forward five seconds.
     SeekForward,
+    /// Seek to a normalized position within the current video.
+    SeekFraction(f32),
     /// Increase volume five percent.
     Louder,
     /// Decrease volume five percent.
     Quieter,
+}
+
+/// Native transport values sampled together by the playback worker.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct YouTubeTransportState {
+    /// Current media position in seconds.
+    pub elapsed: f64,
+    /// Seekable duration in seconds, zero while unknown.
+    pub duration: f64,
+    /// Native pause flag.
+    pub paused: bool,
+    /// Current player volume in percent.
+    pub volume: f64,
 }
 
 /// Renderer endpoint, retaining at most one pending picture.
@@ -48,6 +63,8 @@ pub enum YouTubePlaybackControl {
 pub struct YouTubePlayback {
     /// Current activation, shared only to reject late pictures.
     pub(super) generation: Arc<AtomicU64>,
+    /// Native transport samples tagged by activation.
+    pub(super) samples: async_channel::Receiver<(YouTubePlaybackGeneration, YouTubeTransportState)>,
     /// Immutable decoded pictures from the worker.
     pub(super) frames: async_channel::Receiver<Picture>,
     /// Bounded transport requests to the worker.
@@ -59,6 +76,8 @@ pub struct YouTubePlayback {
 pub struct YouTubePlayer {
     /// Activation stamped onto each emitted picture.
     generation: Arc<AtomicU64>,
+    /// Bounded native transport samples.
+    samples: async_channel::Sender<(YouTubePlaybackGeneration, YouTubeTransportState)>,
     /// One pending immutable picture.
     frames: async_channel::Sender<Picture>,
     /// At most eight queued transport requests.
@@ -67,28 +86,33 @@ pub struct YouTubePlayer {
 
 impl YouTubePlayback {
     /// Send transport with its owning activation; a held key cannot grow the queue.
-    pub(super) fn send(&self, control: YouTubePlaybackControl) {
+    pub(super) fn send(&self, control: YouTubePlaybackControl) -> bool {
         let generation = YouTubePlaybackGeneration(self.generation.load(Ordering::Acquire));
-        let _ = self.controls.try_send(Transport {
-            generation,
-            control,
-        }); // Drop excess input or an action after worker disposal.
+        self.controls
+            .try_send(Transport {
+                generation,
+                control,
+            })
+            .is_ok()
     }
 
     /// Connect one screen to its session-owned player.
     #[must_use]
     pub fn channel() -> (Self, YouTubePlayer) {
         let generation = Arc::new(AtomicU64::new(0));
+        let (sender, samples) = async_channel::bounded(1);
         let (pictures, frames) = async_channel::bounded(1);
         let (controls, input) = async_channel::bounded(8);
         (
             Self {
+                samples,
                 frames,
                 controls,
                 generation: Arc::clone(&generation),
             },
             YouTubePlayer {
                 generation,
+                samples: sender,
                 frames: pictures,
                 controls: input,
             },
@@ -97,6 +121,11 @@ impl YouTubePlayback {
 }
 
 impl YouTubePlayer {
+    /// Deliver a periodic transport snapshot without blocking playback.
+    pub fn sample(&self, generation: YouTubePlaybackGeneration, state: YouTubeTransportState) {
+        let _ = self.samples.try_send((generation, state)); // A slow view receives the next sample.
+    }
+
     /// Capture the screen activation that owns this session.
     #[must_use]
     pub fn generation(&self) -> YouTubePlaybackGeneration {
@@ -164,16 +193,16 @@ mod tests {
         view.generation.store(2, Ordering::Release);
         assert_ne!(picture.generation, player.generation());
         for _ in 0..8 {
-            view.send(YouTubePlaybackControl::Pause);
+            assert!(view.send(YouTubePlaybackControl::Pause));
         }
-        view.send(YouTubePlaybackControl::Pause);
+        assert!(!view.send(YouTubePlaybackControl::Pause));
         assert_eq!(view.controls.len(), 8);
         assert_eq!(
             player.control(player.generation()),
             Some(YouTubePlaybackControl::Pause)
         );
         view.generation.store(3, Ordering::Release);
-        view.send(YouTubePlaybackControl::SeekForward);
+        assert!(view.send(YouTubePlaybackControl::SeekForward));
         assert_eq!(
             player.control(player.generation()),
             Some(YouTubePlaybackControl::SeekForward)

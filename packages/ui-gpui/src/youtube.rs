@@ -1,10 +1,12 @@
 //! Native `YouTube` liked-video screen and its worker interpreter.
 //! screen: docs/screens/youtube-library.screen.md
 
+mod overlay;
 mod playback;
 mod state;
 pub use playback::{
     YouTubePlayback, YouTubePlaybackControl, YouTubePlaybackGeneration, YouTubePlayer,
+    YouTubeTransportState,
 };
 
 use crate::control::NativeControl as _;
@@ -44,6 +46,10 @@ struct Library {
     playback: YouTubePlayback,
     /// Current immutable native picture; discarded on every terminal playback result.
     picture: Option<Arc<gpui::RenderImage>>,
+    /// Transport values and transient pointer state for this activation.
+    overlay: overlay::Overlay,
+    /// Cancelled when playback ends or the inactivity deadline changes.
+    hide_controls: Option<gpui::Task<()>>,
     /// Single-session worker inbox.
     requests: async_channel::Sender<YouTubeRequest>,
     /// Per-playback cancellation; does not dispose the authenticated worker.
@@ -86,6 +92,8 @@ impl Library {
 
     /// Apply the completed result, and schedule the next allowed poll.
     fn receive(&mut self, reply: YouTubeReply, window: &mut Window, cx: &mut Context<'_, Self>) {
+        self.hide_controls = None;
+        self.overlay = overlay::Overlay::default();
         if let Some(picture) = self.picture.take() {
             let _ = window.drop_image(picture); // The image belongs to this window; discard its previous atlas entry.
         }
@@ -138,7 +146,8 @@ impl Library {
     /// Interpret six-button remote input.
     fn key(&mut self, key: Key, window: &mut Window, cx: &mut Context<'_, Self>) {
         if let Some(control) = self.model.playback_control(key) {
-            self.playback.send(control);
+            self.reveal(cx);
+            let _ = self.playback.send(control); // Excess remote repeats are dropped.
             return;
         }
         match key {
@@ -280,55 +289,77 @@ impl Library {
     }
 }
 
+impl Library {
+    /// Render the native picture with independently actionable overlay controls.
+    fn playback_view(&mut self, window: &Window, cx: &mut Context<'_, Self>) -> gpui::AnyElement {
+        let paint = self.appearance.paint("", Item::default());
+        let title = self
+            .model
+            .videos
+            .get(self.model.focus)
+            .map_or_else(String::new, |video| video.title.clone());
+        div()
+            .id("youtube-playback")
+            .aria_label(title.clone())
+            .bg(paint.surface)
+            .text_color(paint.text)
+            .track_focus(&self.focus)
+            .size_full()
+            .on_key_down(cx.listener(|this, key: &gpui::KeyDownEvent, window, cx| {
+                if let Some(key) = crate::view::remote(&key.keystroke.key) {
+                    this.key(key, window, cx);
+                }
+            }))
+            .on_mouse_move(
+                cx.listener(|this, event: &gpui::MouseMoveEvent, window, cx| {
+                    this.move_pointer(event.position.x, window, cx);
+                }),
+            )
+            .on_mouse_up(gpui::MouseButton::Left, cx.listener(Self::finish_seek))
+            .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(Self::finish_seek))
+            .child(
+                div()
+                    .id("picture-action")
+                    .absolute()
+                    .inset_0()
+                    .aria_label(title.clone())
+                    .activate(
+                        Role::Button,
+                        true,
+                        cx.listener(|this, _, window, cx| this.key(Key::Ok, window, cx)),
+                    )
+                    .children(self.picture.clone().map(|picture| {
+                        let bounds = picture_bounds(window.viewport_size(), picture.size(0));
+                        img(picture)
+                            .absolute()
+                            .left(bounds.origin.x)
+                            .top(bounds.origin.y)
+                            .w(bounds.size.width)
+                            .h(bounds.size.height)
+                            .object_fit(gpui::ObjectFit::Contain)
+                    })),
+            )
+            .children(self.overlay.visible.then(|| self.controls(cx)))
+            .children(
+                self.picture
+                    .is_none()
+                    .then(|| self.status())
+                    .flatten()
+                    .map(|status| {
+                        div()
+                            .id("youtube-opening")
+                            .control(Role::Status)
+                            .child(status)
+                    }),
+            )
+            .into_any_element()
+    }
+}
+
 impl Render for Library {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         if matches!(self.model.status, Status::Playing) {
-            let paint = self.appearance.paint("", Item::default());
-            let title = self
-                .model
-                .videos
-                .get(self.model.focus)
-                .map_or_else(String::new, |video| video.title.clone());
-            return div()
-                .id("youtube-playback")
-                .aria_label(title)
-                .bg(paint.surface)
-                .text_color(paint.text)
-                .track_focus(&self.focus)
-                .size_full()
-                .on_key_down(cx.listener(|this, key: &gpui::KeyDownEvent, window, cx| {
-                    if let Some(key) = crate::view::remote(&key.keystroke.key) {
-                        this.key(key, window, cx);
-                    }
-                }))
-                .activate(
-                    Role::Button,
-                    true,
-                    cx.listener(|this, _, window, cx| this.key(Key::Ok, window, cx)),
-                )
-                .children(self.picture.clone().map(|picture| {
-                    let bounds = picture_bounds(window.viewport_size(), picture.size(0));
-                    img(picture)
-                        .absolute()
-                        .left(bounds.origin.x)
-                        .top(bounds.origin.y)
-                        .w(bounds.size.width)
-                        .h(bounds.size.height)
-                        .object_fit(gpui::ObjectFit::Contain)
-                }))
-                .children(
-                    self.picture
-                        .is_none()
-                        .then(|| self.status())
-                        .flatten()
-                        .map(|status| {
-                            div()
-                                .id("youtube-opening")
-                                .control(Role::Status)
-                                .child(status)
-                        }),
-                )
-                .into_any_element();
+            return self.playback_view(window, cx);
         }
         let paint = self.appearance.paint("", Item::default());
         let owner = cx.entity();
@@ -389,6 +420,27 @@ fn picture_bounds(
 
 /// Bind the bounded native picture stream to its owning window and discard stale activations.
 fn subscribe_frames(playback: &YouTubePlayback, cx: &mut Context<'_, Library>) {
+    let samples = playback.samples.clone();
+    cx.spawn(async move |owner, cx| {
+        while let Ok((generation, state)) = samples.recv().await {
+            if owner
+                .update(cx, |this, cx| {
+                    if matches!(this.model.status, Status::Playing)
+                        && generation.0 == this.playback.generation.load(Ordering::Acquire)
+                    {
+                        this.overlay.sample(state, now_at_boundary());
+                        if this.overlay.visible {
+                            cx.notify();
+                        }
+                    }
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
+    .detach();
     let frames = playback.frames.clone();
     cx.spawn(async move |owner, cx| {
         while let Ok(picture) = frames.recv().await {
@@ -492,6 +544,8 @@ pub fn run_youtube(
                 let mut library = Library {
                     playback,
                     picture: None,
+                    overlay: overlay::Overlay::default(),
+                    hide_controls: None,
                     model: Model::default(),
                     requests,
                     playback_cancelled,

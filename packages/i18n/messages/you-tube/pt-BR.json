@@ -14,5 +14,12 @@
   "sign-out": "Sair da conta",
   "title": "Vídeos marcados com Gostei no YouTube",
   "playing": "Abrindo a reprodução nativa. Enter pausa, as setas ajustam a posição ou o volume e Escape retorna aqui.",
-  "playback-failed": "Não foi possível reproduzir este vídeo. Selecione um título para tentar novamente. O YouTube pode restringir este vídeo."
+  "playback-failed": "Não foi possível reproduzir este vídeo. Selecione um título para tentar novamente. O YouTube pode restringir este vídeo.",
+  "pause": "Pausar",
+  "play": "Reproduzir",
+  "seek": "Posição",
+  "volume-down": "Diminuir volume",
+  "volume-up": "Aumentar volume",
+  "timeline": "{elapsed} / {duration}",
+  "volume-value": "{value}%"
 }

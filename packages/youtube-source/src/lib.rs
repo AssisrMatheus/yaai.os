@@ -243,12 +243,21 @@ impl YouTubeClient {
         token: &AccessToken,
         page_token: Option<&str>,
     ) -> Result<VideoPage, SourceError> {
+        Self::videos_page(token, page_token, ("myRating", "like"))
+    }
+
+    /// Read a filtered Data API video list with its own continuation.
+    fn videos_page(
+        token: &AccessToken,
+        page_token: Option<&str>,
+        filter: (&str, &str),
+    ) -> Result<VideoPage, SourceError> {
         let mut request = url::Url::parse(VIDEOS_URL).map_err(|_| SourceError::InvalidResponse)?;
         {
             let mut query = request.query_pairs_mut();
             let _ = query
                 .append_pair("part", "snippet")
-                .append_pair("myRating", "like")
+                .append_pair(filter.0, filter.1)
                 .append_pair("maxResults", PAGE_SIZE); // Pairs are appended in place.
             if let Some(page) = page_token {
                 let _ = query.append_pair("pageToken", page); // Pair is appended in place.

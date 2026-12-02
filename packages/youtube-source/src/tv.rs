@@ -220,11 +220,31 @@ impl super::YouTubeClient {
         collection: Collection,
         page_token: Option<&str>,
     ) -> Result<VideoPage, SourceError> {
+        if collection == Collection::Trending
+            && let Some(cursor) = page_token.and_then(|v| v.strip_prefix("chart:"))
+        {
+            return Self::chart_page(token, Some(cursor));
+        }
         let payload = page_token.map_or_else(
             || collection.browse(),
             |continuation| json!({ "continuation": continuation }),
         );
-        Ok(collection_page(&innertube(token, "browse", payload)?))
+        let page = innertube(token, "browse", payload).map(|response| collection_page(&response));
+        if collection == Collection::Trending
+            && page_token.is_none()
+            && (page.as_ref().is_ok_and(|page| page.videos.is_empty())
+                || matches!(page, Err(SourceError::Http(404))))
+        {
+            return Self::chart_page(token, None);
+        }
+        page
+    }
+
+    /// Keep the public chart cursor distinct from a TV browse continuation.
+    fn chart_page(token: &AccessToken, cursor: Option<&str>) -> Result<VideoPage, SourceError> {
+        let mut page = Self::videos_page(token, cursor, ("chart", "mostPopular"))?;
+        page.next_page_token = page.next_page_token.map(|value| format!("chart:{value}"));
+        Ok(page)
     }
 
     /// Read whether the video is in the account's Watch later playlist.

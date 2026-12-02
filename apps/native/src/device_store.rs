@@ -1,10 +1,6 @@
 //! Device data access, confined to the session worker.
 //! spec: docs/specs/device-store.spec.md
 
-use aes_gcm::{
-    Aes256Gcm, Nonce,
-    aead::{Aead, KeyInit, Payload},
-};
 use diesel::{
     Connection, OptionalExtension, SqliteConnection, connection::SimpleConnection, prelude::*,
 };
@@ -17,7 +13,7 @@ const MIGRATIONS: EmbeddedMigrations = embed_migrations!();
 diesel::table! {
     youtube_authorization (client_id) {
         client_id -> Text,
-        credential -> Binary,
+        credential -> Text,
     }
 }
 
@@ -25,16 +21,11 @@ diesel::table! {
 #[derive(Debug)]
 pub(super) struct StoreError;
 
-/// Inject the platform credential adapter, or a deterministic test substitute.
-type KeyLoader = fn(&str, bool) -> Result<Vec<u8>, StoreError>;
-
 /// The local repository, owned by a single background worker.
-/// All queries require completed migrations; a failed key read cannot fall back to plaintext.
+/// All queries require completed migrations.
 pub(super) struct DeviceStore {
     /// Worker-owned connection.
     connection: SqliteConnection,
-    /// Native credential adapter, selected once during construction.
-    key_loader: KeyLoader,
 }
 
 impl DeviceStore {
@@ -43,11 +34,13 @@ impl DeviceStore {
         let directory = dirs::data_local_dir().ok_or(StoreError)?.join("yaai.os");
         std::fs::create_dir_all(&directory).map_err(|_| StoreError)?;
         let path = directory.join("device.sqlite3");
-        Self::connect(path.to_str().ok_or(StoreError)?, key::load)
+        #[cfg(unix)]
+        restrict_file(&path)?;
+        Self::connect(path.to_str().ok_or(StoreError)?)
     }
 
     /// Establish a connection and migrate it before any repository query.
-    fn connect(path: &str, key_loader: KeyLoader) -> Result<Self, StoreError> {
+    fn connect(path: &str) -> Result<Self, StoreError> {
         let mut connection = SqliteConnection::establish(path).map_err(|_| StoreError)?;
         // Connection configuration uses SQLite pragmas, not data query text.
         connection
@@ -58,44 +51,28 @@ impl DeviceStore {
         let _ = connection
             .run_pending_migrations(MIGRATIONS)
             .map_err(|_| StoreError)?;
-        Ok(Self {
-            connection,
-            key_loader,
-        })
+        Ok(Self { connection })
     }
 
-    /// Retrieve the saved refresh credential, requiring its existing key.
+    /// Retrieve the saved refresh credential.
     pub(super) fn load(&mut self, id: &str) -> Result<Option<String>, StoreError> {
         use self::youtube_authorization::dsl::{credential, youtube_authorization};
-        let encrypted: Option<Vec<u8>> = youtube_authorization
+        youtube_authorization
             .find(id)
             .select(credential)
             .first(&mut self.connection)
             .optional()
-            .map_err(|_| StoreError)?;
-        encrypted
-            .map(|bytes| {
-                let cipher = cipher((self.key_loader)(id, false)?)?;
-                decrypt(&cipher, id, &bytes)
-            })
-            .transpose()
+            .map_err(|_| StoreError)
     }
 
-    /// Replace the saved authorization atomically, encrypting before writing.
+    /// Replace the saved authorization atomically.
     pub(super) fn save(&mut self, id: &str, secret: &str) -> Result<(), StoreError> {
-        let cipher = cipher((self.key_loader)(id, true)?)?;
-        let bytes = encrypt(&cipher, id, secret)?;
-        self.write(id, &bytes)
-    }
-
-    /// Write encrypted data with a typed conflict clause.
-    fn write(&mut self, id: &str, bytes: &[u8]) -> Result<(), StoreError> {
         use self::youtube_authorization::dsl::{client_id, credential, youtube_authorization};
         let _ = diesel::insert_into(youtube_authorization)
-            .values((client_id.eq(id), credential.eq(bytes)))
+            .values((client_id.eq(id), credential.eq(secret)))
             .on_conflict(client_id)
             .do_update()
-            .set(credential.eq(bytes))
+            .set(credential.eq(secret))
             .execute(&mut self.connection)
             .map_err(|_| StoreError)?;
         Ok(())
@@ -111,67 +88,59 @@ impl DeviceStore {
     }
 }
 
-/// Obtain the per-client encryption key from the native credential store.
-fn cipher(key: Vec<u8>) -> Result<Aes256Gcm, StoreError> {
-    let key = zeroize::Zeroizing::new(key);
-    Aes256Gcm::new_from_slice(&key).map_err(|_| StoreError)
-}
+/// Create or restrict the database file before SQLite can write session credentials.
+#[cfg(unix)]
+fn restrict_file(path: &std::path::Path) -> Result<(), StoreError> {
+    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 
-mod key;
-
-/// Encrypt using a fresh random nonce and bind the ciphertext to its client.
-fn encrypt(cipher: &Aes256Gcm, id: &str, secret: &str) -> Result<Vec<u8>, StoreError> {
-    let mut nonce = [0_u8; 12];
-    getrandom::fill(&mut nonce).map_err(|_| StoreError)?;
-    let encrypted = cipher
-        .encrypt(
-            Nonce::from_slice(&nonce),
-            Payload {
-                msg: secret.as_bytes(),
-                aad: id.as_bytes(),
-            },
-        )
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .open(path)
         .map_err(|_| StoreError)?;
-    let mut bytes = nonce.to_vec();
-    bytes.extend(encrypted);
-    Ok(bytes)
-}
-
-/// Reject malformed ciphertext or a mismatched client without exposing contents.
-fn decrypt(cipher: &Aes256Gcm, id: &str, bytes: &[u8]) -> Result<String, StoreError> {
-    let (nonce, encrypted) = bytes.split_at_checked(12).ok_or(StoreError)?;
-    let plaintext = cipher
-        .decrypt(
-            Nonce::from_slice(nonce),
-            Payload {
-                msg: encrypted,
-                aad: id.as_bytes(),
-            },
-        )
-        .map_err(|_| StoreError)?;
-    String::from_utf8(plaintext).map_err(|_| StoreError)
+    file.set_permissions(std::fs::Permissions::from_mode(0o600))
+        .map_err(|_| StoreError)
 }
 
 #[cfg(test)]
 mod tests {
-    //! Persistence and encryption contract, independent of a real user's keychain.
+    //! Persistence contract, independent of platform credential services.
     use super::youtube_authorization::dsl::{credential, youtube_authorization};
-    use super::{DeviceStore, StoreError, decrypt, encrypt};
-    use aes_gcm::{Aes256Gcm, KeyInit};
+    use super::{DeviceStore, MIGRATIONS, StoreError};
     use diesel::prelude::*;
+    use diesel_migrations::MigrationHarness;
 
-    /// External credential store substitute with a stable, test-only key.
+    /// An existing encrypted authorization requires signing in once after migration.
+    #[test]
     #[expect(
-        clippy::unnecessary_wraps,
-        reason = "matches the fallible platform adapter interface"
+        clippy::panic_in_result_fn,
+        reason = "test assertions report contract failures"
     )]
-    fn test_key(_: &str, _: bool) -> Result<Vec<u8>, StoreError> {
-        Ok(vec![7; 32])
-    }
-
-    /// Simulate an unavailable native key without treating it as an empty store.
-    fn unavailable_key(_: &str, _: bool) -> Result<Vec<u8>, StoreError> {
-        Err(StoreError)
+    fn upgrade_legacy_authorization() -> Result<(), StoreError> {
+        let dir = tempfile::tempdir().map_err(|_| StoreError)?;
+        let path = dir.path().join("device.sqlite3");
+        let path = path.to_str().ok_or(StoreError)?;
+        {
+            let mut connection = SqliteConnection::establish(path).map_err(|_| StoreError)?;
+            let _ = connection
+                .run_next_migration(MIGRATIONS)
+                .map_err(|_| StoreError)?;
+            // The historical binary column is not represented by the current typed schema.
+            let _ = diesel::sql_query(
+                "INSERT INTO youtube_authorization (client_id, credential) VALUES (?, ?)",
+            )
+            .bind::<diesel::sql_types::Text, _>("client")
+            .bind::<diesel::sql_types::Binary, _>(vec![7_u8; 32])
+            .execute(&mut connection)
+            .map_err(|_| StoreError)?;
+        }
+        let mut store = DeviceStore::connect(path)?;
+        assert!(store.load("client")?.is_none());
+        store.save("client", "new-refresh")?;
+        assert_eq!(store.load("client")?.as_deref(), Some("new-refresh"));
+        Ok(())
     }
 
     /// Restore data across independent connections and verify sign-out removes it.
@@ -180,46 +149,36 @@ mod tests {
         clippy::panic_in_result_fn,
         reason = "test assertions report contract failures"
     )]
-    fn durable_encrypted_authorization() -> Result<(), StoreError> {
+    fn durable_authorization() -> Result<(), StoreError> {
         let dir = tempfile::tempdir().map_err(|_| StoreError)?;
         let path = dir.path().join("device.sqlite3");
         let path = path.to_str().ok_or(StoreError)?;
-        let cipher = Aes256Gcm::new_from_slice(&[7; 32]).map_err(|_| StoreError)?;
-        let first = encrypt(&cipher, "client", "test-refresh")?;
-        assert_ne!(first, encrypt(&cipher, "client", "test-refresh")?);
-        assert!(decrypt(&cipher, "other-client", &first).is_err());
-        assert!(decrypt(&cipher, "client", &[]).is_err());
         {
-            let mut store = DeviceStore::connect(path, test_key)?;
+            let mut store = DeviceStore::connect(path)?;
             assert!(store.load("client")?.is_none());
             store.save("client", "test-refresh")?;
             store.save("client", "replacement-refresh")?;
             store.save("other-client", "other-refresh")?;
         }
-        {
-            let mut locked = DeviceStore::connect(path, unavailable_key)?;
-            assert!(locked.load("client").is_err());
-        }
-        let mut store = DeviceStore::connect(path, test_key)?;
-        let bytes: Vec<u8> = youtube_authorization
+        let mut store = DeviceStore::connect(path)?;
+        let saved: String = youtube_authorization
             .find("client")
             .select(credential)
             .first(&mut store.connection)
             .map_err(|_| StoreError)?;
-        assert_eq!(decrypt(&cipher, "client", &bytes)?, "replacement-refresh");
+        assert_eq!(saved, "replacement-refresh");
         assert_eq!(
             store.load("client")?.as_deref(),
             Some("replacement-refresh")
         );
-        assert!(
-            !std::fs::read(path)
-                .map_err(|_| StoreError)?
-                .windows(b"replacement-refresh".len())
-                .any(|window| window == b"replacement-refresh")
+        assert!(store.save("client", "").is_err());
+        assert_eq!(
+            store.load("client")?.as_deref(),
+            Some("replacement-refresh")
         );
         store.clear("client")?;
         drop(store);
-        let mut store = DeviceStore::connect(path, test_key)?;
+        let mut store = DeviceStore::connect(path)?;
         assert!(store.load("client")?.is_none());
         assert_eq!(
             store.load("other-client")?.as_deref(),

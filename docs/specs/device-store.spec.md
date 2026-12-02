@@ -18,8 +18,9 @@ SQLite is the durable device store. Diesel owns typed queries on the existing ba
 
 ### Authorization
 
-- The `youtube_authorization` table has a text primary key `client_id` (the provider's OAuth client identifier) and a non-null binary `credential` containing a version-one nonce followed by an AES-256-GCM authenticated ciphertext of the refresh token. Bind ciphertext to the client identifier. No access token, client secret or plaintext refresh credential is persisted.
-- Generate a random encryption key in the operating system credential store for each OAuth client. Never write the key beside the database or fall back to plaintext. A missing or unavailable key for existing data is a recoverable storage failure.
+- The `youtube_authorization` table has a text primary key `client_id` (the provider's OAuth client identifier) and a non-empty text `credential` containing the refresh token directly. Session credentials are local device data, not user passwords. Do not use the operating system credential store or persist access tokens or client secrets.
+- Replace the legacy encrypted authorization schema with an ordered migration. Discard only the legacy authorization rows; users sign in again once. Never log session credentials or include them in diagnostics.
+- Restrict the database file to its owner on Unix before storing session data; on Windows use the per-user application data directory's access controls.
 - One row per configured OAuth client, atomically replaced after authorization and refresh. Delete the row on explicit sign-out or definitive provider revocation. Retain it on transient errors. Screen entry attempts restoration before showing sign-in.
 - Future settings, profiles and credentials receive their own schema migrations and lifecycle rules. No unrelated user information is collected in the MVP.
 
@@ -28,6 +29,5 @@ SQLite is the durable device store. Diesel owns typed queries on the existing ba
 - `apps/native/build.rs`
 
 - `apps/native/src/device_store.rs`
-- `apps/native/src/device_store/key.rs`
 - `apps/native/migrations/`
 - `apps/native/src/youtube.rs`

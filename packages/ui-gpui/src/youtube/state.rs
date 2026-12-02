@@ -147,6 +147,11 @@ impl Model {
         }
     }
 
+    /// Move remote or pointer focus within the current control bounds.
+    pub(super) fn focus_on(&mut self, index: usize) {
+        self.focus = index.min(self.count().saturating_sub(1));
+    }
+
     /// Resolve one activation from the same projection used for rendering.
     pub(super) fn action(&self, index: usize) -> Option<Action> {
         if index >= self.count() {

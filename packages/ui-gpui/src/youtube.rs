@@ -93,7 +93,7 @@ impl Library {
     /// Activate the same control for remote and pointer input.
     fn activate(&mut self, index: usize, cx: &mut Context<'_, Self>) {
         if let Some(action) = self.model.action(index) {
-            self.model.focus = index;
+            self.model.focus_on(index);
             match action {
                 Action::Open(url) => cx.open_url(&url),
                 Action::Request(request) => self.submit(request, cx),
@@ -105,14 +105,8 @@ impl Library {
     /// Interpret six-button remote input.
     fn key(&mut self, key: Key, window: &mut Window, cx: &mut Context<'_, Self>) {
         match key {
-            Key::Up => self.model.focus = self.model.focus.saturating_sub(1),
-            Key::Down => {
-                self.model.focus = self
-                    .model
-                    .focus
-                    .saturating_add(1)
-                    .min(self.model.count().saturating_sub(1));
-            }
+            Key::Up => self.model.focus_on(self.model.focus.saturating_sub(1)),
+            Key::Down => self.model.focus_on(self.model.focus.saturating_add(1)),
             Key::Ok => self.activate(self.model.focus, cx),
             Key::Back => window.remove_window(),
             Key::Left | Key::Right => return,
@@ -214,6 +208,7 @@ impl Library {
             .aria_label(name.clone())
             .when(focused, StatefulInteractiveElement::aria_active_descendant)
             .flex()
+            .w_full()
             .items_center()
             .gap_4()
             .h(gpui::rems(5.))
@@ -234,7 +229,7 @@ impl Library {
                         })),
                 )
             })
-            .child(name)
+            .child(div().min_w_0().truncate().child(name))
             .on_click(cx.listener(move |this, _, _, cx| this.activate(index, cx)))
             .into_any_element()
     }

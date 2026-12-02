@@ -1,0 +1,16 @@
+{
+  "authorizing": "Solicitando um código de acesso…",
+  "code": "Abra {url} e digite o código {code}.",
+  "configuration": "Defina YAAI_YOUTUBE_CLIENT_ID e YAAI_YOUTUBE_CLIENT_SECRET e reinicie o aplicativo.",
+  "denied": "O acesso foi recusado.",
+  "empty": "Você ainda não marcou nenhum vídeo com Gostei.",
+  "expired": "O código de acesso expirou. Solicite outro código.",
+  "failed": "Não foi possível acessar o YouTube ou concluir a solicitação.",
+  "loading": "Carregando vídeos marcados com Gostei…",
+  "more": "Mais vídeos",
+  "open-verification": "Abrir a página de login do Google",
+  "retry": "Tentar novamente",
+  "sign-in": "Entrar no YouTube",
+  "sign-out": "Sair da conta",
+  "title": "Vídeos marcados com Gostei no YouTube"
+}

@@ -72,6 +72,23 @@ fn every_message(due: Date<Iso>) -> Vec<Message<'static>> {
         Message::SampleTaskRank { rank: 2 },
         Message::SampleTaskTitle { title: "Rescan" },
         Message::SampleTitle,
+        Message::YouTubeAuthorizing,
+        Message::YouTubeCode {
+            url: "https://example.test",
+            code: "ABCD",
+        },
+        Message::YouTubeConfiguration,
+        Message::YouTubeDenied,
+        Message::YouTubeEmpty,
+        Message::YouTubeExpired,
+        Message::YouTubeFailed,
+        Message::YouTubeLoading,
+        Message::YouTubeMore,
+        Message::YouTubeOpenVerification,
+        Message::YouTubeRetry,
+        Message::YouTubeSignIn,
+        Message::YouTubeSignOut,
+        Message::YouTubeTitle,
     ]
 }
 
@@ -146,6 +163,7 @@ fn every_key_belongs_to_its_declared_bundle() {
             (Bundle::Hearth, Owner::Theme),
             (Bundle::Orbit, Owner::Theme),
             (Bundle::Sample, Owner::Plugin),
+            (Bundle::YouTube, Owner::Host),
         ]
     );
 }

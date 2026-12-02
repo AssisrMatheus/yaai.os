@@ -1,0 +1,16 @@
+{
+  "authorizing": "Demande du code de connexion…",
+  "code": "Ouvrez {url} et entrez le code {code}.",
+  "configuration": "Définissez YAAI_YOUTUBE_CLIENT_ID et YAAI_YOUTUBE_CLIENT_SECRET, puis redémarrez l’application.",
+  "denied": "La connexion a été refusée.",
+  "empty": "Vous n’avez encore aimé aucune vidéo.",
+  "expired": "Le code de connexion a expiré. Demandez un nouveau code.",
+  "failed": "Impossible de joindre YouTube ou de terminer la demande.",
+  "loading": "Chargement des vidéos aimées…",
+  "more": "Plus de vidéos",
+  "open-verification": "Ouvrir la page de connexion Google",
+  "retry": "Réessayer",
+  "sign-in": "Se connecter à YouTube",
+  "sign-out": "Se déconnecter",
+  "title": "Vidéos aimées sur YouTube"
+}

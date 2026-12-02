@@ -1,0 +1,16 @@
+{
+  "authorizing": "Requesting a sign-in code…",
+  "code": "Open {url} and enter {code}.",
+  "configuration": "Set YAAI_YOUTUBE_CLIENT_ID and YAAI_YOUTUBE_CLIENT_SECRET, then restart.",
+  "denied": "Sign-in was declined.",
+  "empty": "You haven’t liked any videos yet.",
+  "expired": "The sign-in code expired. Request a new code.",
+  "failed": "Couldn’t reach YouTube or complete the request.",
+  "loading": "Loading liked videos…",
+  "more": "More videos",
+  "open-verification": "Open Google sign-in",
+  "retry": "Try again",
+  "sign-in": "Sign in to YouTube",
+  "sign-out": "Sign out",
+  "title": "Liked videos on YouTube"
+}

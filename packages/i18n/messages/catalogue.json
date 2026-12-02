@@ -4,6 +4,7 @@
     "core": "host",
     "hearth": "theme",
     "orbit": "theme",
-    "sample": "plugin"
+    "sample": "plugin",
+    "you-tube": "host"
   }
 }

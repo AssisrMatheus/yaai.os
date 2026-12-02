@@ -7158,9 +7158,15 @@ dependencies = [
 name = "yaai-linux"
 version = "0.1.0"
 dependencies = [
+ "curl",
+ "getrandom 0.3.4",
  "plugin-sample",
+ "serde",
+ "serde_json",
+ "sha2",
  "theme-hearth",
  "theme-orbit",
+ "url",
  "yaai-adapter-memory",
  "yaai-core",
  "yaai-services",

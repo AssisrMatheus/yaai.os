@@ -23,6 +23,17 @@ The Linux shell composes the fixture service and opens [[screens/sample-library.
 - Own one child process at a time. Wait off the UI thread, terminate and reap on cancellation, app closure, wait failure or the bounded session deadline (24 hours). Keep subprocess diagnostics out of logs because they may contain signed URLs. Missing dependencies and unsuccessful playback are recoverable screen results.
 - Playback preserves page data, thumbnails and selected-row focus. On normal exit return to Ready; on failure retain the list and offer retry by reactivating the title. Closing the library cancels active playback and joins the worker.
 - Back received by the library while playback is active cancels only that playback and returns to the retained page. This cancellation scope is separate from session shutdown, including when the desktop declines to focus the new player window.
+- Observe the session through mpv's JSON IPC on a socket inside a private, owner-only directory created per session and removed after the player is reaped. Accept only position and duration property changes from it, and bound each pending line. If the socket cannot be created or connected within 10 seconds, or the connection fails, playback continues without skipping or progress.
+- Report confirmed progress to the worker that started playback: the position mpv last reported, with the duration when known. Report again after the position moves 10 seconds from the last report, and once more when the session ends with any unreported position. The player never receives OAuth data; the worker owns the account history write.
+
+### Community services
+
+- Accepted coupling: the public DeArrow branding and thumbnail APIs, the SponsorBlock skip-segment API, their hash-prefix lookups and response fields, and mpv's JSON IPC `observe_property`, `property-change` and `seek` messages.
+- Implements the DeArrow and SponsorBlock behaviours of [[screens/youtube-home.screen]]. Both are credential-free: send no cookies, authorization headers or account data, follow no redirects, verify certificates, and allow only HTTPS on `sponsor.ajay.app` and `dearrow-thumb.ajay.app` without ports or user information. Bound each request to 5 seconds, abort it on cancellation, and cap bodies at 1 MiB for JSON and 2 MiB for images.
+- Look up branding and segments by the first four hexadecimal characters of the video ID's SHA-256, then select the selected video's entry locally, so these lookups do not name the video. A community thumbnail request names the video and timestamp, and is made only for a thumbnail that branding selected.
+- Branding offers the first community title and the first community thumbnail that are locked or not voted below zero. Remove the `>` formatting markers, collapse whitespace, and drop empty or control-character titles. A missing entry or a not-found response is an empty branding; the screen keeps the original title and thumbnail for any part that is absent or failed.
+- Thumbnail bytes are returned only for a successful response with an image content type.
+- When SponsorBlock is enabled, fetch `sponsor` segments with the `skip` action in parallel with player start. Skip each segment of at least one second once per session by seeking to its end when the confirmed position is inside it, unless the segment's recorded video duration differs from the player's by more than two seconds. A failed or cancelled lookup leaves the video playing without skips.
 
 ### Sample library
 

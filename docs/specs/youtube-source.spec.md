@@ -1,26 +1,70 @@
 ---
-description: Read-only YouTube source adapter using the documented Google device authorization and YouTube Data API.
+description: YouTube account adapter using Google device authorization, the YouTube Data API and the account's authorized TV endpoints.
 tags: [specs, sources]
 ---
 
 # YouTube source
 
-The adapter obtains the household's explicitly liked YouTube videos using authorized API requests. It exposes metadata and an external watch URL, not a native stream or a recommendation feed. See [[adr/0021-service-stream-references.adr]].
+The adapter reads and changes the signed-in household account for [[screens/youtube-home.screen]]: liked videos, History, Watch later and Trending pages, ratings, Watch later membership, comments and playback history. It returns metadata and an external watch URL, never a stream or a recommendation feed. SmartTube is the implementation reference ([[adr/0021-service-stream-references.adr]]).
 
 ## Rules
 
 ### Device authorization
 
 - Accept a configured Google TV and Limited Input device OAuth client identifier and secret. Never embed credentials or expose credentials, device codes, or tokens in diagnostics.
-- Request only the YouTube read-only scope. Return the provider's user code, verification URL, polling interval and expiration; perform one HTTP request per poll with caller-owned cancellation and scheduling. Distinguish pending, slow down, denied and expired from authorization success and request failure.
+- Request only the YouTube account scope, which rating, Watch later and history writes need. Return the provider's user code, verification URL, polling interval and expiration; perform one HTTP request per poll with caller-owned cancellation and scheduling. Distinguish pending, slow down, denied and expired from authorization success and request failure.
 - Store tokens only in memory. Refresh with the provider when requested; retain the previous refresh token if the response omits a replacement.
 
 ### Liked videos
 
 - Use authorized `videos.list` with `myRating=like` and `part=snippet`. Return the provider's order, video identifiers, titles, optional thumbnails and pagination token. Build an external watch URL from a validated identifier.
-- Use HTTPS with certificate validation and bounded request duration. Reject HTTP and malformed response failures without printing provider payloads or credentials.
+
+### Transport
+
+- Use HTTPS with certificate validation, no redirects and bounded request duration and body. Reject HTTP and malformed response failures without printing provider payloads or credentials. Report a rejected authorization as unauthorized so the caller can refresh once.
+- Send the bearer token only to `www.googleapis.com`, `www.youtube.com` and `s.youtube.com`.
 - Load optional JPEG thumbnails only from approved YouTube image hosts and video-thumbnail paths, without authorization headers or redirects. Limit the request duration and downloaded body; treat absent, rejected and unavailable artwork as the same fallback.
-- No unrelated suggestions, advertising, inferred preferences, scraping or native playback.
+
+### Authorized TV endpoints
+
+- Call `https://www.youtube.com/youtubei/v1/` endpoints with the bearer token and a pinned TV client name, version and user agent. Configure no API key or client credential for them.
+- Accept a video identifier only when it is non-empty and uses letters, digits, `-` or `_`. Reject anything else before a request.
+
+### Collections
+
+- History browses `FEhistory`, Watch later browses `FEmy_youtube` with the Watch later parameter and Trending browses `FEtrending` with its explore parameter. Load a page only on request.
+- The next page sends the previous page's opaque continuation. A page without one is the last.
+- Return the provider's order. Keep only video tiles with a valid identifier and title; drop channels, playlists, shelves and promotions.
+
+### Watch later membership
+
+- Read membership from the account's add-to-playlist options for the video: the Watch later option's selected state.
+- Add with `ACTION_ADD_VIDEO` and remove with `ACTION_REMOVE_VIDEO_BY_VIDEO_ID` on playlist `WL`. Report success only for a successful provider response; the caller keeps the previous confirmed state on failure.
+
+### Ratings
+
+- Read the rating from the video's watch-next `likeStatus`: `LIKE`, `DISLIKE` or `INDIFFERENT`; an absent or unknown status is none.
+- Set Like with `like/like` and Dislike with `like/dislike`. Clear with `like/removelike` or `like/removedislike` according to the previous confirmed rating; clearing a video with no rating sends nothing.
+
+### Comments
+
+- Find the top-comments continuation in the video's comments engagement panel. A video without that panel has disabled comments, distinct from a failed request.
+- Each page returns comment identifiers, authors, text and optional published labels in provider order, plus the continuation for the next page.
+
+### Playback history
+
+- Start tracking by reading the video's playback tracking URLs from the TV player endpoint. Accept only `https://www.youtube.com` or `https://s.youtube.com` URLs under `/api/stats/playback` and `/api/stats/watchtime`. Create a fresh client playback nonce per session.
+- The first progress report creates the watch record; every report then updates watch time from the previous to the current position with the video length.
+- Never resolve or return stream URLs from the player response.
+
+### Accepted couplings
+
+- The TV client name `TVHTML5`, version and user agent are pinned from SmartTube's MediaServiceCore at `04c8dff`. A provider rejection of that client breaks every TV endpoint until the pin is updated.
+- Browse identifiers and parameters (`FEhistory`, `FEmy_youtube` with `cAc%3D`, `FEtrending` with `6gQJRkVleHBsb3Jl`), the `tileRenderer`, `likeStatus`, `playlistAddToOptionRenderer`, `comment-item-section` and `commentRenderer` shapes, and the statistics query parameters follow the same reference.
+
+### Product boundary
+
+- No home feed, related videos, advertising, inferred preferences or stream resolution.
 
 ## Covers
 
@@ -30,3 +74,4 @@ The adapter obtains the household's explicitly liked YouTube videos using author
 
 - [Google OAuth for TV and limited-input devices](https://developers.google.com/identity/protocols/oauth2/limited-input-device)
 - [YouTube Data API videos.list](https://developers.google.com/youtube/v3/docs/videos/list)
+- [SmartTube MediaServiceCore at 04c8dff: actions, browse, playlist, comments and tracking clients](https://github.com/yuliskov/MediaServiceCore/tree/04c8dff/youtubeapi/src/main/java/com/liskovsoft/youtubeapi)

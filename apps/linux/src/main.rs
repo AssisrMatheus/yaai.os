@@ -15,7 +15,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .skip(1)
         .eq([std::ffi::OsStr::new("--youtube")])
     {
-        yaai_ui_gpui::run_youtube(youtube::worker(), yaai_youtube_source::thumbnail)?;
+        yaai_ui_gpui::run_youtube(youtube::worker(), youtube::thumbnail)?;
         return Ok(());
     }
     let (registry, launch) = bundle::configure(std::env::args().skip(1))?;

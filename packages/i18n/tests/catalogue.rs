@@ -85,6 +85,8 @@ fn every_message(due: Date<Iso>) -> Vec<Message<'static>> {
         Message::YouTubeLoading,
         Message::YouTubeMore,
         Message::YouTubeOpenVerification,
+        Message::YouTubePlaybackFailed,
+        Message::YouTubePlaying,
         Message::YouTubeRetry,
         Message::YouTubeSignIn,
         Message::YouTubeSignOut,

@@ -11,7 +11,20 @@ The Linux shell composes the fixture service and opens [[screens/sample-library.
 
 - Resolve theme-owned typography, outline widths, selection marker and disabled appearance when the active theme or mode changes. The renderer translates the resolved values to GPUI units. Keep rem-based type responsive to the viewing-distance class.
 
-- Launch the YouTube proof of concept with `cargo run -p yaai-linux -- --youtube`. This standalone launch mode reads Google TV OAuth client configuration from the environment and opens the selected video with the system YouTube URL handler.
+- Launch the YouTube proof of concept with `cargo run -p yaai-linux -- --youtube`. This standalone launch mode reads Google TV OAuth client configuration from the environment. Device verification uses the system link handler; video activation uses the native playback adapter described below.
+
+### YouTube native playback POC
+
+- Owner decision 2026-12-02: this POC overrides ADR restrictions on native YouTube playback. Keep authorized device sign-in and liked-video metadata; stream the explicitly selected video without a browser player, advertisements or recommendations.
+- Accepted coupling: invoke installed mpv (0.42 or newer) and its yt-dlp hook. yt-dlp resolves current YouTube formats, signatures and request headers; mpv streams and synchronizes separate video and audio without downloading or transcoding a whole file. Require current yt-dlp with EJS and Node.js 20 or newer on PATH; explicitly select Node for extraction. Bound extraction requests to 15 seconds with one retry.
+- Request hardware decoding with software fallback. Use a separate native playback window for this MVP. Do not claim fastest playback or verified hardware decoding without measurements. The shared player negotiation contract remains unchanged; this isolated POC does not implement that backend.
+- Accept only a canonical HTTPS YouTube watch URL with an eleven-character video ID. Pass arguments directly, disable user mpv configuration and playlists, and never pass OAuth tokens or client secrets to the player. OAuth authorizes the library only; private, age-restricted or provider-blocked streams may fail.
+- Map OK/Enter to pause/resume, Left/Right to seek, Up/Down to volume and Back/Escape to quit playback. Disable player text overlays and automatic subtitle loading for this POC; subtitles are never burned into the picture.
+- Own one child process at a time. Wait off the UI thread, terminate and reap on cancellation, app closure, wait failure or the bounded session deadline (24 hours). Keep subprocess diagnostics out of logs because they may contain signed URLs. Missing dependencies and unsuccessful playback are recoverable screen results.
+- Playback preserves page data, thumbnails and selected-row focus. On normal exit return to Ready; on failure retain the list and offer retry by reactivating the title. Closing the library cancels active playback and joins the worker.
+- Back received by the library while playback is active cancels only that playback and returns to the retained page. This cancellation scope is separate from session shutdown, including when the desktop declines to focus the new player window.
+
+### Sample library
 
 - Open Hearth with the first item focused by default. Orbit opens at its category rail. Route keyboard arrows, Enter and Escape through the same message dispatcher as control activation.
 - Use the active theme's component projection and the catalogue for visible text. Changing locale or mode refreshes visible content.
@@ -25,3 +38,10 @@ The Linux shell composes the fixture service and opens [[screens/sample-library.
 
 - `apps/linux/`
 - `packages/ui-gpui/`
+
+## References
+
+- [SmartTube](https://github.com/yuliskov/SmartTube)
+- [MediaServiceCore](https://github.com/yuliskov/MediaServiceCore)
+- [mpv manual](https://mpv.io/manual/stable/)
+- [yt-dlp EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS)

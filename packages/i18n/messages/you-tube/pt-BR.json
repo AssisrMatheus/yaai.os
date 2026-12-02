@@ -12,5 +12,7 @@
   "retry": "Tentar novamente",
   "sign-in": "Entrar no YouTube",
   "sign-out": "Sair da conta",
-  "title": "Vídeos marcados com Gostei no YouTube"
+  "title": "Vídeos marcados com Gostei no YouTube",
+  "playing": "Abrindo a reprodução nativa. Enter pausa, as setas ajustam a posição ou o volume e Escape retorna aqui.",
+  "playback-failed": "Não foi possível reproduzir este vídeo. Instale mpv 0.42 ou mais recente, yt-dlp atualizado com EJS e Node.js 20 ou mais recente no PATH e selecione um título para tentar novamente. O YouTube pode restringir este vídeo."
 }

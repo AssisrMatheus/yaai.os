@@ -5,14 +5,14 @@ use yaai_ui_gpui::{YouTubeReply as Reply, YouTubeRequest as Request, YouTubeVide
 use yaai_youtube_source::{AccessToken, DeviceCode, PollOutcome, SourceError, YouTubeClient};
 
 /// OAuth credentials and tokens remain on the worker side of the screen boundary.
-pub(super) fn worker() -> impl FnMut(Request) -> Reply + Send {
+pub(super) fn worker() -> impl FnMut(Request, &std::sync::atomic::AtomicBool) -> Reply + Send {
     let client = std::env::var("YAAI_YOUTUBE_CLIENT_ID")
         .ok()
         .zip(std::env::var("YAAI_YOUTUBE_CLIENT_SECRET").ok())
         .and_then(|(id, secret)| YouTubeClient::new(id, secret).ok());
     let mut device: Option<DeviceCode> = None;
     let mut token: Option<AccessToken> = None;
-    move |request| {
+    move |request, cancelled| {
         let Some(client) = &client else {
             return Reply::Configuration;
         };
@@ -52,6 +52,15 @@ pub(super) fn worker() -> impl FnMut(Request) -> Reply + Send {
                     return Reply::Expired;
                 };
                 page(client, session, cursor.as_deref())
+            }
+            Request::Play(url) => {
+                if token.is_none() {
+                    return Reply::Expired;
+                }
+                match crate::playback::play(&url, cancelled) {
+                    Ok(()) | Err(crate::playback::PlaybackError::Cancelled) => Reply::Played,
+                    Err(_) => Reply::PlaybackFailed,
+                }
             }
         }
     }

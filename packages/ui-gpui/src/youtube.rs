@@ -12,9 +12,19 @@ use gpui::{
     UniformListScrollHandle, Window, WindowBounds, WindowOptions, div, img, prelude::*, px, size,
     uniform_list,
 };
-use state::{Action, Model, Status};
+use state::{Action, Back, Model, Status};
 pub use state::{YouTubeReply, YouTubeRequest, YouTubeVideo};
-use std::{cell::RefCell, collections::HashMap, error::Error, rc::Rc, sync::Arc, time::Instant};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    error::Error,
+    rc::Rc,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
+};
 use yaai_i18n::{Formatters, Locale, Message};
 use yaai_sample_library::Key;
 
@@ -27,6 +37,8 @@ struct Library {
     model: Model,
     /// Single-session worker inbox.
     requests: async_channel::Sender<YouTubeRequest>,
+    /// Per-playback cancellation; does not dispose the authenticated worker.
+    playback_cancelled: Arc<AtomicBool>,
     /// Localised number and message formatting.
     formats: Formatters,
     /// Native input focus.
@@ -44,12 +56,20 @@ struct Library {
 impl Library {
     /// Schedule one bounded worker operation.
     fn submit(&mut self, request: YouTubeRequest, cx: &mut Context<'_, Self>) {
+        if matches!(request, YouTubeRequest::Play(_)) {
+            self.playback_cancelled.store(false, Ordering::Release);
+        }
         self.model.start(&request);
         if matches!(request, YouTubeRequest::Page(_) | YouTubeRequest::SignOut) {
             self.images.clear();
         }
         if self.requests.try_send(request).is_err() {
-            let _ = self.model.receive(YouTubeReply::Failed, now_at_boundary());
+            let reply = if matches!(self.model.request, YouTubeRequest::Play(_)) {
+                YouTubeReply::PlaybackFailed
+            } else {
+                YouTubeReply::Failed
+            };
+            let _ = self.model.receive(reply, now_at_boundary());
         }
         cx.notify();
     }
@@ -108,7 +128,10 @@ impl Library {
             Key::Up => self.model.focus_on(self.model.focus.saturating_sub(1)),
             Key::Down => self.model.focus_on(self.model.focus.saturating_add(1)),
             Key::Ok => self.activate(self.model.focus, cx),
-            Key::Back => window.remove_window(),
+            Key::Back => match self.model.back() {
+                Back::CancelPlayback => self.playback_cancelled.store(true, Ordering::Release),
+                Back::Close => window.remove_window(),
+            },
             Key::Left | Key::Right => return,
         }
         self.scroll
@@ -148,6 +171,8 @@ impl Library {
                 Message::YouTubeAuthorizing
             }
             Status::Working => Message::YouTubeLoading,
+            Status::Playing => Message::YouTubePlaying,
+            Status::PlaybackFailed => Message::YouTubePlaybackFailed,
             Status::Failed => Message::YouTubeFailed,
             Status::Expired => Message::YouTubeExpired,
             Status::Denied => Message::YouTubeDenied,
@@ -166,7 +191,7 @@ impl Library {
             let label = match self.model.action(index) {
                 Some(Action::Open(_)) => Message::YouTubeOpenVerification,
                 Some(Action::Request(YouTubeRequest::Page(_)))
-                    if matches!(self.model.status, Status::Ready) =>
+                    if matches!(self.model.status, Status::Ready | Status::PlaybackFailed) =>
                 {
                     Message::YouTubeMore
                 }
@@ -287,21 +312,38 @@ impl Render for Library {
 /// # Errors
 /// Returns a worker startup or native window creation failure.
 pub fn run_youtube(
-    worker: impl FnMut(YouTubeRequest) -> YouTubeReply + Send + 'static,
+    worker: impl FnMut(YouTubeRequest, &AtomicBool) -> YouTubeReply + Send + 'static,
     thumbnail: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static,
 ) -> Result<(), Box<dyn Error>> {
     let (requests, inbox) = async_channel::bounded(1);
     let (outbox, replies) = async_channel::bounded(1);
+    let cancelled = Arc::new(AtomicBool::new(false));
+    let playback_cancelled = Arc::new(AtomicBool::new(false));
+    let worker_cancelled = Arc::clone(&cancelled);
+    let worker_playback_cancelled = Arc::clone(&playback_cancelled);
     let mut worker = worker;
-    let _worker = std::thread::Builder::new()
+    let thread = std::thread::Builder::new()
         .name("youtube-session".into())
         .spawn(move || {
             while let Ok(request) = inbox.recv_blocking() {
-                if outbox.send_blocking(worker(request)).is_err() {
+                if worker_cancelled.load(Ordering::Acquire) {
+                    break;
+                }
+                if outbox
+                    .send_blocking(worker(request, &worker_playback_cancelled))
+                    .is_err()
+                {
                     break;
                 }
             }
         })?;
+    let _worker = Worker {
+        cancelled,
+        playback_cancelled: Arc::clone(&playback_cancelled),
+        requests: requests.clone(),
+        replies: replies.clone(),
+        thread: Some(thread),
+    };
     let failure = Rc::new(RefCell::new(None));
     let startup = Rc::clone(&failure);
     platform::application().run(move |cx| {
@@ -341,6 +383,7 @@ pub fn run_youtube(
                 Library {
                     model: Model::default(),
                     requests,
+                    playback_cancelled,
                     formats,
                     focus,
                     scroll: UniformListScrollHandle::new(),
@@ -360,6 +403,32 @@ pub fn run_youtube(
     Ok(())
 }
 
+/// Release channels and cancel native playback before joining the session worker.
+struct Worker {
+    /// Cancellation shared with the native playback interpreter.
+    cancelled: Arc<AtomicBool>,
+    /// Stop active playback as well as the session loop during teardown.
+    playback_cancelled: Arc<AtomicBool>,
+    /// Closing the inbox wakes an idle worker.
+    requests: async_channel::Sender<YouTubeRequest>,
+    /// Closing the outbox releases a worker whose last reply was not consumed.
+    replies: async_channel::Receiver<YouTubeReply>,
+    /// Joined after the native event loop has stopped, never during rendering.
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+        self.playback_cancelled.store(true, Ordering::Release);
+        let _ = self.requests.close(); // Closing an already closed inbox is harmless.
+        let _ = self.replies.close(); // Closing an already closed outbox is harmless.
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join(); // Teardown has no live screen to receive a worker panic.
+        }
+    }
+}
+
 /// Sample monotonic time at the native event boundary and pass it to pure update.
 #[expect(
     clippy::disallowed_methods,
@@ -367,4 +436,37 @@ pub fn run_youtube(
 )]
 fn now_at_boundary() -> Instant {
     Instant::now()
+}
+
+#[cfg(test)]
+mod tests {
+    //! Worker teardown must release both directions before joining.
+    use super::*;
+
+    /// Closing the owner cancels the worker and wakes its blocked inbox without a reply consumer.
+    #[test]
+    fn worker_shutdown_cancels_closes_and_joins() {
+        let (requests, inbox) = async_channel::bounded::<YouTubeRequest>(1);
+        let (_outbox, replies) = async_channel::bounded::<YouTubeReply>(1);
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let playback_cancelled = Arc::new(AtomicBool::new(false));
+        let worker_cancelled = Arc::clone(&cancelled);
+        let (done, finished) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            assert!(inbox.recv_blocking().is_err());
+            done.send(worker_cancelled.load(Ordering::Acquire)).unwrap();
+        });
+        drop(Worker {
+            cancelled: Arc::clone(&cancelled),
+            playback_cancelled: Arc::clone(&playback_cancelled),
+            requests: requests.clone(),
+            replies: replies.clone(),
+            thread: Some(thread),
+        });
+        assert!(cancelled.load(Ordering::Acquire));
+        assert!(playback_cancelled.load(Ordering::Acquire));
+        assert!(requests.is_closed());
+        assert!(replies.is_closed());
+        assert_eq!(finished.try_recv(), Ok(true));
+    }
 }

@@ -12,5 +12,7 @@
   "retry": "Réessayer",
   "sign-in": "Se connecter à YouTube",
   "sign-out": "Se déconnecter",
-  "title": "Vidéos aimées sur YouTube"
+  "title": "Vidéos aimées sur YouTube",
+  "playing": "Ouverture de la lecture native. Entrée met en pause, les flèches règlent la position ou le volume, et Échap revient ici.",
+  "playback-failed": "Impossible de lire cette vidéo. Installez mpv 0.42 ou plus récent, yt-dlp à jour avec EJS et Node.js 20 ou plus récent dans PATH, puis sélectionnez un titre pour réessayer. YouTube peut restreindre cette vidéo."
 }

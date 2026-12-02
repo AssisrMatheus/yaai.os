@@ -12,6 +12,8 @@ pub enum YouTubeRequest {
     Poll,
     /// Fetch the first page or a continuation.
     Page(Option<String>),
+    /// Stream one explicitly activated video on the native player.
+    Play(String),
     /// Forget the session.
     SignOut,
 }
@@ -64,6 +66,10 @@ pub enum YouTubeReply {
     Configuration,
     /// Worker cleared its session.
     SignedOut,
+    /// Native playback ended or was dismissed.
+    Played,
+    /// Native playback could not complete; retain the library for retry.
+    PlaybackFailed,
 }
 
 /// Information shown above the controls.
@@ -77,6 +83,10 @@ pub(super) enum Status {
     Code(String, String),
     /// Current page.
     Ready,
+    /// Native player owns playback while the page remains available.
+    Playing,
+    /// Playback failed without losing the current page.
+    PlaybackFailed,
     /// Service returned an error.
     Failed,
     /// Authentication expired.
@@ -94,6 +104,15 @@ pub(super) enum Action {
     Request(YouTubeRequest),
     /// Open the provider after explicit confirmation.
     Open(String),
+}
+
+/// Back dismisses playback before it can close the library.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Back {
+    /// Cancel the owned native player and retain the page.
+    CancelPlayback,
+    /// Close the library when no player is active.
+    Close,
 }
 
 /// Model shared by pointer and remote interactions.
@@ -130,10 +149,20 @@ impl Default for Model {
 }
 
 impl Model {
+    /// Resolve Back independently of which native window received the key.
+    pub(super) fn back(&self) -> Back {
+        if matches!(self.status, Status::Playing) {
+            Back::CancelPlayback
+        } else {
+            Back::Close
+        }
+    }
+
     /// Count rows in the current state.
     pub(super) fn count(&self) -> usize {
         match self.status {
-            Status::Ready => self
+            Status::Playing => self.videos.len(),
+            Status::Ready | Status::PlaybackFailed => self
                 .videos
                 .len()
                 .saturating_add(usize::from(self.next.is_some()))
@@ -149,6 +178,9 @@ impl Model {
 
     /// Move remote or pointer focus within the current control bounds.
     pub(super) fn focus_on(&mut self, index: usize) {
+        if matches!(self.status, Status::Playing) {
+            return;
+        }
         self.focus = index.min(self.count().saturating_sub(1));
     }
 
@@ -159,9 +191,9 @@ impl Model {
         }
         Some(match &self.status {
             Status::Code(url, _) => Action::Open(url.clone()),
-            Status::Ready => {
+            Status::Ready | Status::PlaybackFailed => {
                 if let Some(video) = self.videos.get(index) {
-                    Action::Open(video.watch_url.clone())
+                    Action::Request(YouTubeRequest::Play(video.watch_url.clone()))
                 } else if index == self.videos.len() && self.next.is_some() {
                     Action::Request(YouTubeRequest::Page(self.next.clone()))
                 } else {
@@ -172,13 +204,15 @@ impl Model {
             Status::SignedOut | Status::Expired | Status::Denied => {
                 Action::Request(YouTubeRequest::SignIn)
             }
-            Status::Working | Status::Configuration => return None,
+            Status::Working | Status::Playing | Status::Configuration => return None,
         })
     }
 
     /// Mark one submitted operation; polling preserves the displayed code.
     pub(super) fn start(&mut self, request: &YouTubeRequest) {
-        if *request != YouTubeRequest::Poll {
+        if matches!(request, YouTubeRequest::Play(_)) {
+            self.status = Status::Playing;
+        } else if *request != YouTubeRequest::Poll {
             self.status = Status::Working;
             self.focus = 0;
             self.videos.clear();
@@ -220,6 +254,8 @@ impl Model {
             YouTubeReply::Expired => self.status = Status::Expired,
             YouTubeReply::Configuration => self.status = Status::Configuration,
             YouTubeReply::SignedOut => *self = Self::default(),
+            YouTubeReply::Played => self.status = Status::Ready,
+            YouTubeReply::PlaybackFailed => self.status = Status::PlaybackFailed,
         }
         None
     }
@@ -271,7 +307,9 @@ mod tests {
             },
             now,
         );
-        assert!(matches!(model.action(0),Some(Action::Open(url)) if url.ends_with("abcdefghijk")));
+        assert!(
+            matches!(model.action(0),Some(Action::Request(YouTubeRequest::Play(url))) if url.ends_with("abcdefghijk"))
+        );
         assert!(
             matches!(model.action(1),Some(Action::Request(YouTubeRequest::Page(Some(cursor)))) if cursor=="next")
         );
@@ -301,5 +339,58 @@ mod tests {
             model.action(0),
             Some(Action::Request(YouTubeRequest::SignIn))
         ));
+    }
+
+    /// Playback holds the selected row, rejects duplicate activation and recovers locally.
+    #[test]
+    fn playback_preserves_page_focus_and_retry() {
+        let now = super::super::now_at_boundary();
+        let mut model = Model::default();
+        let _ = model.receive(
+            YouTubeReply::Page {
+                videos: vec![
+                    YouTubeVideo {
+                        title: "First video".into(),
+                        thumbnail_url: None,
+                        watch_url: "https://www.youtube.com/watch?v=01234567890".into(),
+                    },
+                    YouTubeVideo {
+                        title: "Selected video".into(),
+                        thumbnail_url: Some(
+                            "https://i.ytimg.com/vi/abcdefghijk/hqdefault.jpg".into(),
+                        ),
+                        watch_url: "https://www.youtube.com/watch?v=abcdefghijk".into(),
+                    },
+                ],
+                next: Some("next-page".into()),
+            },
+            now,
+        );
+        let request = YouTubeRequest::Play("https://www.youtube.com/watch?v=abcdefghijk".into());
+        model.focus_on(1);
+        model.start(&request);
+        assert_eq!(model.back(), Back::CancelPlayback);
+        assert_eq!(model.count(), 2);
+        assert!(model.action(1).is_none());
+        assert!(model.action(2).is_none());
+        model.focus_on(0);
+        assert_eq!(model.focus, 1);
+        let _ = model.receive(YouTubeReply::PlaybackFailed, now);
+        assert_eq!(model.videos.len(), 2);
+        assert!(
+            model
+                .videos
+                .get(1)
+                .and_then(|video| video.thumbnail_url.as_ref())
+                .is_some()
+        );
+        assert_eq!(model.next.as_deref(), Some("next-page"));
+        assert!(matches!(model.action(1), Some(Action::Request(retry)) if retry == request));
+        model.start(&request);
+        let _ = model.receive(YouTubeReply::Played, now);
+        assert!(matches!(model.status, Status::Ready));
+        assert_eq!(model.back(), Back::Close);
+        assert_eq!(model.focus, 1);
+        assert_eq!(model.videos.len(), 2);
     }
 }

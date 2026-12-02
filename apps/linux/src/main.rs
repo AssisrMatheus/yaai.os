@@ -2,6 +2,7 @@
 //! spec: docs/specs/gpui-adapter.spec.md
 
 mod bundle;
+mod playback;
 mod youtube;
 
 use yaai_adapter_memory::{FIXTURE_SIZE, FixtureCatalogue, MemorySelectionStore};

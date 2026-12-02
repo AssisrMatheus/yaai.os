@@ -12,4 +12,10 @@ Enable YouTube Data API v3 in your Google Cloud project and create an OAuth clie
 cargo run -p yaai-linux -- --youtube
 ```
 
-Choose Sign in and enter the displayed code at Google's verification page. After consent, the window shows your liked videos. Selecting a title opens its watch page in your system's YouTube URL handler, usually the default browser on Linux. The POC keeps its authorization in memory. Your browser or YouTube app manages its own playback session.
+Install **mpv 0.42 or newer**, a current **yt-dlp with EJS** (`uv tool install 'yt-dlp[default]'`) and **Node.js 20 or newer**, all on PATH. mpv's yt-dlp hook resolves the selected video's streams and headers; mpv streams paired video and audio directly in its native window with hardware decoding requested and software fallback. Nothing downloads a complete video or transcodes it first.
+
+Choose Sign in and enter the displayed code at Google's verification page. After consent, the window shows your liked videos with thumbnails and titles. Select a title to watch in a separate native player window. Enter pauses/resumes, Left/Right seek, Up/Down adjust volume, and Escape returns to the same library row. Closing the library also stops its player. A failed video leaves the list available for retry. Subtitles and player text overlays are disabled in this POC.
+
+The POC keeps authorization in memory. Google OAuth authorizes the liked-video list; its credentials are never passed to mpv or yt-dlp. Private, age-restricted or YouTube-blocked streams may fail, even when their titles appear in the list. Keep yt-dlp current if YouTube changes its stream protocol. This native-window POC does not yet embed a video surface in GPUI, and hardware acceleration and display/audio output need verification on your device.
+
+SmartTube resolves Innertube player responses, deciphered stream URLs and DASH/HLS manifests before handing them to Android's ExoPlayer. This Linux POC uses yt-dlp for that evolving resolution work and mpv for native playback. Reference: [SmartTube](https://github.com/yuliskov/SmartTube), [MediaServiceCore](https://github.com/yuliskov/MediaServiceCore), [mpv manual](https://mpv.io/manual/stable/), [yt-dlp EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS).

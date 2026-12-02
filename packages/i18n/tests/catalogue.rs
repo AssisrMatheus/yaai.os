@@ -115,6 +115,7 @@ fn every_message(due: Date<Iso>) -> Vec<Message<'static>> {
         },
         Message::YouTubeServices,
         Message::YouTubeSignIn,
+        Message::YouTubeSignOut,
         Message::YouTubeTitle,
         Message::YouTubeWatchLater,
         Message::YouTubeWatchLaterVideo { title: "test" },

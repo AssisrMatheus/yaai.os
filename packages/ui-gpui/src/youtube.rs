@@ -607,6 +607,24 @@ impl YouTube {
                 cx,
             ));
         }
+        let label = self.text(&Message::YouTubeSignOut);
+        switches.push(self.control(
+            ("youtube-sign-out", 0),
+            Face {
+                name: label.clone(),
+                label,
+                role: Role::Button,
+                selected: None,
+                toggled: None,
+                expanded: None,
+                disabled: false,
+            },
+            Some(Position {
+                line: 1,
+                column: toggles.len(),
+            }),
+            cx,
+        ));
         let collections = self.text(&Message::YouTubeCollections);
         let services = self.text(&Message::YouTubeServices);
         vec![
@@ -820,6 +838,7 @@ fn home_status(home: &Home) -> Option<Message<'static>> {
         Some(
             Control::Tab(_)
             | Control::Toggle(_)
+            | Control::SignOut
             | Control::More
             | Control::Retry
             | Control::Comment(_),

@@ -333,6 +333,24 @@ mod tests {
         assert_eq!(home.feed().videos.len(), 1);
     }
 
+    /// Signing out drops pending reads and offers another account the sign-in control.
+    #[test]
+    fn sign_out_discards_account_work() {
+        let now = super::super::now_at_boundary();
+        let (mut session, page) = signed_in(now);
+        let effects = session.click(Position { line: 1, column: 2 });
+        let [Effect::Reset, Effect::Send(ticket, YouTubeRequest::SignOut)] = effects.as_slice()
+        else {
+            panic!("expected session reset and sign-out");
+        };
+        assert_eq!(session.receive(page, YouTubeReply::Failed, now), Vec::new());
+        assert_eq!(
+            session.receive(*ticket, YouTubeReply::SignedOut, now),
+            vec![Effect::Reset]
+        );
+        assert_eq!(sent(&session.key(Key::Ok)).1, YouTubeRequest::SignIn);
+    }
+
     /// An expired session clears account data, cancels queued work and offers sign-in again.
     #[test]
     fn expiry_clears_account_data_and_cancels_work() {

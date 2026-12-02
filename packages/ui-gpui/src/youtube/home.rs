@@ -55,6 +55,8 @@ pub(super) enum Control {
     Tab(YouTubeCollection),
     /// Community service toggle.
     Toggle(Service),
+    /// Release the account and return to device sign-in.
+    SignOut,
     /// One control of the video at this index of the active collection.
     Video(usize, Part),
     /// Next page of the collection or comment thread.
@@ -90,7 +92,11 @@ impl Line {
                 .into_iter()
                 .map(Control::Tab)
                 .collect(),
-            Self::Services => Service::ALL.into_iter().map(Control::Toggle).collect(),
+            Self::Services => Service::ALL
+                .into_iter()
+                .map(Control::Toggle)
+                .chain([Control::SignOut])
+                .collect(),
             Self::Video(index) => Part::ALL
                 .into_iter()
                 .map(|part| Control::Video(index, part))
@@ -247,6 +253,8 @@ pub(super) enum Notice {
 /// The submitted operation a ticket stands for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Operation {
+    /// Clear the worker session.
+    SignOut,
     /// Collection page.
     Page(YouTubeCollection),
     /// Comment page.
@@ -475,6 +483,12 @@ impl Home {
         };
         self.notice = None;
         match control {
+            Control::SignOut => {
+                let ticket = tickets.issue();
+                self.pending.clear();
+                let _ = self.pending.insert(ticket, Operation::SignOut);
+                vec![Effect::Reset, Effect::Send(ticket, YouTubeRequest::SignOut)]
+            }
             Control::Tab(collection) => self.browse(collection, tickets),
             Control::Toggle(Service::DeArrow) => {
                 self.dearrow = !self.dearrow;
@@ -667,6 +681,7 @@ impl Home {
                 | Operation::Account(_)
                 | Operation::Rate(_)
                 | Operation::Save(_)
+                | Operation::SignOut
                 | Operation::Play => None,
             })
             .flatten()
@@ -716,6 +731,7 @@ impl Home {
             return Vec::new();
         };
         let effects = match operation {
+            Operation::SignOut => Vec::new(),
             Operation::Page(collection) => self.paged(collection, reply, tickets),
             Operation::Comments(_) => {
                 self.commented(reply);
@@ -931,7 +947,7 @@ mod tests {
         let _ = press(&mut home, &mut tickets, &[Key::Down, Key::Down]);
         assert_eq!(
             home.focused(),
-            Some(Control::Toggle(Service::SponsorBlock)),
+            Some(Control::SignOut),
             "no video lines exist while the first page loads"
         );
     }

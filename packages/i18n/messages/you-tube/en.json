@@ -33,6 +33,7 @@
   "service": "{service, select, dearrow {DeArrow} other {SponsorBlock}}: {state, select, on {On} other {Off}}",
   "services": "Community services",
   "sign-in": "Sign in to YouTube",
+  "sign-out": "Sign out",
   "title": "Liked videos on YouTube",
   "watch-later": "Watch later",
   "watch-later-video": "Watch later: {title}",

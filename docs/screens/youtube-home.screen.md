@@ -17,7 +17,7 @@ Browse liked videos, revisit account history, explore Trending, or play a saved 
 
 ```text
 Home | History | Trending | Watch later
-DeArrow [toggle]   SponsorBlock [toggle]
+DeArrow [toggle]   SponsorBlock [toggle]    Sign out
 Collection title
 Video title    Play    Like    Dislike    Watch later    Comments
 More
@@ -55,7 +55,7 @@ Enable DeArrow to use community titles and thumbnails where available, keeping t
 
 ## Navigation
 
-Enter after signing in through [[screens/youtube-library.screen]]. Back collapses comments or returns from a collection to Home. Back from Home exits.
+Enter after signing in through [[screens/youtube-library.screen]]. Back collapses comments or returns from a collection to Home. Back from Home exits. Sign out clears the account and returns to sign-in within the same window.
 
 ## Input and accessibility
 

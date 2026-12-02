@@ -57,6 +57,10 @@ They live in `docs/invariants/`. If your change breaks one, stop and open a disc
 
 Agents read `AGENTS.md` and the same docs you do. Their skills and hooks are in `.agents/`.
 
+When you change how someone gets started, give a new reader the task in their own words and see where they go.
+Record the route they took in the PR so the next contributor can tell whether the change helped.
+The [fresh-reader guide](docs/repo/fresh-reader.md) includes three questions you can reuse.
+
 ## Questions
 
 Open an issue.

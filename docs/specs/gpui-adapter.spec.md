@@ -9,6 +9,8 @@ The Linux shell composes the fixture service and opens [[screens/sample-library.
 
 ## Rules
 
+- On macOS development builds, enable the paired GPUI platform's `font-kit` feature automatically so visible text renders without extra build flags. Keep Linux platform features unchanged.
+- The sample application's `dev` script forwards theme and gallery arguments to the application, not Cargo.
 - Resolve theme-owned typography, outline widths, selection marker and disabled appearance when the active theme or mode changes. The renderer translates the resolved values to GPUI units. Keep rem-based type responsive to the viewing-distance class.
 
 - Launch the YouTube proof of concept with `cargo run -p yaai-linux -- --youtube`. This standalone launch mode reads Google TV OAuth client configuration from the environment. Device verification uses the system link handler; video activation uses the native playback adapter described below.

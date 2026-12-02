@@ -23,3 +23,7 @@ orbit-components = { path = "../orbit-components", version = "0.1.0" }
 token-kit = { path = "../token-kit", version = "0.1.0" }
 ui-primitives = { path = "../ui-primitives", version = "0.1.0" }
 yaai-sample-library = { path = "../sample-library", version = "0.1.0" }
+
+# spec: docs/specs/gpui-adapter.spec.md
+[target.'cfg(target_os = "macos")'.dependencies]
+platform = { package = "gpui-pre-platform", version = "=0.3.14", default-features = false, features = ["font-kit"] }

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "cargo run --locked -p yaai-linux",
+    "dev": "cargo run --locked -p yaai-linux --",
     "build": "cargo build --locked --release -p yaai-linux",
     "test": "cargo test --locked -p yaai-linux",
     "lint": "../../bin/lint apps/linux"

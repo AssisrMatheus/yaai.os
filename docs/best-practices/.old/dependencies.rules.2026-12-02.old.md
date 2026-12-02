@@ -2,7 +2,7 @@
 description: Superseded dependency audit rule before approval of unavoidable duplicate versions.
 tags: [best-practices, dependencies, old]
 superseded_by: '[[best-practices/dependencies.rules#BP-DEPS-012: Check advisories, licences and sources]]'
-commit: pending
+commit: fbb2025
 ---
 
 # Dependencies: Dependency audit

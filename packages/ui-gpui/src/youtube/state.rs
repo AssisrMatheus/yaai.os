@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 /// One operation submitted to the session-owning worker.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum YouTubeRequest {
+    /// Restore saved authorization on screen entry.
+    Restore,
     /// Request a new device grant.
     SignIn,
     /// Check the pending grant once.
@@ -62,6 +64,8 @@ pub enum YouTubeReply {
     Expired,
     /// Recoverable service failure.
     Failed,
+    /// Newly issued authorization needs a storage retry.
+    SaveFailed,
     /// OAuth client settings are missing.
     Configuration,
     /// Worker cleared its session.
@@ -232,7 +236,7 @@ impl Model {
     pub(super) fn start(&mut self, request: &YouTubeRequest) {
         if matches!(request, YouTubeRequest::Play(_)) {
             self.status = Status::Playing;
-        } else if *request != YouTubeRequest::Poll {
+        } else if *request != YouTubeRequest::Poll || !matches!(self.status, Status::Code(..)) {
             self.status = Status::Working;
             self.focus = 0;
             self.videos.clear();
@@ -270,6 +274,7 @@ impl Model {
                 }
                 self.status = Status::Failed;
             }
+            YouTubeReply::SaveFailed => self.status = Status::Failed,
             YouTubeReply::Denied => self.status = Status::Denied,
             YouTubeReply::Expired => self.status = Status::Expired,
             YouTubeReply::Configuration => self.status = Status::Configuration,
@@ -284,6 +289,29 @@ impl Model {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Startup restores a session or falls back to the existing sign-in action.
+    #[test]
+    fn restores_on_entry() {
+        let mut model = Model::default();
+        model.start(&YouTubeRequest::Restore);
+        let now = super::super::now_at_boundary();
+        let _ = model.receive(YouTubeReply::Failed, now);
+        assert!(matches!(
+            model.action(0),
+            Some(Action::Request(YouTubeRequest::Restore))
+        ));
+        model.start(&YouTubeRequest::Restore);
+        assert_eq!(
+            model.receive(YouTubeReply::Authorized, now),
+            Some(YouTubeRequest::Page(None))
+        );
+        let _ = model.receive(YouTubeReply::SignedOut, now);
+        assert!(matches!(
+            model.action(0),
+            Some(Action::Request(YouTubeRequest::SignIn))
+        ));
+    }
 
     /// Replay consent, pagination and sign-out through the same states the remote activates.
     #[test]
@@ -311,6 +339,12 @@ mod tests {
         model.start(&YouTubeRequest::Poll);
         let _ = model.receive(YouTubeReply::SlowDown, now);
         assert_eq!(model.interval, Duration::from_secs(10));
+        let _ = model.receive(YouTubeReply::SaveFailed, now);
+        assert!(matches!(
+            model.action(0),
+            Some(Action::Request(YouTubeRequest::Poll))
+        ));
+        model.start(&YouTubeRequest::Poll);
         assert_eq!(
             model.receive(YouTubeReply::Authorized, now),
             Some(YouTubeRequest::Page(None))

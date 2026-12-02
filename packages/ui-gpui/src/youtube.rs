@@ -475,7 +475,7 @@ pub fn run_youtube(
                 })
                 .detach();
                 subscribe_frames(&playback, cx);
-                Library {
+                let mut library = Library {
                     playback,
                     picture: None,
                     model: Model::default(),
@@ -487,7 +487,9 @@ pub fn run_youtube(
                     images: HashMap::new(),
                     thumbnail: Arc::new(thumbnail),
                     appearance: Appearance::new(Theme::Hearth, false),
-                }
+                };
+                library.submit(YouTubeRequest::Restore, cx);
+                library
             })
         }) {
             *startup.borrow_mut() = Some(std::io::Error::other(error));

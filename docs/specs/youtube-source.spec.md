@@ -13,7 +13,7 @@ The adapter obtains the household's explicitly liked YouTube videos using author
 
 - Accept a configured Google TV and Limited Input device OAuth client identifier and secret. Never embed credentials or expose credentials, device codes, or tokens in diagnostics.
 - Request only the YouTube read-only scope. Return the provider's user code, verification URL, polling interval and expiration; perform one HTTP request per poll with caller-owned cancellation and scheduling. Distinguish pending, slow down, denied and expired from authorization success and request failure.
-- Store tokens only in memory. Refresh with the provider when requested; retain the previous refresh token if the response omits a replacement.
+- Persist refresh credentials through the device store ([[specs/device-store.spec]]). Keep short-lived access tokens on the worker only. Refresh with the provider on restore and when requested; retain the previous refresh token if the response omits a replacement. Distinguish revoked grants from transient provider failures.
 
 ### Liked videos
 

@@ -18,7 +18,6 @@ Ship English (`en`), Canadian French (`fr-CA`) and Brazilian Portuguese (`pt-BR`
 | Android TV renderer  | [[adr/0020-native-android-tv.adr]] proposes native rendering over shared Rust TEA. Approve the shell exception before implementation.                                                             |
 | Linux renderer       | [[adr/0019-gpui-renderer.adr]] pins a measured snapshot. [[research/renderer-dependencies]] records exact renderer dependencies. The six approved maintenance exceptions expire after 2026-12-31. |
 | Plugin compatibility | [[adr/0017-version-capabilities.adr]] uses SemVer for releases and major versions per capability family.                                                                                          |
-| SQLite access        | [[adr/0018-sqlite-query-builder.adr]] recommends Diesel's schema-typed builder, off the UI thread.                                                                                                |
 | Linux playback       | The X11 SDR experiment used an installed LibVLC. Review native library redistribution and verify Wayland embedding before shipping a player.                                                      |
 
 ## Evidence still needed

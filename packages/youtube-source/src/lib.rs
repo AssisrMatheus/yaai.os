@@ -1,6 +1,6 @@
 //! Read-only, authorized `YouTube` adapter. Calls block for at most the request timeout;
 //! invoke them on a worker, wait the device interval between polls, and stop at expiry.
-//! No credentials or tokens are persisted or exposed by diagnostics.
+//! No credentials or tokens are exposed by diagnostics.
 
 // spec: docs/specs/youtube-source.spec.md
 use curl::easy::{Easy, List};
@@ -43,6 +43,9 @@ pub enum SourceError {
     /// Authorization is no longer valid.
     #[error("YouTube authorization is no longer valid")]
     Unauthorized,
+    /// The provider definitively rejected the saved grant.
+    #[error("YouTube authorization was revoked or expired")]
+    Revoked,
     /// There is no refresh credential in the session.
     #[error("YouTube authorization cannot be refreshed")]
     NoRefreshToken,
@@ -72,7 +75,7 @@ impl fmt::Debug for DeviceCode {
     }
 }
 
-/// In-memory authorization session, never printed or serialized.
+/// Worker authorization session, never printed or serialized.
 #[derive(Clone, Deserialize)]
 pub struct AccessToken {
     /// Credential for authorized API calls.
@@ -83,6 +86,16 @@ pub struct AccessToken {
     /// Lifetime of the access token.
     #[serde(deserialize_with = "seconds")]
     pub expires_in: Duration,
+}
+
+impl AccessToken {
+    /// Refresh credential for the trusted device repository.
+    #[must_use]
+    pub fn refresh_credential(&self) -> Option<&str> {
+        self.refresh_token
+            .as_deref()
+            .filter(|value| !value.is_empty())
+    }
 }
 
 impl fmt::Debug for AccessToken {
@@ -199,15 +212,28 @@ impl YouTubeClient {
         poll_response(&response)
     }
 
+    /// The configured public OAuth client identifier.
+    #[must_use]
+    pub fn client_id(&self) -> &str {
+        &self.client_id
+    }
+
     /// Refresh an access token, preserving the previous refresh credential if necessary.
     ///
     /// # Errors
     /// Returns an error when refresh is unavailable or fails.
     pub fn refresh(&self, token: &AccessToken) -> Result<AccessToken, SourceError> {
         let credential = token
-            .refresh_token
-            .as_deref()
+            .refresh_credential()
             .ok_or(SourceError::NoRefreshToken)?;
+        self.restore(credential)
+    }
+
+    /// Exchange a saved refresh credential for an active session.
+    ///
+    /// # Errors
+    /// Returns an authorization, transport or protocol error.
+    pub fn restore(&self, credential: &str) -> Result<AccessToken, SourceError> {
         let response = post_form(
             TOKEN_URL,
             &[
@@ -217,11 +243,7 @@ impl YouTubeClient {
                 ("grant_type", "refresh_token"),
             ],
         )?;
-        let mut refreshed = checked_token(decode_success(&response)?)?;
-        if refreshed.refresh_token.is_none() {
-            refreshed.refresh_token.clone_from(&token.refresh_token);
-        }
-        Ok(refreshed)
+        refresh_response(&response, credential)
     }
 
     /// Request one page of the authenticated user's explicit likes.
@@ -433,6 +455,8 @@ enum OAuthErrorCode {
     AccessDenied,
     /// OAuth device grant expired.
     ExpiredToken,
+    /// Revoked or expired refresh authorization.
+    InvalidGrant,
     /// Other provider error codes.
     #[serde(other)]
     Unknown,
@@ -449,8 +473,29 @@ fn poll_response(response: &Response) -> Result<PollOutcome, SourceError> {
         OAuthErrorCode::SlowDown => Ok(PollOutcome::SlowDown),
         OAuthErrorCode::AccessDenied => Ok(PollOutcome::Denied),
         OAuthErrorCode::ExpiredToken => Ok(PollOutcome::Expired),
-        OAuthErrorCode::Unknown => Err(SourceError::Http(response.status)),
+        OAuthErrorCode::InvalidGrant | OAuthErrorCode::Unknown => {
+            Err(SourceError::Http(response.status))
+        }
     }
+}
+
+/// Decode refresh responses without mistaking transient failures for revoked grants.
+fn refresh_response(response: &Response, credential: &str) -> Result<AccessToken, SourceError> {
+    if response.status == 400
+        && matches!(
+            decode::<OAuthError>(response),
+            Ok(OAuthError {
+                error: OAuthErrorCode::InvalidGrant
+            })
+        )
+    {
+        return Err(SourceError::Revoked);
+    }
+    let mut refreshed = checked_token(decode_success(response)?)?;
+    if refreshed.refresh_credential().is_none() {
+        refreshed.refresh_token = Some(credential.to_owned());
+    }
+    Ok(refreshed)
 }
 
 /// Deserialize seconds as an explicitly typed duration.
@@ -589,9 +634,57 @@ mod tests {
     //! Provider response fixtures exercise the same decoder transformations as network calls.
     use super::{
         AccessToken, DeviceCode, PollOutcome, Response, SourceError, VideoPage, VideoPageResponse,
-        YouTubeClient, approved_thumbnail, jpeg_thumbnail, poll_response, thumbnail,
+        YouTubeClient, approved_thumbnail, jpeg_thumbnail, poll_response, refresh_response,
+        thumbnail,
     };
     use std::time::Duration;
+
+    /// Restore retains the old credential unless the provider rotates it.
+    #[test]
+    #[expect(
+        clippy::panic_in_result_fn,
+        reason = "test assertions report failed fixtures"
+    )]
+    fn refresh_retains_or_rotates_credential() -> Result<(), SourceError> {
+        let success = Response {
+            content_type: None,
+            status: 200,
+            body: br#"{"access_token":"new-token","expires_in":3600}"#.to_vec(),
+        };
+        assert_eq!(
+            refresh_response(&success, "saved")?.refresh_credential(),
+            Some("saved")
+        );
+        let rotated = Response {
+            content_type: None,
+            status: 200,
+            body: br#"{"access_token":"new-token","refresh_token":"rotated","expires_in":3600}"#
+                .to_vec(),
+        };
+        assert_eq!(
+            refresh_response(&rotated, "saved")?.refresh_credential(),
+            Some("rotated")
+        );
+        let revoked = Response {
+            content_type: None,
+            status: 400,
+            body: br#"{"error":"invalid_grant"}"#.to_vec(),
+        };
+        assert_eq!(
+            refresh_response(&revoked, "saved").err(),
+            Some(SourceError::Revoked)
+        );
+        let transient = Response {
+            content_type: None,
+            status: 503,
+            body: Vec::new(),
+        };
+        assert_eq!(
+            refresh_response(&transient, "saved").err(),
+            Some(SourceError::Http(503))
+        );
+        Ok(())
+    }
 
     /// Configuration validation needs no external service.
     #[test]

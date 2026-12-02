@@ -2,6 +2,7 @@
 //! spec: docs/specs/gpui-adapter.spec.md
 
 mod bundle;
+mod device_store;
 mod environment;
 mod playback;
 mod youtube;

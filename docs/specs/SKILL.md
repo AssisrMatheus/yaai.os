@@ -42,3 +42,5 @@ Use the contracts indexed below.
 | Check pure layers and design-system constraints | [[specs/architecture-checks.spec]]       |
 
 | Theme entry and return | [[specs/hearth-flow.spec]], [[specs/orbit-flow.spec]] |
+
+| Device store | [[specs/device-store.spec]] |

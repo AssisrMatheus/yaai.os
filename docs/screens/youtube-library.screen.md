@@ -27,7 +27,7 @@ YouTube liked videos
 ## Data
 
 Each page contains the titles, thumbnails and watch links of the account's liked videos.
-A missing image leaves the title available. The session lasts until sign-out or exit.
+A missing image leaves the title available. Authorization survives exit until sign-out or provider revocation.
 
 ## States
 
@@ -39,7 +39,7 @@ A playback failure keeps the page and selected row, explains the player requirem
 
 ## Lifecycle
 
-Entry starts signed out. Closing releases the local session, stops polling and cancels active playback.
+Entry restores saved authorization and loads the first page if available; otherwise offers sign-in. A transient restoration failure offers retry. Closing retains saved authorization, stops polling and cancels active playback.
 Returning from native playback keeps the page, artwork and focus on the title.
 
 ## Props
@@ -50,7 +50,7 @@ The surrounding app provides an authorised YouTube source, a native playback ada
 
 Sign-in starts a device request. Approval loads the first page. Selecting a video requests native playback.
 Player completion restores the list; player failure shows recovery without dropping the page.
-Next page requests the continuation. Sign-out releases the account data.
+Next page requests the continuation. Sign-out deletes saved authorization before reporting completion.
 
 ## Hooks and callbacks
 

@@ -1,12 +1,12 @@
 ---
 description: Proposed data-access mechanism for on-device SQLite.
 tags: [adr]
-status: proposed
+status: accepted
 ---
 
 # Use Diesel's typed builder on a database worker
 
-Proposed on 2026-12-01. Use SQLite on a dedicated worker and Diesel's schema-typed query builder for repository queries. Keep row mapping and migrations behind the repository seam. The first slice uses an in-memory test repository.
+Accepted on 2026-12-02 by the owner. Use SQLite on a dedicated worker and Diesel's schema-typed query builder for repository queries. Keep row mapping and migrations behind the repository seam. The device store persists authorization and supports future settings and profile data.
 
 ## Considered options
 

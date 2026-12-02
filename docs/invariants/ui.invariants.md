@@ -46,3 +46,11 @@ Commands start I/O and expensive work off the UI thread. Only bounded message ha
 Active · Decided: 2026-12-01, owner
 
 Four directions move focus, OK activates and Back dismisses or returns. No task requires a pointer, Menu, long press or additional keys.
+
+## INV-UI-008: Support and verify cursor interactions on every cursor-capable surface
+
+Active · Decided: 2026-12-02, owner
+
+On native surfaces, including Android with a cursor, and on any future web surface, the cursor must indicate what will happen at its position. Show a pointer over enabled click targets, a text cursor over editable text, and drag feedback from pickup through release. Disabled controls and blocked actions must communicate their unavailable state and suppress the action. A blocking overlay must also prevent clicks from reaching controls behind it.
+
+Before reporting a cursor interaction complete, exercise it through pointer input on each affected surface. Check the cursor feedback and the resulting behaviour together. As applicable, click to activate, place the caret and drag to select text, drag an item to a valid target, and release over a blocked target or cancel. Verify that rejected actions leave the target unchanged and that the cursor reflects the current target after release or cancellation.

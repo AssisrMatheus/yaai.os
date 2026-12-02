@@ -2,7 +2,7 @@
 description: Sign in with Google, browse liked videos and watch a selected video natively.
 tags: [screens, youtube]
 superseded_by: '[[screens/youtube-library.screen]]'
-commit: pending
+commit: 3364f89
 ---
 
 # YouTube liked videos

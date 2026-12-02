@@ -1,7 +1,7 @@
 ---
 description: Prepare the app-owned native playback dependencies for development and distribution.
 superseded_by: '[[tooling/playback-runtime.tool]]'
-commit: pending
+commit: e6fe944
 tags: [old, tooling, playback]
 ---
 

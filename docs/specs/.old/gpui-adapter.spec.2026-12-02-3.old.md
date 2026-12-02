@@ -1,7 +1,7 @@
 ---
 description: Bind the sample library and theme projections to a Linux GPUI window.
 superseded_by: '[[specs/gpui-adapter.spec]]'
-commit: pending
+commit: e6fe944
 tags: [old, specs, ui, linux]
 ---
 

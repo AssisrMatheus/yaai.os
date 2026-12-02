@@ -2,7 +2,7 @@
 description: Bind the sample library and theme projections to a Linux GPUI window.
 tags: [specs, ui, linux]
 superseded_by: '[[specs/gpui-adapter.spec#YouTube native playback POC]]'
-commit: pending
+commit: e6fe944
 ---
 
 # GPUI adapter

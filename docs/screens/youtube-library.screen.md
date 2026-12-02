@@ -37,6 +37,8 @@ A failed request, expired code or denied request offers recovery. Missing config
 While a video is opening or playing, retain its page and selection and prevent duplicate activation. Show the picture in place of the list; before the first frame, show the opening status. A click on the picture pauses or resumes; the pointer indicates that action.
 A playback failure keeps the page and selected row, explains the player requirements and offers retry by selecting a title again.
 
+Fit the entire picture within the available playback area on every window resize, preserving its aspect ratio at the largest possible size. Center the picture, leaving unused space on either axis rather than cropping or stretching it.
+
 ## Lifecycle
 
 Entry restores saved authorization and loads the first page if available; otherwise offers sign-in. A transient restoration failure offers retry. Closing retains saved authorization, stops polling and cancels active playback.

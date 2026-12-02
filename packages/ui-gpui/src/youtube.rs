@@ -281,7 +281,7 @@ impl Library {
 }
 
 impl Render for Library {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         if matches!(self.model.status, Status::Playing) {
             let paint = self.appearance.paint("", Item::default());
             let title = self
@@ -307,8 +307,13 @@ impl Render for Library {
                     cx.listener(|this, _, window, cx| this.key(Key::Ok, window, cx)),
                 )
                 .children(self.picture.clone().map(|picture| {
+                    let bounds = picture_bounds(window.viewport_size(), picture.size(0));
                     img(picture)
-                        .size_full()
+                        .absolute()
+                        .left(bounds.origin.x)
+                        .top(bounds.origin.y)
+                        .w(bounds.size.width)
+                        .h(bounds.size.height)
                         .object_fit(gpui::ObjectFit::Contain)
                 }))
                 .children(
@@ -371,6 +376,15 @@ impl Render for Library {
             )
             .into_any_element()
     }
+}
+
+/// Resolve both axes before image layout so its intrinsic ratio cannot enlarge the viewport.
+/// spec: docs/screens/youtube-library.screen.md#states
+fn picture_bounds(
+    viewport: gpui::Size<gpui::Pixels>,
+    picture: gpui::Size<gpui::DevicePixels>,
+) -> Bounds<gpui::Pixels> {
+    gpui::ObjectFit::Contain.get_bounds(Bounds::new(gpui::Point::default(), viewport), picture)
 }
 
 /// Bind the bounded native picture stream to its owning window and discard stale activations.
@@ -541,6 +555,39 @@ fn now_at_boundary() -> Instant {
 mod tests {
     //! Worker teardown must release both directions before joining.
     use super::*;
+
+    /// The whole picture fits and stays centered when either window axis shrinks.
+    /// spec: docs/screens/youtube-library.screen.md#states
+    #[test]
+    fn picture_fits_both_resize_axes() {
+        let picture = size(1280.into(), 720.into());
+        for (viewport, expected_origin, expected_size) in [
+            (
+                size(px(1280.), px(720.)),
+                gpui::point(px(0.), px(0.)),
+                size(px(1280.), px(720.)),
+            ),
+            (
+                size(px(1280.), px(360.)),
+                gpui::point(px(320.), px(0.)),
+                size(px(640.), px(360.)),
+            ),
+            (
+                size(px(640.), px(720.)),
+                gpui::point(px(0.), px(180.)),
+                size(px(640.), px(360.)),
+            ),
+            (
+                size(px(1920.), px(1080.)),
+                gpui::point(px(0.), px(0.)),
+                size(px(1920.), px(1080.)),
+            ),
+        ] {
+            let bounds = picture_bounds(viewport, picture);
+            assert_eq!(bounds.origin, expected_origin);
+            assert_eq!(bounds.size, expected_size);
+        }
+    }
 
     /// Closing the owner cancels the worker and wakes its blocked inbox without a reply consumer.
     #[test]

@@ -2,7 +2,7 @@
 description: Which choices can proceed and which require owner review or hardware evidence.
 tags: [architecture, old]
 superseded_by: '[[architecture/open-decisions]]'
-commit: pending
+commit: 85a312c
 ---
 
 # Decisions awaiting evidence or acceptance

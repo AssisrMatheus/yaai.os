@@ -2,7 +2,7 @@
 description: Proposed data-access mechanism for on-device SQLite.
 tags: [adr, old]
 superseded_by: '[[adr/0018-sqlite-query-builder.adr]]'
-commit: pending
+commit: 85a312c
 ---
 
 # Use Diesel's typed builder on a database worker

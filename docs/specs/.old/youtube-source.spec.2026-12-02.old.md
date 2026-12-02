@@ -2,7 +2,7 @@
 description: Read-only YouTube source adapter using the documented Google device authorization and YouTube Data API.
 tags: [specs, sources, old]
 superseded_by: '[[specs/youtube-source.spec]]'
-commit: pending
+commit: 85a312c
 ---
 
 # YouTube source

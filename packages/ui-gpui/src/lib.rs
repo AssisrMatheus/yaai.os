@@ -12,8 +12,9 @@ mod trace;
 mod view;
 mod youtube;
 pub use youtube::{
-    YouTubePlayback, YouTubePlaybackControl, YouTubePlaybackGeneration, YouTubePlayer,
-    YouTubeReply, YouTubeRequest, YouTubeVideo, run_youtube,
+    Branding, PageToken, Rating, VideoId, YouTubeCollection, YouTubeComment, YouTubePlayback,
+    YouTubePlaybackControl, YouTubePlaybackGeneration, YouTubePlayer, YouTubeReply, YouTubeRequest,
+    YouTubeVideo, run_youtube,
 };
 
 use appearance::{Appearance, Interaction, Item};

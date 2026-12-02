@@ -1,0 +1,15 @@
+{
+  "continuationContents": {
+    "gridContinuation": {
+      "items": [
+        {
+          "tileRenderer": {
+            "contentType": "TILE_CONTENT_TYPE_VIDEO",
+            "contentId": "third_id",
+            "metadata": { "tileMetadataRenderer": { "title": { "simpleText": "Third" } } }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "contents": {
+    "singleColumnWatchNextResults": {
+      "results": {
+        "results": {
+          "contents": [
+            {
+              "itemSectionRenderer": {
+                "contents": [
+                  { "videoMetadataRenderer": { "likeButton": { "likeButtonRenderer": { "likeStatus": "LIKE" } } } }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  },
+  "engagementPanels": [
+    {
+      "engagementPanelSectionListRenderer": {
+        "panelIdentifier": "video-description-ep-identifier",
+        "content": { "nextContinuationData": { "continuation": "description-token" } }
+      }
+    },
+    {
+      "engagementPanelSectionListRenderer": {
+        "panelIdentifier": "comment-item-section",
+        "header": {
+          "engagementPanelTitleHeaderRenderer": {
+            "menu": {
+              "sortFilterSubMenuRenderer": {
+                "subMenuItems": [
+                  { "title": "Top", "continuation": { "reloadContinuationData": { "continuation": "top-comments" } } },
+                  { "title": "Newest", "continuation": { "reloadContinuationData": { "continuation": "new-comments" } } }
+                ]
+              }
+            }
+          }
+        },
+        "content": {
+          "sectionListRenderer": {
+            "contents": [
+              { "itemSectionRenderer": { "continuations": [{ "nextContinuationData": { "continuation": "section-token" } }] } }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

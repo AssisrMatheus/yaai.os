@@ -3,7 +3,7 @@
 
 use super::PlaybackError;
 use libloading::Library;
-use std::ffi::{CString, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::ptr::{self, NonNull};
 
 /// C render parameter; pointed-to Rust storage is borrowed only during the call.
@@ -194,6 +194,24 @@ impl Player {
         >(&self.library, b"mpv_command_async\0")?;
         // SAFETY: null-terminated pointer array and C strings remain alive throughout the call; mpv copies async arguments.
         checked(unsafe { command(self.handle.as_ptr(), 0, pointers.as_ptr()) })
+    }
+
+    /// Read a numeric property; `None` while the player cannot report it yet.
+    pub(super) fn number(&self, name: &CStr) -> Result<Option<f64>, PlaybackError> {
+        let get = symbol::<
+            unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut c_void) -> c_int,
+        >(&self.library, b"mpv_get_property\0")?;
+        let mut value = 0.0_f64;
+        // SAFETY: live handle, terminated name, MPV_FORMAT_DOUBLE (5) writes one f64 into this exclusive local.
+        let status = unsafe {
+            get(
+                self.handle.as_ptr(),
+                name.as_ptr(),
+                5,
+                (&raw mut value).cast(),
+            )
+        };
+        Ok((status >= 0 && value.is_finite()).then_some(value))
     }
 
     /// Drain native events without blocking; only EOF completes the session.

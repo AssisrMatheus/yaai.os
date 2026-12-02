@@ -1,0 +1,80 @@
+---
+description: Sign in with Google, browse liked videos and watch a selected video natively.
+tags: [screens, youtube]
+superseded_by: '[[screens/youtube-library.screen]]'
+commit: 3364f89
+---
+
+# YouTube liked videos
+
+## Name
+
+YouTube liked videos, a screen.
+
+## Description
+
+The viewer authorises read-only access to their YouTube account and browses their liked videos.
+Activating a title opens native playback in a separate window for this POC.
+
+## View
+
+```text
+YouTube liked videos
+[thumbnail] [title]
+[thumbnail] [title]
+[Next page]
+[Sign out]
+```
+
+## Data
+
+Each page contains the titles, thumbnails and watch links of the account's liked videos.
+A missing image leaves the title available. The session lasts until sign-out or exit.
+
+## States
+
+Signed out offers sign-in. While awaiting approval, show the verification address and code.
+During a request show progress. Ready shows the current page. An empty page explains the absence of items.
+A failed request, expired code or denied request offers recovery. Missing configuration points to the required settings.
+While a video is opening or playing, retain its page and selection and prevent duplicate activation.
+A playback failure keeps the page and selected row, explains the player requirements and offers retry by selecting a title again.
+
+## Lifecycle
+
+Entry starts signed out. Closing releases the local session, stops polling and cancels active playback.
+Returning from native playback keeps the page, artwork and focus on the title.
+
+## Props
+
+The surrounding app provides an authorised YouTube source, a native playback adapter and the system link handler for device verification.
+
+## Events
+
+Sign-in starts a device request. Approval loads the first page. Selecting a video requests native playback.
+Player completion restores the list; player failure shows recovery without dropping the page.
+Next page requests the continuation. Sign-out releases the account data.
+
+## Hooks and callbacks
+
+The app handles network and playback work away from input and rendering. Only explicit activation starts playback or opens verification.
+
+## Behaviours
+
+Sign in to display a verification code. Open the displayed address on this device or enter it on another.
+Wait for approval, then move through titles. Activate a title to watch. Advance to the next page when available.
+Retry a failed operation. Sign out to start another session. Back closes the screen.
+In playback, OK pauses or resumes, Left/Right seek, Up/Down change volume and Back returns to the selected title.
+
+## Navigation
+
+The YouTube proof-of-concept launch opens the screen. Verification uses the system link handler; playback uses a separate native window.
+
+## Input and accessibility
+
+Up and Down move through controls without wrapping. OK or a click activates the focused action.
+Back or Escape closes. The active control has a visible outline. Each video control bears its title.
+
+## Covers
+
+- `packages/ui-gpui/src/youtube.rs`
+- `packages/ui-gpui/src/youtube/state.rs`

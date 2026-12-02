@@ -16,11 +16,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     environment::load()?;
     if std::env::args_os().nth(1).is_none() {
         let (view, player) = yaai_ui_gpui::YouTubePlayback::channel();
-        yaai_ui_gpui::run_youtube(
-            view,
-            youtube::worker(player),
-            yaai_youtube_source::thumbnail,
-        )?;
+        yaai_ui_gpui::run_youtube(view, youtube::worker(player), youtube::thumbnail)?;
         return Ok(());
     }
     let (registry, launch) = bundle::configure(std::env::args().skip(1))?;

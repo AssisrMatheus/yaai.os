@@ -1,14 +1,14 @@
 //! Native `YouTube` transport strip.
 //! screen: docs/screens/youtube-playback-controls.screen.md
 
-use super::{Library, YouTubePlaybackControl, YouTubeTransportState};
+use super::{YouTube, YouTubePlaybackControl, YouTubeTransportState};
 use crate::{appearance::Item, control::NativeControl as _};
 use gpui::{
     Context, CursorStyle, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, Role, Window, div,
     prelude::*, relative,
 };
 use std::time::{Duration, Instant};
-use yaai_i18n::{Locale, Message};
+use yaai_i18n::Message;
 
 /// Pointer state belongs to a single video.
 #[derive(Default)]
@@ -57,9 +57,9 @@ fn timestamp(seconds: f64) -> String {
     format!("{}:{:02}", seconds / 60, seconds % 60)
 }
 
-impl Library {
+impl YouTube {
     /// Replace the inactivity timer after pointer or remote input.
-    pub(super) fn reveal(&mut self, cx: &mut Context<'_, Self>) {
+    pub(super) fn reveal_controls(&mut self, cx: &mut Context<'_, Self>) {
         self.overlay.visible = true;
         self.hide_controls = None;
         if self.overlay.seeking.is_none() {
@@ -80,7 +80,7 @@ impl Library {
         if self.overlay.seeking.is_some() {
             self.overlay.seeking = Some(fraction(x, window.viewport_size().width));
         }
-        self.reveal(cx);
+        self.reveal_controls(cx);
     }
 
     /// Commit a seek once, even when the pointer releases outside the track.
@@ -98,7 +98,7 @@ impl Library {
             {
                 self.overlay.pending = Some((position, super::now_at_boundary()));
             }
-            self.reveal(cx);
+            self.reveal_controls(cx);
             cx.stop_propagation();
         }
     }
@@ -112,7 +112,7 @@ impl Library {
         cx: &mut Context<'_, Self>,
     ) -> gpui::AnyElement {
         let label = message
-            .render(Locale::En, &mut self.formats)
+            .render(self.locale, &mut self.formats)
             .unwrap_or_default();
         div()
             .id(id)
@@ -124,7 +124,7 @@ impl Library {
                 true,
                 cx.listener(move |this, _, _, cx| {
                     let _ = this.playback.send(control); // A closing or saturated worker drops input.
-                    this.reveal(cx);
+                    this.reveal_controls(cx);
                     cx.stop_propagation();
                 }),
             )
@@ -139,7 +139,7 @@ impl Library {
     fn seek_bar(&mut self, progress: f64, cx: &mut Context<'_, Self>) -> gpui::AnyElement {
         let paint = self.appearance.paint("", Item::default());
         let label = Message::YouTubeSeek
-            .render(Locale::En, &mut self.formats)
+            .render(self.locale, &mut self.formats)
             .unwrap_or_default();
         let bar = div()
             .id("seek")
@@ -162,7 +162,7 @@ impl Library {
                 cx.listener(|this, event: &MouseDownEvent, window, cx| {
                     this.overlay.seeking =
                         Some(fraction(event.position.x, window.viewport_size().width));
-                    this.reveal(cx);
+                    this.reveal_controls(cx);
                     cx.stop_propagation();
                 }),
             )
@@ -201,12 +201,12 @@ impl Library {
             elapsed: &timestamp(elapsed),
             duration: &duration,
         }
-        .render(Locale::En, &mut self.formats)
+        .render(self.locale, &mut self.formats)
         .unwrap_or_default();
         let volume = Message::YouTubeVolumeValue {
             value: &format!("{:.0}", state.volume),
         }
-        .render(Locale::En, &mut self.formats)
+        .render(self.locale, &mut self.formats)
         .unwrap_or_default();
         let bar = self.seek_bar(progress, cx);
         div()

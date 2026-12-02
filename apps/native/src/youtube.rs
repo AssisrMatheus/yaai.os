@@ -2,13 +2,16 @@
 //! spec: docs/specs/gpui-adapter.spec.md#rules
 
 use crate::device_store::DeviceStore;
+use std::sync::atomic::{AtomicBool, Ordering};
+use yaai_ui_gpui as ui;
 use yaai_ui_gpui::{YouTubeReply as Reply, YouTubeRequest as Request, YouTubeVideo};
+use yaai_youtube_source as source;
 use yaai_youtube_source::{AccessToken, DeviceCode, PollOutcome, SourceError, YouTubeClient};
 
 /// OAuth credentials and tokens remain on the worker side of the screen boundary.
 pub(super) fn worker(
     player: yaai_ui_gpui::YouTubePlayer,
-) -> impl FnMut(Request, &std::sync::atomic::AtomicBool) -> Reply + Send {
+) -> impl FnMut(Request, &AtomicBool) -> Reply + Send {
     let client = std::env::var("YAAI_YOUTUBE_CLIENT_ID")
         .ok()
         .zip(std::env::var("YAAI_YOUTUBE_CLIENT_SECRET").ok())
@@ -28,21 +31,7 @@ pub(super) fn worker(
         };
         let id = client.client_id();
         match request {
-            Request::Restore => {
-                if let Some(session) = token.as_mut() {
-                    return session.authorize(store, id);
-                }
-                let credential = match store.load(id) {
-                    Ok(Some(value)) => value,
-                    Ok(None) => return Reply::SignedOut,
-                    Err(_) => return Reply::Failed,
-                };
-                match client.restore(&credential) {
-                    Ok(session) => authorize(&mut token, store, id, session),
-                    Err(SourceError::Revoked) => forget(store, id),
-                    Err(_) => Reply::Failed,
-                }
-            }
+            Request::Restore => restore(client, store, &mut token),
             Request::SignOut => {
                 if store.clear(id).is_err() {
                     return Reply::Failed;
@@ -80,63 +69,56 @@ pub(super) fn worker(
                     None => Reply::Failed,
                 }
             }
-            Request::Page(cursor) => {
+            operation @ (Request::Page { .. }
+            | Request::Account(_)
+            | Request::Rate { .. }
+            | Request::Save { .. }
+            | Request::Comments { .. }
+            | Request::Branding(_)
+            | Request::Play { .. }) => {
                 let Some(session) = token.as_mut() else {
                     return Reply::Expired;
                 };
-                page(client, store, session, cursor.as_deref())
-            }
-            Request::Play(url) => {
-                if !token.as_ref().is_some_and(|session| session.persisted) {
-                    return Reply::Expired;
+                if !session.ensure_saved(store, id) {
+                    return Reply::SaveFailed;
                 }
-                match crate::playback::play(&url, cancelled, &player) {
-                    Ok(()) | Err(crate::playback::PlaybackError::Cancelled) => Reply::Played,
-                    Err(_) => Reply::PlaybackFailed,
+                let mut result =
+                    account_operation(client, &session.token, &operation, cancelled, &player);
+                if matches!(result, Err(SourceError::Unauthorized)) {
+                    match client.refresh(&session.token) {
+                        Ok(fresh) => *session = Session::new(fresh),
+                        Err(SourceError::Revoked | SourceError::NoRefreshToken) => {
+                            token = None;
+                            return forget(store, id);
+                        }
+                        Err(_) => return Reply::Failed,
+                    }
+                    if !session.ensure_saved(store, id) {
+                        return Reply::SaveFailed;
+                    }
+                    result =
+                        account_operation(client, &session.token, &operation, cancelled, &player);
                 }
+                result.unwrap_or(Reply::Failed)
             }
         }
     }
 }
 
-/// Retry an expired access token once before returning the session to sign-in.
-fn page(
-    client: &YouTubeClient,
-    store: &mut DeviceStore,
-    session: &mut Session,
-    cursor: Option<&str>,
-) -> Reply {
-    if !session.ensure_saved(store, client.client_id()) {
-        return Reply::SaveFailed;
+/// Recover a saved grant or retry a pending credential write.
+fn restore(client: &YouTubeClient, store: &mut DeviceStore, token: &mut Option<Session>) -> Reply {
+    let id = client.client_id();
+    if let Some(session) = token.as_mut() {
+        return session.authorize(store, id);
     }
-    let mut result = client.liked_videos(&session.token, cursor);
-    if matches!(result, Err(SourceError::Unauthorized)) {
-        let fresh = match client.refresh(&session.token) {
-            Ok(fresh) => fresh,
-            Err(SourceError::Revoked | SourceError::NoRefreshToken) => {
-                return forget(store, client.client_id());
-            }
-            Err(_) => return Reply::Failed,
-        };
-        *session = Session::new(fresh);
-        if !session.ensure_saved(store, client.client_id()) {
-            return Reply::SaveFailed;
-        }
-        result = client.liked_videos(&session.token, cursor);
-    }
-    match result {
-        Ok(page) => Reply::Page {
-            videos: page
-                .videos
-                .into_iter()
-                .map(|video| YouTubeVideo {
-                    title: video.title,
-                    thumbnail_url: video.thumbnail_url,
-                    watch_url: video.watch_url,
-                })
-                .collect(),
-            next: page.next_page_token,
-        },
+    let credential = match store.load(id) {
+        Ok(Some(value)) => value,
+        Ok(None) => return Reply::SignedOut,
+        Err(_) => return Reply::Failed,
+    };
+    match client.restore(&credential) {
+        Ok(session) => authorize(token, store, id, session),
+        Err(SourceError::Revoked) => forget(store, id),
         Err(_) => Reply::Failed,
     }
 }
@@ -199,4 +181,221 @@ fn forget(store: &mut DeviceStore, id: &str) -> Reply {
     } else {
         Reply::Failed
     }
+}
+
+/// Resolve community and provider artwork through their respective bounded transports.
+pub(super) fn thumbnail(address: &str) -> Option<Vec<u8>> {
+    if address.starts_with("https://dearrow-thumb.ajay.app/") {
+        crate::playback::thumbnail(address, &AtomicBool::new(false)).ok()
+    } else {
+        source::thumbnail(address)
+    }
+}
+
+/// Interpret a signed-in screen operation on the session worker.
+// screen: docs/screens/youtube-home.screen.md#events
+fn account_operation(
+    client: &YouTubeClient,
+    session: &AccessToken,
+    request: &Request,
+    cancelled: &AtomicBool,
+    player: &ui::YouTubePlayer,
+) -> Result<Reply, SourceError> {
+    match request {
+        Request::Page { collection, cursor } => {
+            collection_page(client, session, *collection, cursor.as_ref())
+        }
+        Request::Account(video) => {
+            let id = source::VideoId::try_from(video.0.as_str())?;
+            Ok(Reply::Account {
+                rating: match client.rating(session, &id)? {
+                    source::Rating::Unrated => ui::Rating::None,
+                    source::Rating::Like => ui::Rating::Like,
+                    source::Rating::Dislike => ui::Rating::Dislike,
+                },
+                saved: client.watch_later_contains(session, &id)?,
+            })
+        }
+        Request::Rate { video, rating } => {
+            let id = source::VideoId::try_from(video.0.as_str())?;
+            let target = match rating {
+                ui::Rating::None => source::Rating::Unrated,
+                ui::Rating::Like => source::Rating::Like,
+                ui::Rating::Dislike => source::Rating::Dislike,
+            };
+            client.set_rating(session, &id, client.rating(session, &id)?, target)?;
+            if client.rating(session, &id)? == target {
+                Ok(Reply::Rated(*rating))
+            } else {
+                Err(SourceError::InvalidResponse)
+            }
+        }
+        Request::Save { video, saved } => {
+            let id = source::VideoId::try_from(video.0.as_str())?;
+            client.set_watch_later(session, &id, *saved)?;
+            if client.watch_later_contains(session, &id)? == *saved {
+                Ok(Reply::Saved(*saved))
+            } else {
+                Err(SourceError::InvalidResponse)
+            }
+        }
+        Request::Comments { video, cursor } => {
+            let id = source::VideoId::try_from(video.0.as_str())?;
+            let result = match cursor {
+                Some(c) => client
+                    .more_comments(session, &c.0)
+                    .map(source::Comments::Page),
+                None => client.comments(session, &id),
+            }?;
+            Ok(match result {
+                source::Comments::Disabled => Reply::CommentsDisabled,
+                source::Comments::Page(p) => Reply::Comments {
+                    comments: p
+                        .comments
+                        .into_iter()
+                        .map(|c| ui::YouTubeComment {
+                            author: c.author.unwrap_or_default(),
+                            text: c.text,
+                        })
+                        .collect(),
+                    next: p.next_page_token.map(ui::PageToken),
+                },
+            })
+        }
+        Request::Branding(videos) => Ok(branding(videos, cancelled)),
+        Request::Play {
+            video,
+            watch_url,
+            sponsor_block,
+        } => play(
+            client,
+            session,
+            video,
+            watch_url,
+            *sponsor_block,
+            cancelled,
+            player,
+        ),
+        Request::Restore | Request::Poll | Request::SignOut | Request::SignIn => {
+            Err(SourceError::InvalidResponse)
+        }
+    }
+}
+
+/// Play an explicit selection and report confirmed positions under the current session.
+fn play(
+    client: &YouTubeClient,
+    session: &AccessToken,
+    video: &ui::VideoId,
+    watch_url: &str,
+    sponsor_block: bool,
+    cancelled: &AtomicBool,
+    player: &ui::YouTubePlayer,
+) -> Result<Reply, SourceError> {
+    let id = source::VideoId::try_from(video.0.as_str())?;
+    let mut tracking = None;
+    let mut on_progress = |position: std::time::Duration, length: std::time::Duration| {
+        if length.is_zero() {
+            return;
+        }
+        if tracking.is_none() {
+            let mut seed = [0; 12];
+            if getrandom::fill(&mut seed).is_err() {
+                return;
+            }
+            tracking = client
+                .start_playback(session, &id, source::PlaybackNonce::from_seed(seed))
+                .ok();
+        }
+        if let Some(history) = tracking.as_mut() {
+            let _ = client.report_progress(session, history, position, length); // History failures leave playback available.
+        }
+    };
+    // Network acknowledgements must never stall the native frame loop.
+    std::thread::scope(|scope| {
+        let (positions, incoming) = std::sync::mpsc::sync_channel(1);
+        let reporter = std::thread::Builder::new()
+            .name("youtube-history".into())
+            .spawn_scoped(scope, move || {
+                for (position, length) in incoming {
+                    on_progress(position, length);
+                }
+            });
+        let result = crate::playback::watch(
+            watch_url,
+            player,
+            sponsor_block,
+            cancelled,
+            &mut |position, length| {
+                let _ = positions.try_send((position, length)); // Bound history work during a slow provider response.
+            },
+        );
+        drop(positions);
+        if let Ok(reporter) = reporter {
+            let _ = reporter.join();
+        } // Tracking cannot turn successful playback into failure.
+        Ok(match result {
+            Ok(()) | Err(crate::playback::PlaybackError::Cancelled) => Reply::Played,
+            Err(_) => Reply::PlaybackFailed,
+        })
+    })
+}
+
+/// Retain the original branding for every unavailable community entry.
+fn branding(videos: &[ui::VideoId], cancelled: &AtomicBool) -> Reply {
+    Reply::Branding(
+        videos
+            .iter()
+            .take_while(|_| !cancelled.load(Ordering::Relaxed))
+            .filter_map(|v| {
+                let brand = crate::playback::branding(
+                    &format!("https://www.youtube.com/watch?v={}", v.0),
+                    cancelled,
+                )
+                .ok()?;
+                Some((
+                    v.clone(),
+                    ui::Branding {
+                        title: brand.title,
+                        thumbnail_url: brand.thumbnail.and_then(|t| t.address()),
+                    },
+                ))
+            })
+            .collect(),
+    )
+}
+
+/// Map a provider page and continuation into the screen protocol.
+fn collection_page(
+    client: &YouTubeClient,
+    session: &AccessToken,
+    collection: ui::YouTubeCollection,
+    cursor: Option<&ui::PageToken>,
+) -> Result<Reply, SourceError> {
+    let cursor = cursor.map(|c| c.0.as_str());
+    let page = match collection {
+        ui::YouTubeCollection::Home => client.liked_videos(session, cursor),
+        ui::YouTubeCollection::History => {
+            client.collection(session, source::Collection::History, cursor)
+        }
+        ui::YouTubeCollection::WatchLater => {
+            client.collection(session, source::Collection::WatchLater, cursor)
+        }
+        ui::YouTubeCollection::Trending => {
+            client.collection(session, source::Collection::Trending, cursor)
+        }
+    }?;
+    Ok(Reply::Page {
+        videos: page
+            .videos
+            .into_iter()
+            .map(|v| YouTubeVideo {
+                id: ui::VideoId(v.id.to_string()),
+                title: v.title,
+                thumbnail_url: v.thumbnail_url,
+                watch_url: v.watch_url,
+            })
+            .collect(),
+        next: page.next_page_token.map(ui::PageToken),
+    })
 }

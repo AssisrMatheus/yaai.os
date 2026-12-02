@@ -7358,16 +7358,22 @@ dependencies = [
 name = "yaai-native"
 version = "0.1.0"
 dependencies = [
+ "curl",
  "diesel",
  "diesel_migrations",
  "dirs",
  "dotenvy",
+ "getrandom 0.4.3",
  "libloading",
  "libsqlite3-sys",
  "plugin-sample",
+ "serde",
+ "serde_json",
+ "sha2",
  "tempfile",
  "theme-hearth",
  "theme-orbit",
+ "url",
  "yaai-adapter-memory",
  "yaai-core",
  "yaai-services",

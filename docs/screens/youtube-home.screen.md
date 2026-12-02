@@ -1,0 +1,71 @@
+---
+description: Browse YouTube collections and manage saved videos and ratings on the signed-in account.
+tags: [screens, youtube]
+---
+
+# YouTube Home
+
+## Name
+
+YouTube Home, a screen in the standalone YouTube proof of concept.
+
+## Description
+
+Browse liked videos, revisit account history, explore Trending, or play a saved video. Read comments and change a video's rating or Watch later membership.
+
+## View
+
+```text
+Home | History | Trending | Watch later
+DeArrow [toggle]   SponsorBlock [toggle]    Sign out
+Collection title
+Video title    Play    Like    Dislike    Watch later    Comments
+More
+```
+
+## Data
+
+Home shows the signed-in account's liked videos. History and Watch later show the account's collections in provider order. Trending loads on explicit selection. Comments belong to the selected video. Ratings and saved state come from the active account.
+
+## States
+
+Show loading while fetching a collection. Distinguish an empty collection, disabled comments and a failed request. Offer retry on failure. Keep the previous confirmed rating or saved state visible if a write fails.
+
+## Lifecycle
+
+On sign-in load Home. Refresh a collection when revisited. Discard stale responses after navigation or sign-out. Restore selection when playback ends.
+
+## Props
+
+Receives the authorised account and the playback controls from the surrounding app.
+
+## Events
+
+Selecting a collection requests its first page. More requests the next page. Playback progress updates the account's history. A confirmed account change refreshes affected entries.
+
+## Hooks and callbacks
+
+Playback reports progress for the active video. Sign-out clears displayed account data and cancels pending work.
+
+## Behaviours
+
+Select a collection to browse it. Activate Play to watch. Activate Like or Dislike to set the rating, or activate the selected rating again to clear it. Toggle Watch later to add or remove the selected video. Expand Comments to read and page through comments.
+
+Enable DeArrow to use community titles and thumbnails where available, keeping the originals as fallbacks. Enable SponsorBlock to skip reported sponsor segments during playback. Service failures leave the video playable.
+
+## Navigation
+
+Enter after signing in through [[screens/youtube-library.screen]]. Back collapses comments or returns from a collection to Home. Back from Home exits. Sign out clears the account and returns to sign-in within the same window.
+
+## Input and accessibility
+
+Start focus on Home. Directional keys or remote directions move between controls without wrapping. Enter, remote OK, or a click activates a control. Escape and remote Back return. Show focus and expose each toggle's name and current state.
+
+Moving the pointer over a playing video reveals [[screens/youtube-playback-controls.screen]].
+
+## Covers
+
+- `packages/ui-gpui/src/youtube.rs`
+- `packages/ui-gpui/src/youtube/home.rs`
+- `packages/ui-gpui/src/youtube/protocol.rs`
+- `packages/ui-gpui/src/youtube/state.rs`

@@ -1,0 +1,60 @@
+{
+  "contents": {
+    "tvBrowseRenderer": {
+      "content": {
+        "tvSurfaceContentRenderer": {
+          "content": {
+            "gridRenderer": {
+              "items": [
+                {
+                  "tileRenderer": {
+                    "contentId": "first_id",
+                    "contentType": "TILE_CONTENT_TYPE_VIDEO",
+                    "onSelectCommand": { "watchEndpoint": { "videoId": "first_id" } },
+                    "metadata": { "tileMetadataRenderer": { "title": { "simpleText": "First" } } },
+                    "header": {
+                      "tileHeaderRenderer": {
+                        "thumbnail": {
+                          "thumbnails": [
+                            { "url": "https://i.ytimg.com/vi/first_id/default.jpg" },
+                            { "url": "//i.ytimg.com/vi/first_id/hqdefault.jpg" },
+                            { "url": "https://attacker.invalid/vi/first_id/maxres.jpg" }
+                          ]
+                        }
+                      }
+                    },
+                    "menu": { "nextContinuationData": { "continuation": "tile-menu-token" } }
+                  }
+                },
+                {
+                  "tileRenderer": {
+                    "contentId": "UCchannel",
+                    "contentType": "TILE_CONTENT_TYPE_CHANNEL",
+                    "metadata": { "tileMetadataRenderer": { "title": { "simpleText": "A channel" } } }
+                  }
+                },
+                {
+                  "tileRenderer": {
+                    "contentType": "TILE_CONTENT_TYPE_VIDEO",
+                    "contentId": "bad&id",
+                    "metadata": { "tileMetadataRenderer": { "title": { "simpleText": "Invalid" } } }
+                  }
+                },
+                {
+                  "tileRenderer": {
+                    "onSelectCommand": { "watchEndpoint": { "videoId": "second-id" } },
+                    "metadata": {
+                      "tileMetadataRenderer": { "title": { "runs": [{ "text": "Second" }, { "text": " part" }] } }
+                    }
+                  }
+                },
+                { "tileRenderer": { "onSelectCommand": { "watchEndpoint": { "videoId": "untitled" } } } }
+              ],
+              "continuations": [{ "nextContinuationData": { "continuation": "grid-next" } }]
+            }
+          }
+        }
+      }
+    }
+  }
+}

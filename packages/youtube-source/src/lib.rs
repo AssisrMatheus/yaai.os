@@ -1,4 +1,4 @@
-//! Read-only, authorized `YouTube` adapter. Calls block for at most the request timeout;
+//! Authorized `YouTube` account adapter. Calls block for at most the request timeout;
 //! invoke them on a worker, wait the device interval between polls, and stop at expiry.
 //! No credentials or tokens are exposed by diagnostics.
 
@@ -8,14 +8,21 @@ use serde::Deserialize;
 use std::{fmt, time::Duration};
 use thiserror::Error;
 
+mod tv;
+
+pub use tv::{
+    Collection, Comment, CommentId, CommentPage, Comments, PlaybackNonce, PlaybackSession, Rating,
+    VideoId,
+};
+
 /// Official Google OAuth device code endpoint.
 const DEVICE_URL: &str = "https://oauth2.googleapis.com/device/code";
 /// Official Google OAuth token endpoint.
 const TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 /// Official `YouTube` Data API list endpoint.
 const VIDEOS_URL: &str = "https://www.googleapis.com/youtube/v3/videos";
-/// Least-privilege scope for listing liked videos.
-const READ_SCOPE: &str = "https://www.googleapis.com/auth/youtube.readonly";
+/// Least-privilege scope that permits rating, Watch later and history writes.
+const ACCOUNT_SCOPE: &str = "https://www.googleapis.com/auth/youtube";
 /// Device authorization grant identifier.
 const DEVICE_GRANT: &str = "urn:ietf:params:oauth:grant-type:device_code";
 /// Bound each request, including reading the response body.
@@ -49,6 +56,9 @@ pub enum SourceError {
     /// There is no refresh credential in the session.
     #[error("YouTube authorization cannot be refreshed")]
     NoRefreshToken,
+    /// A caller-supplied video identifier is not a `YouTube` identifier.
+    #[error("Invalid YouTube video identifier")]
+    InvalidVideoId,
 }
 
 /// Pending device authorization. Only the user-facing code and URL should be displayed.
@@ -111,7 +121,7 @@ pub enum PollOutcome {
     Pending,
     /// Polling too frequently; increase the interval before retrying.
     SlowDown,
-    /// User granted read-only access.
+    /// User granted account access.
     Authorized(AccessToken),
     /// Device grant has expired.
     Expired,
@@ -123,7 +133,7 @@ pub enum PollOutcome {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Video {
     /// Provider's stable video identifier.
-    pub id: String,
+    pub id: VideoId,
     /// Human-readable title.
     pub title: String,
     /// Optional provider thumbnail URL.
@@ -171,7 +181,7 @@ impl YouTubeClient {
         })
     }
 
-    /// Request a read-only device authorization and the values to display.
+    /// Request a device authorization for the account scope and the values to display.
     ///
     /// # Errors
     /// Returns a request or response error if authorization cannot begin.
@@ -180,7 +190,7 @@ impl YouTubeClient {
             DEVICE_URL,
             &[
                 ("client_id", self.client_id.as_str()),
-                ("scope", READ_SCOPE),
+                ("scope", ACCOUNT_SCOPE),
             ],
         )?;
         let code: DeviceCode = decode_success(&response)?;
@@ -255,24 +265,34 @@ impl YouTubeClient {
         token: &AccessToken,
         page_token: Option<&str>,
     ) -> Result<VideoPage, SourceError> {
+        Self::videos_page(token, page_token, ("myRating", "like"))
+    }
+
+    /// Read a filtered Data API video list with its own continuation.
+    fn videos_page(
+        token: &AccessToken,
+        page_token: Option<&str>,
+        filter: (&str, &str),
+    ) -> Result<VideoPage, SourceError> {
         let mut request = url::Url::parse(VIDEOS_URL).map_err(|_| SourceError::InvalidResponse)?;
         {
             let mut query = request.query_pairs_mut();
             let _ = query
                 .append_pair("part", "snippet")
-                .append_pair("myRating", "like")
+                .append_pair(filter.0, filter.1)
                 .append_pair("maxResults", PAGE_SIZE); // Pairs are appended in place.
             if let Some(page) = page_token {
                 let _ = query.append_pair("pageToken", page); // Pair is appended in place.
             }
         }
-        let response = perform_request(
-            request.as_str(),
-            None,
-            Some(&token.bearer),
-            REQUEST_TIMEOUT,
-            RESPONSE_LIMIT,
-        )?;
+        let response = perform(&Request {
+            endpoint: request.as_str(),
+            body: None,
+            bearer: Some(&token.bearer),
+            user_agent: None,
+            timeout: REQUEST_TIMEOUT,
+            limit: RESPONSE_LIMIT,
+        })?;
         let page: VideoPageResponse = decode_success(&response)?;
         page.try_into()
     }
@@ -294,8 +314,15 @@ pub fn thumbnail(url: &str) -> Option<Vec<u8>> {
         return None;
     }
     let url = url::Url::parse(url).ok()?;
-    let response =
-        perform_request(url.as_str(), None, None, THUMBNAIL_TIMEOUT, THUMBNAIL_LIMIT).ok()?;
+    let response = perform(&Request {
+        endpoint: url.as_str(),
+        body: None,
+        bearer: None,
+        user_agent: None,
+        timeout: THUMBNAIL_TIMEOUT,
+        limit: THUMBNAIL_LIMIT,
+    })
+    .ok()?;
     jpeg_thumbnail(response)
 }
 
@@ -329,48 +356,83 @@ struct Response {
     body: Vec<u8>,
 }
 
+/// Request payload and its declared media type.
+#[derive(Clone, Copy)]
+enum Body<'a> {
+    /// URL-encoded OAuth form.
+    Form(&'a [u8]),
+    /// JSON document for the TV endpoints.
+    Json(&'a [u8]),
+}
+
+/// One bounded HTTPS transfer; a missing body sends GET.
+struct Request<'a> {
+    /// Absolute HTTPS address.
+    endpoint: &'a str,
+    /// Optional POST payload.
+    body: Option<Body<'a>>,
+    /// Access token, sent only to approved account hosts.
+    bearer: Option<&'a str>,
+    /// Client identity the endpoint expects.
+    user_agent: Option<&'a str>,
+    /// Bound on connection and the whole transfer.
+    timeout: Duration,
+    /// Maximum accepted body in bytes.
+    limit: usize,
+}
+
 /// Encode a provider form and send it through the common transport.
 fn post_form(endpoint: &str, fields: &[(&str, &str)]) -> Result<Response, SourceError> {
     let body = url::form_urlencoded::Serializer::new(String::new())
         .extend_pairs(fields)
         .finish();
-    perform_request(
+    perform(&Request {
         endpoint,
-        Some(body.as_bytes()),
-        None,
-        REQUEST_TIMEOUT,
-        RESPONSE_LIMIT,
-    )
+        body: Some(Body::Form(body.as_bytes())),
+        bearer: None,
+        user_agent: None,
+        timeout: REQUEST_TIMEOUT,
+        limit: RESPONSE_LIMIT,
+    })
 }
 
 /// Perform one HTTPS transfer with certificate verification, no redirects and a body cap.
-fn perform_request(
-    endpoint: &str,
-    form: Option<&[u8]>,
-    bearer: Option<&str>,
-    timeout: Duration,
-    limit: usize,
-) -> Result<Response, SourceError> {
-    if !is_https(endpoint) {
+fn perform(request: &Request<'_>) -> Result<Response, SourceError> {
+    if !is_https(request.endpoint) {
+        return Err(SourceError::InvalidResponse);
+    }
+    if request.bearer.is_some() && !bearer_host(request.endpoint) {
         return Err(SourceError::InvalidResponse);
     }
     let mut easy = Easy::new();
-    easy.url(endpoint).map_err(redact_transport)?;
-    easy.timeout(timeout).map_err(redact_transport)?;
-    easy.connect_timeout(timeout).map_err(redact_transport)?;
+    easy.url(request.endpoint).map_err(redact_transport)?;
+    easy.timeout(request.timeout).map_err(redact_transport)?;
+    easy.connect_timeout(request.timeout)
+        .map_err(redact_transport)?;
     easy.follow_location(false).map_err(redact_transport)?;
     easy.ssl_verify_peer(true).map_err(redact_transport)?;
     easy.ssl_verify_host(true).map_err(redact_transport)?;
-    if let Some(data) = form {
-        easy.post_fields_copy(data).map_err(redact_transport)?;
+    if let Some(agent) = request.user_agent {
+        easy.useragent(agent).map_err(redact_transport)?;
     }
-    if let Some(token) = bearer {
-        let mut headers = List::new();
+    let mut headers = List::new();
+    match request.body {
+        Some(Body::Form(data)) => easy.post_fields_copy(data).map_err(redact_transport)?,
+        Some(Body::Json(data)) => {
+            easy.post_fields_copy(data).map_err(redact_transport)?;
+            headers
+                .append("Content-Type: application/json")
+                .map_err(redact_transport)?;
+        }
+        None => {}
+    }
+    if let Some(token) = request.bearer {
         headers
             .append(&format!("Authorization: Bearer {token}"))
             .map_err(redact_transport)?;
-        easy.http_headers(headers).map_err(redact_transport)?;
     }
+    easy.http_headers(headers).map_err(redact_transport)?;
+    let limit = request.limit;
     let mut body = Vec::new();
     let mut oversized = false;
     let result = {
@@ -401,6 +463,20 @@ fn perform_request(
         status,
         content_type,
         body,
+    })
+}
+
+/// Hosts that may receive the account's access token.
+fn bearer_host(endpoint: &str) -> bool {
+    url::Url::parse(endpoint).is_ok_and(|url| {
+        url.scheme() == "https"
+            && matches!(
+                url.host_str(),
+                Some("www.googleapis.com" | "www.youtube.com" | "s.youtube.com")
+            )
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
     })
 }
 
@@ -505,13 +581,19 @@ fn seconds<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Duration
 
 /// Decode a successful HTTP response, rejecting error status without exposing its body.
 fn decode_success<T: serde::de::DeserializeOwned>(response: &Response) -> Result<T, SourceError> {
+    check_status(response)?;
+    decode(response)
+}
+
+/// The one mapping from provider status to adapter error; 401 asks the caller to refresh.
+fn check_status(response: &Response) -> Result<(), SourceError> {
     if response.status == 401 {
         return Err(SourceError::Unauthorized);
     }
     if !is_success(response.status) {
         return Err(SourceError::Http(response.status));
     }
-    decode(response)
+    Ok(())
 }
 
 /// Read and decode a bounded response; foreign diagnostics may contain private data.
@@ -586,6 +668,18 @@ struct Thumbnail {
     url: String,
 }
 
+impl Video {
+    /// Build the metadata and its external watch page from a validated identifier.
+    fn new(id: VideoId, title: String, thumbnail_url: Option<String>) -> Self {
+        Self {
+            watch_url: format!("https://www.youtube.com/watch?v={}", id.as_str()),
+            id,
+            title,
+            thumbnail_url,
+        }
+    }
+}
+
 impl TryFrom<VideoPageResponse> for VideoPage {
     type Error = SourceError;
 
@@ -606,26 +700,14 @@ impl TryFrom<VideoResponse> for Video {
     type Error = SourceError;
 
     fn try_from(video: VideoResponse) -> Result<Self, Self::Error> {
-        if video.id.is_empty()
-            || !video
-                .id
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
-        {
-            return Err(SourceError::InvalidResponse);
-        }
+        let id = VideoId::try_from(video.id.as_str()).map_err(|_| SourceError::InvalidResponse)?;
         let thumbnails = video.snippet.thumbnails;
         let thumbnail_url = [thumbnails.high, thumbnails.medium, thumbnails.default]
             .into_iter()
             .flatten()
             .map(|thumbnail| thumbnail.url)
             .find(|url| approved_thumbnail(url));
-        Ok(Self {
-            watch_url: format!("https://www.youtube.com/watch?v={}", video.id),
-            id: video.id,
-            title: video.snippet.title,
-            thumbnail_url,
-        })
+        Ok(Self::new(id, video.snippet.title, thumbnail_url))
     }
 }
 

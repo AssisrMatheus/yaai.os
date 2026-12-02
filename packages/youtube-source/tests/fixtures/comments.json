@@ -1,0 +1,33 @@
+{
+  "continuationContents": {
+    "itemSectionContinuation": {
+      "contents": [
+        {
+          "commentThreadRenderer": {
+            "comment": {
+              "commentRenderer": {
+                "commentId": "c1",
+                "authorText": { "simpleText": "Ada" },
+                "contentText": { "runs": [{ "text": "Hello " }, { "text": "there" }] },
+                "publishedTimeText": { "runs": [{ "text": "2 days ago" }] },
+                "detailViewEndpoint": { "nextContinuationData": { "continuation": "c1-replies" } }
+              }
+            },
+            "replies": {
+              "commentRepliesRenderer": {
+                "contents": [
+                  { "commentRenderer": { "commentId": "r1", "contentText": { "simpleText": "A reply" } } }
+                ],
+                "continuations": [{ "nextContinuationData": { "continuation": "reply-token" } }]
+              }
+            }
+          }
+        },
+        { "commentThreadRenderer": { "comment": { "commentRenderer": { "commentId": "", "contentText": { "simpleText": "No id" } } } } },
+        { "commentThreadRenderer": { "comment": { "commentRenderer": { "commentId": "c2", "contentText": { "simpleText": "Second" } } } } },
+        { "commentThreadRenderer": { "comment": { "commentRenderer": { "commentId": "c3" } } } }
+      ],
+      "continuations": [{ "nextContinuationData": { "continuation": "comments-next" } }]
+    }
+  }
+}

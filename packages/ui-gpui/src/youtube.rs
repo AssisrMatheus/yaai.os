@@ -1,8 +1,11 @@
-//! Native `YouTube` liked-video screen and its worker interpreter.
+//! Native `YouTube` sign-in and Home screens and their worker interpreter.
 //! screen: docs/screens/youtube-library.screen.md
+//! screen: docs/screens/youtube-home.screen.md
 
+mod home;
 mod overlay;
 mod playback;
+mod protocol;
 mod state;
 pub use playback::{
     YouTubePlayback, YouTubePlaybackControl, YouTubePlaybackGeneration, YouTubePlayer,
@@ -15,20 +18,25 @@ use crate::{
     launch::Theme,
 };
 use gpui::{
-    Bounds, Context, FocusHandle, Image, ImageFormat, Render, Role, ScrollStrategy,
-    UniformListScrollHandle, Window, WindowBounds, WindowOptions, div, img, prelude::*, px, size,
-    uniform_list,
+    AnyElement, Bounds, Context, FocusHandle, Image, ImageFormat, Render, Role, ScrollHandle,
+    ScrollStrategy, SharedString, Toggled, UniformListScrollHandle, Window, WindowBounds,
+    WindowOptions, div, img, prelude::*, px, size, uniform_list,
 };
-use state::{Action, Back, Model, Status};
-pub use state::{YouTubeReply, YouTubeRequest, YouTubeVideo};
+use home::{Control, Home, Known, Line, Load, Notice, Part, Position, Service};
+pub use protocol::{
+    Branding, PageToken, Rating, VideoId, YouTubeCollection, YouTubeComment, YouTubeReply,
+    YouTubeRequest, YouTubeVideo,
+};
+use protocol::{Effect, Ticket};
+use state::{Model, Screen, Session, Status};
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     error::Error,
     rc::Rc,
     sync::{
         Arc,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::Instant,
 };
@@ -38,266 +46,190 @@ use yaai_sample_library::Key;
 /// Network callback owned by the composition root.
 type Thumbnail = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 
-/// Native window resources and its renderer-independent presentation.
-struct Library {
-    /// Screen model.
-    model: Model,
+/// Operations the worker may hold before new submissions fail locally (BP-TEA-006).
+const QUEUE: usize = 16;
+
+/// Thumbnails kept before the cache starts over; visible rows reload on demand.
+const IMAGE_LIMIT: usize = 256;
+
+/// Lines above the scrolled video list: the tabs and the service toggles.
+const FIXED_LINES: usize = 2;
+
+/// One request with the identity its reply must echo.
+#[derive(Debug)]
+struct Envelope {
+    /// Session generation; the worker skips requests of an earlier session.
+    epoch: u64,
+    /// Identity echoed with the reply.
+    ticket: Ticket,
+    /// Operation to perform.
+    request: YouTubeRequest,
+}
+
+/// Load state of one thumbnail.
+#[derive(Debug, Clone)]
+enum Artwork {
+    /// Requested and not yet answered.
+    Pending,
+    /// Decoded image.
+    Ready(Arc<Image>),
+    /// Unavailable; the next candidate is tried.
+    Missing,
+}
+
+/// Visual and accessible state of one control.
+#[derive(Debug, Clone)]
+struct Face {
+    /// Visible text.
+    label: SharedString,
+    /// Accessible name, containing the visible text.
+    name: SharedString,
+    /// Accessible role.
+    role: Role,
+    /// Selected tab.
+    selected: Option<bool>,
+    /// Toggle state.
+    toggled: Option<bool>,
+    /// Whether the content the control reveals is shown.
+    expanded: Option<bool>,
+    /// Activation is not currently possible.
+    disabled: bool,
+}
+
+/// Native window resources and the renderer-independent session.
+struct YouTube {
+    /// Screen routing and models.
+    session: Session,
+    /// Single-session worker inbox.
+    requests: async_channel::Sender<Envelope>,
+    /// Current session generation shared with the worker.
+    epoch: Arc<AtomicU64>,
+    /// Per-playback cancellation; does not dispose the authenticated worker.
+    playback_cancelled: Arc<AtomicBool>,
     /// Bounded native picture and transport endpoints.
     playback: YouTubePlayback,
-    /// Current immutable native picture; discarded on every terminal playback result.
-    picture: Option<Arc<gpui::RenderImage>>,
     /// Transport values and transient pointer state for this activation.
     overlay: overlay::Overlay,
     /// Cancelled when playback ends or the inactivity deadline changes.
     hide_controls: Option<gpui::Task<()>>,
-    /// Single-session worker inbox.
-    requests: async_channel::Sender<YouTubeRequest>,
-    /// Per-playback cancellation; does not dispose the authenticated worker.
-    playback_cancelled: Arc<AtomicBool>,
+    /// Current native picture, released when playback ends.
+    picture: Option<Arc<gpui::RenderImage>>,
+    /// Interface locale.
+    locale: Locale,
     /// Localised number and message formatting.
     formats: Formatters,
     /// Native input focus.
     focus: FocusHandle,
-    /// Scroll position shared with remote focus movement.
+    /// Scroll position of the video list.
     scroll: UniformListScrollHandle,
-    /// Page-local thumbnail cache, including pending or unavailable images.
-    images: HashMap<String, Option<Arc<Image>>>,
+    /// Scroll position of the expanded comments.
+    comments_scroll: ScrollHandle,
+    /// Thumbnail cache, including pending and unavailable images.
+    images: HashMap<String, Artwork>,
     /// Thumbnail loader for visible rows.
     thumbnail: Thumbnail,
     /// Active palette.
     appearance: Appearance,
+    /// Last window title set, so a screen change retitles the window once.
+    window_title: String,
 }
 
-impl Library {
-    /// Schedule one bounded worker operation.
-    fn submit(&mut self, request: YouTubeRequest, cx: &mut Context<'_, Self>) {
-        if matches!(request, YouTubeRequest::Play(_)) {
-            self.playback_cancelled.store(false, Ordering::Release);
-            let _ = self.playback.generation.fetch_add(1, Ordering::AcqRel);
-        }
-        self.model.start(&request);
-        if matches!(request, YouTubeRequest::Page(_) | YouTubeRequest::SignOut) {
-            self.images.clear();
-        }
-        if self.requests.try_send(request).is_err() {
-            let reply = if matches!(self.model.request, YouTubeRequest::Play(_)) {
-                YouTubeReply::PlaybackFailed
-            } else {
-                YouTubeReply::Failed
-            };
-            let _ = self.model.receive(reply, now_at_boundary());
-        }
-        cx.notify();
+impl YouTube {
+    /// Render one message in the interface locale.
+    fn text(&mut self, message: &Message<'_>) -> SharedString {
+        message
+            .render(self.locale, &mut self.formats)
+            .unwrap_or_default()
+            .into()
     }
 
-    /// Apply the completed result, and schedule the next allowed poll.
-    fn receive(&mut self, reply: YouTubeReply, window: &mut Window, cx: &mut Context<'_, Self>) {
-        self.hide_controls = None;
-        self.overlay = overlay::Overlay::default();
-        if let Some(picture) = self.picture.take() {
-            let _ = window.drop_image(picture); // The image belongs to this window; discard its previous atlas entry.
-        }
-        let now = now_at_boundary();
-        if let Some(request) = self.model.receive(reply, now) {
-            self.submit(request, cx);
-            return;
-        }
-        if matches!(self.model.status, Status::Code(..)) {
-            let remaining = self
-                .model
-                .deadline
-                .map_or_default(|deadline| deadline.saturating_duration_since(now));
-            let timer = cx
-                .background_executor()
-                .timer(self.model.interval.min(remaining));
-            cx.spawn(async move |this, cx| {
-                timer.await;
-                let _ = this.update_in(cx, |this, window, cx| {
-                    if this
-                        .model
-                        .deadline
-                        .is_none_or(|deadline| now_at_boundary() >= deadline)
-                    {
-                        this.receive(YouTubeReply::Expired, window, cx);
-                    } else {
-                        this.submit(YouTubeRequest::Poll, cx);
+    /// Interpret effects from one update, feeding local send failures back in order.
+    fn apply(&mut self, effects: Vec<Effect>, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let mut queue = VecDeque::from(effects);
+        while let Some(effect) = queue.pop_front() {
+            match effect {
+                Effect::Send(ticket, request) => {
+                    if matches!(request, YouTubeRequest::Play { .. }) {
+                        self.playback_cancelled.store(false, Ordering::Release);
+                        let _ = self.playback.generation.fetch_add(1, Ordering::AcqRel);
                     }
-                });
-            })
-            .detach();
+                    let envelope = Envelope {
+                        epoch: self.epoch.load(Ordering::Acquire),
+                        ticket,
+                        request,
+                    };
+                    if let Err(error) = self.requests.try_send(envelope) {
+                        let envelope = error.into_inner();
+                        queue.extend(self.session.rejected(
+                            ticket,
+                            &envelope.request,
+                            now_at_boundary(),
+                        ));
+                    }
+                }
+                Effect::Open(url) => cx.open_url(&url),
+                Effect::Control(control) => {
+                    self.reveal_controls(cx);
+                    let _ = self.playback.send(control);
+                }
+                Effect::CancelPlayback => self.playback_cancelled.store(true, Ordering::Release),
+                Effect::Reset => {
+                    let _ = self.epoch.fetch_add(1, Ordering::AcqRel);
+                    self.playback_cancelled.store(true, Ordering::Release);
+                    self.images.clear();
+                }
+                Effect::Close => window.remove_window(),
+            }
         }
-        self.scroll
-            .scroll_to_item(self.model.focus, ScrollStrategy::Nearest);
+        if !self.playing() {
+            self.hide_controls = None;
+            self.overlay = overlay::Overlay::default();
+            self.discard_picture(window);
+        }
+        self.reveal();
         cx.notify();
     }
 
-    /// Activate the same control for remote and pointer input.
-    fn activate(&mut self, index: usize, cx: &mut Context<'_, Self>) {
-        if let Some(action) = self.model.action(index) {
-            self.model.focus_on(index);
-            match action {
-                Action::Open(url) => cx.open_url(&url),
-                Action::Request(request) => self.submit(request, cx),
-            }
-            cx.notify();
+    /// Whether the native player owns the screen.
+    fn playing(&self) -> bool {
+        matches!(&self.session.screen, Screen::Home(home) if home.playing)
+    }
+
+    /// Release the last native picture from this window's atlas.
+    fn discard_picture(&mut self, window: &mut Window) {
+        if let Some(picture) = self.picture.take() {
+            let _ = window.drop_image(picture); // The image belongs to this window; discard its atlas entry.
         }
     }
 
-    /// Interpret six-button remote input.
-    fn key(&mut self, key: Key, window: &mut Window, cx: &mut Context<'_, Self>) {
-        if let Some(control) = self.model.playback_control(key) {
-            self.reveal(cx);
-            let _ = self.playback.send(control); // Excess remote repeats are dropped.
-            return;
-        }
-        match key {
-            Key::Up => self.model.focus_on(self.model.focus.saturating_sub(1)),
-            Key::Down => self.model.focus_on(self.model.focus.saturating_add(1)),
-            Key::Ok => self.activate(self.model.focus, cx),
-            Key::Back => match self.model.back() {
-                Back::CancelPlayback => self.playback_cancelled.store(true, Ordering::Release),
-                Back::Close => window.remove_window(),
-            },
-            Key::Left | Key::Right => return,
-        }
-        self.scroll
-            .scroll_to_item(self.model.focus, ScrollStrategy::Nearest);
-        cx.notify();
-    }
-
-    /// Fetch each visible thumbnail once per page, independently from authentication.
-    fn image(&mut self, url: String, cx: &mut Context<'_, Self>) -> Option<Arc<Image>> {
-        if let Some(image) = self.images.get(&url) {
-            return image.clone();
-        }
-        let _ = self.images.insert(url.clone(), None);
-        let load = Arc::clone(&self.thumbnail);
-        let source = url.clone();
-        let pending = cx.background_executor().spawn(async move {
-            load(&source).map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Jpeg, bytes)))
-        });
-        cx.spawn(async move |this, cx| {
-            let image = pending.await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some(entry) = this.images.get_mut(&url) {
-                    *entry = image;
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-        None
-    }
-
-    /// Render the current live status.
-    fn status(&mut self) -> Option<String> {
-        let message = match &self.model.status {
-            Status::Code(url, code) => Message::YouTubeCode { url, code },
-            Status::Working if self.model.request == YouTubeRequest::SignIn => {
-                Message::YouTubeAuthorizing
-            }
-            Status::Working => Message::YouTubeLoading,
-            Status::Playing => Message::YouTubePlaying,
-            Status::PlaybackFailed => Message::YouTubePlaybackFailed,
-            Status::Failed => Message::YouTubeFailed,
-            Status::Expired => Message::YouTubeExpired,
-            Status::Denied => Message::YouTubeDenied,
-            Status::Configuration => Message::YouTubeConfiguration,
-            Status::Ready if self.model.videos.is_empty() => Message::YouTubeEmpty,
-            Status::Ready | Status::SignedOut => return None,
+    /// Title of the video whose playback was activated.
+    fn playing_title(&self) -> SharedString {
+        let Screen::Home(home) = &self.session.screen else {
+            return SharedString::default();
         };
-        message.render(Locale::En, &mut self.formats).ok()
+        match home.focused() {
+            Some(Control::Video(index, _)) => home
+                .feed()
+                .videos
+                .get(index)
+                .map(|video| SharedString::from(home.title(video).to_owned()))
+                .unwrap_or_default(),
+            Some(
+                Control::Tab(_)
+                | Control::Toggle(_)
+                | Control::SignOut
+                | Control::More
+                | Control::Retry
+                | Control::Comment(_),
+            )
+            | None => SharedString::default(),
+        }
     }
 
-    /// Render a single accessible control with a reserved artwork slot.
-    fn row(&mut self, index: usize, cx: &mut Context<'_, Self>) -> gpui::AnyElement {
-        let (name, thumbnail) = if let Some(video) = self.model.videos.get(index) {
-            (video.title.clone(), video.thumbnail_url.clone())
-        } else {
-            let label = match self.model.action(index) {
-                Some(Action::Open(_)) => Message::YouTubeOpenVerification,
-                Some(Action::Request(YouTubeRequest::Page(_)))
-                    if matches!(self.model.status, Status::Ready | Status::PlaybackFailed) =>
-                {
-                    Message::YouTubeMore
-                }
-                Some(Action::Request(YouTubeRequest::SignOut)) => Message::YouTubeSignOut,
-                _ if matches!(
-                    self.model.status,
-                    Status::Failed | Status::Expired | Status::Denied
-                ) =>
-                {
-                    Message::YouTubeRetry
-                }
-                _ => Message::YouTubeSignIn,
-            };
-            (
-                label
-                    .render(Locale::En, &mut self.formats)
-                    .unwrap_or_default(),
-                None,
-            )
-        };
-        let focused = self.model.focus == index;
-        let paint = self.appearance.paint(
-            &name,
-            Item {
-                index,
-                count: self.model.count(),
-                interaction: if focused {
-                    Interaction::Focused
-                } else {
-                    Interaction::Ready
-                },
-                ..Item::default()
-            },
-        );
-        let artwork = thumbnail.and_then(|url| self.image(url, cx));
-        div()
-            .id(("youtube-row", index))
-            .aria_label(name.clone())
-            .when(focused, StatefulInteractiveElement::aria_active_descendant)
-            .flex()
-            .w_full()
-            .items_center()
-            .gap_4()
-            .h(gpui::rems(5.))
-            .px_4()
-            .bg(paint.surface)
-            .text_color(paint.text)
-            .border(self.appearance.metrics.control)
-            .border_color(paint.edge)
-            .rounded(px(paint.radius))
-            .when(self.model.videos.get(index).is_some(), |row| {
-                row.child(
-                    div()
-                        .flex_none()
-                        .w(gpui::rems(7.))
-                        .h(gpui::rems(4.))
-                        .children(artwork.map(|image| {
-                            img(image).size_full().object_fit(gpui::ObjectFit::Contain)
-                        })),
-                )
-            })
-            .child(div().min_w_0().truncate().child(name))
-            .activate(
-                Role::Button,
-                self.model.action(index).is_some(),
-                cx.listener(move |this, _, _, cx| this.activate(index, cx)),
-            )
-            .into_any_element()
-    }
-}
-
-impl Library {
-    /// Render the native picture with independently actionable overlay controls.
-    fn playback_view(&mut self, window: &Window, cx: &mut Context<'_, Self>) -> gpui::AnyElement {
+    /// The native picture with transport input, or the opening status until the first picture.
+    fn playback_view(&mut self, window: &Window, cx: &mut Context<'_, Self>) -> AnyElement {
         let paint = self.appearance.paint("", Item::default());
-        let title = self
-            .model
-            .videos
-            .get(self.model.focus)
-            .map_or_else(String::new, |video| video.title.clone());
+        let title = self.playing_title();
         div()
             .id("youtube-playback")
             .aria_label(title.clone())
@@ -354,20 +286,613 @@ impl Library {
             )
             .into_any_element()
     }
+
+    /// Apply a worker result and schedule the next allowed poll.
+    fn receive(
+        &mut self,
+        ticket: Ticket,
+        reply: YouTubeReply,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let now = now_at_boundary();
+        let polling = matches!(&self.session.screen, Screen::Library(_));
+        let effects = self.session.receive(ticket, reply, now);
+        self.apply(effects, window, cx);
+        if let Some(delay) = self.session.polling(now).filter(|_| polling) {
+            let timer = cx.background_executor().timer(delay);
+            cx.spawn_in(window, async move |this, cx| {
+                timer.await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let effects = this.session.poll(now_at_boundary());
+                    this.apply(effects, window, cx);
+                });
+            })
+            .detach();
+        }
+    }
+
+    /// Keep the focused line in view.
+    fn reveal(&self) {
+        let Screen::Home(home) = &self.session.screen else {
+            return;
+        };
+        if home.thread.is_some() {
+            self.comments_scroll.scroll_to_item(home.focus.line);
+        } else if let Some(line) = home.focus.line.checked_sub(FIXED_LINES) {
+            self.scroll.scroll_to_item(line, ScrollStrategy::Nearest);
+        }
+    }
+
+    /// Interpret six-button remote input.
+    fn key(&mut self, key: Key, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let effects = self.session.key(key);
+        self.apply(effects, window, cx);
+    }
+
+    /// Activate a Home control under the pointer.
+    fn click(&mut self, position: Position, window: &mut Window, cx: &mut Context<'_, Self>) {
+        let effects = self.session.click(position);
+        self.apply(effects, window, cx);
+    }
+
+    /// The first loadable thumbnail among the candidates, requesting the next unknown one.
+    fn artwork(
+        &mut self,
+        candidates: [Option<String>; 2],
+        cx: &mut Context<'_, Self>,
+    ) -> Option<Arc<Image>> {
+        for url in candidates.into_iter().flatten() {
+            match self.images.get(&url) {
+                Some(Artwork::Ready(image)) => return Some(Arc::clone(image)),
+                Some(Artwork::Pending) => return None,
+                Some(Artwork::Missing) => {}
+                None => {
+                    self.load(url, cx);
+                    return None;
+                }
+            }
+        }
+        None
+    }
+
+    /// Fetch one thumbnail off the UI thread.
+    fn load(&mut self, url: String, cx: &mut Context<'_, Self>) {
+        if self.images.len() >= IMAGE_LIMIT {
+            self.images.clear();
+        }
+        let _ = self.images.insert(url.clone(), Artwork::Pending);
+        let load = Arc::clone(&self.thumbnail);
+        let source = url.clone();
+        let pending = cx.background_executor().spawn(async move {
+            load(&source).map(|bytes| Arc::new(Image::from_bytes(ImageFormat::Jpeg, bytes)))
+        });
+        cx.spawn(async move |this, cx| {
+            let image = pending.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(entry) = this.images.get_mut(&url) {
+                    *entry = image.map_or(Artwork::Missing, Artwork::Ready);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The live status of the screen on display.
+    fn status(&mut self) -> Option<SharedString> {
+        let message = match &self.session.screen {
+            Screen::Library(model) => library_status(model)?,
+            Screen::Home(home) => home_status(home)?,
+        };
+        message
+            .render(self.locale, &mut self.formats)
+            .ok()
+            .map(SharedString::from)
+    }
+
+    /// Render one control shared by remote, pointer and assistive technology.
+    fn control(
+        &mut self,
+        id: (&'static str, usize),
+        face: Face,
+        position: Option<Position>,
+        on_activate: impl Fn(&mut Self, &mut Window, &mut Context<'_, Self>) + 'static,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let focused = self.focused(position);
+        let paint = self.appearance.paint(
+            &face.name,
+            Item {
+                index: position.map_or(0, |position| position.column),
+                count: 1,
+                interaction: if face.disabled {
+                    Interaction::Disabled
+                } else if focused {
+                    Interaction::Focused
+                } else {
+                    Interaction::Ready
+                },
+                selected: face.selected.or(face.toggled).unwrap_or_default(),
+                ..Item::default()
+            },
+        );
+        div()
+            .id(id)
+            .aria_label(face.name)
+            .when_some(face.selected, StatefulInteractiveElement::aria_selected)
+            .when_some(face.expanded, StatefulInteractiveElement::aria_expanded)
+            .when_some(face.toggled, |control, toggled| {
+                control.aria_toggled(Toggled::from(toggled))
+            })
+            .when(focused, StatefulInteractiveElement::aria_active_descendant)
+            .flex_none()
+            .px_4()
+            .py_2()
+            .bg(paint.surface)
+            .text_color(paint.text)
+            .border(if focused {
+                self.appearance.metrics.control
+            } else {
+                self.appearance.metrics.rest
+            })
+            .border_color(paint.edge)
+            .rounded(px(paint.radius))
+            .child(face.label)
+            .activate(
+                face.role,
+                !face.disabled,
+                cx.listener(move |this, _, window, cx| on_activate(this, window, cx)),
+            )
+            .into_any_element()
+    }
+
+    /// Render a Home control that focuses and activates its position.
+    fn positioned(
+        &mut self,
+        id: (&'static str, usize),
+        face: Face,
+        position: Position,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        self.control(
+            id,
+            face,
+            Some(position),
+            move |this, window, cx| this.click(position, window, cx),
+            cx,
+        )
+    }
+
+    /// Whether this Home position holds focus.
+    fn focused(&self, position: Option<Position>) -> bool {
+        match &self.session.screen {
+            Screen::Home(home) => position == Some(home.focus),
+            Screen::Library(_) => true,
+        }
+    }
+
+    /// Render one line below the fixed controls.
+    fn line(&mut self, index: usize, cx: &mut Context<'_, Self>) -> AnyElement {
+        let Screen::Home(home) = &self.session.screen else {
+            return div().into_any_element();
+        };
+        let line = home.lines().get(index).copied();
+        match line {
+            Some(Line::Video(video)) => self.video(index, video, cx),
+            Some(Line::Comment(comment)) => self.comment(index, comment, cx),
+            Some(Line::More) => {
+                let label = if home.thread.is_some() {
+                    self.text(&Message::YouTubeMoreComments)
+                } else {
+                    self.text(&Message::YouTubeMore)
+                };
+                let disabled = self.loading();
+                self.single(index, label, disabled, cx)
+            }
+            Some(Line::Retry) => {
+                let label = self.text(&Message::YouTubeRetry);
+                self.single(index, label, false, cx)
+            }
+            Some(Line::Tabs | Line::Services) | None => div().into_any_element(),
+        }
+    }
+
+    /// Whether the collection or thread on display is loading.
+    fn loading(&self) -> bool {
+        let Screen::Home(home) = &self.session.screen else {
+            return false;
+        };
+        home.thread
+            .as_ref()
+            .map_or(home.feed().load, |thread| thread.load)
+            == Load::Loading
+    }
+
+    /// A line holding one button.
+    fn single(
+        &mut self,
+        index: usize,
+        label: SharedString,
+        disabled: bool,
+        cx: &mut Context<'_, Self>,
+    ) -> AnyElement {
+        let face = Face {
+            name: label.clone(),
+            label,
+            role: Role::Button,
+            selected: None,
+            toggled: None,
+            expanded: None,
+            disabled,
+        };
+        let position = Position {
+            line: index,
+            column: 0,
+        };
+        div()
+            .h(gpui::rems(5.))
+            .flex()
+            .items_center()
+            .child(self.positioned(("youtube-line", index), face, position, cx))
+            .into_any_element()
+    }
+
+    /// One comment, focusable so the remote can read through the thread.
+    fn comment(&mut self, index: usize, comment: usize, cx: &mut Context<'_, Self>) -> AnyElement {
+        let Screen::Home(home) = &self.session.screen else {
+            return div().into_any_element();
+        };
+        let Some(entry) = home
+            .thread
+            .as_ref()
+            .and_then(|thread| thread.comments.get(comment))
+            .cloned()
+        else {
+            return div().into_any_element();
+        };
+        let text = self.text(&Message::YouTubeComment {
+            author: &entry.author,
+            text: &entry.text,
+        });
+        let position = Position {
+            line: index,
+            column: 0,
+        };
+        let focused = self.focused(Some(position));
+        let paint = self.appearance.paint(
+            &text,
+            Item {
+                index: comment,
+                interaction: if focused {
+                    Interaction::Focused
+                } else {
+                    Interaction::Ready
+                },
+                ..Item::default()
+            },
+        );
+        div()
+            .id(("youtube-comment", comment))
+            .aria_label(text.clone())
+            .when(focused, StatefulInteractiveElement::aria_active_descendant)
+            .w_full()
+            .p_4()
+            .bg(paint.surface)
+            .text_color(paint.text)
+            .border(if focused {
+                self.appearance.metrics.control
+            } else {
+                self.appearance.metrics.rest
+            })
+            .border_color(paint.edge)
+            .rounded(px(paint.radius))
+            .child(text)
+            .activate(
+                Role::ListItem,
+                true,
+                cx.listener(move |this, _, window, cx| this.click(position, window, cx)),
+            )
+            .into_any_element()
+    }
+
+    /// One video: artwork, title and its five controls.
+    fn video(&mut self, index: usize, video: usize, cx: &mut Context<'_, Self>) -> AnyElement {
+        let Screen::Home(home) = &self.session.screen else {
+            return div().into_any_element();
+        };
+        let Some(item) = home.feed().videos.get(video).cloned() else {
+            return div().into_any_element();
+        };
+        let title = home.title(&item).to_owned();
+        let candidates = home.artwork(&item).map(|url| url.map(str::to_owned));
+        let known = home.known(&item.id);
+        let rating = home.rating(&item.id);
+        let saved = home.saved(&item.id);
+        let expanded = home.thread.is_some();
+        let checking = !matches!(known, Some(Known::Confirmed { .. } | Known::Failed));
+        let artwork = self.artwork(candidates, cx);
+        let parts = Part::ALL.map(|part| {
+            let (label, name, toggled) = match part {
+                Part::Play => (
+                    Message::YouTubePlay,
+                    Message::YouTubePlayVideo { title: &title },
+                    None,
+                ),
+                Part::Like => (
+                    Message::YouTubeLike,
+                    Message::YouTubeLikeVideo { title: &title },
+                    Some(rating == Some(Rating::Like)),
+                ),
+                Part::Dislike => (
+                    Message::YouTubeDislike,
+                    Message::YouTubeDislikeVideo { title: &title },
+                    Some(rating == Some(Rating::Dislike)),
+                ),
+                Part::WatchLater => (
+                    Message::YouTubeWatchLater,
+                    Message::YouTubeWatchLaterVideo { title: &title },
+                    Some(saved == Some(true)),
+                ),
+                Part::Comments => (
+                    Message::YouTubeComments,
+                    Message::YouTubeCommentsVideo { title: &title },
+                    None,
+                ),
+            };
+            (part, label, name, toggled)
+        });
+        let mut controls = Vec::with_capacity(parts.len());
+        for (column, (part, label, name, toggled)) in parts.into_iter().enumerate() {
+            let face = Face {
+                label: self.text(&label),
+                name: self.text(&name),
+                role: Role::Button,
+                selected: None,
+                toggled,
+                expanded: (part == Part::Comments).then_some(expanded),
+                disabled: toggled.is_some() && checking,
+            };
+            let id = (
+                "youtube-control",
+                video.saturating_mul(Part::ALL.len()).saturating_add(column),
+            );
+            controls.push(self.positioned(
+                id,
+                face,
+                Position {
+                    line: index,
+                    column,
+                },
+                cx,
+            ));
+        }
+        div()
+            .id(("youtube-video", video))
+            .control(Role::Group)
+            .aria_label(SharedString::from(title.clone()))
+            .flex()
+            .w_full()
+            .items_center()
+            .gap_2()
+            .h(gpui::rems(5.))
+            .child(
+                div()
+                    .flex_none()
+                    .w(gpui::rems(7.))
+                    .h(gpui::rems(4.))
+                    .children(
+                        artwork.map(|image| {
+                            img(image).size_full().object_fit(gpui::ObjectFit::Contain)
+                        }),
+                    ),
+            )
+            .child(div().flex_1().min_w_0().truncate().child(title))
+            .children(controls)
+            .into_any_element()
+    }
+
+    /// Collection tabs and service toggles.
+    fn header(&mut self, cx: &mut Context<'_, Self>) -> Vec<AnyElement> {
+        let Screen::Home(home) = &self.session.screen else {
+            return Vec::new();
+        };
+        let active = home.active;
+        let toggles = [home.dearrow, home.sponsor_block];
+        let mut tabs = Vec::with_capacity(YouTubeCollection::ALL.len());
+        for (column, collection) in YouTubeCollection::ALL.into_iter().enumerate() {
+            let label = self.text(&Message::YouTubeCollection {
+                collection: collection_key(collection),
+            });
+            let face = Face {
+                name: label.clone(),
+                label,
+                role: Role::Tab,
+                selected: Some(collection == active),
+                toggled: None,
+                expanded: None,
+                disabled: false,
+            };
+            tabs.push(self.positioned(
+                ("youtube-tab", column),
+                face,
+                Position { line: 0, column },
+                cx,
+            ));
+        }
+        let mut switches = Vec::with_capacity(toggles.len());
+        for (column, (service, on)) in [Service::DeArrow, Service::SponsorBlock]
+            .into_iter()
+            .zip(toggles)
+            .enumerate()
+        {
+            let label = self.text(&Message::YouTubeService {
+                service: match service {
+                    Service::DeArrow => "dearrow",
+                    Service::SponsorBlock => "sponsor-block",
+                },
+                state: if on { "on" } else { "off" },
+            });
+            let face = Face {
+                name: label.clone(),
+                label,
+                role: Role::Switch,
+                selected: None,
+                toggled: Some(on),
+                expanded: None,
+                disabled: false,
+            };
+            switches.push(self.positioned(
+                ("youtube-service", column),
+                face,
+                Position { line: 1, column },
+                cx,
+            ));
+        }
+        let label = self.text(&Message::YouTubeSignOut);
+        switches.push(self.positioned(
+            ("youtube-sign-out", 0),
+            Face {
+                name: label.clone(),
+                label,
+                role: Role::Button,
+                selected: None,
+                toggled: None,
+                expanded: None,
+                disabled: false,
+            },
+            Position {
+                line: 1,
+                column: toggles.len(),
+            },
+            cx,
+        ));
+        let collections = self.text(&Message::YouTubeCollections);
+        let services = self.text(&Message::YouTubeServices);
+        vec![
+            div()
+                .id("youtube-collections")
+                .control(Role::TabList)
+                .aria_label(collections)
+                .flex()
+                .gap_2()
+                .children(tabs)
+                .into_any_element(),
+            div()
+                .id("youtube-services")
+                .control(Role::Group)
+                .aria_label(services)
+                .flex()
+                .gap_2()
+                .children(switches)
+                .into_any_element(),
+        ]
+    }
+
+    /// The single sign-in control.
+    fn sign_in(&mut self, cx: &mut Context<'_, Self>) -> Option<AnyElement> {
+        let Screen::Library(model) = &self.session.screen else {
+            return None;
+        };
+        if !model.actionable() {
+            return None;
+        }
+        let message = match model.status {
+            Status::Code(..) => Message::YouTubeOpenVerification,
+            Status::Failed | Status::Expired | Status::Denied => Message::YouTubeRetry,
+            Status::SignedOut | Status::Working | Status::Configuration => Message::YouTubeSignIn,
+        };
+        let label = self.text(&message);
+        let face = Face {
+            name: label.clone(),
+            label,
+            role: Role::Button,
+            selected: None,
+            toggled: None,
+            expanded: None,
+            disabled: false,
+        };
+        Some(self.control(
+            ("youtube-sign-in", 0),
+            face,
+            None,
+            |this, window, cx| {
+                let effects = this.session.activate();
+                this.apply(effects, window, cx);
+            },
+            cx,
+        ))
+    }
 }
 
-impl Render for Library {
+impl Render for YouTube {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
-        if matches!(self.model.status, Status::Playing) {
-            return self.playback_view(window, cx);
-        }
         let paint = self.appearance.paint("", Item::default());
         let owner = cx.entity();
-        let title = Message::YouTubeTitle
-            .render(Locale::En, &mut self.formats)
-            .unwrap_or_default();
+        let window_title = self.text(&match self.session.screen {
+            Screen::Library(_) => Message::YouTubeTitle,
+            Screen::Home(_) => Message::YouTubeHomeTitle,
+        });
+        if self.window_title != window_title.as_ref() {
+            window.set_window_title(&window_title);
+            self.window_title = window_title.to_string();
+        }
+        if self.playing() {
+            return self.playback_view(window, cx);
+        }
+        let (heading, lines, thread) = match &self.session.screen {
+            Screen::Library(_) => (window_title.clone(), 0, false),
+            Screen::Home(home) => {
+                let heading = match &home.thread {
+                    Some(thread) => Message::YouTubeCommentsVideo {
+                        title: &thread.title,
+                    }
+                    .render(self.locale, &mut self.formats)
+                    .unwrap_or_default()
+                    .into(),
+                    None => Message::YouTubeCollectionTitle {
+                        collection: collection_key(home.active),
+                    }
+                    .render(self.locale, &mut self.formats)
+                    .unwrap_or_default()
+                    .into(),
+                };
+                (heading, home.lines().len(), home.thread.is_some())
+            }
+        };
+        let header = if thread { Vec::new() } else { self.header(cx) };
+        let sign_in = self.sign_in(cx);
+        let body: AnyElement = if thread {
+            let rows: Vec<AnyElement> = (0..lines).map(|index| self.line(index, cx)).collect();
+            div()
+                .id("youtube-comments")
+                .control(Role::List)
+                .flex()
+                .flex_col()
+                .gap_2()
+                .flex_1()
+                .overflow_y_scroll()
+                .track_scroll(&self.comments_scroll)
+                .children(rows)
+                .into_any_element()
+        } else {
+            uniform_list(
+                "youtube-videos",
+                lines.saturating_sub(FIXED_LINES),
+                move |range, _, cx| {
+                    owner.update(cx, |this, cx| {
+                        range
+                            .map(|index| this.line(index.saturating_add(FIXED_LINES), cx))
+                            .collect()
+                    })
+                },
+            )
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .into_any_element()
+        };
         div()
-            .id("youtube-library")
+            .id("youtube")
             .track_focus(&self.focus)
             .size_full()
             .flex()
@@ -381,10 +906,14 @@ impl Render for Library {
                     this.key(key, window, cx);
                 }
             }))
+            .children(header)
             .child(
                 div()
+                    .id("youtube-heading")
+                    .control(Role::Heading)
+                    .aria_level(1)
                     .text_size(self.appearance.metrics.heading.size)
-                    .child(title),
+                    .child(heading),
             )
             .children(self.status().map(|status| {
                 div()
@@ -392,19 +921,8 @@ impl Render for Library {
                     .control(Role::Status)
                     .child(status)
             }))
-            .child(
-                uniform_list(
-                    "youtube-actions",
-                    self.model.count(),
-                    move |range, _, cx| {
-                        owner.update(cx, |this, cx| {
-                            range.map(|index| this.row(index, cx)).collect()
-                        })
-                    },
-                )
-                .track_scroll(&self.scroll)
-                .flex_1(),
-            )
+            .children(sign_in)
+            .child(body)
             .into_any_element()
     }
 }
@@ -418,14 +936,39 @@ fn picture_bounds(
     gpui::ObjectFit::Contain.get_bounds(Bounds::new(gpui::Point::default(), viewport), picture)
 }
 
+/// Deliver worker results to the owning window until it closes.
+fn subscribe_replies(
+    replies: async_channel::Receiver<(Ticket, YouTubeReply)>,
+    window: &mut Window,
+    cx: &mut Context<'_, YouTube>,
+) {
+    cx.spawn_in(window, async move |owner, cx| {
+        while let Ok((ticket, reply)) = replies.recv().await {
+            if owner
+                .update_in(cx, |this: &mut YouTube, window, cx| {
+                    this.receive(ticket, reply, window, cx);
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
 /// Bind the bounded native picture stream to its owning window and discard stale activations.
-fn subscribe_frames(playback: &YouTubePlayback, cx: &mut Context<'_, Library>) {
+fn subscribe_frames(
+    playback: &YouTubePlayback,
+    window: &mut Window,
+    cx: &mut Context<'_, YouTube>,
+) {
     let samples = playback.samples.clone();
     cx.spawn(async move |owner, cx| {
         while let Ok((generation, state)) = samples.recv().await {
             if owner
                 .update(cx, |this, cx| {
-                    if matches!(this.model.status, Status::Playing)
+                    if this.playing()
                         && generation.0 == this.playback.generation.load(Ordering::Acquire)
                     {
                         this.overlay.sample(state, now_at_boundary());
@@ -442,11 +985,11 @@ fn subscribe_frames(playback: &YouTubePlayback, cx: &mut Context<'_, Library>) {
     })
     .detach();
     let frames = playback.frames.clone();
-    cx.spawn(async move |owner, cx| {
+    cx.spawn_in(window, async move |owner, cx| {
         while let Ok(picture) = frames.recv().await {
             if owner
-                .update_in(cx, |this: &mut Library, window, cx| {
-                    if matches!(this.model.status, Status::Playing)
+                .update_in(cx, |this: &mut YouTube, window, cx| {
+                    if this.playing()
                         && picture.generation.0 == this.playback.generation.load(Ordering::Acquire)
                     {
                         if let Some(previous) = this.picture.replace(picture.image) {
@@ -464,7 +1007,80 @@ fn subscribe_frames(playback: &YouTubePlayback, cx: &mut Context<'_, Library>) {
     .detach();
 }
 
+/// Select argument naming a collection in messages.
+fn collection_key(collection: YouTubeCollection) -> &'static str {
+    match collection {
+        YouTubeCollection::Home => "home",
+        YouTubeCollection::History => "history",
+        YouTubeCollection::Trending => "trending",
+        YouTubeCollection::WatchLater => "watch-later",
+    }
+}
+
+/// Status line for sign-in; restoring a saved session announces Home loading.
+fn library_status(model: &Model) -> Option<Message<'_>> {
+    Some(match &model.status {
+        Status::Code(url, code) => Message::YouTubeCode { url, code },
+        Status::Working if model.request == YouTubeRequest::Restore => {
+            Message::YouTubeLoading { collection: "home" }
+        }
+        Status::Working => Message::YouTubeAuthorizing,
+        Status::Failed => Message::YouTubeFailed,
+        Status::Expired => Message::YouTubeExpired,
+        Status::Denied => Message::YouTubeDenied,
+        Status::Configuration => Message::YouTubeConfiguration,
+        Status::SignedOut => return None,
+    })
+}
+
+/// Status line for Home: playback, then the latest outcome, then the request on display.
+fn home_status(home: &Home) -> Option<Message<'static>> {
+    if home.playing {
+        return Some(Message::YouTubePlaying);
+    }
+    match home.notice {
+        Some(Notice::PlaybackFailed) => return Some(Message::YouTubePlaybackFailed),
+        Some(Notice::WriteFailed) => return Some(Message::YouTubeWriteFailed),
+        None => {}
+    }
+    if let Some(thread) = &home.thread {
+        return match thread.load {
+            Load::Loading if thread.comments.is_empty() => Some(Message::YouTubeCommentsLoading),
+            Load::Ready if thread.comments.is_empty() => Some(Message::YouTubeCommentsEmpty),
+            Load::Disabled => Some(Message::YouTubeCommentsDisabled),
+            Load::Failed => Some(Message::YouTubeFailed),
+            Load::Idle | Load::Loading | Load::Ready => None,
+        };
+    }
+    let feed = home.feed();
+    let collection = collection_key(home.active);
+    match feed.load {
+        Load::Loading => return Some(Message::YouTubeLoading { collection }),
+        Load::Ready if feed.videos.is_empty() => return Some(Message::YouTubeEmpty { collection }),
+        Load::Failed => return Some(Message::YouTubeFailed),
+        Load::Idle | Load::Ready | Load::Disabled => {}
+    }
+    match home.focused() {
+        Some(Control::Video(index, _)) => feed
+            .videos
+            .get(index)
+            .filter(|video| home.known(&video.id) == Some(Known::Failed))
+            .map(|_| Message::YouTubeAccountFailed),
+        Some(
+            Control::Tab(_)
+            | Control::Toggle(_)
+            | Control::SignOut
+            | Control::More
+            | Control::Retry
+            | Control::Comment(_),
+        )
+        | None => None,
+    }
+}
+
 /// Open the `YouTube` proof of concept and process session requests on one background worker.
+///
+/// The worker owns credentials and every provider call; it answers each request with exactly one reply.
 ///
 /// # Errors
 /// Returns a worker startup or native window creation failure.
@@ -473,24 +1089,33 @@ pub fn run_youtube(
     worker: impl FnMut(YouTubeRequest, &AtomicBool) -> YouTubeReply + Send + 'static,
     thumbnail: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static,
 ) -> Result<(), Box<dyn Error>> {
-    let (requests, inbox) = async_channel::bounded(1);
-    let (outbox, replies) = async_channel::bounded(1);
+    let (requests, inbox) = async_channel::bounded::<Envelope>(QUEUE);
+    let (outbox, replies) = async_channel::bounded::<(Ticket, YouTubeReply)>(QUEUE);
     let cancelled = Arc::new(AtomicBool::new(false));
     let playback_cancelled = Arc::new(AtomicBool::new(false));
+    let epoch = Arc::new(AtomicU64::new(0));
     let worker_cancelled = Arc::clone(&cancelled);
     let worker_playback_cancelled = Arc::clone(&playback_cancelled);
+    let worker_epoch = Arc::clone(&epoch);
     let mut worker = worker;
     let thread = std::thread::Builder::new()
         .name("youtube-session".into())
         .spawn(move || {
-            while let Ok(request) = inbox.recv_blocking() {
+            while let Ok(envelope) = inbox.recv_blocking() {
                 if worker_cancelled.load(Ordering::Acquire) {
                     break;
                 }
-                if outbox
-                    .send_blocking(worker(request, &worker_playback_cancelled))
-                    .is_err()
-                {
+                // NOTE: work queued by an earlier session is dropped unanswered; its screen state is gone.
+                if envelope.epoch != worker_epoch.load(Ordering::Acquire) {
+                    continue;
+                }
+                let cancellation = if matches!(envelope.request, YouTubeRequest::Play { .. }) {
+                    &worker_playback_cancelled
+                } else {
+                    &worker_cancelled
+                };
+                let reply = worker(envelope.request, cancellation);
+                if outbox.send_blocking((envelope.ticket, reply)).is_err() {
                     break;
                 }
             }
@@ -514,50 +1139,39 @@ pub fn run_youtube(
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(960.), px(640.)),
+                size(px(1280.), px(720.)),
                 cx,
             ))),
             ..WindowOptions::default()
         };
         if let Err(error) = cx.open_window(options, move |window, cx| {
             cx.new(|cx| {
-                let mut formats = Formatters::new();
-                if let Ok(title) = Message::YouTubeTitle.render(Locale::En, &mut formats) {
-                    window.set_window_title(&title);
-                }
                 let focus = cx.focus_handle();
                 window.focus(&focus, cx);
-                cx.spawn(async move |owner, cx| {
-                    while let Ok(reply) = replies.recv().await {
-                        if owner
-                            .update_in(cx, |this: &mut Library, window, cx| {
-                                this.receive(reply, window, cx);
-                            })
-                            .is_err()
-                        {
-                            break;
-                        }
-                    }
-                })
-                .detach();
-                subscribe_frames(&playback, cx);
-                let mut library = Library {
+                subscribe_replies(replies, window, cx);
+                subscribe_frames(&playback, window, cx);
+                let mut youtube = YouTube {
+                    session: Session::default(),
+                    requests,
+                    epoch,
+                    playback_cancelled,
                     playback,
                     picture: None,
                     overlay: overlay::Overlay::default(),
                     hide_controls: None,
-                    model: Model::default(),
-                    requests,
-                    playback_cancelled,
-                    formats,
+                    locale: Locale::En,
+                    formats: Formatters::new(),
                     focus,
                     scroll: UniformListScrollHandle::new(),
+                    comments_scroll: ScrollHandle::new(),
                     images: HashMap::new(),
                     thumbnail: Arc::new(thumbnail),
                     appearance: Appearance::new(Theme::Hearth, false),
+                    window_title: String::new(),
                 };
-                library.submit(YouTubeRequest::Restore, cx);
-                library
+                let effects = youtube.session.restore();
+                youtube.apply(effects, window, cx);
+                youtube
             })
         }) {
             *startup.borrow_mut() = Some(std::io::Error::other(error));
@@ -577,9 +1191,9 @@ struct Worker {
     /// Stop active playback as well as the session loop during teardown.
     playback_cancelled: Arc<AtomicBool>,
     /// Closing the inbox wakes an idle worker.
-    requests: async_channel::Sender<YouTubeRequest>,
+    requests: async_channel::Sender<Envelope>,
     /// Closing the outbox releases a worker whose last reply was not consumed.
-    replies: async_channel::Receiver<YouTubeReply>,
+    replies: async_channel::Receiver<(Ticket, YouTubeReply)>,
     /// Joined after the native event loop has stopped, never during rendering.
     thread: Option<std::thread::JoinHandle<()>>,
 }
@@ -607,7 +1221,7 @@ fn now_at_boundary() -> Instant {
 
 #[cfg(test)]
 mod tests {
-    //! Worker teardown must release both directions before joining.
+    //! Worker teardown, picture fitting and the Home status projection.
     use super::*;
 
     /// The whole picture fits and stays centered when either window axis shrinks.
@@ -646,8 +1260,8 @@ mod tests {
     /// Closing the owner cancels the worker and wakes its blocked inbox without a reply consumer.
     #[test]
     fn worker_shutdown_cancels_closes_and_joins() {
-        let (requests, inbox) = async_channel::bounded::<YouTubeRequest>(1);
-        let (_outbox, replies) = async_channel::bounded::<YouTubeReply>(1);
+        let (requests, inbox) = async_channel::bounded::<Envelope>(1);
+        let (_outbox, replies) = async_channel::bounded::<(Ticket, YouTubeReply)>(1);
         let cancelled = Arc::new(AtomicBool::new(false));
         let playback_cancelled = Arc::new(AtomicBool::new(false));
         let worker_cancelled = Arc::clone(&cancelled);
@@ -668,5 +1282,34 @@ mod tests {
         assert!(requests.is_closed());
         assert!(replies.is_closed());
         assert_eq!(finished.try_recv(), Ok(true));
+    }
+
+    /// Home announces loading per collection, then an empty collection, in every declared locale.
+    #[test]
+    fn home_status_distinguishes_loading_and_empty() {
+        let mut tickets = protocol::Tickets::default();
+        let (mut home, effects) = Home::open(&mut tickets);
+        assert_eq!(
+            home_status(&home),
+            Some(Message::YouTubeLoading { collection: "home" })
+        );
+        let Some(Effect::Send(ticket, _)) = effects.first() else {
+            panic!("expected a page request");
+        };
+        let _ = home.receive(
+            *ticket,
+            YouTubeReply::Page {
+                videos: Vec::new(),
+                next: None,
+            },
+            &mut tickets,
+        );
+        let status = home_status(&home);
+        assert_eq!(status, Some(Message::YouTubeEmpty { collection: "home" }));
+        let mut formats = Formatters::new();
+        for locale in Locale::ALL {
+            let text = status.and_then(|message| message.render(locale, &mut formats).ok());
+            assert!(text.is_some_and(|text| !text.is_empty()));
+        }
     }
 }

@@ -26,5 +26,6 @@ The shared screen contract is rendered through each supporting theme's flow. See
 | Write a new screen or subview doc | [[screens/_template.screen]]                 |
 | Build the UI from a screen doc    | [[best-practices/ui.rules]]                  |
 | Sample library                    | [[screens/sample-library.screen]]            |
-| YouTube liked videos              | [[screens/youtube-library.screen]]           |
+| YouTube sign-in                   | [[screens/youtube-library.screen]]           |
+| YouTube Home                      | [[screens/youtube-home.screen]]              |
 | YouTube playback controls         | [[screens/youtube-playback-controls.screen]] |

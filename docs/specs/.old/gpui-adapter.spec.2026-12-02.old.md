@@ -2,7 +2,7 @@
 description: Bind the sample library and theme projections to a Linux GPUI window.
 tags: [specs, ui, linux]
 superseded_by: '[[specs/gpui-adapter.spec]]'
-commit: pending
+commit: f7d2091
 ---
 
 # GPUI adapter

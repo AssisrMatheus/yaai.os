@@ -2,7 +2,7 @@
 description: Sign in with Google and open a liked video in YouTube.
 tags: [screens, youtube]
 superseded_by: '[[screens/youtube-library.screen]]'
-commit: pending
+commit: f7d2091
 ---
 
 # YouTube liked videos

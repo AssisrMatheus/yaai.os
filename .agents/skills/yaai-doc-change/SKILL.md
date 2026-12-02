@@ -26,5 +26,6 @@ endings and the structure each kind requires), `docs/repo/history.md` (`.old/`),
 6. **Update citers.** Run `bin/doc-links refs docs/<path>.md`; fix every citation and wikilink to a renamed heading or
    moved page. Done when `refs` lists no unresolved citer.
 7. **Check.** Run `bin/doc-links check docs/`. Done when it exits 0.
+   For a changed entry point, also try the contributor's question from a clean session using `docs/repo/fresh-reader.md`. Use a wrong turn to locate the pointer that needs editing.
 8. **Fill the commit hash** after committing a new `.old/` entry: run
    `git log --diff-filter=A -1 --format=%h -- <old file>` and replace `pending` in the next commit.

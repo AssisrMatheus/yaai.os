@@ -77,6 +77,8 @@ When an agent repeats a mistake or the user corrects the same habit twice, conve
 
 Prefer a check or sharper pointer over adding more prose to `AGENTS.md`.
 
+When a contributor's route changes, use [[repo/fresh-reader]] to try the task from a clean session. Capture the answer and the correction alongside the change so the next review can tell whether the route improved.
+
 ## What counts as done
 
 A task is done only when every condition holds:

@@ -6,7 +6,9 @@ No ads. No suggested content you didn't ask for.
 
 ## Status
 
-Early. The repository, its docs and its agent set-up exist. The app does not yet.
+On Linux you can try the sample media library in either bundled theme, Hearth or Orbit. Build it with
+`pnpm --filter @yaai/linux build`, then run `target/release/yaai-linux --theme hearth` in an X11 or Wayland session.
+See the [Linux launcher](apps/linux/README.md) for controls and theme options.
 
 ## Requirements
 

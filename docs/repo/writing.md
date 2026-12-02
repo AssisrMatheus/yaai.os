@@ -57,6 +57,8 @@ Rules, distilled from writing-for-agents:
       ([[repo/history]]).
 - [ ] **Zero-exception rules** are enforced by a hook or a CLI exiting 2, not by prose alone ([[repo/hooks]]).
 
+When revising an entry point, start with the words a newcomer would use to ask for the task. Link to the page that owns the answer. Use [[repo/fresh-reader]] to check whether someone following that wording reaches a usable next step.
+
 ## Size
 
 | File                     | Limit                                                              |

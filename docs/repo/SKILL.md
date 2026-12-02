@@ -14,6 +14,7 @@ tooling is wired. Product behaviour lives in the other scopes.
 | You want to                                                                        | Read                     |
 | ---------------------------------------------------------------------------------- | ------------------------ |
 | Start a task: the docs-first loop, plans, what "done" means                        | [[repo/workflow]]        |
+| Test whether a new contributor can find and use a changed route                    | [[repo/fresh-reader]]    |
 | Split work across sub-agents, pick a provider and model, write a brief             | [[repo/delegation]]      |
 | Add or edit a page or a scope; frontmatter, wikilinks, indexes, references         | [[repo/documentation]]   |
 | Know which file ending marks a doc kind and what each kind must contain            | [[repo/doc-kinds]]       |

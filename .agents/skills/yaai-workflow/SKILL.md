@@ -22,6 +22,8 @@ Follow `docs/repo/workflow.md` for full rules. Keep `docs/` as the source of tru
 6. **Verify deterministically first**: run `bin/doc-links check` (when built), formatting, linting, typecheck, and tests for touched scopes. Fix every reported failure before finishing.
 7. **Close the loop**: report changed files, exact commands run with observed verdicts, and open questions. When the same mistake repeats, propose a deterministic check (hook, lint rule, test) or a sharper index pointer instead of adding prose.
 
+For a change to a contributor route, repeat the affected question using `docs/repo/fresh-reader.md`. Keep the reader's evidence with the change so a later session can compare outcomes.
+
 ## Reference docs
 
 - Loop rules and done bar: `docs/repo/workflow.md`

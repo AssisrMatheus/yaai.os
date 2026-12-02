@@ -21,6 +21,8 @@ pub enum Surface {
     Plugin,
     /// Impure renderer translates native events and presents catalogue text.
     Renderer,
+    /// Shared native control binding owns the raw GPUI role and click APIs.
+    NativeControl,
 }
 
 /// One stable rule diagnostic with its source line.
@@ -309,8 +311,10 @@ impl<'ast> Visit<'ast> for Inspector {
         self.macro_tokens(mac.tokens.clone());
     }
     fn visit_field_value(&mut self, field: &'ast syn::FieldValue) {
-        if matches!(self.surface, Surface::Renderer | Surface::Plugin)
-            && let syn::Member::Named(name) = &field.member
+        if matches!(
+            self.surface,
+            Surface::Renderer | Surface::NativeControl | Surface::Plugin
+        ) && let syn::Member::Named(name) = &field.member
             && matches!(
                 name.to_string().as_str(),
                 "label" | "title" | "description" | "placeholder" | "accessible_name" | "tooltip"
@@ -323,6 +327,11 @@ impl<'ast> Visit<'ast> for Inspector {
     }
 
     fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+        if matches!(self.surface, Surface::Renderer)
+            && (call.method == "role" || call.method == "on_click")
+        {
+            self.record("yaai::control-input", call.method.span());
+        }
         if matches!(self.surface, Surface::Presentation | Surface::Plugin)
             && (call.method.to_string().starts_with("rounded_")
                 || matches!(
@@ -340,22 +349,23 @@ impl<'ast> Visit<'ast> for Inspector {
         {
             self.record("yaai::raw-visual", call.span());
         }
-        if matches!(self.surface, Surface::Renderer | Surface::Plugin)
-            && matches!(
-                call.method.to_string().as_str(),
-                "child"
-                    | "text"
-                    | "label"
-                    | "aria_label"
-                    | "tooltip"
-                    | "placeholder"
-                    | "set_title"
-                    | "accessible_name"
-            )
-            && call
-                .args
-                .iter()
-                .any(|arg| literal_copy(arg, &self.text_bindings))
+        if matches!(
+            self.surface,
+            Surface::Renderer | Surface::NativeControl | Surface::Plugin
+        ) && matches!(
+            call.method.to_string().as_str(),
+            "child"
+                | "text"
+                | "label"
+                | "aria_label"
+                | "tooltip"
+                | "placeholder"
+                | "set_title"
+                | "accessible_name"
+        ) && call
+            .args
+            .iter()
+            .any(|arg| literal_copy(arg, &self.text_bindings))
         {
             self.record("yaai::visible-copy", call.span());
         }
@@ -482,6 +492,15 @@ mod tests {
         });
         assert_eq!(keys, Some(vec!["yaai::raw-visual", "yaai::visible-copy"]));
     }
+    /// Raw native bindings belong only to the shared control module.
+    #[test]
+    fn renderer_controls_inherit_pointer_feedback() {
+        let syntax =
+            syn::parse_file("fn draw(role: Role){ el.control(role);\n el.role(R::Button);\n el.on_click(handler); }").unwrap();
+        assert_eq!(issues(&syntax, Surface::Renderer, false).len(), 2);
+        assert_eq!(issues(&syntax, Surface::NativeControl, false), vec![]);
+    }
+
     /// Parsing actual Rust catches qualified and renamed APIs while ignoring test text.
     #[test]
     fn pure_sources_and_control_misuse_have_bound_diagnostics() {

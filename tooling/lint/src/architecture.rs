@@ -295,6 +295,8 @@ pub(super) fn rust(
         source::Surface::Plugin
     } else if name == "ui-gpui" && parts.as_path() == Path::new("host.rs") {
         source::Surface::Host
+    } else if name == "ui-gpui" && parts.as_path() == Path::new("control.rs") {
+        source::Surface::NativeControl
     } else if name == "ui-gpui" {
         source::Surface::Renderer
     } else {
@@ -304,6 +306,9 @@ pub(super) fn rust(
         let remedy = match issue.lint {
             "yaai::pure-source" => {
                 "Keep pure Rust no_std. Move ambient resources, clocks, I/O and foreign calls to the runner or adapter."
+            }
+            "yaai::control-input" if matches!(surface, source::Surface::Renderer) => {
+                "Use the shared native control binding for role, cursor and activation."
             }
             "yaai::raw-visual" => "Resolve appearance through a theme semantic token.",
             "yaai::visible-copy" => "Replace user-visible copy with a typed catalogue message.",

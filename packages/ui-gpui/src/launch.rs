@@ -51,7 +51,7 @@ impl Launch {
         })
     }
 
-    /// Parse the Linux launcher arguments, excluding the executable name.
+    /// Parse the native app arguments, excluding the executable name.
     ///
     /// # Errors
     ///

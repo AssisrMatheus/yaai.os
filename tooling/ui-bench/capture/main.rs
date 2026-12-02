@@ -19,7 +19,7 @@ use std::{
 #[derive(Debug, Parser)]
 #[command(name = "ui-bench live")]
 struct Args {
-    /// Normal Linux application executable built in release mode.
+    /// Normal native application executable built in release mode.
     #[arg(long)]
     app: PathBuf,
     /// External Fakeland CLI executable.

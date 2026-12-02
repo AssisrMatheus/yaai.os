@@ -27,7 +27,7 @@ The composition root selects candidate plugin releases. Registration validates t
 - `packages/plugin-sample/`
 - `packages/theme-hearth/src/manifest.rs`
 - `packages/theme-orbit/src/manifest.rs`
-- `apps/linux/src/bundle.rs`
+- `apps/native/src/bundle.rs`
 
 ## References
 

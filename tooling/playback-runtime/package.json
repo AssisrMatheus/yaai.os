@@ -1,0 +1,11 @@
+{
+  "name": "@yaai/playback-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --locked --release -p playback-runtime",
+    "test": "cargo test --locked -p playback-runtime",
+    "lint": "../../bin/lint tooling/playback-runtime",
+    "start": "../../bin/playback-runtime"
+  }
+}

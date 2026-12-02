@@ -5,7 +5,7 @@ tags: [architecture, verification]
 
 # Architecture scaffold handoff
 
-The Linux composition root hosts the approved sample library, two bundled theme programs and the same three plugin contributions. Use `pnpm --filter @yaai/linux build`, then `target/release/yaai-linux --theme hearth` or `--theme orbit`. Use `bin/gallery check` to enumerate cases or `bin/gallery open hearth` to look at them. Directions, OK and Back operate the household UI. The shared implementation contracts and extension routes start in [[architecture/extend]].
+The Native app composition root hosts the approved sample library, two bundled theme programs and the same three plugin contributions. Use `pnpm --filter @yaai/native build`, then `target/release/yaai-native --theme hearth` or `--theme orbit`. Use `bin/gallery check` to enumerate cases or `bin/gallery open hearth` to look at them. Directions, OK and Back operate the household UI. The shared implementation contracts and extension routes start in [[architecture/extend]].
 
 ## Decisions fixed by the owner
 
@@ -67,7 +67,7 @@ Before distributing service playback, establish provider and store permission fo
 
 ## Changed files and entry points
 
-Use `git diff --name-status 3b79771..HEAD` for the exact file inventory from the pre-scaffold commit. The main executable is in `apps/linux`. Start at [[architecture/extend]] for the corresponding Rust workspaces and authoring routes. [[specs/SKILL]] indexes the executable contracts, [[research/SKILL]] indexes the primary-source comparisons, and [[tooling/SKILL]] indexes the gallery and benchmark.
+Use `git diff --name-status 3b79771..HEAD` for the exact file inventory from the pre-scaffold commit. The main executable is in `apps/native`. Start at [[architecture/extend]] for the corresponding Rust workspaces and authoring routes. [[specs/SKILL]] indexes the executable contracts, [[research/SKILL]] indexes the primary-source comparisons, and [[tooling/SKILL]] indexes the gallery and benchmark.
 
 The fresh-reader pass found the adapter and theme routes and identified one ambiguity about where to record a new theme's navigation. Each theme now has an indexed flow spec. The contribution guide distinguishes catalogue messages from TEA messages and external adapters from renderer adapters. The UI review also reproduced a cancellation race, a nested-cache regression and a setting-label concatenation. Their fixes are covered by the command-runner regression, product capture and typed catalogue tests.
 

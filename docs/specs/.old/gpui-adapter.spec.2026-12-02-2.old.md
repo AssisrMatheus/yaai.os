@@ -1,0 +1,53 @@
+---
+description: Bind the sample library and theme projections to a Linux GPUI window.
+tags: [specs, ui, linux]
+superseded_by: '[[specs/gpui-adapter.spec#YouTube native playback POC]]'
+commit: pending
+---
+
+# GPUI adapter
+
+The Linux shell composes the fixture service and opens [[screens/sample-library.screen]] using the paired renderer and platform in [[research/gpui]].
+
+## Rules
+
+- Before starting workers or the renderer, every app launch loads dotenv files from known build-time workspace roots, independent of the working directory. Preserve inherited environment values; then prefer `apps/linux/.env.local`, `apps/linux/.env`, root `.env.local`, root `.env`, `packages/ui-gpui/.env.local`, and `packages/ui-gpui/.env`, in that order. Missing files are optional; unreadable or malformed files stop startup with a diagnostic naming the file but never its contents. Parse dotenv assignments without executing shell commands.
+- On macOS development builds, enable the paired GPUI platform's `font-kit` feature automatically so visible text renders without extra build flags. Keep Linux platform features unchanged.
+- The sample application's `dev` script forwards theme and gallery arguments to the application, not Cargo.
+- Resolve theme-owned typography, outline widths, selection marker and disabled appearance when the active theme or mode changes. The renderer translates the resolved values to GPUI units. Keep rem-based type responsive to the viewing-distance class.
+
+- Launch the YouTube proof of concept with `cargo run -p yaai-linux -- --youtube`. This standalone launch mode reads Google TV OAuth client configuration from the environment. Device verification uses the system link handler; video activation uses the native playback adapter described below.
+
+### YouTube native playback POC
+
+- Owner decision 2026-12-02: this POC overrides ADR restrictions on native YouTube playback. Keep authorized device sign-in and liked-video metadata; stream the explicitly selected video without a browser player, advertisements or recommendations.
+- Accepted coupling: invoke installed mpv (0.42 or newer) and its yt-dlp hook. yt-dlp resolves current YouTube formats, signatures and request headers; mpv streams and synchronizes separate video and audio without downloading or transcoding a whole file. Require current yt-dlp with EJS and Node.js 20 or newer on PATH; explicitly select Node for extraction. Bound extraction requests to 15 seconds with one retry.
+- Request hardware decoding with software fallback. Use a separate native playback window for this MVP. Do not claim fastest playback or verified hardware decoding without measurements. The shared player negotiation contract remains unchanged; this isolated POC does not implement that backend.
+- Accept only a canonical HTTPS YouTube watch URL with an eleven-character video ID. Pass arguments directly, disable user mpv configuration and playlists, and never pass OAuth tokens or client secrets to the player. OAuth authorizes the library only; private, age-restricted or provider-blocked streams may fail.
+- Map OK/Enter to pause/resume, Left/Right to seek, Up/Down to volume and Back/Escape to quit playback. Disable player text overlays and automatic subtitle loading for this POC; subtitles are never burned into the picture.
+- Own one child process at a time. Wait off the UI thread, terminate and reap on cancellation, app closure, wait failure or the bounded session deadline (24 hours). Keep subprocess diagnostics out of logs because they may contain signed URLs. Missing dependencies and unsuccessful playback are recoverable screen results.
+- Playback preserves page data, thumbnails and selected-row focus. On normal exit return to Ready; on failure retain the list and offer retry by reactivating the title. Closing the library cancels active playback and joins the worker.
+- Back received by the library while playback is active cancels only that playback and returns to the retained page. This cancellation scope is separate from session shutdown, including when the desktop declines to focus the new player window.
+
+### Sample library
+
+- Open Hearth with the first item focused by default. Orbit opens at its category rail. Route keyboard arrows, Enter and Escape through the same message dispatcher as control activation.
+- Use the active theme's component projection and the catalogue for visible text. Changing locale or mode refreshes visible content.
+- Retain separate cached collection and focus entities. A focus move within the viewport updates its decoration. Materialise the visible subset of the 10,000-title fixture.
+- Scale the base type, controls and viewport together on TV-sized displays. At 720p, 1080p and 2160p, the default layout shows 12 titles. At 800 × 480 it shows seven.
+- On a narrow portrait window, give the collection and settings the full safe width, place settings below the list, and reserve space for a wrapped language label, status and task actions. Retain the language action’s six-button route after reflow.
+- Bind cursor feedback at the native control hit target for both themes. Buttons and actionable options show a pointing hand, editable text controls use the text cursor, and unavailable controls expose their disabled state and suppress activation. Library options are unavailable while a save or cancellation is settling (INV-UI-008).
+- Submit selection commands to the command runner and return each terminal result to its issuing screen.
+- With `YAAI_BENCH_TRACE=1`, report cumulative render counts and the current visible row, logical item and live element counts to standard error outside render.
+
+## Covers
+
+- `apps/linux/`
+- `packages/ui-gpui/`
+
+## References
+
+- [SmartTube](https://github.com/yuliskov/SmartTube)
+- [MediaServiceCore](https://github.com/yuliskov/MediaServiceCore)
+- [mpv manual](https://mpv.io/manual/stable/)
+- [yt-dlp EJS](https://github.com/yt-dlp/yt-dlp/wiki/EJS)

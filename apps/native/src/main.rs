@@ -1,4 +1,4 @@
-//! Linux sample library composition root.
+//! Native app composition root; launch the `YouTube` MVP by default.
 //! spec: docs/specs/gpui-adapter.spec.md
 
 mod bundle;
@@ -10,14 +10,16 @@ use yaai_adapter_memory::{FIXTURE_SIZE, FixtureCatalogue, MemorySelectionStore};
 use yaai_services::{SampleLibraryService, SaveOutcome};
 use yaai_ui_gpui::SaveResult;
 
-/// Inject the fixture service into the renderer's worker interpreter.
+/// Open the MVP by default, or the sample tooling requested by explicit arguments.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     environment::load()?;
-    if std::env::args_os()
-        .skip(1)
-        .eq([std::ffi::OsStr::new("--youtube")])
-    {
-        yaai_ui_gpui::run_youtube(youtube::worker(), yaai_youtube_source::thumbnail)?;
+    if std::env::args_os().nth(1).is_none() {
+        let (view, player) = yaai_ui_gpui::YouTubePlayback::channel();
+        yaai_ui_gpui::run_youtube(
+            view,
+            youtube::worker(player),
+            yaai_youtube_source::thumbnail,
+        )?;
         return Ok(());
     }
     let (registry, launch) = bundle::configure(std::env::args().skip(1))?;

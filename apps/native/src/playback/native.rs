@@ -1,0 +1,357 @@
+//! Narrow dynamic libmpv C ABI wrapper. All pointers remain on the session worker.
+//! spec: docs/specs/gpui-adapter.spec.md#youtube-native-playback-poc
+
+use super::PlaybackError;
+use libloading::Library;
+use std::ffi::{CString, c_char, c_int, c_void};
+use std::ptr::{self, NonNull};
+
+/// C render parameter; pointed-to Rust storage is borrowed only during the call.
+#[repr(C)]
+struct Param {
+    /// `mpv_render_param_type` from the pinned 0.42 headers.
+    kind: c_int,
+    /// Borrowed parameter storage; libmpv never owns or releases it.
+    data: *mut c_void,
+}
+
+/// Borrowed `mpv_event`, valid until the next `mpv_wait_event` call.
+#[repr(C)]
+struct Event {
+    /// `mpv_event_id`.
+    id: c_int,
+    /// Error code.
+    error: c_int,
+    /// Unused asynchronous request identifier.
+    userdata: u64,
+    /// Event-specific borrowed payload.
+    data: *mut c_void,
+}
+
+/// End-of-file payload; libmpv owns it until the next event read.
+#[repr(C)]
+struct EndFile {
+    /// `mpv_end_file_reason`.
+    reason: c_int,
+    /// Playback error, negative on failure.
+    error: c_int,
+}
+
+/// Dynamic functions and their live native resources, confined to one thread.
+/// Render context is freed before the player; library is unloaded last.
+pub(super) struct Player {
+    /// Keeps every resolved symbol valid until native resources are destroyed.
+    library: Library,
+    /// Owned mpv handle, released by `mpv_terminate_destroy`.
+    handle: NonNull<c_void>,
+    /// Owned render context, released by `mpv_render_context_free`.
+    render: Option<NonNull<c_void>>,
+    /// Validated release function, held while the library is loaded.
+    free: unsafe extern "C" fn(*mut c_void),
+    /// Validated player release function, held while the library is loaded.
+    destroy: unsafe extern "C" fn(*mut c_void),
+}
+
+/// Resolve a pinned C ABI symbol while its library remains borrowed.
+#[expect(
+    unsafe_code,
+    reason = "BP-RUST-104: dynamic libmpv symbol resolution is confined to this FFI adapter."
+)]
+fn symbol<'a, T>(
+    library: &'a Library,
+    name: &[u8],
+) -> Result<libloading::Symbol<'a, T>, PlaybackError> {
+    // SAFETY: only this module calls this helper, with signatures from mpv 0.42's public C headers.
+    unsafe { library.get(name) }.map_err(|_| PlaybackError::Unavailable)
+}
+
+/// Map native status without leaking signed URLs or subprocess diagnostics.
+fn checked(status: c_int) -> Result<(), PlaybackError> {
+    if status < 0 {
+        Err(PlaybackError::Unavailable)
+    } else {
+        Ok(())
+    }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "BP-RUST-104: libmpv owns the native handle and borrows validated C arguments only for each call."
+)]
+impl Player {
+    /// Load only the app-owned library and prohibit native window creation.
+    pub(super) fn open(url: &str) -> Result<Self, PlaybackError> {
+        let runtime = std::env::current_exe()
+            .map_err(|_| PlaybackError::Unavailable)?
+            .parent()
+            .ok_or(PlaybackError::Unavailable)?
+            .join("playback");
+        Self::open_at(&runtime, url)
+    }
+
+    /// Initialize a player against a known application runtime directory.
+    fn open_at(runtime: &std::path::Path, url: &str) -> Result<Self, PlaybackError> {
+        let filename = if cfg!(target_os = "macos") {
+            "libmpv.2.dylib"
+        } else {
+            "libmpv.so.2"
+        };
+        // SAFETY: the build tool stages the pinned libmpv and its dependency closure at this absolute app-owned path.
+        let library = unsafe { Library::new(runtime.join("lib").join(filename)) }
+            .map_err(|_| PlaybackError::Unavailable)?;
+        let free =
+            *symbol::<unsafe extern "C" fn(*mut c_void)>(&library, b"mpv_render_context_free\0")?;
+        let destroy =
+            *symbol::<unsafe extern "C" fn(*mut c_void)>(&library, b"mpv_terminate_destroy\0")?;
+        let create = symbol::<unsafe extern "C" fn() -> *mut c_void>(&library, b"mpv_create\0")?;
+        // SAFETY: symbol has mpv_create's exact C signature and its library is alive.
+        let handle = NonNull::new(unsafe { create() }).ok_or(PlaybackError::Unavailable)?;
+        let mut player = Self {
+            library,
+            handle,
+            render: None,
+            free,
+            destroy,
+        };
+        for (name, value) in [
+            ("config", "no"),
+            ("terminal", "no"),
+            ("msg-level", "all=no"),
+            ("vo", "libmpv"),
+            ("hwdec", "auto-copy"),
+            ("load-scripts", "no"),
+            ("ytdl", "yes"),
+            ("sid", "no"),
+            ("sub-auto", "no"),
+            ("osd-level", "0"),
+            ("osc", "no"),
+            ("input-default-bindings", "no"),
+            ("input-vo-keyboard", "no"),
+            ("idle", "yes"),
+            ("keep-open", "no"),
+        ] {
+            player.option(name, value)?;
+        }
+        let extractor = runtime.join("extract");
+        let bun = runtime.join("bun");
+        player.option(
+            "script-opts",
+            &format!("ytdl_hook-ytdl_path={}", extractor.display()),
+        )?;
+        player.option("ytdl-raw-options", &format!("ignore-config=,no-playlist=,no-js-runtimes=,js-runtimes=bun:{},socket-timeout=15,retries=1,extractor-retries=1", bun.display()))?;
+        let initialize = symbol::<unsafe extern "C" fn(*mut c_void) -> c_int>(
+            &player.library,
+            b"mpv_initialize\0",
+        )?;
+        // SAFETY: handle is owned, uninitialized, non-null and accessed only on this worker.
+        checked(unsafe { initialize(player.handle.as_ptr()) })?;
+        let create_render = symbol::<
+            unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *mut Param) -> c_int,
+        >(&player.library, b"mpv_render_context_create\0")?;
+        let mut render = ptr::null_mut();
+        let mut params = [
+            Param {
+                kind: 1,
+                data: c"sw".as_ptr().cast_mut().cast(),
+            },
+            Param {
+                kind: 0,
+                data: ptr::null_mut(),
+            },
+        ];
+        // SAFETY: params is terminated, API name is a static C string, output points to writable storage, handle is initialized.
+        checked(unsafe {
+            create_render(&raw mut render, player.handle.as_ptr(), params.as_mut_ptr())
+        })?;
+        player.render = Some(NonNull::new(render).ok_or(PlaybackError::Unavailable)?);
+        player.command(&["loadfile", url])?;
+        Ok(player)
+    }
+
+    /// Set a string option before initialization, with temporary C storage.
+    fn option(&self, name: &str, value: &str) -> Result<(), PlaybackError> {
+        let name = CString::new(name).map_err(|_| PlaybackError::Unavailable)?;
+        let value = CString::new(value).map_err(|_| PlaybackError::Unavailable)?;
+        let set = symbol::<unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> c_int>(
+            &self.library,
+            b"mpv_set_option_string\0",
+        )?;
+        // SAFETY: handle is live; both C strings are terminated and borrowed only until the call returns.
+        checked(unsafe { set(self.handle.as_ptr(), name.as_ptr(), value.as_ptr()) })
+    }
+
+    /// Queue a command without waiting on extraction or playback.
+    pub(super) fn command(&self, args: &[&str]) -> Result<(), PlaybackError> {
+        let strings = args
+            .iter()
+            .map(|arg| CString::new(*arg))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|_| PlaybackError::Unavailable)?;
+        let mut pointers: Vec<_> = strings.iter().map(|arg| arg.as_ptr()).collect();
+        pointers.push(ptr::null());
+        let command = symbol::<
+            unsafe extern "C" fn(*mut c_void, u64, *const *const c_char) -> c_int,
+        >(&self.library, b"mpv_command_async\0")?;
+        // SAFETY: null-terminated pointer array and C strings remain alive throughout the call; mpv copies async arguments.
+        checked(unsafe { command(self.handle.as_ptr(), 0, pointers.as_ptr()) })
+    }
+
+    /// Drain native events without blocking; only EOF completes the session.
+    pub(super) fn finished(&self) -> Result<bool, PlaybackError> {
+        let wait = symbol::<unsafe extern "C" fn(*mut c_void, f64) -> *const Event>(
+            &self.library,
+            b"mpv_wait_event\0",
+        )?;
+        for _ in 0..64 {
+            // SAFETY: live handle, zero timeout, single event consumer on this worker.
+            let event = unsafe { wait(self.handle.as_ptr(), 0.) };
+            // SAFETY: libmpv returns an aligned initialized event, borrowed until next wait; reject null first.
+            let event = unsafe { event.as_ref() }.ok_or(PlaybackError::Unavailable)?;
+            if event.error < 0 {
+                return Err(PlaybackError::Unavailable);
+            }
+            match event.id {
+                0 => return Ok(false),
+                1 => return Err(PlaybackError::Unavailable),
+                7 => {
+                    // SAFETY: MPV_EVENT_END_FILE's payload starts with two C ints, owned and valid until next wait.
+                    let end = unsafe { event.data.cast::<EndFile>().as_ref() }
+                        .ok_or(PlaybackError::Unavailable)?;
+                    return if end.error < 0 || end.reason == 4 {
+                        Err(PlaybackError::Unavailable)
+                    } else {
+                        Ok(true)
+                    };
+                }
+                _ => {}
+            }
+        }
+        Ok(false)
+    }
+
+    /// Render a changed frame into reusable BGRA storage on the worker.
+    pub(super) fn render(
+        &mut self,
+        width: u32,
+        height: u32,
+        pixels: &mut [u32],
+    ) -> Result<bool, PlaybackError> {
+        let context = self.render.ok_or(PlaybackError::Unavailable)?;
+        let update = symbol::<unsafe extern "C" fn(*mut c_void) -> u64>(
+            &self.library,
+            b"mpv_render_context_update\0",
+        )?;
+        // SAFETY: this worker exclusively owns the initialized render context.
+        if unsafe { update(context.as_ptr()) } & 1 == 0 {
+            return Ok(false);
+        }
+        let width = c_int::try_from(width).map_err(|_| PlaybackError::Unavailable)?;
+        let height = c_int::try_from(height).map_err(|_| PlaybackError::Unavailable)?;
+        let mut stride = usize::try_from(width)
+            .ok()
+            .and_then(|w| w.checked_mul(4))
+            .ok_or(PlaybackError::Unavailable)?;
+        let required = usize::try_from(height)
+            .ok()
+            .and_then(|h| h.checked_mul(stride))
+            .ok_or(PlaybackError::Unavailable)?;
+        if width <= 0 || height <= 0 || pixels.len().checked_mul(4) != Some(required) {
+            return Err(PlaybackError::Unavailable);
+        }
+        let mut dimensions = [width, height];
+        let mut params = [
+            Param {
+                kind: 17,
+                data: dimensions.as_mut_ptr().cast(),
+            },
+            Param {
+                kind: 18,
+                data: c"bgr0".as_ptr().cast_mut().cast(),
+            },
+            Param {
+                kind: 19,
+                data: (&raw mut stride).cast(),
+            },
+            Param {
+                kind: 20,
+                data: pixels.as_mut_ptr().cast(),
+            },
+            Param {
+                kind: 0,
+                data: ptr::null_mut(),
+            },
+        ];
+        let render = symbol::<unsafe extern "C" fn(*mut c_void, *mut Param) -> c_int>(
+            &self.library,
+            b"mpv_render_context_render\0",
+        )?;
+        // SAFETY: terminated parameter array, positive dimensions, checked stride and exact writable buffer length.
+        // libmpv borrows these pointers only for this call; no Rust aliases access the buffer meanwhile.
+        checked(unsafe { render(context.as_ptr(), params.as_mut_ptr()) })?;
+        Ok(true)
+    }
+}
+
+#[expect(
+    unsafe_code,
+    reason = "BP-RUST-104: release native resources in the C API's required order."
+)]
+impl Drop for Player {
+    fn drop(&mut self) {
+        if let Some(context) = self.render.take() {
+            // SAFETY: uniquely owned live context, freed once before its player, library is alive.
+            unsafe { (self.free)(context.as_ptr()) };
+        }
+        // SAFETY: uniquely owned player, render context freed, no other callers remain; library is alive.
+        unsafe { (self.destroy)(self.handle.as_ptr()) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Exercise the real bundled C ABI with generated offline video.
+    use super::*;
+    use std::time::{Duration, Instant};
+
+    /// The native renderer produces pictures, accepts controls and completes without opening a window.
+    #[test]
+    #[ignore = "requires bin/playback-runtime debug on the host before running this optional native test"]
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "The native integration boundary supplies its test deadline."
+    )]
+    fn bundled_player_renders_and_finishes() {
+        let runtime =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/playback");
+        let mut player =
+            Player::open_at(&runtime, "av://lavfi:color=c=red:s=160x90:r=10:d=1").unwrap();
+        let mut pixels = vec![0_u32; 160 * 90];
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut frames = 0;
+        let mut completed = false;
+        player.command(&["set", "pause", "yes"]).unwrap();
+        player.command(&["set", "pause", "no"]).unwrap();
+        while Instant::now() < deadline {
+            if player.finished().unwrap() {
+                completed = true;
+                break;
+            }
+            if player.render(160, 90, &mut pixels).unwrap() {
+                frames += 1;
+                if frames > 1 {
+                    let [blue, green, red, _] = pixels.first().unwrap().to_ne_bytes();
+                    assert!(
+                        red > 200 && green < 40 && blue < 40,
+                        "FRAME: generated red source must survive native BGRA rendering"
+                    );
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(
+            completed,
+            "EOF: native playback must finish within the test deadline"
+        );
+        assert!(frames > 1, "FRAME: real libmpv must deliver video pictures");
+    }
+}

@@ -56,8 +56,8 @@ The first fixed-phase attempts during concurrent compilation were invalidated by
 Install the pinned Fakeland CLI on the development PATH. From the repository root, the following exercises the 720p workstation ceiling, writing the full trace, validity report and pixel captures to a new directory.
 
 ```sh
-cargo build --release --locked -p yaai-linux
-bin/ui-bench live --app target/release/yaai-linux --width 1280 --height 720 \
+cargo build --release --locked -p yaai-native
+bin/ui-bench live --app target/release/yaai-native --width 1280 --height 720 \
   --out "target/product-720p-$(date +%s)" --fixed-phase-ms 2 --roi 67,90,245,145 \
   --samples 24 --budget-p95-ns 16666667 --max-missed-refreshes 0 --max-live-elements 37
 ```

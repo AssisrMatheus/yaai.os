@@ -34,7 +34,7 @@
   "packageManager": "pnpm@12.22.0",
   "knip": {
     "workspaces": {
-      "apps/linux": {
+      "apps/native": {
         "ignoreDependencies": [
           "@yaai/adapter-memory",
           "@yaai/core",

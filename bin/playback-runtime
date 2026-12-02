@@ -1,0 +1,7 @@
+#!/bin/sh
+# spec: docs/tooling/playback-runtime.tool.md#synopsis
+set -eu
+root=$(CDPATH='' cd -P -- "$(dirname -- "$0")/.." && pwd)
+cargo build --manifest-path "$root/Cargo.toml" --quiet --locked -p playback-runtime --target-dir "$root/target" || exit 1
+cargo build --manifest-path "$root/Cargo.toml" --quiet --locked -p yaai-native --bin playback-extract --target-dir "$root/target" || exit 1
+exec "$root/target/debug/playback-runtime" "$@"

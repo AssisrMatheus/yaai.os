@@ -149,6 +149,26 @@ impl Default for Model {
 }
 
 impl Model {
+    /// Translate transport input only while the native player owns the screen.
+    pub(super) fn playback_control(
+        &self,
+        key: yaai_sample_library::Key,
+    ) -> Option<super::YouTubePlaybackControl> {
+        use super::YouTubePlaybackControl as Control;
+        use yaai_sample_library::Key;
+        if !matches!(self.status, Status::Playing) {
+            return None;
+        }
+        match key {
+            Key::Ok => Some(Control::Pause),
+            Key::Left => Some(Control::SeekBackward),
+            Key::Right => Some(Control::SeekForward),
+            Key::Up => Some(Control::Louder),
+            Key::Down => Some(Control::Quieter),
+            Key::Back => None,
+        }
+    }
+
     /// Resolve Back independently of which native window received the key.
     pub(super) fn back(&self) -> Back {
         if matches!(self.status, Status::Playing) {
@@ -339,6 +359,29 @@ mod tests {
             model.action(0),
             Some(Action::Request(YouTubeRequest::SignIn))
         ));
+    }
+
+    /// Every transport input stays inside playback and Back retains its cancellation meaning.
+    #[test]
+    fn playback_owns_transport_input() {
+        use super::super::YouTubePlaybackControl as Control;
+        use yaai_sample_library::Key;
+        let mut model = Model::default();
+        assert_eq!(model.playback_control(Key::Ok), None);
+        model.start(&YouTubeRequest::Play(
+            "https://www.youtube.com/watch?v=abcdefghijk".into(),
+        ));
+        for (key, expected) in [
+            (Key::Ok, Control::Pause),
+            (Key::Left, Control::SeekBackward),
+            (Key::Right, Control::SeekForward),
+            (Key::Up, Control::Louder),
+            (Key::Down, Control::Quieter),
+        ] {
+            assert_eq!(model.playback_control(key), Some(expected));
+        }
+        assert_eq!(model.playback_control(Key::Back), None);
+        assert_eq!(model.back(), Back::CancelPlayback);
     }
 
     /// Playback holds the selected row, rejects duplicate activation and recovers locally.

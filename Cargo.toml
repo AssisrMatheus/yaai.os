@@ -1,6 +1,6 @@
 [workspace]
 members = [
-  "apps/linux",
+  "apps/native",
   "packages/adapter-memory",
   "packages/command-runner",
   "packages/core",
@@ -26,6 +26,7 @@ members = [
   "tooling/doc-links",
   "tooling/gallery",
   "tooling/lint",
+  "tooling/playback-runtime",
   "tooling/test-shard",
   "tooling/ui-bench"
 ]

@@ -6,9 +6,9 @@ No ads. No suggested content you didn't ask for.
 
 ## Status
 
-On Linux you can try the sample media library in either bundled theme, Hearth or Orbit. Build it with
-`pnpm --filter @yaai/linux build`, then run `target/release/yaai-linux --theme hearth` in an X11 or Wayland session.
-See the [Linux launcher](apps/linux/README.md) for controls and theme options.
+On macOS and Linux you can try the sample media library in either bundled theme, Hearth or Orbit. Build it with
+`pnpm --filter @yaai/native build`, then run `target/release/yaai-native --theme hearth`.
+See the [Native app](apps/native/README.md) for controls and theme options.
 
 ## Requirements
 

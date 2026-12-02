@@ -1,6 +1,7 @@
 # spec: docs/specs/gpui-adapter.spec.md
 [package]
-name = "yaai-linux"
+name = "yaai-native"
+default-run = "yaai-native"
 version = "0.1.0"
 edition.workspace = true
 publish.workspace = true
@@ -10,6 +11,8 @@ rust-version.workspace = true
 workspace = true
 
 [dependencies]
+# Existing transitive MIT dependency; load the app-owned libmpv without a system linker dependency.
+libloading = "0.8.9"
 # Parse local configuration without executing shell code; MIT, no transitive dependencies.
 dotenvy = { version = "0.15.7", default-features = false }
 yaai-ui-gpui = { path = "../../packages/ui-gpui", version = "0.1.0" }

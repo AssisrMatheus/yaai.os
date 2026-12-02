@@ -14,5 +14,5 @@
   "sign-out": "Sign out",
   "title": "Liked videos on YouTube",
   "playing": "Opening native playback. Enter pauses, arrows seek or change volume, and Escape returns here.",
-  "playback-failed": "Couldn’t play this video. Install mpv 0.42 or newer, current yt-dlp with EJS, and Node.js 20 or newer on PATH, then select a title to retry. YouTube may restrict this video."
+  "playback-failed": "Couldn’t play this video. Select a title to retry. YouTube may restrict this video."
 }

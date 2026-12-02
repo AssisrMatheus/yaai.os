@@ -1,12 +1,12 @@
 {
-  "name": "@yaai/linux",
+  "name": "@yaai/native",
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "cargo run --locked -p yaai-linux --",
-    "build": "cargo build --locked --release -p yaai-linux",
-    "test": "cargo test --locked -p yaai-linux",
-    "lint": "../../bin/lint apps/linux"
+    "dev": "../../bin/playback-runtime debug && cargo run --locked -p yaai-native --",
+    "build": "cargo build --locked --release -p yaai-native && ../../bin/playback-runtime release",
+    "test": "cargo test --locked -p yaai-native",
+    "lint": "../../bin/lint apps/native"
   },
   "dependencies": {
     "@yaai/adapter-memory": "workspace:*",

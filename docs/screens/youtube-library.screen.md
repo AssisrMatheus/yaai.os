@@ -12,7 +12,7 @@ YouTube liked videos, a screen.
 ## Description
 
 The viewer authorises read-only access to their YouTube account and browses their liked videos.
-Activating a title opens native playback in a separate window for this POC.
+Activating a title replaces the library with native playback inside the same app window.
 
 ## View
 
@@ -34,7 +34,7 @@ A missing image leaves the title available. The session lasts until sign-out or 
 Signed out offers sign-in. While awaiting approval, show the verification address and code.
 During a request show progress. Ready shows the current page. An empty page explains the absence of items.
 A failed request, expired code or denied request offers recovery. Missing configuration points to the required settings.
-While a video is opening or playing, retain its page and selection and prevent duplicate activation.
+While a video is opening or playing, retain its page and selection and prevent duplicate activation. Show the picture in place of the list; before the first frame, show the opening status. A click on the picture pauses or resumes; the pointer indicates that action.
 A playback failure keeps the page and selected row, explains the player requirements and offers retry by selecting a title again.
 
 ## Lifecycle
@@ -65,7 +65,7 @@ In playback, OK pauses or resumes, Left/Right seek, Up/Down change volume and Ba
 
 ## Navigation
 
-The YouTube proof-of-concept launch opens the screen. Verification uses the system link handler; playback uses a separate native window.
+Opening the app without arguments opens this MVP screen. Verification uses the system link handler; playback stays inside the app window.
 
 ## Input and accessibility
 
@@ -76,3 +76,4 @@ Back or Escape closes. The active control has a visible outline. Each video cont
 
 - `packages/ui-gpui/src/youtube.rs`
 - `packages/ui-gpui/src/youtube/state.rs`
+- `packages/ui-gpui/src/youtube/playback.rs`

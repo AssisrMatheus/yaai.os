@@ -15,6 +15,7 @@
     "*.yaml",
     "*.mjs",
     ".nvmrc",
+    ".bun-version",
     ".github/**",
     "bin/test-shard",
     ".oxfmtrc.json",
@@ -54,10 +55,13 @@
       "cache": false,
       "outputs": []
     },
-    "@yaai/linux#dev": {
+    "@yaai/native#dev": {
       "cache": false,
       "persistent": true,
       "passThroughEnv": ["YAAI_BENCH_TRACE", "YAAI_YOUTUBE_CLIENT_ID", "YAAI_YOUTUBE_CLIENT_SECRET"]
+    },
+    "@yaai/native#build": {
+      "cache": false
     }
   },
   "ui": "stream"

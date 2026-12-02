@@ -1,8 +1,13 @@
 //! Native `YouTube` liked-video screen and its worker interpreter.
 //! screen: docs/screens/youtube-library.screen.md
 
+mod playback;
 mod state;
+pub use playback::{
+    YouTubePlayback, YouTubePlaybackControl, YouTubePlaybackGeneration, YouTubePlayer,
+};
 
+use crate::control::NativeControl as _;
 use crate::{
     appearance::{Appearance, Interaction, Item},
     launch::Theme,
@@ -35,6 +40,10 @@ type Thumbnail = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 struct Library {
     /// Screen model.
     model: Model,
+    /// Bounded native picture and transport endpoints.
+    playback: YouTubePlayback,
+    /// Current immutable native picture; discarded on every terminal playback result.
+    picture: Option<Arc<gpui::RenderImage>>,
     /// Single-session worker inbox.
     requests: async_channel::Sender<YouTubeRequest>,
     /// Per-playback cancellation; does not dispose the authenticated worker.
@@ -58,6 +67,7 @@ impl Library {
     fn submit(&mut self, request: YouTubeRequest, cx: &mut Context<'_, Self>) {
         if matches!(request, YouTubeRequest::Play(_)) {
             self.playback_cancelled.store(false, Ordering::Release);
+            let _ = self.playback.generation.fetch_add(1, Ordering::AcqRel);
         }
         self.model.start(&request);
         if matches!(request, YouTubeRequest::Page(_) | YouTubeRequest::SignOut) {
@@ -75,7 +85,10 @@ impl Library {
     }
 
     /// Apply the completed result, and schedule the next allowed poll.
-    fn receive(&mut self, reply: YouTubeReply, cx: &mut Context<'_, Self>) {
+    fn receive(&mut self, reply: YouTubeReply, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(picture) = self.picture.take() {
+            let _ = window.drop_image(picture); // The image belongs to this window; discard its previous atlas entry.
+        }
         let now = now_at_boundary();
         if let Some(request) = self.model.receive(reply, now) {
             self.submit(request, cx);
@@ -91,13 +104,13 @@ impl Library {
                 .timer(self.model.interval.min(remaining));
             cx.spawn(async move |this, cx| {
                 timer.await;
-                let _ = this.update(cx, |this, cx| {
+                let _ = this.update_in(cx, |this, window, cx| {
                     if this
                         .model
                         .deadline
                         .is_none_or(|deadline| now_at_boundary() >= deadline)
                     {
-                        this.receive(YouTubeReply::Expired, cx);
+                        this.receive(YouTubeReply::Expired, window, cx);
                     } else {
                         this.submit(YouTubeRequest::Poll, cx);
                     }
@@ -124,6 +137,10 @@ impl Library {
 
     /// Interpret six-button remote input.
     fn key(&mut self, key: Key, window: &mut Window, cx: &mut Context<'_, Self>) {
+        if let Some(control) = self.model.playback_control(key) {
+            self.playback.send(control);
+            return;
+        }
         match key {
             Key::Up => self.model.focus_on(self.model.focus.saturating_sub(1)),
             Key::Down => self.model.focus_on(self.model.focus.saturating_add(1)),
@@ -229,7 +246,6 @@ impl Library {
         let artwork = thumbnail.and_then(|url| self.image(url, cx));
         div()
             .id(("youtube-row", index))
-            .role(Role::Button)
             .aria_label(name.clone())
             .when(focused, StatefulInteractiveElement::aria_active_descendant)
             .flex()
@@ -255,13 +271,60 @@ impl Library {
                 )
             })
             .child(div().min_w_0().truncate().child(name))
-            .on_click(cx.listener(move |this, _, _, cx| this.activate(index, cx)))
+            .activate(
+                Role::Button,
+                self.model.action(index).is_some(),
+                cx.listener(move |this, _, _, cx| this.activate(index, cx)),
+            )
             .into_any_element()
     }
 }
 
 impl Render for Library {
     fn render(&mut self, _: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        if matches!(self.model.status, Status::Playing) {
+            let paint = self.appearance.paint("", Item::default());
+            let title = self
+                .model
+                .videos
+                .get(self.model.focus)
+                .map_or_else(String::new, |video| video.title.clone());
+            return div()
+                .id("youtube-playback")
+                .aria_label(title)
+                .bg(paint.surface)
+                .text_color(paint.text)
+                .track_focus(&self.focus)
+                .size_full()
+                .on_key_down(cx.listener(|this, key: &gpui::KeyDownEvent, window, cx| {
+                    if let Some(key) = crate::view::remote(&key.keystroke.key) {
+                        this.key(key, window, cx);
+                    }
+                }))
+                .activate(
+                    Role::Button,
+                    true,
+                    cx.listener(|this, _, window, cx| this.key(Key::Ok, window, cx)),
+                )
+                .children(self.picture.clone().map(|picture| {
+                    img(picture)
+                        .size_full()
+                        .object_fit(gpui::ObjectFit::Contain)
+                }))
+                .children(
+                    self.picture
+                        .is_none()
+                        .then(|| self.status())
+                        .flatten()
+                        .map(|status| {
+                            div()
+                                .id("youtube-opening")
+                                .control(Role::Status)
+                                .child(status)
+                        }),
+                )
+                .into_any_element();
+        }
         let paint = self.appearance.paint("", Item::default());
         let owner = cx.entity();
         let title = Message::YouTubeTitle
@@ -287,10 +350,12 @@ impl Render for Library {
                     .text_size(self.appearance.metrics.heading.size)
                     .child(title),
             )
-            .children(
-                self.status()
-                    .map(|status| div().id("youtube-status").role(Role::Status).child(status)),
-            )
+            .children(self.status().map(|status| {
+                div()
+                    .id("youtube-status")
+                    .control(Role::Status)
+                    .child(status)
+            }))
             .child(
                 uniform_list(
                     "youtube-actions",
@@ -304,7 +369,33 @@ impl Render for Library {
                 .track_scroll(&self.scroll)
                 .flex_1(),
             )
+            .into_any_element()
     }
+}
+
+/// Bind the bounded native picture stream to its owning window and discard stale activations.
+fn subscribe_frames(playback: &YouTubePlayback, cx: &mut Context<'_, Library>) {
+    let frames = playback.frames.clone();
+    cx.spawn(async move |owner, cx| {
+        while let Ok(picture) = frames.recv().await {
+            if owner
+                .update_in(cx, |this: &mut Library, window, cx| {
+                    if matches!(this.model.status, Status::Playing)
+                        && picture.generation.0 == this.playback.generation.load(Ordering::Acquire)
+                    {
+                        if let Some(previous) = this.picture.replace(picture.image) {
+                            let _ = window.drop_image(previous); // Each replaced native frame releases its GPU atlas entry.
+                        }
+                        cx.notify();
+                    }
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    })
+    .detach();
 }
 
 /// Open the `YouTube` proof of concept and process session requests on one background worker.
@@ -312,6 +403,7 @@ impl Render for Library {
 /// # Errors
 /// Returns a worker startup or native window creation failure.
 pub fn run_youtube(
+    playback: YouTubePlayback,
     worker: impl FnMut(YouTubeRequest, &AtomicBool) -> YouTubeReply + Send + 'static,
     thumbnail: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static,
 ) -> Result<(), Box<dyn Error>> {
@@ -372,7 +464,9 @@ pub fn run_youtube(
                 cx.spawn(async move |owner, cx| {
                     while let Ok(reply) = replies.recv().await {
                         if owner
-                            .update(cx, |this: &mut Library, cx| this.receive(reply, cx))
+                            .update_in(cx, |this: &mut Library, window, cx| {
+                                this.receive(reply, window, cx);
+                            })
                             .is_err()
                         {
                             break;
@@ -380,7 +474,10 @@ pub fn run_youtube(
                     }
                 })
                 .detach();
+                subscribe_frames(&playback, cx);
                 Library {
+                    playback,
+                    picture: None,
                     model: Model::default(),
                     requests,
                     playback_cancelled,

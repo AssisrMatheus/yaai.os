@@ -5,7 +5,7 @@ set -euo pipefail
 [[ ${YAAI_RENDER_LAB:-0} == 1 ]] || exit 0
 
 asset_target=${CARGO_TARGET_DIR:-target}
-cargo build --release --locked --target-dir "$asset_target" -p yaai-linux
+cargo build --release --locked --target-dir "$asset_target" -p yaai-native
 mkdir -p target
 evidence=$(mktemp -d target/renderer-lab-XXXXXXXX)
 echo "Linux product traces: $evidence"
@@ -15,7 +15,7 @@ run_size() {
   for attempt in 1 2 3; do
     out="$evidence/${width}x${height}-$attempt"
     result=0
-    bin/ui-bench live --app "$asset_target/release/yaai-linux" --out "$out" \
+    bin/ui-bench live --app "$asset_target/release/yaai-native" --out "$out" \
       --width "$width" --height "$height" --roi "$roi" --samples 24 --fixed-phase-ms 2 \
       --budget-p95-ns 16666667 --max-missed-refreshes 0 --max-live-elements "$elements" || result=$?
     [[ -f $out/summary.json ]] || return 1

@@ -3,6 +3,7 @@
 //! screen: docs/screens/sample-library.screen.md
 
 mod appearance;
+mod control;
 mod host;
 mod labels;
 mod launch;
@@ -13,6 +14,7 @@ mod youtube;
 pub use youtube::{YouTubeReply, YouTubeRequest, YouTubeVideo, run_youtube};
 
 use appearance::{Appearance, Interaction, Item};
+use control::NativeControl;
 use gpui::{
     Bounds, Context, Entity, FocusHandle, Render, StyleRefinement, Window, WindowBounds,
     WindowOptions, div, prelude::*, px, size,
@@ -136,7 +138,7 @@ impl Render for Surface {
             .relative()
             .size_full()
             .id("library-window")
-            .role(gpui::Role::Group)
+            .control(gpui::Role::Group)
             .a11y_synthetic_children(move |tree| tree.parent_node().set_language(language))
             .track_focus(&view.focus)
             .on_key_down(cx.listener(|this, key: &gpui::KeyDownEvent, window, cx| {
@@ -282,6 +284,7 @@ impl WindowView {
             self.collection.read(cx).appearance
         };
         if appearance_changed
+            || current.task.items_available() != previous.task.items_available()
             || (
                 previous.first,
                 previous.end,

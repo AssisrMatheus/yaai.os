@@ -4,6 +4,7 @@
 use crate::{
     WindowView,
     appearance::{Appearance, Interaction, Item},
+    control::NativeControl,
     host::Event,
     labels::{Page, locale},
     launch::Theme,
@@ -50,7 +51,6 @@ fn action(
     );
     div()
         .id(id)
-        .role(Role::Button)
         .aria_label(name.clone())
         .rounded(px(paint.radius))
         .border(appearance.metrics.control)
@@ -61,7 +61,11 @@ fn action(
         .px_4()
         .when(focused, StatefulInteractiveElement::aria_active_descendant)
         .child(name)
-        .on_click(cx.listener(move |this, _, window, cx| this.dispatch(event, window, cx)))
+        .activate(
+            Role::Button,
+            true,
+            cx.listener(move |this, _, window, cx| this.dispatch(event, window, cx)),
+        )
 }
 
 impl Render for WindowView {
@@ -93,7 +97,7 @@ impl Render for WindowView {
             .child(
                 div()
                     .id("heading")
-                    .role(Role::Heading)
+                    .control(Role::Heading)
                     .aria_level(1)
                     .aria_label(title.clone())
                     .text_size(appearance.metrics.heading.size)
@@ -182,7 +186,7 @@ fn gallery_sample(case: usize, appearance: Appearance, name: SharedString) -> im
     let paint = appearance.paint(&name, item);
     div()
         .id("gallery-example")
-        .role(Role::ListBoxOption)
+        .option_preview()
         .aria_label(name.clone())
         .aria_selected(item.selected)
         .rounded(px(paint.radius))
@@ -198,7 +202,7 @@ fn gallery_sample(case: usize, appearance: Appearance, name: SharedString) -> im
         })
         .when(item.interaction == Interaction::Disabled, |el| {
             el.opacity(appearance.metrics.disabled_opacity)
-                .a11y_synthetic_children(|tree| tree.parent_node().set_disabled())
+                .unavailable()
         })
         .when(item.variant, Styled::p_2)
         .when(!item.variant, Styled::p_4)
@@ -272,7 +276,7 @@ fn settings(
             el.child(
                 div()
                     .id("task-status")
-                    .role(Role::Status)
+                    .control(Role::Status)
                     .aria_label(strings.status(view.task).clone())
                     .child(strings.status(view.task).clone()),
             )

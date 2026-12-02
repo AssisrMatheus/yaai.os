@@ -48,6 +48,9 @@ fn cancelled_and_failed_saves_restore_the_last_confirmation() {
     );
     assert_eq!(screen.view().selected, Some(6));
     assert_eq!(screen.view().task, Task::Pending);
+    let pending = screen.view();
+    assert_eq!(screen.update(Msg::ActivateItem(2)), None);
+    assert_eq!(screen.view(), pending);
     assert_eq!(screen.update(Msg::Remote(Key::Right)), None);
     assert_eq!(screen.update(Msg::Remote(Key::Down)), None);
     assert_eq!(screen.view().region, Region::Task);

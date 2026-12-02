@@ -47,6 +47,14 @@ pub enum Task {
     Saved,
 }
 
+impl Task {
+    /// Whether a title can start a save.
+    #[must_use]
+    pub fn items_available(self) -> bool {
+        !matches!(self, Self::Pending | Self::Cancelling)
+    }
+}
+
 /// Outcome of the background save, mapped by the composition root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResultKind {
@@ -246,6 +254,7 @@ impl Model {
     pub fn update(&mut self, message: Msg) -> Option<Effect> {
         let action = match message {
             Msg::Remote(key) => self.control.remote(key, self.progress.has_action()),
+            Msg::ActivateItem(_) if !self.progress.task().items_available() => return None,
             Msg::ActivateItem(item) => self.control.activate_item(item),
             Msg::Focus(region) => {
                 self.control.focus(region, self.progress.has_action());
@@ -292,10 +301,7 @@ impl Model {
 
     /// Begin an optimistic save when there is no unsettled operation.
     fn save(&mut self, item: usize) -> Option<Effect> {
-        if matches!(
-            self.progress,
-            Progress::Pending(_) | Progress::Cancelling(_)
-        ) {
+        if !self.progress.task().items_available() {
             return None;
         }
         let request = self.next_request;

@@ -4,6 +4,7 @@
 use crate::{
     WindowView,
     appearance::{Appearance, Item, Paint},
+    control::NativeControl,
     host::Event,
     trace::{Boundary, Trace},
 };
@@ -97,15 +98,19 @@ impl Render for Collection {
                             })
                             .child(row.title.clone())
                             .when(!accessible, |row| {
-                                row.on_click(move |_, window, cx| {
-                                    let _ = owner.update(cx, |this, cx| {
-                                        this.dispatch(
-                                            Event::Screen(Msg::ActivateItem(index)),
-                                            window,
-                                            cx,
-                                        );
-                                    });
-                                })
+                                row.activate(
+                                    Role::ListBoxOption,
+                                    self.view.task.items_available(),
+                                    move |_, window, cx| {
+                                        let _ = owner.update(cx, |this, cx| {
+                                            this.dispatch(
+                                                Event::Screen(Msg::ActivateItem(index)),
+                                                window,
+                                                cx,
+                                            );
+                                        });
+                                    },
+                                )
                             })
                     }),
             )
@@ -143,7 +148,7 @@ impl Render for Indicator {
             .flex()
             .flex_col()
             .id("option-input")
-            .role(Role::ListBox);
+            .control(Role::ListBox);
         if window.is_a11y_active() {
             let list = self.collection.read(cx);
             let visible = list.view.first..list.view.end;
@@ -160,7 +165,6 @@ impl Render for Indicator {
                         let owner = list.owner.clone();
                         div()
                             .id(("option", index))
-                            .role(Role::ListBoxOption)
                             .aria_label(row.title.clone())
                             .aria_position_in_set(index.saturating_add(1))
                             .aria_size_of_set(list.view.count)
@@ -169,15 +173,19 @@ impl Render for Indicator {
                             .w_full()
                             .h(gpui::rems(f32::from(ROW)))
                             .flex_shrink_0()
-                            .on_click(move |_, window, cx| {
-                                let _ = owner.update(cx, |this, cx| {
-                                    this.dispatch(
-                                        Event::Screen(Msg::ActivateItem(index)),
-                                        window,
-                                        cx,
-                                    );
-                                });
-                            })
+                            .activate(
+                                Role::ListBoxOption,
+                                list.view.task.items_available(),
+                                move |_, window, cx| {
+                                    let _ = owner.update(cx, |this, cx| {
+                                        this.dispatch(
+                                            Event::Screen(Msg::ActivateItem(index)),
+                                            window,
+                                            cx,
+                                        );
+                                    });
+                                },
+                            )
                     }),
             );
         }

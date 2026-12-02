@@ -31,6 +31,7 @@ The Linux shell composes the fixture service and opens [[screens/sample-library.
 - Retain separate cached collection and focus entities. A focus move within the viewport updates its decoration. Materialise the visible subset of the 10,000-title fixture.
 - Scale the base type, controls and viewport together on TV-sized displays. At 720p, 1080p and 2160p, the default layout shows 12 titles. At 800 × 480 it shows seven.
 - On a narrow portrait window, give the collection and settings the full safe width, place settings below the list, and reserve space for a wrapped language label, status and task actions. Retain the language action’s six-button route after reflow.
+- Bind cursor feedback at the native control hit target for both themes. Buttons and actionable options show a pointing hand, editable text controls use the text cursor, and unavailable controls expose their disabled state and suppress activation. Library options are unavailable while a save or cancellation is settling (INV-UI-008).
 - Submit selection commands to the command runner and return each terminal result to its issuing screen.
 - With `YAAI_BENCH_TRACE=1`, report cumulative render counts and the current visible row, logical item and live element counts to standard error outside render.
 

@@ -2,7 +2,7 @@
 description: Persistent device data and protected account authorization.
 tags: [specs, data, security, old]
 superseded_by: '[[specs/device-store.spec#Authorization]]'
-commit: pending
+commit: 3f417dc
 ---
 
 # Device store: Authorization

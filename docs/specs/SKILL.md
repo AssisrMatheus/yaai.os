@@ -34,6 +34,7 @@ Use the contracts indexed below.
 | Command runner                                  | [[specs/command-runner.spec]]            |
 | Example service                                 | [[specs/example-service.spec]]           |
 | Player                                          | [[specs/player.spec]]                    |
+| YouTube source adapter                          | [[specs/youtube-source.spec]]            |
 | TEA runtime                                     | [[specs/tea-runtime.spec]]               |
 | GPUI adapter                                    | [[specs/gpui-adapter.spec]]              |
 | Theme contract                                  | [[specs/theme-contract.spec]]            |

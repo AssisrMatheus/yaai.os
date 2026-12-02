@@ -9,6 +9,8 @@ mod launch;
 mod regions;
 mod trace;
 mod view;
+mod youtube;
+pub use youtube::{YouTubeReply, YouTubeRequest, YouTubeVideo, run_youtube};
 
 use appearance::{Appearance, Interaction, Item};
 use gpui::{

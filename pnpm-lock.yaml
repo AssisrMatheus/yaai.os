@@ -232,6 +232,9 @@ importers:
       '@yaai/ui-gpui':
         specifier: workspace:*
         version: link:../../packages/ui-gpui
+      '@yaai/youtube-source':
+        specifier: workspace:*
+        version: link:../../packages/youtube-source
 
   packages/adapter-memory:
     dependencies:
@@ -395,6 +398,8 @@ importers:
       '@yaai/ui-kernel':
         specifier: workspace:*
         version: link:../ui-kernel
+
+  packages/youtube-source: {}
 
   tooling/doc-links: {}
 

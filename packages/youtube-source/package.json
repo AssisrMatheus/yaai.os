@@ -1,0 +1,10 @@
+{
+  "name": "@yaai/youtube-source",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p yaai-youtube-source",
+    "test": "cargo test --locked -p yaai-youtube-source",
+    "lint": "../../bin/lint packages/youtube-source"
+  }
+}

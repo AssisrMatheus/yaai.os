@@ -17,3 +17,4 @@ yaai-core = { path = "../../packages/core", version = "0.1.0" }
 plugin-sample = { path = "../../packages/plugin-sample", version = "0.1.0" }
 theme-hearth = { version = "0.1.0", path = "../../packages/theme-hearth" }
 theme-orbit = { version = "0.1.0", path = "../../packages/theme-orbit" }
+yaai-youtube-source = { path = "../../packages/youtube-source", version = "0.1.0" }

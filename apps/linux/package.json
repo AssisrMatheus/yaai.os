@@ -15,6 +15,7 @@
     "@yaai/services": "workspace:*",
     "@yaai/theme-hearth": "workspace:*",
     "@yaai/theme-orbit": "workspace:*",
-    "@yaai/ui-gpui": "workspace:*"
+    "@yaai/ui-gpui": "workspace:*",
+    "@yaai/youtube-source": "workspace:*"
   }
 }

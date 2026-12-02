@@ -2,6 +2,7 @@
 //! spec: docs/specs/gpui-adapter.spec.md
 
 mod bundle;
+mod youtube;
 
 use yaai_adapter_memory::{FIXTURE_SIZE, FixtureCatalogue, MemorySelectionStore};
 use yaai_services::{SampleLibraryService, SaveOutcome};
@@ -9,6 +10,13 @@ use yaai_ui_gpui::SaveResult;
 
 /// Inject the fixture service into the renderer's worker interpreter.
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if std::env::args_os()
+        .skip(1)
+        .eq([std::ffi::OsStr::new("--youtube")])
+    {
+        yaai_ui_gpui::run_youtube(youtube::worker(), yaai_youtube_source::thumbnail)?;
+        return Ok(());
+    }
     let (registry, launch) = bundle::configure(std::env::args().skip(1))?;
     let available = sample_available(&registry)?;
     let service =

@@ -11,6 +11,8 @@ The Linux shell composes the fixture service and opens [[screens/sample-library.
 
 - Resolve theme-owned typography, outline widths, selection marker and disabled appearance when the active theme or mode changes. The renderer translates the resolved values to GPUI units. Keep rem-based type responsive to the viewing-distance class.
 
+- Launch the YouTube proof of concept with `cargo run -p yaai-linux -- --youtube`. This standalone launch mode reads Google TV OAuth client configuration from the environment and opens the selected video with the system YouTube URL handler.
+
 - Open Hearth with the first item focused by default. Orbit opens at its category rail. Route keyboard arrows, Enter and Escape through the same message dispatcher as control activation.
 - Use the active theme's component projection and the catalogue for visible text. Changing locale or mode refreshes visible content.
 - Retain separate cached collection and focus entities. A focus move within the viewport updates its decoration. Materialise the visible subset of the 10,000-title fixture.

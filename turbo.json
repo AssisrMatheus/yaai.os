@@ -57,7 +57,7 @@
     "@yaai/linux#dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": ["YAAI_BENCH_TRACE"]
+      "passThroughEnv": ["YAAI_BENCH_TRACE", "YAAI_YOUTUBE_CLIENT_ID", "YAAI_YOUTUBE_CLIENT_SECRET"]
     }
   },
   "ui": "stream"

@@ -42,7 +42,8 @@
           "@yaai/services",
           "@yaai/theme-hearth",
           "@yaai/theme-orbit",
-          "@yaai/ui-gpui"
+          "@yaai/ui-gpui",
+          "@yaai/youtube-source"
         ]
       },
       "packages/adapter-memory": {

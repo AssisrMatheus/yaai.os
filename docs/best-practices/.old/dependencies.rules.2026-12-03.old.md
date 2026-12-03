@@ -2,7 +2,7 @@
 description: When to add a dependency, how it is declared, checked, pinned and upgraded, and how its documentation is read.
 tags: [best-practices, dependencies, old]
 superseded_by: '[[best-practices/dependencies.rules#BP-DEPS-012: Check advisories, licences and sources]]'
-commit: pending
+commit: 08e2b22
 ---
 
 # Dependencies: BP-DEPS-012

@@ -2,7 +2,7 @@
 description: When to delegate to sub-agents, how to pick providers and models in T3 Code, and how to write and verify sub-agent briefs.
 tags: [repo, agents, delegation, old]
 superseded_by: '[[repo/delegation#Main loop first]]'
-commit: pending
+commit: 19d638b
 ---
 
 # Delegation: Main loop first

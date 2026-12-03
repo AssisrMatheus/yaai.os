@@ -2,7 +2,7 @@
 description: Bind best-practice rules to diagnostics and run the repository lint command.
 tags: [repo, lint, old]
 superseded_by: '[[repo/lint-rules]]'
-commit: pending
+commit: 19d638b
 ---
 
 # Lint rules

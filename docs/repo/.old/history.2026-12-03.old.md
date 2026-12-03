@@ -2,7 +2,7 @@
 description: The .old pattern; where superseded docs go, how they are named, and how they point at their replacement and commit.
 tags: [repo, docs, history, old]
 superseded_by: '[[repo/history]]'
-commit: pending
+commit: 19d638b
 ---
 
 # Documentation history: `.old/`: When text moves to `.old/`

@@ -2,7 +2,7 @@
 description: Non-negotiable product and repository invariants (INV-<DOMAIN>-NNN). Use when starting any task, proposing a design change, or checking whether a requirement conflicts with an invariant.
 tags: [invariants, index, old]
 superseded_by: '[[invariants/SKILL]]'
-commit: pending
+commit: 7449e8d
 ---
 
 # Invariants

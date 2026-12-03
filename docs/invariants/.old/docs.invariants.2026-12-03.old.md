@@ -2,7 +2,7 @@
 description: Documentation encyclopedia, history, link, screen, and glossary invariants.
 tags: [invariants, docs, old]
 superseded_by: '[[invariants/docs.invariants#INV-DOCS-001: docs/ is the source of truth; code reproduces it]]'
-commit: pending
+commit: 7449e8d
 ---
 
 # Documentation invariants: INV-DOCS-001

@@ -2,7 +2,7 @@
 description: Decide that docs/ and ADRs are the source of truth and code is their reproduction.
 tags: [adr, workflow, docs, old]
 superseded_by: '[[adr/0001-docs-first.adr#Consequences]]'
-commit: pending
+commit: '21080e9'
 ---
 
 # Docs-first: decisions and docs drive code: Consequences

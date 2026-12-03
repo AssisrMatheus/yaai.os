@@ -2,7 +2,7 @@
 description: The docs-first, ADR-driven development loop agents follow to plan, update documentation, implement code, and verify work.
 tags: [repo, workflow, old]
 superseded_by: '[[repo/workflow]]'
-commit: pending
+commit: 19d638b
 ---
 
 # Agent workflow

@@ -2,7 +2,7 @@
 description: Where a new plugin, theme, screen, control, token, message or adapter belongs.
 tags: [architecture, old]
 superseded_by: '[[architecture/extend]]'
-commit: pending
+commit: 61990df
 ---
 
 # Add a contribution or a rendering capability

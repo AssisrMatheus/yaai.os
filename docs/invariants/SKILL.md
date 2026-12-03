@@ -6,7 +6,7 @@ tags: [invariants, index]
 
 # Invariants
 
-An invariant is a permanent rule that holds across every change in this repository. **Never break, edit, or work around an invariant.** Only the user changes an invariant; if a task conflicts with or is ambiguous against one, stop and tell the user which `INV-<DOMAIN>-NNN` applies and why.
+An invariant is a permanent rule that holds across every change in this repository. **Never break, edit, or work around an invariant.** When a task conflicts with or is ambiguous against one, reshape the work so the invariant holds, deciding the reading yourself ([[repo/workflow#Decide before asking]]). Only when the task cannot be done without changing an invariant, ask the user, naming the `INV-<DOMAIN>-NNN` and why.
 
 Each invariant carries an immutable ID of the form `INV-<DOMAIN>-NNN` cited by code and docs ([[repo/doc-links]]). One file per domain, `docs/invariants/<domain>.invariants.md`; every H2 in it is `INV-<DOMAIN>-NNN: <rule>` followed by the line `Active · Decided: YYYY-MM-DD, <who>` and the rule's body ([[repo/doc-kinds#invariants]]).
 

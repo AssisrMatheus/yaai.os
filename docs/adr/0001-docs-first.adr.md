@@ -14,4 +14,4 @@ On 2026-11-26 the owner decided to make `docs/` the authoritative source of trut
 
 ## Consequences
 
-- When code and a governing doc disagree, the code is fixed unless the user explicitly changes the doc.
+- When code and a governing doc disagree, the code is fixed unless a decision changes the doc first ([[repo/workflow#Decide before asking]]).

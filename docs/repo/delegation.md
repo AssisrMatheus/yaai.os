@@ -22,6 +22,7 @@ Delegate to a sub-agent only when one of these holds:
 1. **Parallel independent slices**: self-contained pieces with disjoint write paths and a clear contract.
 2. **Black-box verification**: fresh eyes judging a diff against governing docs and deterministic check outputs without seeing the implementer's reasoning.
 3. **Context isolation**: a broad lookup, research sweep, or verbose investigation that would flood the main context.
+4. **Second opinion on a decision**: a tied or hard-to-reverse choice the main session could not settle by reasoning, given to a fresh sub-agent before any question reaches the user ([[repo/workflow#Decide before asking]]).
 
 **Split by context, never by problem type.** One sub-agent owns one self-contained slice end to end rather than passing partial work through a chain of specialists.
 

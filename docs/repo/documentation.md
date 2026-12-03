@@ -7,7 +7,8 @@ tags: [repo, docs]
 
 `docs/` is the encyclopedia of yaai.os and the source of truth: rules, specs, invariants, decisions, screens and best
 practices. Code reproduces the docs. When code and a doc disagree, the code is wrong (INV-DOCS-001, ADR 0001). A doc
-changes only when the user driving the agent decides it; the superseded text moves to `.old/` ([[repo/history]]).
+changes by decision, the user's or the agent's own ([[repo/workflow#Decide before asking]]); the superseded text moves to `.old/`
+([[repo/history]]).
 
 ## Doc kinds
 

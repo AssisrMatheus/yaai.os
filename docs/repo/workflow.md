@@ -10,8 +10,9 @@ This repository is spec-driven and ADR-driven ([[adr/0001-docs-first.adr]], `INV
 ```mermaid
 flowchart TD
     A["1. Explore: route indexes & invariants"] --> B{"Conflicts with doc or invariant?"}
-    B -- Yes --> S["Stop: report ID/path & reason to user"]
-    B -- No --> C["2. Plan: concise plan + unresolved questions"]
+    B -- Yes --> S["Decide: reason, pick, second opinion; ask the user last"]
+    S --> C
+    B -- No --> C["2. Plan: concise plan + decisions taken"]
     C --> D{"Changes behaviour, rule, or screen?"}
     D -- Yes --> E["Update docs first (ADR / invariant / spec / screen); move superseded text to .old/"]
     D -- No --> F["3. Execute: implement code citing docs"]
@@ -26,9 +27,22 @@ flowchart TD
 Every task runs through four phases with clear gates between them:
 
 1. **Explore**: read only the governing docs for the task, routed through indexes (`AGENTS.md` -> [[SKILL]] -> scope `SKILL.md` -> target page). Check [[invariants/SKILL]] for constraints and [[glossary]] for canonical domain terms (`INV-DOCS-009`). Query [[repo/graphify]] before raw file reads.
-2. **Plan**: write an extremely concise plan — sacrifice grammar for concision. End every plan with a list of unresolved questions, if any. Resolve conflicts with the user before writing code.
+2. **Plan**: write an extremely concise plan — sacrifice grammar for concision. End every plan with the decisions taken and why. Settle every open question through [Decide before asking](#decide-before-asking) before writing code.
 3. **Execute**: update governing docs first, then implement code as their reproduction.
 4. **Verify**: run deterministic checks first and report observed command output as evidence.
+
+## Decide before asking
+
+Work autonomously. An open question, an ambiguity or a conflict with a governing doc is a decision to make, never a reason to stop. Take the steps in order and stop at the first that settles it:
+
+1. **Reason.** Collect what already bears on it: the request, the governing docs, [[invariants/SKILL]], [[product/SKILL]], [[glossary]], the ADRs, the code and its history.
+2. **Decide.** Choose the answer that best fits that evidence, prefer the option that is cheaper to reverse, and carry on. Record the decision where it belongs (the changed doc, a new ADR, a code comment citing its doc) and state it with its reason in the final reply.
+3. **Get a second opinion.** When the evidence leaves a real tie, or the choice is hard to reverse, give a fresh sub-agent the question, the options and the evidence, without your preference ([[repo/delegation]]). Weigh its verdict against yours, decide, and carry on.
+4. **Ask the user.** Only when no answer can be derived: the answer rests on something only the user holds (a credential, a private preference, hardware, permission from a third party), or the task cannot be done without changing an invariant. Ask one precise question with your recommendation, and continue every part of the task that does not depend on the answer.
+
+Never ask for approval of a plan, a doc or a diff. A decision the agent took is reported, never submitted for sign-off; the user corrects it afterwards if they disagree.
+
+An invariant is the one fixed point: satisfy it by reshaping the work, never by editing or working around it.
 
 ## The loop in checkable steps
 
@@ -50,7 +64,7 @@ Update documentation before writing code whenever a task adds or alters behaviou
 | User-facing screen or subview                                         | Implementation-neutral screen doc in [[screens/SKILL]] (`INV-DOCS-008`)                           |
 | Superseded text in an existing doc                                    | Move to the scope's `.old/` folder with replacement and commit ([[repo/history]], `INV-DOCS-004`) |
 
-**Authority rule:** a doc changes only because the user driving the agent decided it. If a task conflicts with or is ambiguous against an invariant or governing doc, stop immediately and tell the user which `INV-` / `ADR` / doc path conflicts and why.
+A doc changes by decision, the user's or the agent's own, reached through [Decide before asking](#decide-before-asking).
 
 ### 3. Implement code as a reproduction
 
@@ -63,7 +77,7 @@ Update documentation before writing code whenever a task adds or alters behaviou
 Treat agent output as probabilistic: verify every edit against deterministic pass/fail checks before reporting completion.
 
 - **Tier 1 (deterministic, always first):** agent hooks ([[repo/hooks]]), `bin/doc-links check`, formatter (`oxfmt` / `rustfmt`), linter (`oxlint` / `clippy`), typecheck, and tests. Rules with zero exceptions live in hooks or CLIs that exit `2` with actionable stderr ([[best-practices/tooling-cli.rules]], `INV-TOOLING-001`), never in prose alone.
-- **Tier 2 (human judgement):** product direction, invariant changes, and unresolved plan questions go to the user.
+- **Tier 2 (judgement):** product direction and open plan questions are settled through [Decide before asking](#decide-before-asking).
 - **Tier 3 (black-box review):** use a fresh review sub-agent ([[repo/delegation]]) only where deterministic checks cannot reach, judging from the diff, governing docs, and check outputs.
 
 Report exact commands run and their observed verdicts as evidence.
@@ -86,7 +100,7 @@ A task is done only when every condition holds:
 - Every behavioural, rule, or screen change landed in `docs/` first, and superseded doc text moved to `.old/`.
 - Every governed code item cites its doc and the doc's `## Covers` lists the governed path.
 - Every applicable deterministic check (`bin/doc-links check`, format, lint, typecheck, tests) passed after the final edit.
-- The final reply states the observed check verdicts, changed files, and any unresolved questions.
+- The final reply states the observed check verdicts, changed files, the decisions taken with their reasons, and any question left for the user.
 
 ## References
 

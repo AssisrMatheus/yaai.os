@@ -11,8 +11,8 @@ specs, domain rules and plain docs that was overwritten for any reason. `.old/` 
 
 ## When text moves to `.old/`
 
-When the user driving the agent decides a change that overwrites or rewrites text under `docs/`, the agent moves the
-old text into the `.old/` folder of the scope that held it, in the same commit as the new text.
+When a change overwrites or rewrites text under `docs/`, whoever decided it ([[repo/workflow#Decide before asking]]),
+the agent moves the old text into the `.old/` folder of the scope that held it, in the same commit as the new text.
 
 - Rewording that keeps the meaning (a typo, a broken link, formatting) stays in git history only.
 - A change of meaning (a rule, a decision, a behaviour, a definition) moves the old text.

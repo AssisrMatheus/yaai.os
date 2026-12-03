@@ -20,7 +20,9 @@ skill for the general doc steps (index, `.old/`, check).
    `bin/doc-links check docs/screens/` exits 0.
 3. **Index it.** Add a row to `docs/screens/SKILL.md`; link parent and child views both ways in Navigation. Done when
    `bin/doc-links check docs/screens/` exits 0.
-4. **Stop for review.** Show the doc to the user before writing code. Done when the user approves it.
+4. **Review it yourself.** Reread the doc against the request, the product principles and the neighbouring screens;
+   settle open points through `docs/repo/workflow.md#decide-before-asking`. Done when no open point remains; then
+   write the code.
 
 ## Behaviour change
 
@@ -35,4 +37,4 @@ skill for the general doc steps (index, `.old/`, check).
 2. **List the code** in the doc's `## Covers`. Done when `bin/doc-links refs docs/screens/<name>.screen.md` shows the
    citations and the covered paths match.
 3. **Test the behaviours.** Each test names the behaviour or cites the doc heading it pins. Done when every Behaviours
-   entry has a test, or the user agreed to leave it untested.
+   entry has a test, or the final reply names the untested entry and why.

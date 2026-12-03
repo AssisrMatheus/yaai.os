@@ -10,11 +10,11 @@ Follow `docs/repo/workflow.md` for full rules. Keep `docs/` as the source of tru
 ## Procedure
 
 1. **Route governing docs by task**: open `docs/SKILL.md`, then only the scope `SKILL.md` files for the task (`INV-AGENTS-003`), plus the relevant files under `docs/invariants/SKILL.md` and `docs/glossary.md`. Query `graphify` before raw file scans.
-2. **Check for conflicts**: verify the request against every applicable invariant and governing doc. If the request conflicts with or is ambiguous against an invariant or doc, stop immediately and tell the user which `INV-` / `ADR` / doc path conflicts and why.
-3. **Plan concisely**: write an extremely concise plan (sacrifice grammar for concision) and end with unresolved questions, if any. Wait for user decisions on open questions before changing rules or docs.
+2. **Check for conflicts**: verify the request against every applicable invariant and governing doc. Settle a conflict or ambiguity yourself through `docs/repo/workflow.md#decide-before-asking`: reason from the evidence, decide, get a sub-agent's second opinion on a tied or hard-to-reverse call, and ask the user only when no answer can be derived or the task cannot be done without changing an invariant. Never ask for approval.
+3. **Plan concisely**: write an extremely concise plan (sacrifice grammar for concision) and end with the decisions taken and why. Decide open questions the same way, then proceed.
 4. **Update docs first** whenever behaviour, a rule, or a screen changes:
    - New hard-to-reverse trade-off -> ADR via `docs/adr/SKILL.md` (`docs/adr/0000-template.adr.md`).
-   - Non-negotiable rule -> invariant in `docs/invariants/` (user-approved only).
+   - Non-negotiable rule -> invariant in `docs/invariants/`; changing an existing one is the user's question.
    - Behaviour or contract -> spec in `docs/specs/` or guide in `docs/repo/`.
    - Screen or subview -> implementation-neutral doc in `docs/screens/`.
    - Superseded text -> move to the scope's `.old/` folder with replacement and commit (`docs/repo/history.md`).

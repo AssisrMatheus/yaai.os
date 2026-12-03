@@ -11,8 +11,9 @@ endings and the structure each kind requires), `docs/repo/history.md` (`.old/`),
 1. **Find the page.** Open `docs/SKILL.md`, follow the row for the task to one scope `SKILL.md`, then to one page.
    For "where is X", query the graph (`graphify query "<X>"`). Done when you hold the page that answers the question,
    or know none exists and which scope owns it.
-2. **Confirm the decision.** A doc changes only because the user decided it. Done when the change you are about to
-   write matches what the user asked, or you have asked.
+2. **Settle the decision.** A doc changes by decision, the user's or your own. When the request leaves the change
+   open, decide it through `docs/repo/workflow.md#decide-before-asking`; never ask for approval. Done when the change
+   you are about to write follows from the request or from a decision you can state with its reason.
 3. **Move superseded text.** If the change alters a meaning, copy the old page or section into
    `docs/<scope>/.old/<name>.<YYYY-MM-DD>.old.md` with `superseded_by: "[[<scope>/<page>#<heading>]]"` and
    `commit: pending`. Done when every replaced meaning has an `.old/` entry; rewording that keeps the meaning needs none.

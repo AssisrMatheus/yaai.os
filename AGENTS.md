@@ -14,12 +14,15 @@ the app itself will support native Windows one day, so shipped code never assume
 ## Docs come first
 
 `docs/` is the source of truth and code is its reproduction. When code and a doc disagree, the code is wrong. A doc
-changes only when the user decides it.
+changes by decision, yours or the user's, never by drift.
 
 - Start at [`docs/SKILL.md`](docs/SKILL.md). It routes to one scope index, which routes to one page. Open pages by
   task; never read the folder.
 - Never break, edit or work around an invariant ([`docs/invariants/SKILL.md`](docs/invariants/SKILL.md)). If a task
-  conflicts with one, stop and say which and why.
+  conflicts with one, reshape the task so the invariant holds.
+- Work autonomously: reason, decide, get a sub-agent's second opinion on a hard call, and ask the user only when no
+  answer can be derived. Never ask for approval
+  ([`docs/repo/workflow.md`](docs/repo/workflow.md#decide-before-asking)).
 - Names come from [`docs/glossary.md`](docs/glossary.md).
 - Before changing behaviour, a rule or a screen, load the `yaai-workflow` skill.
 

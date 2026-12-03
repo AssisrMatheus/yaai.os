@@ -96,8 +96,9 @@ do not.
 
 For each finding: fix it and rerun step 2, or write a justification saying why the rule does not hold here. A
 justified exception in code uses the rule's own suppression form (`#[expect(lint, reason = "...")]`,
-`// oxlint-disable-next-line <rule> -- <reason>`). A finding that needs a doc or invariant change is reported to the
-user, never worked around. Done when every finding is fixed or justified and step 2 passes again.
+`// oxlint-disable-next-line <rule> -- <reason>`). A finding that needs a doc change is decided through
+`docs/repo/workflow.md#decide-before-asking` and the doc changes first; one that needs an invariant change goes to the
+user. Neither is worked around. Done when every finding is fixed or justified and step 2 passes again.
 
 ## 8. Report
 

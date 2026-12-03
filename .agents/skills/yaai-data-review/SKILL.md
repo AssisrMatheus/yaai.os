@@ -15,11 +15,11 @@ time and cite them by heading and rule id.
 SQLite is the chosen device store. This skill applies once its persistent schema exists and its data-model spec is listed in
 `docs/specs/SKILL.md` (pages `docs/specs/<name>.spec.md`).
 
-- No spec yet, and the change adds the first store or a new one: the spec comes first. Stop, tell the user, and
-  write it with the `yaai-doc-change` skill once they decide.
+- No spec yet, and the change adds the first store or a new one: the spec comes first. Decide its
+  shape through `docs/repo/workflow.md#decide-before-asking` and write it with the `yaai-doc-change` skill.
 - The change is pure in-memory logic that never reaches the store: this skill does not apply.
 
-Done when you know the spec pages that govern the change, or have stopped.
+Done when you know the spec pages that govern the change.
 
 ## 2. Read the authority
 
@@ -45,14 +45,14 @@ fast needs its plan (BP-STORE-022). Done when every store call is matched to the
 
 - **Deviation**: the spec or a rule decides this and the change contradicts it (a per-row insert loop, a query on the
   pool inside a transaction, an id minted against the spec's strategy). Do not build it. Name the conflict with the
-  rule id or spec heading, state the cost the rule prevents, show the conforming form, and ask the user whether they
-  mean to change the spec. Default to the conforming form while waiting. A spec that is wrong changes first, through
-  `yaai-doc-change`, never as a one-off exception in code.
+  rule id or spec heading, state the cost the rule prevents, show the conforming form, and build that. When the evidence
+  shows the spec itself is wrong, decide so through `docs/repo/workflow.md#decide-before-asking` and change the spec
+  first, through `yaai-doc-change`, never as a one-off exception in code.
 - **Gap**: the spec has not modelled this entity, but its patterns clearly extend to it (a new table shaped like its
   neighbours). Extend the patterns faithfully, and report the addition so the spec absorbs it. When unsure whether it
   is a gap or a deviation, treat it as a deviation.
 
-Done when every item is conforming, a reported gap, or a deviation the user has answered.
+Done when every item is conforming, a reported gap, or a deviation resolved and reported.
 
 ## 6. Report
 
@@ -68,5 +68,5 @@ for title in &titles {
 ```
 
 Deviation: one statement per row (BP-DATA-037), not atomic. Conforming form: one batched insert per chunk with a
-conflict clause (BP-STORE-025), inside a transaction when the rows must land together (BP-STORE-029). Ask before
-keeping the loop; rewrite directly when asked to fix rather than flag.
+conflict clause (BP-STORE-025), inside a transaction when the rows must land together (BP-STORE-029). Rewrite
+to the conforming form and report it; in a review, flag it.

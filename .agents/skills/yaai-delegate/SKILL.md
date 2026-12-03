@@ -9,7 +9,7 @@ Follow `docs/repo/delegation.md` for full policy and the model classifier table.
 
 ## Dispatch procedure
 
-1. **Apply the main-loop-first gate**: keep chained context-sharing work and small edits in the main session. Delegate only parallel disjoint slices, black-box verification, or context-heavy lookups. Split by context, never by problem type.
+1. **Apply the main-loop-first gate**: keep chained context-sharing work and small edits in the main session. Delegate only parallel disjoint slices, black-box verification, context-heavy lookups, or a second opinion on a tied or hard-to-reverse decision. Split by context, never by problem type.
 2. **Discover capabilities once per thread**: call `orchestrator_capabilities` before the first `delegate_task` (re-call only on error or a user-requested provider change). Require `canRunChildTask`, and `canRunCrossProviderChildTask` across providers. Exclude instances known to be out of quota. Include `claude` whenever an eligible Claude instance is advertised. Explicit user provider/model/effort choices always win; report unavailable targets and stop.
 3. **Draw the provider family**: list eligible families covering the task (`claudeAgent` -> `claude`; `codex`; `antigravity`) and run `bin/agent-pick <family>...`.
 4. **Pick model and effort**: map the kind of work to the winning family's model using the classifier table in `docs/repo/delegation.md`. Default effort to `low` (bounded lookups, routine edits) or `medium` (implementation, research, black-box review). Reserve `high` (or higher) for genuinely complex work with a concrete complexity reason in the brief; never auto-upgrade an unavailable low/medium setting to high.

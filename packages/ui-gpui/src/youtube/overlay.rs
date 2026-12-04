@@ -266,12 +266,17 @@ impl YouTube {
         row.into_any_element()
     }
 
-    /// Render the full-width seek target and its pointer preview.
+    /// Render the full-width seek target, the buffered span behind it and its pointer preview.
     #[expect(
         clippy::cast_possible_truncation,
         reason = "GPUI lengths use f32 and the seek fraction is clamped to the unit interval."
     )]
-    fn seek_bar(&mut self, progress: f64, cx: &mut Context<'_, Self>) -> gpui::AnyElement {
+    fn seek_bar(
+        &mut self,
+        progress: f64,
+        buffered: f64,
+        cx: &mut Context<'_, Self>,
+    ) -> gpui::AnyElement {
         let paint = self.appearance.paint("", Item::default());
         let label = Message::YouTubeSeek
             .render(self.locale, &mut self.formats)
@@ -301,6 +306,17 @@ impl YouTube {
                     cx.stop_propagation();
                 }),
             )
+            .relative()
+            .child(
+                div()
+                    .absolute()
+                    .left_0()
+                    .h_full()
+                    .w(relative(buffered as f32))
+                    .bg(paint.text)
+                    // BP-TOKEN-004: the theme's muted opacity, so the buffered span reads behind the elapsed fill.
+                    .opacity(self.appearance.metrics.disabled_opacity),
+            )
             .child(
                 div()
                     .relative()
@@ -324,6 +340,7 @@ impl YouTube {
             .overlay
             .preview()
             .map_or_else(|| (state.elapsed / state.duration).clamp(0., 1.), f64::from);
+        let buffered = (state.buffered / state.duration).clamp(0., 1.);
         let elapsed = self
             .overlay
             .preview()
@@ -345,7 +362,7 @@ impl YouTube {
         .render(self.locale, &mut self.formats)
         .unwrap_or_default();
         let quality = self.quality_picker(cx);
-        let bar = self.seek_bar(progress, cx);
+        let bar = self.seek_bar(progress, buffered, cx);
         div()
             .id("transport-strip")
             .absolute()

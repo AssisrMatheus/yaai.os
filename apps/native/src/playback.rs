@@ -27,6 +27,8 @@ const PROGRESS_STEP: f64 = 10.0;
 const WIDTH: u32 = 1280;
 /// Initial SDR render height for the embedded POC.
 const HEIGHT: u32 = 720;
+/// Free space left to the rest of the system when budgeting the playback cache.
+const DISK_RESERVE: u64 = 2 << 30;
 /// Length of the provider's video identifier in ASCII bytes.
 const VIDEO_ID_LENGTH: usize = 11;
 
@@ -41,6 +43,34 @@ pub(super) enum PlaybackError {
     Cancelled,
     /// The bounded session expired.
     TimedOut,
+}
+
+/// Where the whole-media buffer is written and how much each direction may hold.
+/// INV-PLAYBACK-002
+pub(super) struct DiskCache {
+    /// Existing directory for libmpv's temporary cache files, as the UTF-8 option value.
+    directory: String,
+    /// Byte limit for data ahead of, and separately behind, the playback position.
+    per_direction: u64,
+}
+
+/// Split the free space after the reserve between read-ahead and played data.
+/// `None` when nothing is left, so the total never exceeds the free space.
+fn per_direction(available: u64) -> Option<u64> {
+    Some(available.checked_sub(DISK_RESERVE)? / 2).filter(|bytes| *bytes > 0)
+}
+
+/// Budget the disk cache from the free space of the volume holding the platform cache directory.
+/// `None` keeps libmpv's memory cache when the directory, its UTF-8 form or its free space is unknown.
+/// spec: docs/specs/gpui-adapter.spec.md#youtube-native-playback-poc
+fn disk_cache() -> Option<DiskCache> {
+    let directory = dirs::cache_dir()?.join("yaai.os").join("playback");
+    std::fs::create_dir_all(&directory).ok()?;
+    let available = fs4::available_space(&directory).ok()?;
+    Some(DiskCache {
+        per_direction: per_direction(available)?,
+        directory: directory.into_os_string().into_string().ok()?,
+    })
 }
 
 /// Extract the video ID of a canonical HTTPS watch URL, with no playlist or option injection.
@@ -230,7 +260,7 @@ fn run(
 ) -> Result<(), PlaybackError> {
     let generation = output.generation();
     let start = Instant::now();
-    let mut player = native::Player::open(watch_url)?;
+    let mut player = native::Player::open(watch_url, disk_cache().as_ref())?;
     let mut resized = false;
     let (mut width, mut height) = (WIDTH, HEIGHT);
     let mut track_count = None;
@@ -284,6 +314,7 @@ fn run(
                     qualities: std::sync::Arc::clone(&qualities),
                     selected_track: player.integer(c"vid")?,
                     elapsed: player.number(c"time-pos")?.unwrap_or_default(),
+                    buffered: player.number(c"demuxer-cache-time")?.unwrap_or_default(),
                     duration: player.number(c"duration")?.unwrap_or_default(),
                     paused: player.paused(),
                     volume: player.number(c"volume")?.unwrap_or(100.0),
@@ -348,6 +379,15 @@ mod tests {
         command(YouTubePlaybackControl::Quality(7), |args| {
             assert_eq!(args, ["set", "vid", "7"]);
         });
+    }
+
+    /// The cache budget leaves the reserve free and fits both directions in what remains.
+    #[test]
+    fn budgets_the_cache_within_free_space() {
+        assert_eq!(per_direction(DISK_RESERVE + 10), Some(5));
+        assert_eq!(per_direction(DISK_RESERVE + 1), None);
+        assert_eq!(per_direction(DISK_RESERVE), None);
+        assert_eq!(per_direction(0), None);
     }
 
     /// Community lookups carry only a four-character hash prefix of the video ID.

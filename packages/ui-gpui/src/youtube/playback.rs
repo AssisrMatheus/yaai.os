@@ -56,6 +56,8 @@ pub struct YouTubeTransportState {
     pub selected_track: Option<i64>,
     /// Current media position in seconds.
     pub elapsed: f64,
+    /// Media time in seconds up to which the player holds data, zero while unknown.
+    pub buffered: f64,
     /// Seekable duration in seconds, zero while unknown.
     pub duration: f64,
     /// Native pause flag.

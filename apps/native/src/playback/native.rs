@@ -86,17 +86,21 @@ fn checked(status: c_int) -> Result<(), PlaybackError> {
 )]
 impl Player {
     /// Load only the app-owned library and prohibit native window creation.
-    pub(super) fn open(url: &str) -> Result<Self, PlaybackError> {
+    pub(super) fn open(url: &str, cache: Option<&super::DiskCache>) -> Result<Self, PlaybackError> {
         let runtime = std::env::current_exe()
             .map_err(|_| PlaybackError::Unavailable)?
             .parent()
             .ok_or(PlaybackError::Unavailable)?
             .join("playback");
-        Self::open_at(&runtime, url)
+        Self::open_at(&runtime, url, cache)
     }
 
     /// Initialize a player against a known application runtime directory.
-    fn open_at(runtime: &std::path::Path, url: &str) -> Result<Self, PlaybackError> {
+    fn open_at(
+        runtime: &std::path::Path,
+        url: &str,
+        cache: Option<&super::DiskCache>,
+    ) -> Result<Self, PlaybackError> {
         let filename = if cfg!(target_os = "macos") {
             "libmpv.2.dylib"
         } else {
@@ -138,6 +142,15 @@ impl Player {
             ("keep-open", "no"),
         ] {
             player.option(name, value)?;
+        }
+        // INV-PLAYBACK-002: read ahead to the end and keep played data, on disk within the budget.
+        if let Some(cache) = cache {
+            let bytes = cache.per_direction.to_string();
+            player.option("cache", "yes")?;
+            player.option("cache-on-disk", "yes")?;
+            player.option("demuxer-cache-dir", &cache.directory)?;
+            player.option("demuxer-max-bytes", &bytes)?;
+            player.option("demuxer-max-back-bytes", &bytes)?;
         }
         let extractor = runtime.join("extract");
         let bun = runtime.join("bun");
@@ -429,6 +442,7 @@ mod tests {
             let mut player = Player::open_at(
                 &runtime,
                 &format!("av://lavfi:testsrc2=s={width}x{height}:r=60:d=4"),
+                None,
             )
             .unwrap();
             let mut frames = 0;
@@ -465,8 +479,17 @@ mod tests {
     fn bundled_player_renders_and_finishes() {
         let runtime =
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/playback");
-        let mut player =
-            Player::open_at(&runtime, "av://lavfi:color=c=red:s=160x90:r=10:d=1").unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let cache = super::super::DiskCache {
+            directory: directory.path().to_str().unwrap().to_owned(),
+            per_direction: 1 << 20,
+        };
+        let mut player = Player::open_at(
+            &runtime,
+            "av://lavfi:color=c=red:s=160x90:r=10:d=1",
+            Some(&cache),
+        )
+        .unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut frames = 0;
         let mut completed = false;
@@ -483,6 +506,11 @@ mod tests {
                     let count = player.integer(c"track-list/count").unwrap().unwrap();
                     let selected = player.integer(c"vid").unwrap().unwrap();
                     assert!(player.qualities(count).unwrap().contains(&(selected, 90)));
+                    let buffered = player.number(c"demuxer-cache-time").unwrap();
+                    assert!(
+                        buffered.is_some_and(|end| end >= 0.9),
+                        "CACHE: the whole clip must be read ahead early, got {buffered:?}"
+                    );
                 }
                 if frames > 1 {
                     let [blue, green, red, alpha] = pixels.first_chunk::<4>().copied().unwrap();

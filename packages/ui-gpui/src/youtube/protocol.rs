@@ -17,7 +17,7 @@ pub struct PageToken(pub String);
 /// One browsable collection of the signed-in account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum YouTubeCollection {
-    /// The account's liked videos.
+    /// The signed-in `YouTube` TV Home feed.
     Home,
     /// The account's watch history, in provider order.
     History,

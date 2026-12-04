@@ -147,10 +147,10 @@ pub struct Video {
     pub watch_url: String,
 }
 
-/// One page of liked videos in provider order.
+/// One page of videos in provider order.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VideoPage {
-    /// Liked videos on this page.
+    /// Videos on this page.
     pub videos: Vec<Video>,
     /// Opaque token for requesting the next page, if one exists.
     pub next_page_token: Option<String>,

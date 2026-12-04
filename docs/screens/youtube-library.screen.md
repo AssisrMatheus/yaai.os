@@ -42,7 +42,7 @@ The host supplies the YouTube account worker and a system link handler.
 
 ## Events
 
-Sign-in requests a device grant. Approval opens [[screens/youtube-home.screen]] and requests the first page of liked videos.
+Sign-in requests a device grant. Approval opens [[screens/youtube-home.screen]] and requests the first page of YouTube TV Home.
 
 ## Hooks and callbacks
 

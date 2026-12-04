@@ -377,18 +377,13 @@ fn collection_page(
     cursor: Option<&ui::PageToken>,
 ) -> Result<Reply, SourceError> {
     let cursor = cursor.map(|c| c.0.as_str());
-    let page = match collection {
-        ui::YouTubeCollection::Home => client.liked_videos(session, cursor),
-        ui::YouTubeCollection::History => {
-            client.collection(session, source::Collection::History, cursor)
-        }
-        ui::YouTubeCollection::WatchLater => {
-            client.collection(session, source::Collection::WatchLater, cursor)
-        }
-        ui::YouTubeCollection::Trending => {
-            client.collection(session, source::Collection::Trending, cursor)
-        }
-    }?;
+    let target = match collection {
+        ui::YouTubeCollection::Home => source::Collection::Home,
+        ui::YouTubeCollection::History => source::Collection::History,
+        ui::YouTubeCollection::WatchLater => source::Collection::WatchLater,
+        ui::YouTubeCollection::Trending => source::Collection::Trending,
+    };
+    let page = client.collection(session, target, cursor)?;
     Ok(Reply::Page {
         videos: page
             .videos

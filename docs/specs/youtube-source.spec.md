@@ -5,7 +5,7 @@ tags: [specs, sources]
 
 # YouTube source
 
-The adapter reads and changes the signed-in household account for [[screens/youtube-home.screen]]: liked videos, History, Watch later and Trending pages, ratings, Watch later membership, comments and playback history. It returns metadata and an external watch URL, never a stream or a recommendation feed. SmartTube is the implementation reference ([[adr/0021-service-stream-references.adr]]).
+The adapter reads and changes the signed-in household account for [[screens/youtube-home.screen]]: Home, liked videos, History, Watch later and Trending pages, ratings, Watch later membership, comments and playback history. It returns metadata and an external watch URL, for explicitly configured collections. SmartTube is the implementation reference ([[adr/0021-service-stream-references.adr]]).
 
 ## Rules
 
@@ -32,6 +32,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 
 ### Collections
 
+- Home browses the authenticated TV target `default` used by SmartTube. Flatten playable video tiles from ordinary shelves in order. Ignore promotional shelves, nested actions and shelf-specific pagination. More follows the feed continuation.
 - History browses `FEhistory`, Watch later browses `FEmy_youtube` with the Watch later parameter and Trending browses `FEtrending` with its explore parameter. Load a page only on request. If the first Trending page is empty or its browse target is missing, show the Data API mostPopular chart. Treat HTTP 400 on the initial Trending browse as a rejected browse target and use the same chart fallback. Keep chart continuations on the Data API.
 - The next page sends the previous page's opaque continuation. A page without one is the last.
 - Return the provider's order. Keep only video tiles with a valid identifier and title; drop channels, playlists, shelves and promotions.
@@ -64,7 +65,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 
 ### Product boundary
 
-- No home feed, related videos, advertising, inferred preferences or stream resolution.
+- The signed-in YouTube Home feed is an explicitly configured source. Exclude unrelated suggestions outside it, related videos, advertising, inferred preferences or stream resolution.
 
 ## Covers
 

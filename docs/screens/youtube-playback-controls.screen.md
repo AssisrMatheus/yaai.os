@@ -7,7 +7,7 @@ tags: [screens, youtube]
 
 ## Name
 
-YouTube playback controls, a subview of YouTube liked videos.
+YouTube playback controls, a subview of YouTube Home.
 
 ## Description
 

@@ -69,6 +69,8 @@ impl fmt::Display for VideoId {
 /// An account collection browsed through the TV endpoints.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Collection {
+    /// The signed-in account’s TV Home feed.
+    Home,
     /// Videos the account watched, newest first.
     History,
     /// The account's Watch later playlist.
@@ -81,6 +83,7 @@ impl Collection {
     /// Browse target pinned from `SmartTube`'s `BrowseApiHelper` at `MediaServiceCore` 04c8dff.
     fn browse(self) -> Value {
         match self {
+            Self::Home => json!({ "browseId": "default" }),
             Self::History => json!({ "browseId": "FEhistory" }),
             Self::WatchLater => json!({ "browseId": "FEmy_youtube", "params": "cAc%3D" }),
             Self::Trending => json!({ "browseId": "FEtrending", "params": "6gQJRkVleHBsb3Jl" }),
@@ -229,7 +232,13 @@ impl super::YouTubeClient {
             || collection.browse(),
             |continuation| json!({ "continuation": continuation }),
         );
-        let page = innertube(token, "browse", payload).map(|response| collection_page(&response));
+        let page = innertube(token, "browse", payload).map(|response| {
+            if collection == Collection::Home {
+                home_page(&response)
+            } else {
+                collection_page(&response)
+            }
+        });
         if collection == Collection::Trending
             && page_token.is_none()
             && (page.as_ref().is_ok_and(|page| page.videos.is_empty())
@@ -552,6 +561,58 @@ fn renderers<'a>(value: &'a Value, key: &str) -> Vec<&'a Value> {
     found
 }
 
+/// Read only the TV Home surface and its top-level continuation. Shelf menus, promotions
+/// and horizontal pagination may also contain valid video IDs and browse tokens.
+fn home_page(response: &Value) -> VideoPage {
+    let surface = response
+        .pointer("/contents/tvBrowseRenderer/content/tvSurfaceContentRenderer/content")
+        .or_else(|| response.pointer("/continuationContents/tvSurfaceContentContinuation/content"));
+    let sections = surface
+        .and_then(|value| value.get("sectionListRenderer"))
+        .or_else(|| response.pointer("/continuationContents/sectionListContinuation"));
+    let grid = surface
+        .and_then(|value| value.get("gridRenderer"))
+        .or_else(|| response.pointer("/continuationContents/gridContinuation"));
+    let mut videos = Vec::new();
+    let mut append = |items: Option<&Value>| {
+        videos.extend(
+            items
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(|item| item.get("tileRenderer"))
+                .filter_map(tile_video),
+        );
+    };
+    if let Some(sections) = sections {
+        for shelf in sections
+            .get("contents")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+        {
+            if let Some(content) = shelf.pointer("/shelfRenderer/content") {
+                append(
+                    content
+                        .pointer("/horizontalListRenderer/items")
+                        .or_else(|| content.pointer("/expandedShelfContentsRenderer/items"))
+                        .or_else(|| content.pointer("/gridRenderer/items")),
+                );
+            }
+        }
+    } else {
+        append(grid.and_then(|grid| grid.get("items")));
+    }
+    let next_page_token = sections
+        .or(grid)
+        .and_then(|list| list.get("continuations"))
+        .and_then(shallowest_continuation);
+    VideoPage {
+        videos,
+        next_page_token,
+    }
+}
+
 /// Map a browse or continuation response to the videos it lists.
 fn collection_page(response: &Value) -> VideoPage {
     let videos = renderers(response, "tileRenderer")
@@ -782,9 +843,10 @@ fn with_params(base: &url::Url, params: &[(&str, &str)]) -> url::Url {
 mod tests {
     //! Provider fixtures follow the shapes `SmartTube` parses at `MediaServiceCore` 04c8dff.
     use super::{
-        Collection, CommentId, Comments, PlaybackNonce, PlaybackSession, Rating, VideoId,
-        collection_page, comment_page, comments_token, like_status, progress_reports,
-        rating_endpoint, request_body, tracking_urls, watch_later_edit, watch_later_state,
+        Collection, CommentId, Comments, PlaybackNonce, PlaybackSession, Rating, VIDEO_TILE,
+        VideoId, collection_page, comment_page, comments_token, home_page, like_status,
+        progress_reports, rating_endpoint, request_body, tracking_urls, watch_later_edit,
+        watch_later_state,
     };
     use crate::{SourceError, bearer_host};
     use serde_json::{Value, json};
@@ -810,6 +872,7 @@ mod tests {
     /// Each collection browses its pinned target, and requests carry the TV context.
     #[test]
     fn builds_collection_requests() {
+        assert_eq!(Collection::Home.browse(), json!({"browseId": "default"}));
         let body = request_body(Collection::WatchLater.browse());
         assert_eq!(body["browseId"], "FEmy_youtube");
         assert_eq!(body["params"], "cAc%3D");
@@ -851,6 +914,47 @@ mod tests {
             ]
         );
         assert_eq!(page.next_page_token.as_deref(), Some("grid-next"));
+    }
+
+    /// Home exposes ordinary shelf videos and follows only the feed's own continuation.
+    #[test]
+    fn home_ignores_promo_shelves_and_shelf_cursors() {
+        let video = |id| {
+            json!({ "tileRenderer": {
+            "contentType": VIDEO_TILE, "contentId": id,
+            "metadata": { "tileMetadataRenderer": { "title": { "simpleText": id } } }
+        } })
+        };
+        let shelf = |id| {
+            json!({"content": {"horizontalListRenderer": {
+                "items": [video(id)],
+                "continuations": [{"nextContinuationData": {"continuation": "shelf-only"}}]
+            }}})
+        };
+        let rows = json!({"contents": [
+            {"shelfRenderer": shelf("first")},
+            {"promoShelfRenderer": shelf("sponsored")},
+            {"shelfRenderer": shelf("second")}
+        ]});
+        let page = home_page(&json!({"contents": {"tvBrowseRenderer": {"content": {
+            "tvSurfaceContentRenderer": {"content": {"sectionListRenderer": rows}}
+        }}}}));
+        assert_eq!(
+            page.videos
+                .iter()
+                .map(|v| v.id.as_str())
+                .collect::<Vec<_>>(),
+            ["first", "second"]
+        );
+        assert_eq!(page.next_page_token, None);
+        let page = home_page(
+            &json!({"continuationContents": {"sectionListContinuation": {
+                "contents": [{"shelfRenderer": shelf("third")}],
+                "continuations": [{"nextContinuationData": {"continuation": "more-rows"}}]
+            }}}),
+        );
+        assert_eq!(page.videos[0].id.as_str(), "third");
+        assert_eq!(page.next_page_token.as_deref(), Some("more-rows"));
     }
 
     /// A continuation page reads its grid continuation and ends without one.

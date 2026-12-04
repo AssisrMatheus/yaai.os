@@ -11,7 +11,7 @@ YouTube Home, a screen in the standalone YouTube proof of concept.
 
 ## Description
 
-Browse liked videos, revisit account history, explore Trending, or play a saved video. Read comments and change a video's rating or Watch later membership.
+Browse the signed-in YouTube TV Home feed, revisit account history, explore Trending, or play a saved video. Read comments and change a video's rating or Watch later membership.
 
 ## View
 
@@ -25,7 +25,7 @@ More
 
 ## Data
 
-Home shows the signed-in account's liked videos. History and Watch later show the account's collections in provider order. Trending loads on explicit selection. Comments belong to the selected video. Ratings and saved state come from the active account.
+Home lists playable videos from the signed-in account’s YouTube TV Home shelves in provider order. Skip promotional shelves and non-video entries. History and Watch later show the account's collections in provider order. Trending loads on explicit selection. Comments belong to the selected video. Ratings and saved state come from the active account.
 
 ## States
 

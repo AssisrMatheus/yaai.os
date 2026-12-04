@@ -157,7 +157,7 @@ impl Feed {
 /// The four collections.
 #[derive(Debug, Default)]
 struct Feeds {
-    /// Liked videos.
+    /// Signed-in `YouTube` TV Home videos.
     home: Feed,
     /// Watch history.
     history: Feed,

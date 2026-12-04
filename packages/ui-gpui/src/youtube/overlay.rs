@@ -227,7 +227,7 @@ impl YouTube {
         if let Some(highlight) = self.overlay.quality {
             let mut options = div()
                 .id("quality-options")
-                .role(Role::ListBox)
+                .control(Role::ListBox)
                 .aria_label(label)
                 .flex()
                 .flex_wrap();

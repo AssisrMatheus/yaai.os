@@ -112,6 +112,7 @@ fn every_message(due: Date<Iso>) -> Vec<Message<'static>> {
         Message::YouTubePlayVideo { title: "test" },
         Message::YouTubePlaybackFailed,
         Message::YouTubePlaying,
+        Message::YouTubeQuality,
         Message::YouTubeRetry,
         Message::YouTubeSeek,
         Message::YouTubeService {

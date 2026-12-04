@@ -38,6 +38,7 @@
   "watch-later": "Assistir mais tarde",
   "watch-later-video": "Assistir mais tarde: {title}",
   "write-failed": "Não foi possível atualizar este vídeo. O estado anterior está sendo exibido.",
+  "quality": "Qualidade",
   "pause": "Pausar",
   "seek": "Posição",
   "volume-down": "Diminuir volume",

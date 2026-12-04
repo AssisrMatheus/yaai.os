@@ -38,6 +38,7 @@
   "watch-later": "À regarder plus tard",
   "watch-later-video": "À regarder plus tard : {title}",
   "write-failed": "Impossible de modifier cette vidéo. Son état précédent est affiché.",
+  "quality": "Qualité",
   "pause": "Mettre en pause",
   "seek": "Position de lecture",
   "volume-down": "Baisser le volume",

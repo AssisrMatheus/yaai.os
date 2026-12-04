@@ -23,9 +23,9 @@ const POLL_INTERVAL: Duration = Duration::from_millis(8);
 const POSITION_INTERVAL: Duration = Duration::from_millis(250);
 /// Report progress again once the confirmed position moves this far, in seconds.
 const PROGRESS_STEP: f64 = 10.0;
-/// Fixed SDR render size for the embedded POC.
+/// Initial SDR render size for the embedded POC.
 const WIDTH: u32 = 1280;
-/// Fixed SDR render height for the embedded POC.
+/// Initial SDR render height for the embedded POC.
 const HEIGHT: u32 = 720;
 /// Length of the provider's video identifier in ASCII bytes.
 const VIDEO_ID_LENGTH: usize = 11;
@@ -70,6 +70,7 @@ fn hash_prefix(video_id: &str) -> String {
 /// Translate the app's transport vocabulary to native player commands.
 fn command<T>(control: YouTubePlaybackControl, send: impl FnOnce(&[&str]) -> T) -> T {
     match control {
+        YouTubePlaybackControl::Quality(id) => send(&["set", "vid", &id.to_string()]),
         YouTubePlaybackControl::Pause => send(&["cycle", "pause"]),
         YouTubePlaybackControl::SeekBackward => send(&["seek", "-5"]),
         YouTubePlaybackControl::SeekForward => send(&["seek", "5"]),
@@ -200,6 +201,21 @@ pub(super) fn watch(
 type Lookup<'scope> =
     std::thread::ScopedJoinHandle<'scope, Result<Vec<sponsorblock::Segment>, CommunityError>>;
 
+/// Fit a reported display size inside the SDR output limit, preserving the picture aspect.
+fn render_size(width: Option<i64>, height: Option<i64>) -> Option<(u32, u32)> {
+    let w = u64::from(u32::try_from(width?).ok()?);
+    let h = u64::from(u32::try_from(height?).ok()?);
+    let width = w
+        .min(3840)
+        .min(w.saturating_mul(2160).checked_div(h)?)
+        .max(1);
+    let height = h
+        .min(2160)
+        .min(h.saturating_mul(3840).checked_div(w)?)
+        .max(1);
+    Some((u32::try_from(width).ok()?, u32::try_from(height).ok()?))
+}
+
 /// Drive one native session until it ends, applying transport controls, skips and frames.
 #[expect(
     clippy::disallowed_methods,
@@ -216,6 +232,9 @@ fn run(
     let start = Instant::now();
     let mut player = native::Player::open(watch_url)?;
     let mut pixels = vec![0; (WIDTH as usize).saturating_mul(HEIGHT as usize)];
+    let (mut width, mut height) = (WIDTH, HEIGHT);
+    let mut track_count = None;
+    let mut qualities: std::sync::Arc<[(i64, u32)]> = std::sync::Arc::from([]);
     let mut next_sample = Duration::ZERO;
     let mut sampled = start;
     loop {
@@ -246,11 +265,25 @@ fn run(
         if player.finished()? {
             return Ok(());
         }
+        let mut resized = false;
         if start.elapsed() >= next_sample {
             next_sample = start.elapsed().saturating_add(Duration::from_millis(200));
+            let count = player.integer(c"track-list/count")?;
+            if count != track_count || (qualities.is_empty() && count.unwrap_or_default() > 0) {
+                qualities = player.qualities(count.unwrap_or_default())?.into();
+                track_count = count;
+            }
+            if let Some(size) = render_size(player.integer(c"dwidth")?, player.integer(c"dheight")?)
+            {
+                resized = (width, height) != size;
+                (width, height) = size;
+                pixels.resize((width as usize).saturating_mul(height as usize), 0);
+            }
             output.sample(
                 generation,
                 yaai_ui_gpui::YouTubeTransportState {
+                    qualities: std::sync::Arc::clone(&qualities),
+                    selected_track: player.integer(c"vid")?,
                     elapsed: player.number(c"time-pos")?.unwrap_or_default(),
                     duration: player.number(c"duration")?.unwrap_or_default(),
                     paused: player.paused(),
@@ -258,8 +291,8 @@ fn run(
                 },
             );
         }
-        if player.render(WIDTH, HEIGHT, &mut pixels)? {
-            output.present(generation, WIDTH, HEIGHT, &pixels);
+        if player.render(width, height, &mut pixels, resized)? {
+            output.present(generation, width, height, &pixels);
         }
         std::thread::sleep(POLL_INTERVAL);
     }
@@ -301,6 +334,18 @@ mod tests {
         ] {
             command(control, |args| assert_eq!(args, expected));
         }
+    }
+
+    /// Switching the video track keeps HD pixels and bounds oversize or malformed dimensions.
+    #[test]
+    fn sizes_frames_for_the_current_track() {
+        assert_eq!(render_size(Some(1920), Some(1080)), Some((1920, 1080)));
+        assert_eq!(render_size(Some(7680), Some(4320)), Some((3840, 2160)));
+        assert_eq!(render_size(Some(1440), Some(2560)), Some((1215, 2160)));
+        assert_eq!(render_size(Some(0), Some(1080)), None);
+        command(YouTubePlaybackControl::Quality(7), |args| {
+            assert_eq!(args, ["set", "vid", "7"]);
+        });
     }
 
     /// Community lookups carry only a four-character hash prefix of the video ID.

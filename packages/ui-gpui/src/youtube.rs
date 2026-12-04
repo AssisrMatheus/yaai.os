@@ -238,7 +238,11 @@ impl YouTube {
             .track_focus(&self.focus)
             .size_full()
             .on_key_down(cx.listener(|this, key: &gpui::KeyDownEvent, window, cx| {
-                if let Some(key) = crate::view::remote(&key.keystroke.key) {
+                if matches!(key.keystroke.key.as_str(), "q" | "menu" | "contextmenu") {
+                    this.toggle_quality(cx);
+                } else if let Some(key) = crate::view::remote(&key.keystroke.key)
+                    && !this.quality_key(key, cx)
+                {
                     this.key(key, window, cx);
                 }
             }))

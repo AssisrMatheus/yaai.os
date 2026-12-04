@@ -180,6 +180,45 @@ impl Player {
         checked(unsafe { set(self.handle.as_ptr(), name.as_ptr(), value.as_ptr()) })
     }
 
+    /// Read an integer track or display property when available.
+    pub(super) fn integer(&self, name: &CStr) -> Result<Option<i64>, PlaybackError> {
+        let get = symbol::<
+            unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *mut c_void) -> c_int,
+        >(&self.library, b"mpv_get_property\0")?;
+        let mut value = 0_i64;
+        // SAFETY: MPV_FORMAT_INT64 writes one aligned i64 while the handle and name are live.
+        let status = unsafe {
+            get(
+                self.handle.as_ptr(),
+                name.as_ptr(),
+                4,
+                (&raw mut value).cast(),
+            )
+        };
+        Ok((status >= 0).then_some(value))
+    }
+
+    /// Enumerate video resolutions without transferring provider URLs to the UI.
+    pub(super) fn qualities(&self, count: i64) -> Result<Vec<(i64, u32)>, PlaybackError> {
+        let mut tracks = Vec::new();
+        for index in 0..count.min(1024) {
+            let read = |field: &str| {
+                let name = CString::new(format!("track-list/{index}/{field}"))
+                    .map_err(|_| PlaybackError::Unavailable)?;
+                self.integer(&name)
+            };
+            if let (Some(w), Some(h), Some(id)) = (read("demux-w")?, read("demux-h")?, read("id")?)
+                && let Ok(size) = u32::try_from(w.min(h))
+                && size > 0
+                && read("image")? != Some(1)
+            {
+                tracks.push((id, size));
+            }
+        }
+        tracks.sort_by_key(|&(_, size)| size);
+        Ok(tracks)
+    }
+
     /// Read the pause flag in its native mpv representation.
     pub(super) fn paused(&self) -> bool {
         let Ok(get) = symbol::<
@@ -273,6 +312,7 @@ impl Player {
         width: u32,
         height: u32,
         pixels: &mut [u32],
+        resized: bool,
     ) -> Result<bool, PlaybackError> {
         let context = self.render.ok_or(PlaybackError::Unavailable)?;
         let update = symbol::<unsafe extern "C" fn(*mut c_void) -> u64>(
@@ -280,7 +320,7 @@ impl Player {
             b"mpv_render_context_update\0",
         )?;
         // SAFETY: this worker exclusively owns the initialized render context.
-        if unsafe { update(context.as_ptr()) } & 1 == 0 {
+        if unsafe { update(context.as_ptr()) } & 1 == 0 && !resized {
             return Ok(false);
         }
         let width = c_int::try_from(width).map_err(|_| PlaybackError::Unavailable)?;
@@ -374,8 +414,13 @@ mod tests {
                 completed = true;
                 break;
             }
-            if player.render(160, 90, &mut pixels).unwrap() {
+            if player.render(160, 90, &mut pixels, false).unwrap() {
                 frames += 1;
+                if frames == 2 {
+                    let count = player.integer(c"track-list/count").unwrap().unwrap();
+                    let selected = player.integer(c"vid").unwrap().unwrap();
+                    assert!(player.qualities(count).unwrap().contains(&(selected, 90)));
+                }
                 if frames > 1 {
                     let [blue, green, red, _] = pixels.first().unwrap().to_ne_bytes();
                     assert!(

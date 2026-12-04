@@ -39,6 +39,8 @@ pub enum YouTubePlaybackControl {
     SeekForward,
     /// Seek to a normalized position within the current video.
     SeekFraction(f32),
+    /// Switch to a video track advertised by the current player.
+    Quality(i64),
     /// Increase volume five percent.
     Louder,
     /// Decrease volume five percent.
@@ -46,8 +48,12 @@ pub enum YouTubePlaybackControl {
 }
 
 /// Native transport values sampled together by the playback worker.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct YouTubeTransportState {
+    /// Selectable video track IDs and their short-edge resolution in pixels.
+    pub qualities: Arc<[(i64, u32)]>,
+    /// Video track selected by the player.
+    pub selected_track: Option<i64>,
     /// Current media position in seconds.
     pub elapsed: f64,
     /// Seekable duration in seconds, zero while unknown.

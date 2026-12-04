@@ -15,6 +15,8 @@ use yaai_i18n::Message;
 pub(super) struct Overlay {
     /// Latest native sample.
     pub(super) state: YouTubeTransportState,
+    /// Highlighted resolution while the quality picker is open.
+    quality: Option<u32>,
     /// Controls currently shown.
     pub(super) visible: bool,
     /// Fraction of the track previewed until release.
@@ -62,7 +64,7 @@ impl YouTube {
     pub(super) fn reveal_controls(&mut self, cx: &mut Context<'_, Self>) {
         self.overlay.visible = true;
         self.hide_controls = None;
-        if self.overlay.seeking.is_none() {
+        if self.overlay.seeking.is_none() && self.overlay.quality.is_none() {
             let timer = cx.background_executor().timer(Duration::from_secs(3));
             self.hide_controls = Some(cx.spawn(async move |owner, cx| {
                 timer.await;
@@ -131,6 +133,139 @@ impl YouTube {
             .into_any_element()
     }
 
+    /// Toggle the picker at the active resolution.
+    pub(super) fn toggle_quality(&mut self, cx: &mut Context<'_, Self>) {
+        let state = &self.overlay.state;
+        self.overlay.quality = if self.overlay.quality.is_some() {
+            None
+        } else {
+            state
+                .qualities
+                .iter()
+                .find(|(id, _)| Some(*id) == state.selected_track)
+                .or_else(|| state.qualities.first())
+                .map(|&(_, size)| size)
+        };
+        self.reveal_controls(cx);
+    }
+
+    /// Apply a resolution in the current session, keeping the current variant when possible.
+    fn choose_quality(&mut self, size: u32, cx: &mut Context<'_, Self>) {
+        let state = &self.overlay.state;
+        let mut matches = state
+            .qualities
+            .iter()
+            .filter(|(_, resolution)| *resolution == size);
+        if let Some(&(id, _)) = matches
+            .clone()
+            .find(|(id, _)| Some(*id) == state.selected_track)
+            .or_else(|| matches.next())
+            && self.playback.send(YouTubePlaybackControl::Quality(id))
+        {
+            self.overlay.quality = None;
+        }
+        self.reveal_controls(cx);
+    }
+
+    /// Route remote navigation to the open picker.
+    pub(super) fn quality_key(&mut self, key: super::Key, cx: &mut Context<'_, Self>) -> bool {
+        let Some(size) = self.overlay.quality else {
+            return false;
+        };
+        let tracks = &self.overlay.state.qualities;
+        match key {
+            super::Key::Back => self.overlay.quality = None,
+            super::Key::Ok => self.choose_quality(size, cx),
+            super::Key::Right | super::Key::Down => {
+                self.overlay.quality = Some(
+                    tracks
+                        .iter()
+                        .find(|(_, h)| *h > size)
+                        .map_or(size, |(_, h)| *h),
+                );
+            }
+            super::Key::Left | super::Key::Up => {
+                self.overlay.quality = Some(
+                    tracks
+                        .iter()
+                        .rev()
+                        .find(|(_, h)| *h < size)
+                        .map_or(size, |(_, h)| *h),
+                );
+            }
+        }
+        self.reveal_controls(cx);
+        true
+    }
+
+    /// Project the player's available resolutions and confirmed selection.
+    fn quality_picker(&mut self, cx: &mut Context<'_, Self>) -> gpui::AnyElement {
+        let label = Message::YouTubeQuality
+            .render(self.locale, &mut self.formats)
+            .unwrap_or_default();
+        let state = &self.overlay.state;
+        let active = state
+            .qualities
+            .iter()
+            .find(|(id, _)| Some(*id) == state.selected_track)
+            .map(|(_, h)| *h);
+        let button = div()
+            .id("quality")
+            .px_2()
+            .aria_label(label.clone())
+            .aria_expanded(self.overlay.quality.is_some())
+            .child(active.map_or_else(|| label.clone(), |size| format!("{label} · {size}p")))
+            .activate(
+                Role::Button,
+                !state.qualities.is_empty(),
+                cx.listener(|this, _, _, cx| {
+                    this.toggle_quality(cx);
+                    cx.stop_propagation();
+                }),
+            );
+        let mut row = div().flex().flex_wrap().child(button);
+        if let Some(highlight) = self.overlay.quality {
+            let mut options = div()
+                .id("quality-options")
+                .role(Role::ListBox)
+                .aria_label(label)
+                .flex()
+                .flex_wrap();
+            let mut previous = None;
+            for &(_, size) in state.qualities.iter() {
+                if previous == Some(size) {
+                    continue;
+                }
+                previous = Some(size);
+                let selected = active == Some(size);
+                options = options.child(
+                    div()
+                        .id(("quality-resolution", u64::from(size)))
+                        .px_2()
+                        .aria_selected(selected)
+                        .when(size == highlight, |option| {
+                            option.border_1().aria_active_descendant()
+                        })
+                        .child(if selected {
+                            format!("✓ {size}p")
+                        } else {
+                            format!("{size}p")
+                        })
+                        .activate(
+                            Role::ListBoxOption,
+                            true,
+                            cx.listener(move |this, _, _, cx| {
+                                this.choose_quality(size, cx);
+                                cx.stop_propagation();
+                            }),
+                        ),
+                );
+            }
+            row = row.child(options);
+        }
+        row.into_any_element()
+    }
+
     /// Render the full-width seek target and its pointer preview.
     #[expect(
         clippy::cast_possible_truncation,
@@ -183,7 +318,8 @@ impl YouTube {
     /// Project native state into the progress bar and button row.
     pub(super) fn controls(&mut self, cx: &mut Context<'_, Self>) -> gpui::AnyElement {
         let paint = self.appearance.paint("", Item::default());
-        let state = self.overlay.state;
+        let state = &self.overlay.state;
+        let paused = state.paused;
         let progress = self
             .overlay
             .preview()
@@ -208,6 +344,7 @@ impl YouTube {
         }
         .render(self.locale, &mut self.formats)
         .unwrap_or_default();
+        let quality = self.quality_picker(cx);
         let bar = self.seek_bar(progress, cx);
         div()
             .id("transport-strip")
@@ -231,7 +368,7 @@ impl YouTube {
                     .items_center()
                     .child(self.transport_button(
                         "pause",
-                        if state.paused {
+                        if paused {
                             Message::YouTubePlay
                         } else {
                             Message::YouTubePause
@@ -240,6 +377,7 @@ impl YouTube {
                         cx,
                     ))
                     .child(timeline)
+                    .child(quality)
                     .child(self.transport_button(
                         "quieter",
                         Message::YouTubeVolumeDown,
@@ -275,8 +413,9 @@ mod tests {
             elapsed: 10.,
             paused: true,
             volume: 75.,
+            ..Default::default()
         };
-        overlay.sample(state, now);
+        overlay.sample(state.clone(), now);
         assert_eq!(overlay.preview(), Some(0.75));
         overlay.seeking = Some(0.25);
         assert_eq!(overlay.preview(), Some(0.25));

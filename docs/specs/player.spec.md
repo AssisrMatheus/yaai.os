@@ -15,7 +15,9 @@ The source adapter resolves the requested media to a native endpoint and describ
 
 Offer text tracks in source order. Hide bitmap tracks and refuse explicit selection of one. The native player renders selected text on its own playback surface. Off disables that track. A source can offer a native embedded text track, a separate text endpoint, or a local media server's extraction or conversion of embedded text into an accepted SRT or WebVTT resource. The adapter supplies the resulting endpoint and format. Overlapping cues are valid. The UI receives identifiers and descriptions. Bitmap fallback, OCR and burn-in are excluded.
 
-Playback commands express play/pause intent, absolute seek, audio selection and subtitle selection or Off. Resolve track IDs against the opened stream before dispatch. Engine events supply position, buffering, active tracks, output format, end and failure. A screen folds these into TEA state. A theme owns controls and focus. Source format and successful decode cannot certify HDMI output. Display and receiver observations can arrive independently and remain unknown until reported.
+Playback commands express play/pause intent, absolute seek, audio selection and subtitle selection or Off. Resolve track IDs against the opened stream before dispatch. Engine events supply position, the buffered end, buffering, active tracks, output format, end and failure. A screen folds these into TEA state.
+
+The engine buffers the whole media to disk, reading ahead to the end and keeping what has played, within a budget taken from the free space at the cache location after a reserve. The buffered end is the media time up to which data is held contiguously from the current position. See [[invariants/playback.invariants]]. A theme owns controls and focus. Source format and successful decode cannot certify HDMI output. Display and receiver observations can arrive independently and remain unknown until reported.
 
 ### Hardware verification plan
 

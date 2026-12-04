@@ -23,7 +23,7 @@ Reveal a simple strip along the lower edge of the playing video. The picture kee
 
 ## Data
 
-The current player supplies elapsed time, duration, pause state and volume. An unknown duration leaves the progress bar indeterminate and disables position selection.
+The current player supplies elapsed time, buffered end, duration, pause state and volume. An unknown duration leaves the progress bar indeterminate and disables position selection.
 
 ## States
 
@@ -48,6 +48,7 @@ A control sends its action to the current session. Updates from a previous video
 ## Behaviours
 
 - Activate Play or Pause to toggle playback. The button names the action available next.
+- The progress bar shows the buffered span from the start up to the buffered end, behind the elapsed fill. It grows as the player buffers the whole video.
 - Click the progress bar to seek to that position, or drag to preview a position and release to seek. The fill, handle and elapsed time follow pointer movement continuously, including directly over the track. On click or release, keep the chosen position visible while the player seeks.
 - Open Quality with the strip button, Q or the remote Menu key. Show the resolutions exposed by the current video, with the active resolution checked. Arrows move the highlight, OK switches tracks in place, preferring the highest available frame rate at the new resolution, and Back dismisses the picker. Keep the strip visible while choosing. Disable Quality until video tracks are known.
 - Activate either volume button to adjust volume by five percentage points.

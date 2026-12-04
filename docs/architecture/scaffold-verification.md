@@ -18,6 +18,7 @@ The Native app composition root hosts the approved sample library, two bundled t
 - **INV-UI-007**. Four directions move focus, OK activates and Back dismisses or returns. No task requires a pointer, Menu, long press or additional keys.
 - **INV-LAYERS-001**. UI reaches services only by commands. Services receive adapters and repositories by injection. Adapters own external systems and repositories own data access. Neither imports UI. The composition root wires the implementations.
 - **INV-PLAYBACK-001**. Never request or accept subtitle burn-in. Offer text tracks rendered by the native player. Exclude image-based tracks, bitmap rendering and OCR.
+- **INV-PLAYBACK-002**. Buffer the whole media, whatever its kind or source, within the free disk space. The progress bar shows how far the buffer reaches.
 - **INV-STRUCTURE-002**. A platform shell may use Kotlin, Swift or C# as required by its OS, solely to start Rust and host native surfaces.
 - **INV-DOCS-006**. List the public references supplied by the owner. Sources the owner marks private are never named, quoted or linked anywhere in the repository, including references, briefs, comments and commit messages.
 

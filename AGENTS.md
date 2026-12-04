@@ -47,6 +47,18 @@ stop; a hook that exits 2 tells you what to do next.
 
 Details for each: [`docs/repo/SKILL.md`](docs/repo/SKILL.md).
 
+## Playback reference repositories
+
+Local clones for the [media-source research](docs/research/media-sources.md) live under `vendor/`.
+Consult the upstream implementation when investigating playback.
+
+- YouTube: [SmartTube](vendor/SmartTube/), [MediaServiceCore](vendor/MediaServiceCore/), [Invidious](vendor/invidious/) and [Invidious companion](vendor/invidious-companion/).
+- Twitch: [SmartTwitchTV](vendor/SmartTwitchTV/), [S0undTV release feed](vendor/S0undTV/) and [S0undTV changelog](vendor/S0undTV-Changelog/).
+- Media libraries and players: [Rivulet](vendor/Rivulet/), [Moonfin Core](vendor/Moonfin-Core/), [Swiftfin](vendor/Swiftfin/), [Jellyfin](vendor/jellyfin/) and [AetherEngine](vendor/AetherEngine/).
+- Silo: [Android](vendor/silo-android/), [Apple](vendor/silo-apple/) and [server](vendor/silo-server/).
+
+These checkouts are gitignored. The research page links to upstream sources and the revisions originally reviewed.
+
 ## Skills
 
 | Skill              | When                                                                                |

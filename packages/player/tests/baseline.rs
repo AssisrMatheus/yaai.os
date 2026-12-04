@@ -194,6 +194,8 @@ fn sink_observations_can_differ_from_delivered_formats() {
         Some(2),
     ))));
     state.apply(PlaybackEvent::PositionChanged(1500));
+    state.apply(PlaybackEvent::BufferedChanged(90_000));
+    assert_eq!(state.buffered_ms, 90_000);
     state.apply(PlaybackEvent::BufferingChanged(true));
     assert!(!state.is_playing());
     state.apply(PlaybackEvent::BufferingChanged(false));

@@ -15,6 +15,8 @@ pub struct OutputTracks {
 pub enum PlaybackEvent {
     /// The playback position moved, in milliseconds from the start.
     PositionChanged(u64),
+    /// The engine holds media up to this time, in milliseconds from the start.
+    BufferedChanged(u64),
     /// The engine started or stopped buffering.
     BufferingChanged(bool),
     /// The engine changed which tracks it outputs.
@@ -38,6 +40,8 @@ pub enum PlaybackEvent {
 pub struct PlaybackState {
     /// Position in milliseconds from the start.
     pub position_ms: u64,
+    /// Media time in milliseconds up to which the engine holds data (INV-PLAYBACK-002).
+    pub buffered_ms: u64,
     /// Whether the engine is buffering.
     pub buffering: bool,
     /// Whether the household wants playback to run.
@@ -59,6 +63,7 @@ impl PlaybackState {
     pub fn apply(&mut self, event: PlaybackEvent) {
         match event {
             PlaybackEvent::PositionChanged(position_ms) => self.position_ms = position_ms,
+            PlaybackEvent::BufferedChanged(buffered_ms) => self.buffered_ms = buffered_ms,
             PlaybackEvent::BufferingChanged(buffering) => self.buffering = buffering,
             PlaybackEvent::OutputChanged(output) => self.output = output,
             PlaybackEvent::Ended => self.ended = true,

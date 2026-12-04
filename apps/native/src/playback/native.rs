@@ -138,7 +138,7 @@ impl Player {
             "script-opts",
             &format!("ytdl_hook-ytdl_path={}", extractor.display()),
         )?;
-        player.option("ytdl-raw-options", &format!("ignore-config=,no-playlist=,no-js-runtimes=,js-runtimes=bun:{},socket-timeout=15,retries=1,extractor-retries=1", bun.display()))?;
+        player.option("ytdl-raw-options", &format!("format-sort=res:720,ignore-config=,no-playlist=,no-js-runtimes=,js-runtimes=bun:{},socket-timeout=15,retries=1,extractor-retries=1", bun.display()))?;
         let initialize = symbol::<unsafe extern "C" fn(*mut c_void) -> c_int>(
             &player.library,
             b"mpv_initialize\0",

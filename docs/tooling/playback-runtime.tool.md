@@ -13,10 +13,10 @@ Example: `bin/playback-runtime debug`.
 ## Commands
 
 Prepare bundles builder-provided libmpv 0.42.0 and downloads checksum-pinned standalone yt-dlp 2026.11.23 (including EJS).
-Copy the builder's Bun, requiring the exact root `.bun-version`. macOS arm64/x86_64 and Linux
+Unpack the standalone distribution during staging so each video can start the extractor directly. Copy the builder's Bun, requiring the exact root `.bun-version`. macOS arm64/x86_64 and Linux
 arm64/x86_64 are supported.
 The builder must also provide libmpv 0.42.0 (Homebrew mpv on macOS, the distribution development package on Linux). Copy its library dependency closure into `playback/lib/`, rewriting macOS loader references and signing the copies. The app loads only this bundled library. Stage the native `extract` launcher beside yt-dlp; it removes library OAuth configuration before replacing itself with the extractor. Linux builders also need pkg-config and patchelf; macOS builders need Homebrew and Xcode command line tools.
-Only the build machine needs curl, shasum and Bun. The app never downloads executables.
+Only the build machine needs curl, unzip, shasum and Bun. The app never downloads executables.
 The native app build bypasses Turbo caching because preparing the host-specific runtime writes outside `dist/`.
 Distribute the executable and the entire sibling `playback/` directory together.
 The operating system's graphics/audio drivers and standard system libraries remain platform prerequisites.

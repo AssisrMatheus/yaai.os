@@ -73,15 +73,15 @@ fn artifacts() -> Option<(&'static str, &'static str)> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64" | "x86_64") => Some((
             "yt-dlp_macos",
-            "57654854886d0398a798895aadf5173e2749fbb5e249b9f3728022ab376e11fb",
+            "43fc87fc581f64b48c366ce20b9cacb9c2949cc1ac4b9eca56fe25ac52dbb63b",
         )),
         ("linux", "x86_64") => Some((
             "yt-dlp_linux",
-            "249ddb058234276bc449b9cd9492aad9f133bda5923c61a9e39983ae114ef17d",
+            "cc4a3aa98fb438a1dac04a6fb006fe57acbeed00fc12db9ec84e3036dbbe6ccb",
         )),
         ("linux", "aarch64") => Some((
             "yt-dlp_linux_aarch64",
-            "fb847a2e4a9ddc8cf5fcfb4bb7f42ba8969ecf72068def0278074f9d300bd13c",
+            "e80b05e7e7ae5e2b7ff480937b51699c733563bfa5c185a19dfceadc4e6191bf",
         )),
         _ => None,
     }
@@ -116,10 +116,15 @@ fn prepare(profile: &str, artifacts: (&str, &str)) -> io::Result<()> {
         staging.join("bun"),
     )?;
     let ytdlp = download(
-        &format!("https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/{ytdlp_name}"),
+        &format!("https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/{ytdlp_name}.zip"),
         ytdlp_hash,
     )?;
-    let _ = fs::copy(ytdlp, staging.join("yt-dlp"))?;
+    run(Command::new("unzip")
+        .arg("-q")
+        .arg(ytdlp)
+        .arg("-d")
+        .arg(&staging))?;
+    fs::rename(staging.join(ytdlp_name), staging.join("yt-dlp"))?;
     run(Command::new("chmod")
         .arg("755")
         .arg(staging.join("yt-dlp"))

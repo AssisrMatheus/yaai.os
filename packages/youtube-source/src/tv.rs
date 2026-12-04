@@ -233,7 +233,7 @@ impl super::YouTubeClient {
         if collection == Collection::Trending
             && page_token.is_none()
             && (page.as_ref().is_ok_and(|page| page.videos.is_empty())
-                || matches!(page, Err(SourceError::Http(404))))
+                || matches!(page, Err(SourceError::Http(400 | 404))))
         {
             return Self::chart_page(token, None);
         }

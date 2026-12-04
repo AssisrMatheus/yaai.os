@@ -53,6 +53,9 @@ pub enum SourceError {
     /// The provider definitively rejected the saved grant.
     #[error("YouTube authorization was revoked or expired")]
     Revoked,
+    /// Google granted insufficient access for account collections.
+    #[error("YouTube account access requires sign-in")]
+    InsufficientScope,
     /// There is no refresh credential in the session.
     #[error("YouTube authorization cannot be refreshed")]
     NoRefreshToken,
@@ -93,6 +96,8 @@ pub struct AccessToken {
     bearer: String,
     /// Optional credential for obtaining a replacement access token.
     refresh_token: Option<String>,
+    /// Granted scopes when the provider includes them.
+    scope: Option<String>,
     /// Lifetime of the access token.
     #[serde(deserialize_with = "seconds")]
     pub expires_in: Duration,
@@ -603,6 +608,13 @@ fn decode<T: serde::de::DeserializeOwned>(response: &Response) -> Result<T, Sour
 
 /// Reject unusable credentials at the adapter boundary.
 fn checked_token(token: AccessToken) -> Result<AccessToken, SourceError> {
+    if token.scope.as_ref().is_some_and(|scope| {
+        !scope
+            .split_ascii_whitespace()
+            .any(|value| value == ACCOUNT_SCOPE)
+    }) {
+        return Err(SourceError::InsufficientScope);
+    }
     if token.bearer.is_empty()
         || token.expires_in.is_zero()
         || !token.bearer.bytes().all(|byte| {
@@ -746,6 +758,15 @@ mod tests {
         assert_eq!(
             refresh_response(&rotated, "saved")?.refresh_credential(),
             Some("rotated")
+        );
+        let readonly = Response {
+            content_type: None,
+            status: 200,
+            body: br#"{"access_token":"token","expires_in":3600,"scope":"https://www.googleapis.com/auth/youtube.readonly"}"#.to_vec(),
+        };
+        assert_eq!(
+            refresh_response(&readonly, "saved").err(),
+            Some(SourceError::InsufficientScope)
         );
         let revoked = Response {
             content_type: None,

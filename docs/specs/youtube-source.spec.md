@@ -13,7 +13,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 
 - Accept a configured Google TV and Limited Input device OAuth client identifier and secret. Never embed credentials or expose credentials, device codes, or tokens in diagnostics.
 - Request only the YouTube account scope, which rating, Watch later and history writes need. Return the provider's user code, verification URL, polling interval and expiration; perform one HTTP request per poll with caller-owned cancellation and scheduling. Distinguish pending, slow down, denied and expired from authorization success and request failure.
-- Persist refresh credentials through the device store ([[specs/device-store.spec]]). Keep short-lived access tokens on the worker only. Refresh with the provider on restore and when requested; retain the previous refresh token if the response omits a replacement. Distinguish revoked grants from transient provider failures.
+- Persist refresh credentials through the device store ([[specs/device-store.spec]]). Keep short-lived access tokens on the worker only. Refresh with the provider on restore and when requested; retain the previous refresh token if the response omits a replacement. Distinguish revoked grants from transient provider failures. When Google reports a grant without the requested account scope, require fresh sign-in.
 
 ### Liked videos
 
@@ -32,7 +32,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 
 ### Collections
 
-- History browses `FEhistory`, Watch later browses `FEmy_youtube` with the Watch later parameter and Trending browses `FEtrending` with its explore parameter. Load a page only on request. If the first Trending page is empty or its browse target is missing, show the Data API mostPopular chart. Keep chart continuations on the Data API.
+- History browses `FEhistory`, Watch later browses `FEmy_youtube` with the Watch later parameter and Trending browses `FEtrending` with its explore parameter. Load a page only on request. If the first Trending page is empty or its browse target is missing, show the Data API mostPopular chart. Treat HTTP 400 on the initial Trending browse as a rejected browse target and use the same chart fallback. Keep chart continuations on the Data API.
 - The next page sends the previous page's opaque continuation. A page without one is the last.
 - Return the provider's order. Keep only video tiles with a valid identifier and title; drop channels, playlists, shelves and promotions.
 

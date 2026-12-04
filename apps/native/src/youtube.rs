@@ -87,7 +87,11 @@ pub(super) fn worker(
                 if matches!(result, Err(SourceError::Unauthorized)) {
                     match client.refresh(&session.token) {
                         Ok(fresh) => *session = Session::new(fresh),
-                        Err(SourceError::Revoked | SourceError::NoRefreshToken) => {
+                        Err(
+                            SourceError::Revoked
+                            | SourceError::InsufficientScope
+                            | SourceError::NoRefreshToken,
+                        ) => {
                             token = None;
                             return forget(store, id);
                         }
@@ -118,7 +122,7 @@ fn restore(client: &YouTubeClient, store: &mut DeviceStore, token: &mut Option<S
     };
     match client.restore(&credential) {
         Ok(session) => authorize(token, store, id, session),
-        Err(SourceError::Revoked) => forget(store, id),
+        Err(SourceError::Revoked | SourceError::InsufficientScope) => forget(store, id),
         Err(_) => Reply::Failed,
     }
 }

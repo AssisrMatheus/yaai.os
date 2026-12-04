@@ -65,6 +65,12 @@ fn symbol<'a, T>(
     unsafe { library.get(name) }.map_err(|_| PlaybackError::Unavailable)
 }
 
+/// The picker takes the first track at a new resolution. Preserve extractor order for tied rates.
+fn ordered_qualities(mut tracks: Vec<(i64, u32, f64)>) -> Vec<(i64, u32)> {
+    tracks.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| b.2.total_cmp(&a.2)));
+    tracks.into_iter().map(|(id, size, _)| (id, size)).collect()
+}
+
 /// Map native status without leaking signed URLs or subprocess diagnostics.
 fn checked(status: c_int) -> Result<(), PlaybackError> {
     if status < 0 {
@@ -213,11 +219,12 @@ impl Player {
                 && size > 0
                 && read("image")? != Some(1)
             {
-                tracks.push((id, size));
+                let fps_name = CString::new(format!("track-list/{index}/demux-fps"))
+                    .map_err(|_| PlaybackError::Unavailable)?;
+                tracks.push((id, size, self.number(&fps_name)?.unwrap_or_default()));
             }
         }
-        tracks.sort_by_key(|&(_, size)| size);
-        Ok(tracks)
+        Ok(ordered_qualities(tracks))
     }
 
     /// Read the pause flag in its native mpv representation.
@@ -307,14 +314,13 @@ impl Player {
         Ok(false)
     }
 
-    /// Render a changed frame into reusable BGRA storage on the worker.
+    /// Render a changed frame directly into the BGRA allocation passed to GPUI.
     pub(super) fn render(
         &mut self,
         width: u32,
         height: u32,
-        pixels: &mut [u32],
         resized: bool,
-    ) -> Result<bool, PlaybackError> {
+    ) -> Result<Option<Vec<u8>>, PlaybackError> {
         let context = self.render.ok_or(PlaybackError::Unavailable)?;
         let update = symbol::<unsafe extern "C" fn(*mut c_void) -> u64>(
             &self.library,
@@ -322,7 +328,7 @@ impl Player {
         )?;
         // SAFETY: this worker exclusively owns the initialized render context.
         if unsafe { update(context.as_ptr()) } & 1 == 0 && !resized {
-            return Ok(false);
+            return Ok(None);
         }
         let width = c_int::try_from(width).map_err(|_| PlaybackError::Unavailable)?;
         let height = c_int::try_from(height).map_err(|_| PlaybackError::Unavailable)?;
@@ -334,9 +340,10 @@ impl Player {
             .ok()
             .and_then(|h| h.checked_mul(stride))
             .ok_or(PlaybackError::Unavailable)?;
-        if width <= 0 || height <= 0 || pixels.len().checked_mul(4) != Some(required) {
+        if width <= 0 || height <= 0 {
             return Err(PlaybackError::Unavailable);
         }
+        let mut pixels = vec![0_u8; required];
         let mut dimensions = [width, height];
         let mut params = [
             Param {
@@ -345,7 +352,7 @@ impl Player {
             },
             Param {
                 kind: 18,
-                data: c"bgr0".as_ptr().cast_mut().cast(),
+                data: c"bgra".as_ptr().cast_mut().cast(),
             },
             Param {
                 kind: 19,
@@ -367,7 +374,7 @@ impl Player {
         // SAFETY: terminated parameter array, positive dimensions, checked stride and exact writable buffer length.
         // libmpv borrows these pointers only for this call; no Rust aliases access the buffer meanwhile.
         checked(unsafe { render(context.as_ptr(), params.as_mut_ptr()) })?;
-        Ok(true)
+        Ok(Some(pixels))
     }
 }
 
@@ -392,6 +399,62 @@ mod tests {
     use super::*;
     use std::time::{Duration, Instant};
 
+    /// A lower-rate variant listed first must not lower FPS when selecting a new resolution.
+    #[test]
+    fn prefers_high_frame_rates_within_each_resolution() {
+        let tracks = vec![
+            (1, 1080, 30.),
+            (2, 720, 60.),
+            (3, 1080, 59.94),
+            (4, 1080, 59.94),
+        ];
+        assert_eq!(
+            ordered_qualities(tracks),
+            [(2, 720), (3, 1080), (4, 1080), (1, 1080)]
+        );
+    }
+
+    /// Measure offscreen delivery of a generated 60 FPS pattern after startup.
+    #[test]
+    #[ignore = "requires the staged native runtime and an idle host for timing"]
+    #[expect(
+        clippy::disallowed_methods,
+        clippy::print_stderr,
+        reason = "This optional native benchmark reports elapsed wall time."
+    )]
+    fn measure_native_fps() {
+        let runtime =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/playback");
+        for (width, height) in [(1280, 720), (1920, 1080), (3840, 2160)] {
+            let mut player = Player::open_at(
+                &runtime,
+                &format!("av://lavfi:testsrc2=s={width}x{height}:r=60:d=4"),
+            )
+            .unwrap();
+            let mut frames = 0;
+            let mut start = None;
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while Instant::now() < deadline && !player.finished().unwrap() {
+                let now = Instant::now();
+                if let Some(frame) = player.render(width, height, false).unwrap() {
+                    drop(std::hint::black_box(frame));
+                    if player
+                        .number(c"time-pos")
+                        .unwrap()
+                        .is_some_and(|v| v >= 0.5)
+                    {
+                        let _ = start.get_or_insert(now);
+                        frames += 1;
+                    }
+                }
+                std::thread::sleep(super::super::POLL_INTERVAL.saturating_sub(now.elapsed()));
+            }
+            let fps = f64::from(frames) / start.unwrap().elapsed().as_secs_f64();
+            eprintln!("{width}x{height}: {frames} frames, {fps:.1} fps");
+            assert!(Instant::now() < deadline, "the generated clip must finish");
+        }
+    }
+
     /// The native renderer produces pictures, accepts controls and completes without opening a window.
     #[test]
     #[ignore = "requires bin/playback-runtime debug on the host before running this optional native test"]
@@ -404,7 +467,6 @@ mod tests {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/debug/playback");
         let mut player =
             Player::open_at(&runtime, "av://lavfi:color=c=red:s=160x90:r=10:d=1").unwrap();
-        let mut pixels = vec![0_u32; 160 * 90];
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut frames = 0;
         let mut completed = false;
@@ -415,7 +477,7 @@ mod tests {
                 completed = true;
                 break;
             }
-            if player.render(160, 90, &mut pixels, false).unwrap() {
+            if let Some(pixels) = player.render(160, 90, false).unwrap() {
                 frames += 1;
                 if frames == 2 {
                     let count = player.integer(c"track-list/count").unwrap().unwrap();
@@ -423,9 +485,9 @@ mod tests {
                     assert!(player.qualities(count).unwrap().contains(&(selected, 90)));
                 }
                 if frames > 1 {
-                    let [blue, green, red, _] = pixels.first().unwrap().to_ne_bytes();
+                    let [blue, green, red, alpha] = pixels.first_chunk::<4>().copied().unwrap();
                     assert!(
-                        red > 200 && green < 40 && blue < 40,
+                        red > 200 && green < 40 && blue < 40 && alpha == 255,
                         "FRAME: generated red source must survive native BGRA rendering"
                     );
                 }

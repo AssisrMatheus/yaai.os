@@ -138,23 +138,21 @@ impl YouTubePlayer {
         YouTubePlaybackGeneration(self.generation.load(Ordering::Acquire))
     }
 
-    /// Publish a BGRA picture off the UI thread; a slow renderer drops excess frames.
+    /// Whether the worker can render a new picture for this bounded channel.
+    #[must_use]
+    pub fn accepts_frame(&self) -> bool {
+        !self.frames.is_full() && !self.frames.is_closed()
+    }
+
+    /// Hand an owned native BGRA frame to GPUI without copying its pixels.
     pub fn present(
         &self,
         generation: YouTubePlaybackGeneration,
         width: u32,
         height: u32,
-        pixels: &[u32],
+        pixels: Vec<u8>,
     ) {
-        if self.frames.is_full() || self.frames.is_closed() {
-            return;
-        }
-        let mut bytes = Vec::with_capacity(pixels.len().saturating_mul(4));
-        for pixel in pixels {
-            let [blue, green, red, _] = pixel.to_ne_bytes();
-            bytes.extend_from_slice(&[blue, green, red, 255]);
-        }
-        if let Some(buffer) = image::RgbaImage::from_raw(width, height, bytes) {
+        if let Some(buffer) = image::RgbaImage::from_raw(width, height, pixels) {
             let picture = RenderImage::new([image::Frame::new(buffer)]);
             let _ = self.frames.try_send(Picture {
                 generation,
@@ -185,16 +183,15 @@ mod tests {
     fn bounds_frames_and_tags_activations() {
         let (view, player) = YouTubePlayback::channel();
         view.generation.store(1, Ordering::Release);
-        player.present(
-            player.generation(),
-            1,
-            1,
-            &[u32::from_ne_bytes([0, 0, 255, 0])],
-        );
-        player.present(player.generation(), 1, 1, &[0]);
+        let pixels = vec![0, 0, 255, 255];
+        let allocation = pixels.as_ptr();
+        player.present(player.generation(), 1, 1, pixels);
+        assert!(!player.accepts_frame());
+        player.present(player.generation(), 1, 1, vec![0; 4]);
         assert_eq!(view.frames.len(), 1);
         let picture = view.frames.try_recv().unwrap();
         assert_eq!(picture.generation, YouTubePlaybackGeneration(1));
+        assert_eq!(picture.image.as_bytes(0).unwrap().as_ptr(), allocation);
         assert_eq!(picture.image.as_bytes(0), Some([0, 0, 255, 255].as_slice()));
         view.generation.store(2, Ordering::Release);
         assert_ne!(picture.generation, player.generation());

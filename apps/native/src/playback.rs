@@ -231,13 +231,14 @@ fn run(
     let generation = output.generation();
     let start = Instant::now();
     let mut player = native::Player::open(watch_url)?;
-    let mut pixels = vec![0; (WIDTH as usize).saturating_mul(HEIGHT as usize)];
+    let mut resized = false;
     let (mut width, mut height) = (WIDTH, HEIGHT);
     let mut track_count = None;
     let mut qualities: std::sync::Arc<[(i64, u32)]> = std::sync::Arc::from([]);
     let mut next_sample = Duration::ZERO;
     let mut sampled = start;
     loop {
+        let iteration = Instant::now();
         if cancelled.load(Ordering::Acquire) {
             return Err(PlaybackError::Cancelled);
         }
@@ -265,7 +266,6 @@ fn run(
         if player.finished()? {
             return Ok(());
         }
-        let mut resized = false;
         if start.elapsed() >= next_sample {
             next_sample = start.elapsed().saturating_add(Duration::from_millis(200));
             let count = player.integer(c"track-list/count")?;
@@ -275,9 +275,8 @@ fn run(
             }
             if let Some(size) = render_size(player.integer(c"dwidth")?, player.integer(c"dheight")?)
             {
-                resized = (width, height) != size;
+                resized |= (width, height) != size;
                 (width, height) = size;
-                pixels.resize((width as usize).saturating_mul(height as usize), 0);
             }
             output.sample(
                 generation,
@@ -291,10 +290,13 @@ fn run(
                 },
             );
         }
-        if player.render(width, height, &mut pixels, resized)? {
-            output.present(generation, width, height, &pixels);
+        if output.accepts_frame()
+            && let Some(pixels) = player.render(width, height, resized)?
+        {
+            output.present(generation, width, height, pixels);
+            resized = false;
         }
-        std::thread::sleep(POLL_INTERVAL);
+        std::thread::sleep(POLL_INTERVAL.saturating_sub(iteration.elapsed()));
     }
 }
 

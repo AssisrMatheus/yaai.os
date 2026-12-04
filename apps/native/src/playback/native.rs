@@ -121,6 +121,7 @@ impl Player {
             ("hwdec", "auto-copy"),
             ("load-scripts", "no"),
             ("ytdl", "yes"),
+            ("flatten-editions", "yes"),
             ("sid", "no"),
             ("sub-auto", "no"),
             ("osd-level", "0"),

@@ -11,6 +11,9 @@
 //!
 //! spec: docs/specs/example-service.spec.md
 
+// spec: docs/specs/identity.spec.md
+pub mod identity;
+
 // spec: docs/specs/queue.spec.md
 pub mod queue;
 

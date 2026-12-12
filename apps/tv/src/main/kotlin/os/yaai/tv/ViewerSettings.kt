@@ -38,6 +38,8 @@ internal class ViewerSettings(
             numbers("columns", R.string.row_size, listOf(4, 5, 6)) { NumberFormat.getIntegerInstance(locale).format(it) },
             numbers("speed", R.string.default_rate, listOf(75, 100, 125, 150, 175)) { speed.format(arrayOf(it / 100.0)) },
             toggle("captions", R.string.default_captions),
+            toggle("sponsorblock", R.string.sponsorblock),
+            toggle("dearrow", R.string.dearrow),
             toggle("reduced_motion", R.string.reduce_motion)
         )
         fun current(item: Option) = item.values.indexOf(prefs?.get(item.key))

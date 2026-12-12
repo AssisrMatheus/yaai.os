@@ -127,4 +127,8 @@
     <string name="setting_on">On</string>
     <string name="setting_summary">%1$s   ·   %2$s</string>
     <string name="setting_saving">Saving changes…</string>
+    <string name="sponsorblock">SponsorBlock</string>
+    <string name="dearrow">DeArrow</string>
+    <string name="sponsor_skipped">Skipped a sponsor segment</string>
+    <item type="id" name="community_frame"/>
 </resources>

@@ -175,12 +175,21 @@ private fun decode(call: Call, limit: Int = 768): Bitmap? = call.execute().use {
     if (source.request(COVER_LIMIT + 1)) return null
     val data = source.readByteArray()
     if (data.isEmpty()) return null
+    cardBitmap(data, limit)
+}
+
+// spec: docs/specs/tv-library.spec.md#browse
+internal fun cardBitmap(data: ByteArray, limit: Int): Bitmap? = try {
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { decoder, info, _ ->
         val edge = maxOf(info.size.width, info.size.height)
         if (edge > 16384 || info.isAnimated) throw IOException("Unsupported cover")
         decoder.setTargetSampleSize((edge + limit - 1) / limit)
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     }
+} catch (_: IOException) {
+    null
+} catch (_: IllegalArgumentException) {
+    null
 }
 
 // spec: docs/specs/tv-library.spec.md#browse

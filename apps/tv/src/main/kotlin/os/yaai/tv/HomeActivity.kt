@@ -22,7 +22,6 @@ import android.view.inputmethod.EditorInfo
 import android.widget.TextView
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
-import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import android.app.AlertDialog
 import android.content.pm.ApplicationInfo
@@ -94,6 +93,7 @@ class HomeActivity : Activity() {
         cancelBrowsing()
         actions.offer(Action(-1, 0, 0))
         accountWorker.shutdown()
+        community.close()
         artwork.shutdownNow()
         resolver.shutdownNow()
         libraryThread.shutdownNow()
@@ -299,6 +299,7 @@ class HomeActivity : Activity() {
     private external fun account(directory: String, data: String)
     private external fun thumbnail(url: String): ByteArray?
     private val accountWorker = Executors.newSingleThreadExecutor()
+    private val community = Community()
     private val artwork = Executors.newFixedThreadPool(3)
     private data class Action(val kind: Int, val index: Int, val generation: Long, val term: String = "", val viewerId: Long = 0)
     private val actions = LinkedBlockingQueue<Action>()
@@ -363,6 +364,7 @@ class HomeActivity : Activity() {
 
     // A navigation change cancels browsing, but a final playback report still belongs to its account.
     private fun cancelBrowsing() {
+        community.clear()
         actions.removeIf { it.kind >= 0 && it.kind != 6 && it.kind != 12 }
     }
 
@@ -593,6 +595,7 @@ class HomeActivity : Activity() {
             grid.removeView(controls.last())
             controls = controls.dropLast(1)
         }
+        if (!append) community.clear()
         val offset = controls.size
         val width = thumbnailWidth(grid)
         val height = width * 9 / 16
@@ -609,15 +612,29 @@ class HomeActivity : Activity() {
             slot.setBounds(0, 0, width, height)
             button.setCompoundDrawables(null, slot, null, null)
             addCard(grid, button)
+            if (preferences?.optBoolean("dearrow") == true) {
+                community.replace(video.getString("id")) { title, image ->
+                    if (generation == request && button.parent === grid) {
+                        if (title != null) button.text = if (active == 3) message(R.string.youtube) + "\n" + title else title
+                        if (image != null) {
+                            val frame = BitmapDrawable(resources, image)
+                            frame.setBounds(0, 0, width, height)
+                            button.setTag(R.id.community_frame, true)
+                            button.setCompoundDrawables(null, frame, null, null)
+                        }
+                        if (active == 0 && button === featuredCard()) feature()
+                    }
+                }
+            }
             val url = video.optString("image", "")
             if (url.isNotEmpty()) artwork.execute {
                 if (generation != request) return@execute
                 val bytes = thumbnail(url) ?: return@execute
-                val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return@execute
+                val image = cardBitmap(bytes, 640) ?: return@execute
                 val drawable = BitmapDrawable(resources, image)
                 drawable.setBounds(0, 0, width, height)
                 runOnUiThread {
-                    if (generation == request && button.parent === grid) {
+                    if (generation == request && button.parent === grid && button.getTag(R.id.community_frame) == null) {
                         button.setCompoundDrawables(null, drawable, null, null)
                         if (active == 0 && button === featuredCard()) feature()
                     }
@@ -809,6 +826,7 @@ class HomeActivity : Activity() {
         })
         layer.setOnClickListener { control(KeyEvent.KEYCODE_DPAD_CENTER) }
         reveal()
+        if (local == null && preferences?.optBoolean("sponsorblock") == true) community.start(id)
         layer.post(tick)
         resolver.execute {
             if (ticket != playbackGeneration) return@execute
@@ -868,6 +886,7 @@ class HomeActivity : Activity() {
         optionsDialog?.dismiss()
         optionsDialog = null
         discussion.close()
+        community.stop()
         reportClock(true)
         recordingCaptions?.choose(0)
         recordingCaptions = null
@@ -1048,6 +1067,9 @@ class HomeActivity : Activity() {
             val layer = videoLayer ?: return
             val now = SystemClock.uptimeMillis()
             if (now >= nextChrome) {
+                if (!dragging && playbackState == "ready" && surface?.let(community::skip) == true) {
+                    notifyViewer(R.string.sponsor_skipped)
+                }
                 reportClock(false)
                 renderPlayback(layer)
                 nextChrome = now + 300
@@ -1271,10 +1293,10 @@ class HomeActivity : Activity() {
 
     private fun loadNearby() {
         if (!combined && active != 2) return
-        val width = findViewById<GridLayout>(R.id.grid).columnCount
+        val grid = findViewById<GridLayout>(R.id.grid)
+        val width = grid.columnCount
         val first = (selected - tabs).coerceAtLeast(0) / width * width
         val ticket = request
-        val grid = findViewById<GridLayout>(R.id.grid)
         val visible = controls.subList(tabs + maxOf(0, first - width), minOf(tabs + first + 3 * width, controls.size))
         pictured.removeIf { card ->
             if (card in visible) false else {

@@ -1,5 +1,6 @@
 //! One account per worker lifetime. Its credential never crosses the UI callback.
 //! screen: docs/screens/youtube-home.screen.md
+mod discussion;
 mod grants;
 use grants::Viewer;
 use jni::{
@@ -27,6 +28,8 @@ struct Account {
     videos: Vec<Video>,
     /// The cursor is never shared with the platform or another query.
     next: Option<String>,
+    /// Active discussion for this viewer only.
+    discussion: Option<discussion::Discussion>,
     /// One progress stream bound to the observed playback session.
     history: Option<([u8; 12], VideoId, PlaybackSession)>,
 }
@@ -50,6 +53,7 @@ impl Account {
             videos: Vec::new(),
             next: None,
             history: None,
+            discussion: None,
         }
     }
 
@@ -151,6 +155,9 @@ impl Account {
 
     /// Load a collection or query and verify an explicit vote.
     fn request(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
+        if matches!(action, 20..=27) {
+            return self.discuss(action, index, term);
+        }
         if action == 6 {
             return self.progress(term);
         }

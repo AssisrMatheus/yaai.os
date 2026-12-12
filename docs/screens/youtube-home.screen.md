@@ -71,6 +71,10 @@ The TV launcher restores the selected viewer’s grant on Home or explicit YouTu
 
 Use the remote Search key within YouTube, or select the active YouTube tab again to pick Home, Subscriptions, Watch later, History, Liked videos or Search. Open the system keyboard for an explicit term. Back cancels the picker or keyboard. Back from a grid focuses its tab, then returns from a collection to YouTube Home. When the worker has another page, a final Show more tile appends results in place. Keep the cursor private to this account and collection. Failed pagination leaves earlier titles available. Clear stale content on collection changes and ignore obsolete results.
 
+### TV discussion
+
+Open Comments from the video action menu or recording controls. Keep the current recording playing. Scroll top-level comments and open one to read the full text. Offer replies and like changes only when the provider supports them. Back returns to the selected comment, then to its parent list or playback. Loading more keeps existing rows and focuses the first new row. No automatic votes. A failed vote is unconfirmed. Distinguish disabled comments, empty results and request failure. Closing the discussion or replacing the video invalidates pending UI responses.
+
 ### TV playback
 
 Play opens [[screens/youtube-playback-controls.screen]] on the native video surface. The selection stays on its video when the viewer cancels or returns. A failed stream offers retry. A late result must never start playback.

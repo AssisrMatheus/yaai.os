@@ -28,7 +28,7 @@ Use the active viewer’s saved preferences. Keep device language and preferred 
 ## States
 
 At the root show the viewer and available sections. Inside a group expose current values.
-Inside a choice list mark the saved value separately from focus. On failure offer retry or cancellation.
+Inside a choice list mark the saved value separately from focus. Show slow saves in the current page. Back can leave while storage finishes. On failure offer retry or cancellation in the same column.
 
 ## Lifecycle
 

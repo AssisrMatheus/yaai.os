@@ -6,7 +6,7 @@
     android:paddingVertical="36dp" android:clickable="true">
     <LinearLayout android:layout_width="0dp" android:layout_weight="42"
         android:layout_height="wrap_content" android:orientation="vertical"
-        android:gravity="center" android:paddingEnd="32dp">
+        android:gravity="center" android:paddingStart="0dp" android:paddingEnd="32dp">
         <ImageView android:id="@+id/setting_art" android:layout_width="108dp" android:layout_height="108dp"
             android:importantForAccessibility="no" android:tint="@color/played"/>
         <TextView android:id="@+id/setting_heading" style="@style/VisionDisplay"

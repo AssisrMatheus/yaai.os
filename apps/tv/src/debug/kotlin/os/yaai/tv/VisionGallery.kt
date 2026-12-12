@@ -25,9 +25,28 @@ internal class VisionGallery : Activity() {
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         when (val example = intent.getStringExtra("case")) {
+            "settings" -> settings()
             "music", "playback" -> transport(example == "music")
             else -> navigation(example == "choices")
         }
+    }
+
+    private var stack: ViewerSettings? = null
+    private val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    // screen: docs/screens/tv-settings.screen.md
+    private fun settings() {
+        navigation(false)
+        val prefs = org.json.JSONObject("""{
+            "scale":100,"columns":5,"reduced_motion":false,"liquid_glass":true,
+            "speed":100,"captions":false,"subtitle_language":"","subtitle_scale":100,
+            "dearrow":false,"sponsorblock":false,"categories":[]
+        }""")
+        for (key in listOf("resume", "youtube", "subscriptions", "later", "recent", "watched", "music")) {
+            prefs.getJSONArray("categories").put(org.json.JSONObject().put("key", key).put("visible", key != "watched"))
+        }
+        stack = ViewerSettings(this, {}, {}, {}, ::finish, worker, specimen) { _, done -> done(true) }
+        stack?.show("Nara", prefs)
     }
 
     // screen: docs/screens/tv-home.screen.md
@@ -87,6 +106,10 @@ internal class VisionGallery : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (stack?.visible == true && event.keyCode in listOf(KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_DPAD_LEFT)) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) stack?.returnToParent()
+            return true
+        }
         val controls = strip ?: return super.dispatchKeyEvent(event)
         val direction = when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_LEFT -> -1
@@ -98,6 +121,7 @@ internal class VisionGallery : Activity() {
     }
 
     override fun onDestroy() {
+        worker.shutdownNow()
         strip?.dismiss()
         super.onDestroy()
     }

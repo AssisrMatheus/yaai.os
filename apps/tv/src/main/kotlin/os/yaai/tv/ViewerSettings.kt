@@ -12,7 +12,7 @@ internal data class HomeCategory(val key: String, val title: String, val visible
     val library get() = ':' in key
 }
 
-internal fun categories(host: Activity, prefs: JSONObject?): List<HomeCategory> {
+internal fun categories(host: android.content.Context, prefs: JSONObject?): List<HomeCategory> {
     val rows = prefs?.getJSONArray("categories") ?: return emptyList()
     return List(rows.length()) { index ->
         val row = rows.getJSONObject(index)
@@ -39,6 +39,7 @@ internal class ViewerSettings(
     private val services: () -> Unit,
     private val restore: () -> Unit,
     private val worker: java.util.concurrent.Executor,
+    private val labelsContext: android.content.Context = host,
     private val save: (JSONObject, (Boolean) -> Unit) -> Unit
 ) {
     private var sheet: AlertDialog? = null
@@ -48,11 +49,14 @@ internal class ViewerSettings(
     var saving = false
         private set
     val visible get() = page != null
-    fun returnToParent() = page?.returnToParent()
+    fun returnToParent() {
+        if (saving) close() else page?.returnToParent()
+    }
     fun focus() = page?.focus()
 
     fun close() {
         generation++
+        saving = false
         sheet?.dismiss()
         sheet = null
         page?.let {
@@ -89,6 +93,7 @@ internal class ViewerSettings(
     private fun display(title: String, rows: List<SettingRow>, focus: Int, back: () -> Unit,
                         checked: Int? = null, activate: (Int) -> Unit) {
         generation++
+        saving = false
         sheet?.dismiss()
         sheet = null
         val screen = page ?: SettingsPage(host).also { page = it }
@@ -99,9 +104,9 @@ internal class ViewerSettings(
         scale = (prefs?.optInt("scale", 100) ?: 100) / 100f
         val groups = if (prefs == null) listOf(Group.DEVICE) else Group.entries
         val rows = groups.map { group ->
-            SettingRow(host.getString(group.title), viewer.takeIf { group == Group.PROFILE }, group.icon)
+            SettingRow(labelsContext.getString(group.title), viewer.takeIf { group == Group.PROFILE }, group.icon)
         }
-        display(host.getString(R.string.settings), rows, focus, ::close) { index ->
+        display(labelsContext.getString(R.string.settings), rows, focus, ::close) { index ->
             when (val group = groups[index]) {
                 Group.DEVICE -> device()
                 Group.PROFILE -> { close(); profile() }
@@ -114,13 +119,13 @@ internal class ViewerSettings(
 
     private fun options(viewer: String, prefs: JSONObject, group: Group, focus: Int) {
         scale = prefs.getInt("scale") / 100f
-        val locale = host.resources.configuration.locales[0]
+        val locale = labelsContext.resources.configuration.locales[0]
         val percent = NumberFormat.getPercentInstance(locale)
         val number = NumberFormat.getNumberInstance(locale)
         fun numbers(key: String, title: Int, values: List<Int>, label: (Int) -> String) =
             Option(key, title, values, values.map(label))
         fun toggle(key: String, title: Int) = Option(key, title, listOf(false, true),
-            listOf(host.getString(R.string.setting_off), host.getString(R.string.setting_on)))
+            listOf(labelsContext.getString(R.string.setting_off), labelsContext.getString(R.string.setting_on)))
         val items = when (group) {
             Group.APPEARANCE -> listOf(
                 numbers("scale", R.string.interface_size, listOf(90, 100, 110)) { percent.format(it / 100.0) },
@@ -131,11 +136,11 @@ internal class ViewerSettings(
             Group.YOUTUBE -> listOf(toggle("sponsorblock", R.string.sponsorblock), toggle("dearrow", R.string.dearrow))
             Group.PLAYBACK -> listOf(
                 numbers("speed", R.string.default_rate, listOf(75, 100, 125, 150, 175)) {
-                    host.getString(R.string.rate_label, number.format(it / 100.0))
+                    labelsContext.getString(R.string.rate_label, number.format(it / 100.0))
                 },
                 toggle("captions", R.string.default_captions),
                 prefs.getString("subtitle_language").let { code ->
-                    val name = if (code.isEmpty()) host.getString(R.string.device_language)
+                    val name = if (code.isEmpty()) labelsContext.getString(R.string.device_language)
                         else java.util.Locale.forLanguageTag(code).getDisplayLanguage(locale)
                     Option("subtitle_language", R.string.subtitle_language, listOf(code), listOf(name))
                 },
@@ -151,9 +156,9 @@ internal class ViewerSettings(
                 "columns" -> R.drawable.player_playlist_4
                 else -> group.icon
             }
-            SettingRow(host.getString(item.title), item.labels[current(item)], icon)
+            SettingRow(labelsContext.getString(item.title), item.labels[current(item)], icon)
         }
-        display(host.getString(group.title), rows, focus, { show(viewer, prefs, group.ordinal) }) { index ->
+        display(labelsContext.getString(group.title), rows, focus, { show(viewer, prefs, group.ordinal) }) { index ->
             fun back() = options(viewer, prefs, group, index)
             fun change(item: Option, choice: Int) {
                 if (choice == current(item)) return back()
@@ -172,7 +177,7 @@ internal class ViewerSettings(
                 else -> {
                     val ticket = generation
                     val saved = prefs.getString(item.key)
-                    val deviceLabel = host.getString(R.string.device_language)
+                    val deviceLabel = labelsContext.getString(R.string.device_language)
                     worker.execute {
                         val choices = subtitleLanguage(saved, locale, deviceLabel)
                         host.runOnUiThread {
@@ -187,18 +192,23 @@ internal class ViewerSettings(
     private fun persist(ticket: Long, next: JSONObject, done: (Boolean) -> Unit) {
         val pending = Runnable {
             if (ticket == generation && !host.isDestroyed) {
-                sheet = AlertDialog.Builder(host).setMessage(R.string.setting_saving).setCancelable(false).show()
+                page?.pending(labelsContext.getString(R.string.setting_saving))
             }
         }
         saving = true
         host.window.decorView.postDelayed(pending, 250)
         save(next) { saved ->
             host.window.decorView.removeCallbacks(pending)
-            saving = false
             if (ticket == generation) {
+                saving = false
                 sheet?.dismiss()
                 if (saved) done(true)
-                else sheet = AlertDialog.Builder(host).setMessage(R.string.storage_error)
+                else if (page != null) {
+                    val rows = listOf(R.string.retry, R.string.cancel).map { SettingRow(labelsContext.getString(it)) }
+                    display(labelsContext.getString(R.string.storage_error), rows, 0, { done(false) }) {
+                        if (it == 0) persist(generation, next, done) else done(false)
+                    }
+                } else sheet = AlertDialog.Builder(labelsContext).setMessage(R.string.storage_error)
                     .setOnCancelListener { done(false) }
                     .setNegativeButton(R.string.cancel) { _, _ -> done(false) }
                     .setPositiveButton(R.string.retry) { _, _ -> persist(ticket, next, done) }.show()
@@ -209,11 +219,11 @@ internal class ViewerSettings(
     // screen: docs/screens/tv-home.screen.md#library
     fun libraryOptions(prefs: JSONObject, key: String, name: String, open: () -> Unit) {
         close()
-        val items = categories(host, prefs)
+        val items = categories(labelsContext, prefs)
         val index = items.indexOfFirst { it.key == key }
         val action = if (index < 0) R.string.pin_library else R.string.unpin_library
-        val actions = arrayOf(host.getString(R.string.open_item), host.getString(action))
-        sheet = AlertDialog.Builder(host).setTitle(name).choices(actions) { _, choice ->
+        val actions = arrayOf(labelsContext.getString(R.string.open_item), labelsContext.getString(action))
+        sheet = AlertDialog.Builder(labelsContext).setTitle(name).choices(actions) { _, choice ->
             if (choice == 0) {
                 open()
                 return@choices
@@ -223,7 +233,7 @@ internal class ViewerSettings(
             when {
                 index >= 0 -> rows.remove(index)
                 items.count { it.library } >= 8 -> {
-                    sheet = AlertDialog.Builder(host).setMessage(R.string.pin_limit)
+                    sheet = AlertDialog.Builder(labelsContext).setMessage(R.string.pin_limit)
                         .setPositiveButton(android.R.string.ok, null).show()
                     return@choices
                 }
@@ -238,12 +248,12 @@ internal class ViewerSettings(
     }
 
     private fun manage(viewer: String, prefs: JSONObject, parent: Int, focus: Int) {
-        val items = categories(host, prefs)
+        val items = categories(labelsContext, prefs)
         val categoryRows = items.map { item ->
-            val value = if (item.visible) null else host.getString(R.string.hidden_category)
+            val value = if (item.visible) null else labelsContext.getString(R.string.hidden_category)
             SettingRow(item.title, value, R.drawable.player_playlist_4)
         }
-        display(host.getString(R.string.categories), categoryRows,
+        display(labelsContext.getString(R.string.categories), categoryRows,
             focus, { show(viewer, prefs, parent) }) { index ->
             val item = items[index]
             val next = JSONObject(prefs.toString())
@@ -262,7 +272,7 @@ internal class ViewerSettings(
             fun commit(position: Int = index) = persist(generation, next) {
                 if (it) manage(viewer, next, parent, position) else back()
             }
-            display(item.title, actions.map { SettingRow(host.getString(it)) }, 0, ::back) { choice ->
+            display(item.title, actions.map { SettingRow(labelsContext.getString(it)) }, 0, ::back) { choice ->
                 when (val action = actions[choice]) {
                     R.string.queue_up, R.string.queue_down -> {
                         val to = if (action == R.string.queue_up) index - 1 else index + 1
@@ -297,7 +307,7 @@ internal class ViewerSettings(
             setSelectAllOnFocus(true)
             imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         }
-        val dialog = AlertDialog.Builder(host).setTitle(R.string.rename_category).setView(field)
+        val dialog = AlertDialog.Builder(labelsContext).setTitle(R.string.rename_category).setView(field)
             .setNegativeButton(R.string.cancel) { _, _ -> back() }
             .setOnCancelListener { back() }
             .setPositiveButton(R.string.save, null).show()
@@ -306,7 +316,7 @@ internal class ViewerSettings(
         button.setOnClickListener {
             val value = field.text.toString().trim()
             if (value.codePointCount(0, value.length) !in 1..32 || value.any { it.isISOControl() }) {
-                field.error = host.getString(R.string.label_error)
+                field.error = labelsContext.getString(R.string.label_error)
             } else {
                 dialog.dismiss()
                 accept(value)

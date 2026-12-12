@@ -167,11 +167,11 @@ class HomeActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
         if (settings.visible) {
-            if (settings.saving) return true
             if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_DPAD_LEFT) {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) settings.returnToParent()
                 return true
             }
+            if (settings.saving) return true
             return super.dispatchKeyEvent(event)
         }
         if (videoLayer != null) {

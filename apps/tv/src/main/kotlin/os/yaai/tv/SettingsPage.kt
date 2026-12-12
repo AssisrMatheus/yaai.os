@@ -30,6 +30,11 @@ internal class SettingsPage(private val host: Activity) {
         (root.parent as? ViewGroup)?.removeView(root)
     }
 
+    fun pending(label: String) {
+        heading.accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        heading.text = label
+    }
+
     fun returnToParent() = back()
 
     fun focus() {

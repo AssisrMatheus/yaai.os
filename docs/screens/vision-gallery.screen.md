@@ -15,7 +15,7 @@ Inspect the real TV controls without starting a provider session or saving viewe
 
 ## View
 
-A specimen uses the available screen. Direct entry chooses navigation, choices, music or playback.
+A specimen uses the available screen. Direct entry chooses navigation, choices, settings, music or playback. Settings uses the production stack with in-memory preferences and a requested locale.
 
 ## Data
 

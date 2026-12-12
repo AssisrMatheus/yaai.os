@@ -12,7 +12,7 @@ import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 
 // screen: docs/screens/tv-home.screen.md#featured-artwork
-internal class TileArt(resources: Resources, image: Bitmap, private var played: Int, val diffusion: Bitmap? = null, private var progress: Float = 0f, duration: String? = null, live: Boolean = false, youtube: Boolean = false) : BitmapDrawable(resources, image) {
+internal class TileArt(resources: Resources, image: Bitmap, private var played: Int, val diffusion: Bitmap? = null, private var progress: Float = 0f, duration: String? = null, live: Boolean = false, youtube: Boolean = false, val underlay: Bitmap? = null) : BitmapDrawable(resources, image) {
     private val time = duration?.takeIf { it.isNotBlank() }?.let { TimeLabel(resources, it, live) }
     var magnification = 1f
         set(value) {

@@ -2557,11 +2557,16 @@ class HomeActivity : Activity() {
         if (art.layoutParams.height != preview) art.layoutParams = art.layoutParams.apply { this.height = preview }
         val sources = rendered.getOrNull(maxOf(0, selected - tabs)).orEmpty()
         titleArtwork(sources)
-        val bitmap = heroImage ?: (card.compoundDrawables[1] as? TileArt)?.bitmap
-        val wide = !video && bitmap != null && bitmap.width.toFloat() / bitmap.height >= 1.45f
-        val motion = preferences?.optBoolean("reduced_motion") == false
-        findViewById<HomeBackdrop>(R.id.backdrop).show(bitmap, wide, motion)
-        findViewById<NavigationBar>(R.id.navigation).sample(if (wide) (card.compoundDrawables[1] as? TileArt)?.diffusion else null)
+        val tile = card.compoundDrawables[1] as? TileArt
+        val bitmap = heroImage ?: tile?.bitmap
+        val wide = !video && sources.isNotEmpty()
+        val backdrop = findViewById<HomeBackdrop>(R.id.backdrop)
+        when {
+            !wide -> backdrop.show(bitmap, false, motion)
+            heroResolved && bitmap != null -> backdrop.resolve(bitmap, motion)
+            else -> backdrop.placeholder(tile?.underlay)
+        }
+        findViewById<NavigationBar>(R.id.navigation).sample(if (wide && glass) tile?.diffusion else null)
         art.clipToOutline = true
         art.visibility = if (bitmap != null && !wide) View.VISIBLE else View.INVISIBLE
         if (art.visibility == View.VISIBLE && bitmap != null) {
@@ -2594,12 +2599,14 @@ class HomeActivity : Activity() {
         findViewById<View>(R.id.feature).visibility = View.VISIBLE
     }
 
+    private var heroResolved = false
     private var heroImage: android.graphics.Bitmap? = null
     private var logoSources = emptyList<SearchChoice>()
     @Volatile private var logoRevision = 0L
 
     private fun resetLogo() {
         logoSources = emptyList()
+        heroResolved = false
         heroImage = null
         logoRevision++
         findViewById<TitleHeadline>(R.id.headline).logo = null
@@ -2631,13 +2638,14 @@ class HomeActivity : Activity() {
                 runOnUiThread enqueue@{
                     if (!current() || isDestroyed || active != 0) return@enqueue
                     artwork.execute full@{
-                        val still = homeStill(plans, displayWidth, ::current) ?: return@full
-                        if (!current() || still.width < still.height * 1.45f) return@full
+                        val still = homeStill(plans, displayWidth, ::current)
+                        if (!current()) return@full
                         runOnUiThread {
                             if (current() && !isDestroyed && active == 0) {
+                                heroResolved = true
                                 heroImage = still
-                                findViewById<HomeBackdrop>(R.id.backdrop).resolve(still, motion)
-                                findViewById<View>(R.id.feature_art).visibility = View.INVISIBLE
+                                val tile = featuredCard()?.compoundDrawables?.get(1) as? TileArt
+                                (still ?: tile?.bitmap)?.let { findViewById<HomeBackdrop>(R.id.backdrop).resolve(it, motion) }
                             }
                         }
                     }
@@ -2909,7 +2917,6 @@ class HomeActivity : Activity() {
                     if (plans.none { it.has("cover") }) return@enqueue missingArtwork(card, mark)
                     val sleeve = findViewById<android.widget.ImageView>(R.id.album_sleeve)
                     if (width == 1 && (index != anchor.coerceAtLeast(0) || sleeve.drawable != null)) return@enqueue
-                    val sampleGlass = active == 0 && glass
                     val poster = active == 2 && libraryArt == LibraryArt.POSTER
                     val landscape = active == 2 && libraryArt == LibraryArt.STILL &&
                         card.getTag(R.id.library_media) == "title"
@@ -2926,9 +2933,10 @@ class HomeActivity : Activity() {
                         }
                         val sample = when {
                             poster -> diffuse(bitmap, 16)
-                            sampleGlass && bitmap.width >= bitmap.height * 1.45f -> diffuse(bitmap)
+                            home -> diffuse(bitmap)
                             else -> null
                         }
+                        val underlay = if (home && sample != null) diffuse(sample, 16) else null
                         runOnUiThread {
                             if (ticket != request || !ownsCard(grid, card) || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@runOnUiThread
                             if (width == 1) {
@@ -2938,7 +2946,7 @@ class HomeActivity : Activity() {
                             val artWidth = thumbnailWidth(grid)
                             val clock = if (timed && bitmap.width > bitmap.height)
                                 android.text.format.DateUtils.formatElapsedTime(duration) else null
-                            val drawable = TileArt(resources, bitmap, viewerPrimary(), sample, progress, duration = clock)
+                            val drawable = TileArt(resources, bitmap, viewerPrimary(), sample, progress, duration = clock, underlay = underlay)
                             drawable.magnification = card.scaleX.coerceAtLeast(1f)
                             drawable.setBounds(0, 0, artWidth, libraryArt.height(artWidth))
                             card.setCompoundDrawables(null, drawable, null, null)

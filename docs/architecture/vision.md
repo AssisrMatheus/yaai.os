@@ -156,3 +156,5 @@ A viewer glyph distinguishes the name beneath a service from a destination. Keep
 ### Home row mounting
 
 At rest mount the first two rows, enough for the feature and a glimpse of the following row. When the feature collapses, keep the focused row and two successors available. Pointer scrolling advances the window at row boundaries. Preserve attached rows on reversal. Do not enqueue another layout every frame when focus is stationary. The provider list and its stable action mapping remain complete, while decoded artwork stays within the existing five-row window.
+
+Use the same diffuse-to-sharp transition for a Home library feature as for a poster grid. Never present a thumbnail as the final still while the original request is pending. Resolve to the best available landscape thumbnail only when the original is unavailable. Opaque controls retain the artwork transition. Reduced motion swaps immediately. Keep YouTube's authored image in its own frame.

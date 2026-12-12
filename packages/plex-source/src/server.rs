@@ -7,7 +7,7 @@ use std::time::Duration;
 use url::Url;
 
 use crate::account::{Connection, PlexServer};
-use crate::transport::{Method, REQUEST_TIMEOUT, Request, Transport};
+use crate::transport::{Method, REQUEST_TIMEOUT, Request, Transport, TransportFailure};
 use crate::wire::{self, Container, Envelope, Hub, IdentityEnvelope, Metadata, Section, Stream};
 use crate::{ClientIdentity, ItemKey, LibraryKey, PlexError, ServerToken};
 
@@ -478,7 +478,24 @@ impl<T: Transport> PlexServerClient<T> {
             .query_pairs_mut()
             .append_pair("query", query)
             .append_pair("limit", &limit.to_string());
-        let container = self.container(&request)?;
+        let container = match self.container(&request) {
+            Err(PlexError::Transport(error))
+                if matches!(
+                    error.kind,
+                    TransportFailure::Other | TransportFailure::Connect
+                ) =>
+            {
+                // * Spread retries across devices without passing the search text to a scheduler.
+                const MIN_MS: u64 = 40;
+                const SPREAD_MS: u64 = 81;
+                let seed = self.identity.client_identifier.bytes().fold(0_u64, |h, b| {
+                    h.wrapping_mul(31).wrapping_add(u64::from(b)) % SPREAD_MS
+                });
+                std::thread::sleep(Duration::from_millis(MIN_MS.saturating_add(seed)));
+                self.container(&request)?
+            }
+            result => result?,
+        };
         Ok(wire::rows::<Hub>(container.hub)
             .flat_map(|hub| wire::rows::<Metadata>(hub.metadata))
             .filter(|row| row.reason.is_none())

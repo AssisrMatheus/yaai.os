@@ -379,6 +379,36 @@ fn search_flattens_hubs_and_drops_related_matches() {
 }
 
 #[test]
+fn only_interrupted_search_reads_get_a_single_retry() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .fail(TransportError::new(TransportFailure::Other))
+        .reply(200, include_str!("../../tests/fixtures/search.json"))
+        .fail(TransportError::new(TransportFailure::Connect))
+        .fail(TransportError::new(TransportFailure::Connect))
+        .fail(TransportError::new(TransportFailure::Timeout))
+        .reply(401, "")
+        .reply(200, "invalid");
+    let client = connected(&fake);
+    assert_eq!(client.search("film", 10).unwrap().len(), 2);
+    assert_eq!(fake.request(1).url, fake.request(2).url);
+    assert!(
+        matches!(client.search("film",10),Err(PlexError::Transport(e)) if e.kind==TransportFailure::Connect)
+    );
+    assert!(
+        matches!(client.search("film",10),Err(PlexError::Transport(e)) if e.kind==TransportFailure::Timeout)
+    );
+    assert!(matches!(
+        client.search("film", 10),
+        Err(PlexError::Unauthorized)
+    ));
+    assert!(matches!(
+        client.search("film", 10),
+        Err(PlexError::Malformed(_))
+    ));
+}
+
+#[test]
 fn search_rejects_bad_input_before_any_request() {
     let fake = FakeTransport::default().reply(200, &identity_reply("abc123"));
     let client = connected(&fake);

@@ -312,7 +312,7 @@ class HomeActivity : Activity() {
 
     private fun collections() {
         dialog = AlertDialog.Builder(this).setTitle(R.string.yt_collections)
-            .setItems((sections + R.string.yt_disconnect).map { message(it) }.toTypedArray()) { _, index ->
+            .choices((sections + R.string.yt_disconnect).map { message(it) }.toTypedArray()) { _, index ->
                 when (index) {
                     sections.size -> disconnectYouTube()
                     sections.lastIndex -> search()
@@ -535,7 +535,7 @@ class HomeActivity : Activity() {
             action.kind == 7 -> {
                 val saved = state.getBoolean("saved")
                 accountSheet(index, AlertDialog.Builder(this).setTitle(R.string.yt_later)
-                    .setItems(arrayOf(message(if (saved) R.string.yt_remove_later else R.string.yt_add_later))) { _, _ ->
+                    .choices(arrayOf(message(if (saved) R.string.yt_remove_later else R.string.yt_add_later))) { _, _ ->
                         accountAction(if (saved) 9 else 8, index)
                     })
             }
@@ -557,7 +557,7 @@ class HomeActivity : Activity() {
         }
         val title = if (index < 0) message(R.string.youtube) else controls[index + tabs].text
         accountSheet(index, AlertDialog.Builder(this).setTitle(title)
-            .setItems(labels.map { message(it) }.toTypedArray()) { _, choice ->
+            .choices(labels.map { message(it) }.toTypedArray()) { _, choice ->
                 when (labels[choice]) {
                     R.string.play -> playVideo(index)
                     R.string.comments -> {
@@ -691,7 +691,7 @@ class HomeActivity : Activity() {
             videoLayer != null -> choices.firstOrNull { it.provider == reportingProvider }?.let { append(it) }
             choices.size == 1 -> append(choices.first())
             else -> dialog = AlertDialog.Builder(this).setTitle(R.string.queue_add)
-                .setItems(choices.map { sourceName(it) }.toTypedArray()) { _, i -> append(choices[i]) }.show()
+                .choices(choices.map { sourceName(it) }.toTypedArray()) { _, i -> append(choices[i]) }.show()
         }
     }
 
@@ -914,28 +914,28 @@ class HomeActivity : Activity() {
             optionSheet(menu.setMessage(R.string.track_empty).setPositiveButton(android.R.string.ok, null))
             return
         }
-        optionSheet(menu.setItems(items.map { message(it) }.toTypedArray()) { _, item ->
-            if (surface !== player) return@setItems
+        optionSheet(menu.choices(items.map { message(it) }.toTypedArray()) { _, item ->
+            if (surface !== player) return@choices
             val title = items[item]
             when (title) {
-                R.string.comments -> { youtubePlaying?.let { discussion.open(it) }; return@setItems }
-                R.string.youtube -> { accountAction(1, -1); return@setItems }
-                R.string.queue_add -> { addToQueue(playbackIndex); return@setItems }
-                R.string.queue -> { showQueue(); return@setItems }
-                R.string.queue_next -> { queueAction("next", occurrence); return@setItems }
-                R.string.queue_previous -> { queueAction("previous", occurrence); return@setItems }
+                R.string.comments -> { youtubePlaying?.let { discussion.open(it) }; return@choices }
+                R.string.youtube -> { accountAction(1, -1); return@choices }
+                R.string.queue_add -> { addToQueue(playbackIndex); return@choices }
+                R.string.queue -> { showQueue(); return@choices }
+                R.string.queue_next -> { queueAction("next", occurrence); return@choices }
+                R.string.queue_previous -> { queueAction("previous", occurrence); return@choices }
             }
             val picker = AlertDialog.Builder(this).setTitle(title)
             val locale = resources.configuration.locales[0]
             val captions = recordingCaptions
             if (title == R.string.track_text && captions != null) {
-                optionSheet(picker.setSingleChoiceItems(captions.labels.toTypedArray(), captions.selected) { d, index ->
+                optionSheet(picker.checkedChoices(captions.labels.toTypedArray(), captions.selected) { d, index ->
                     if (surface === player) captions.choose(index)
                     d.dismiss()
                 })
             } else if (title == R.string.find_source) {
                 val choices = rendered[playbackIndex]
-                optionSheet(picker.setSingleChoiceItems(choices.map { sourceName(it) }.toTypedArray(),
+                optionSheet(picker.checkedChoices(choices.map { sourceName(it) }.toTypedArray(),
                     choices.indexOfFirst { it.provider == provider }) { d, index ->
                     d.dismiss()
                     if (surface === player && choices[index].provider != provider) {
@@ -949,7 +949,7 @@ class HomeActivity : Activity() {
             } else if (title == R.string.speed) {
                 val format = MessageFormat(getString(R.string.rate_label), locale)
                 val labels = rates.map { format.format(arrayOf(it / 100.0)) }.toTypedArray()
-                optionSheet(picker.setSingleChoiceItems(labels, rates.indexOf(player.ratePercent)) { d, index ->
+                optionSheet(picker.checkedChoices(labels, rates.indexOf(player.ratePercent)) { d, index ->
                     if (surface === player && !player.live) {
                         val change = ++rateChange
                         player.speed(rates[index] / 100f)
@@ -980,7 +980,7 @@ class HomeActivity : Activity() {
                 val offset = if (text) 1 else 0
                 val labels = if (text) listOf(message(R.string.track_off)) + names else names
                 val selected = tracks.indexOfFirst { it.selected } + offset
-                optionSheet(picker.setSingleChoiceItems(labels.toTypedArray(), selected) { d, index ->
+                optionSheet(picker.checkedChoices(labels.toTypedArray(), selected) { d, index ->
                     if (surface === player && !player.choose(type, tracks.getOrNull(index - offset))) {
                         android.widget.Toast.makeText(this, R.string.track_failed, android.widget.Toast.LENGTH_SHORT).show()
                     }
@@ -1169,7 +1169,7 @@ class HomeActivity : Activity() {
             if (recent.isEmpty()) { newQuery(); return@searchRequest }
             val names = listOf(message(R.string.find_new)) + recent + message(R.string.find_clear)
             dialog = AlertDialog.Builder(this).setTitle(R.string.find)
-                .setItems(names.toTypedArray()) { _, index ->
+                .choices(names.toTypedArray()) { _, index ->
                     when (index) {
                         0 -> newQuery()
                         names.lastIndex -> enterSearch(true)
@@ -1331,7 +1331,7 @@ class HomeActivity : Activity() {
         if (choices.isNullOrEmpty()) { playVideo(index); return }
         if (choices.size == 1) openChoice(choices.first())
         else dialog = AlertDialog.Builder(this).setTitle(R.string.find_source)
-            .setItems(choices.map { sourceName(it) }.toTypedArray()) { _, choice -> openChoice(choices[choice]) }.show()
+            .choices(choices.map { sourceName(it) }.toTypedArray()) { _, choice -> openChoice(choices[choice]) }.show()
     }
 
     private fun openChoice(choice: SearchChoice, position: Long? = null, autoplay: Boolean = true, speed: Int = 100) {
@@ -1392,7 +1392,7 @@ class HomeActivity : Activity() {
         val choices = mutableListOf(R.string.plex, R.string.jellyfin, R.string.switch_profile)
         if (provider.isNotEmpty()) choices.addAll(listOf(R.string.libraries, R.string.resume, R.string.search, R.string.disconnect))
         dialog = AlertDialog.Builder(this).setTitle(viewer)
-            .setItems(choices.map { message(it) }.toTypedArray()) { _, index ->
+            .choices(choices.map { message(it) }.toTypedArray()) { _, index ->
                 when (choices[index]) {
                     R.string.plex, R.string.jellyfin -> {
                         request++
@@ -1478,7 +1478,7 @@ class HomeActivity : Activity() {
                         }
                         val names = List(rows.length()) { rows.getJSONObject(it).getString("name") } + message(R.string.add_profile)
                         dialog = AlertDialog.Builder(this).setTitle(R.string.profiles)
-                            .setItems(names.toTypedArray()) { _, choice ->
+                            .choices(names.toTypedArray()) { _, choice ->
                                 if (choice == rows.length()) prompt(R.string.profile_name, R.string.save) {
                                     libraryRequest("create", term = it)
                                 } else libraryRequest("select", profile = rows.getJSONObject(choice).getLong("id"))
@@ -1536,7 +1536,7 @@ class HomeActivity : Activity() {
                         val names = reply.getJSONArray("servers")
                         if (names.length() == 0) status.text = message(R.string.library_empty)
                         else dialog = AlertDialog.Builder(this).setTitle(R.string.server)
-                            .setItems(Array(names.length()) { names.getString(it) }) { _, choice -> libraryRequest("server", choice) }.show()
+                            .choices(Array(names.length()) { names.getString(it) }) { _, choice -> libraryRequest("server", choice) }.show()
                     }
                     "page" -> bindLibrary(reply)
                     "exit" -> { emptyLibrary = false; focusLibrary(); libraryMenu() }

@@ -38,7 +38,7 @@ internal class QueueMenu(
         }
         val selected = items.indexOfFirst { it.getBoolean("selected") }
         val target = items.indexOfFirst { it.getLong("entry") == focus }.takeIf { it >= 0 } ?: selected
-        val surface = menu.setSingleChoiceItems(names.toTypedArray(), selected) { dialog, index ->
+        val surface = menu.checkedChoices(names.toTypedArray(), selected) { dialog, index ->
             dialog.dismiss()
             val item = items[index]
             val entry = item.getLong("entry")
@@ -50,7 +50,7 @@ internal class QueueMenu(
                 add(R.string.queue_remove)
             }
             sheet = AlertDialog.Builder(host).setTitle(item.getString("title"))
-                .setItems(actions.map { host.getString(it) }.toTypedArray()) { _, choice ->
+                .choices(actions.map { host.getString(it) }.toTypedArray()) { _, choice ->
                     when (actions[choice]) {
                         R.string.play -> send("play", entry, index)
                         R.string.queue_up -> send("move", entry, index - 1)

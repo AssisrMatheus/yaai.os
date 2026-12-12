@@ -29,6 +29,8 @@ Select a sole viewer automatically. For multiple viewers, ask before showing per
 
 ### Typography
 
+Use the same dark rounded surface and filled focus treatment for TV choice lists, including playback and discussion. Keep the current choice marked independently of focus. Separate previews with space and keep full comment text available on selection.
+
 Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Open Font License. Set the wordmark at weight 820, headings at 660 and interactive labels at 570. Use optical sizes matched to the role with moderate roundness. Keep system glyph fallback for unsupported scripts. Preserve caption styling separately.
 
 ### Queue

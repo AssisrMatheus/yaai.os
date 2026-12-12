@@ -92,7 +92,7 @@ internal class Discussion(
         if (page.more) labels.add(host.getString(R.string.yt_more))
         val dialog = AlertDialog.Builder(host)
             .setTitle(if (thread) R.string.replies else R.string.comments)
-            .setItems(labels.toTypedArray()) { _, index ->
+            .choices(labels.toTypedArray()) { _, index ->
                 if (index == page.rows.size) request(if (thread) 23 else 21, 0)
                 else {
                     page.focus = index

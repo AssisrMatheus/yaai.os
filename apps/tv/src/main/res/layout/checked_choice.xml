@@ -1,0 +1,2 @@
+<CheckedTextView xmlns:android="http://schemas.android.com/apk/res/android" style="@style/SheetRow"
+    android:checkMark="?android:attr/listChoiceIndicatorSingle" android:checkMarkTint="@color/label"/>

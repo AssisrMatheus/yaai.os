@@ -1156,7 +1156,7 @@ impl Jellyfin {
     /// Primary image from a validated server row. Never accept a host from the view.
     /// spec: docs/specs/tv-library.spec.md#browse
     #[cfg(target_os = "android")]
-    pub(super) fn artwork(&self, index: usize) -> Option<serde_json::Value> {
+    pub(super) fn artwork(&self, index: usize, primary: bool) -> Option<serde_json::Value> {
         let State::Connected(connection) = &self.core.state else {
             return None;
         };
@@ -1171,8 +1171,16 @@ impl Jellyfin {
             &details,
             connection.client.server_root(),
             (AUTH_HEADER, connection.client.authorization()),
-            item.backdrop.as_deref().or(item.artwork.as_deref()),
-            item.artwork.as_deref(),
+            if primary {
+                item.artwork.as_deref().or(item.backdrop.as_deref())
+            } else {
+                item.backdrop.as_deref().or(item.artwork.as_deref())
+            },
+            if primary {
+                item.backdrop.as_deref()
+            } else {
+                item.artwork.as_deref()
+            },
             item.logo.as_deref(),
         ))
     }
@@ -1381,7 +1389,12 @@ fn row(item: &Item) -> Row {
         title: item.title.clone(),
         detail: detail(item),
         playable: is_playable(item.kind),
-        track: item.kind == Kind::Audio,
+        kind: match item.kind {
+            Kind::Movie | Kind::Series | Kind::Season => super::MediaKind::Title,
+            Kind::MusicAlbum | Kind::MusicArtist => super::MediaKind::Music,
+            Kind::Audio => super::MediaKind::Track,
+            Kind::Video | Kind::Episode | Kind::Folder | Kind::Other => super::MediaKind::Other,
+        },
     }
 }
 

@@ -49,7 +49,7 @@ impl Plex {
     /// Resolve the current item on its authenticated server only.
     /// spec: docs/specs/tv-library.spec.md#browse
     #[cfg(target_os = "android")]
-    pub(super) fn artwork(&self, index: usize) -> Option<serde_json::Value> {
+    pub(super) fn artwork(&self, index: usize, primary: bool) -> Option<serde_json::Value> {
         let browser = self.worker.as_ref().ok()?.browser()?;
         let Entry::Media(item) = browser.pages.last()?.entries.get(index)? else {
             return None;
@@ -60,21 +60,17 @@ impl Plex {
             item.resume,
             playable(item.kind),
         );
-        let image = match item.kind {
-            ItemKind::Episode
-            | ItemKind::Season
-            | ItemKind::Track
-            | ItemKind::Album
-            | ItemKind::Artist => item.thumb.as_ref().or(item.art.as_ref()),
-            ItemKind::Movie | ItemKind::Show | ItemKind::Other => {
-                item.art.as_ref().or(item.thumb.as_ref())
-            }
+        let landscape = !primary
+            && matches!(
+                item.kind,
+                ItemKind::Movie | ItemKind::Show | ItemKind::Other
+            );
+        let (first, fallback) = if landscape {
+            (item.art.as_ref(), item.thumb.as_ref())
+        } else {
+            (item.thumb.as_ref(), item.art.as_ref())
         };
-        let fallback = item
-            .thumb
-            .as_ref()
-            .filter(|thumb| Some(*thumb) != image)
-            .or(item.art.as_ref());
+        let image = first.or(fallback);
         Some(super::artwork_plan(
             &details,
             browser.client.connection().as_str(),
@@ -667,7 +663,7 @@ impl From<&Entry> for Row {
                 title: section.title.clone(),
                 detail: String::new(),
                 playable: false,
-                track: false,
+                kind: super::MediaKind::Other,
             },
             Entry::Media(item) => Self {
                 section: None,
@@ -675,7 +671,12 @@ impl From<&Entry> for Row {
                 title: item.title.clone(),
                 detail: detail(item),
                 playable: playable(item.kind),
-                track: item.kind == ItemKind::Track,
+                kind: match item.kind {
+                    ItemKind::Movie | ItemKind::Show | ItemKind::Season => super::MediaKind::Title,
+                    ItemKind::Artist | ItemKind::Album => super::MediaKind::Music,
+                    ItemKind::Track => super::MediaKind::Track,
+                    ItemKind::Episode | ItemKind::Other => super::MediaKind::Other,
+                },
             },
         }
     }

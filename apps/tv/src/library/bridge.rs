@@ -97,7 +97,12 @@ fn encode(message: Reply) -> Value {
         Reply::Expired => json!({"kind":"expired"}),
         Reply::Servers(servers) => json!({"kind":"servers","servers":servers}),
         Reply::Page(rows, more, focus) => json!({"kind":"page","more":more,"focus":focus,
-            "rows":rows.into_iter().map(|row|json!({"title":row.title,"detail":row.detail,"playable":row.playable,"section":row.section,"track":row.track})).collect::<Vec<_>>()}),
+            "rows":rows.into_iter().map(|row|json!({"title":row.title,"detail":row.detail,"playable":row.playable,"section":row.section,"media":match row.kind {
+                super::MediaKind::Title => "title",
+                super::MediaKind::Music => "music",
+                super::MediaKind::Track => "track",
+                super::MediaKind::Other => "other"
+            }})).collect::<Vec<_>>()}),
         Reply::Play(stream) => json!({"kind":"play","title":stream.title,"video":stream.url,
             "header":stream.header,"value":stream.value,"position":stream.position,"music":stream.music,"expectsAudio":stream.expects_audio,
             "files":files(&stream.files),
@@ -372,12 +377,12 @@ fn artwork(viewer: &mut Viewer, provider: &str, index: usize, query: Option<u64>
             Some(token) => viewer.plex.selection(token, index),
             None => viewer.plex.transport(),
         }?
-        .artwork(index),
+        .artwork(index, query.is_none()),
         "jellyfin" => match query {
             Some(token) => viewer.jellyfin.selection(token, index),
             None => viewer.jellyfin.transport(),
         }?
-        .artwork(index),
+        .artwork(index, query.is_none()),
         _ => None,
     }
 }

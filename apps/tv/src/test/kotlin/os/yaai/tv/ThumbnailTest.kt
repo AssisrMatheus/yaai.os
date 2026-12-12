@@ -32,4 +32,16 @@ class ThumbnailTest {
         band.fill(0x505050, band.size - 120)
         assertFalse(blackPadding(band, 120, true))
     }
+
+    @Test fun libraryGeometryUsesMetadataBeforeImagesArrive() {
+        val poster = LibraryArt.collection(listOf("title", "title"))
+        assertEquals(5, poster.columns(3))
+        assertEquals(180, poster.height(120))
+        assertEquals(6, poster.columns(4))
+        assertEquals(4, poster.columns(2))
+        assertEquals(120, LibraryArt.collection(listOf("music")).height(120))
+        assertEquals(90, LibraryArt.collection(listOf("other")).height(160))
+        assertEquals(1, LibraryArt.collection(listOf("track")).columns(4))
+        assertEquals(LibraryArt.STILL, LibraryArt.collection(emptyList()))
+    }
 }

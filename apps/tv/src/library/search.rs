@@ -304,7 +304,7 @@ mod tests {
             title: "Film".into(),
             detail: String::new(),
             playable: true,
-            track: false,
+            kind: super::super::MediaKind::Title,
             candidate: Some(Candidate {
                 source: SourceId(source),
                 title: TitleId::new("42").expect("key"),

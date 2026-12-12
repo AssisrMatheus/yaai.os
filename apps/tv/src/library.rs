@@ -200,6 +200,19 @@ fn episode_labels_keep_specials_and_ranges_without_guessing_missing_coordinates(
     assert_eq!(episode_label(Some(1), None, Some(1)), None);
 }
 
+/// Logical library content independent of display geometry and translated labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaKind {
+    /// Movie, series or season.
+    Title,
+    /// Album or artist.
+    Music,
+    /// A playable song.
+    Track,
+    /// Episode, clip or general collection.
+    Other,
+}
+
 /// Renderable row without network capabilities.
 pub struct Row {
     /// Private matching evidence, never serialized to a display row.
@@ -212,8 +225,8 @@ pub struct Row {
     pub section: Option<&'static str>,
     /// Activating this row opens playback.
     pub playable: bool,
-    /// Audio track in a library collection.
-    pub track: bool,
+    /// Content type supplied by the server.
+    pub kind: MediaKind,
 }
 
 /// An approved text file bound to the original authenticated playback transport.

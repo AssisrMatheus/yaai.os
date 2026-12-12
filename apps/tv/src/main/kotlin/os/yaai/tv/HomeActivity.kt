@@ -40,8 +40,13 @@ class HomeActivity : Activity() {
     private lateinit var status: TextView
     private val tabs = 8
     private val sidebar by lazy { CollectionSidebar(findViewById(R.id.collection_pane)) }
-    private val columns get() = if (active == 5) preferences?.optInt("columns", 5) ?: 5
-        else mediaColumns(preferences?.optInt("columns", 5) ?: 5, sidebar.visible)
+    private var libraryArt = LibraryArt.STILL
+    private val columns: Int get() {
+        val density = preferences?.optInt("columns", 5) ?: 5
+        if (active == 5) return density
+        val standard = mediaColumns(density, sidebar.visible)
+        return if (active == 2 && sidebar.visible) libraryArt.columns(standard) else standard
+    }
     private val waiting by lazy { findViewById<LoadingScene>(R.id.initial_load) }
 
     private fun loading(kind: LoadingScene.Layout) {
@@ -521,7 +526,7 @@ class HomeActivity : Activity() {
     private fun reserveArtwork(grid: GridLayout, card: Button) {
         val width = thumbnailWidth(grid)
         val slot = getDrawable(R.drawable.artwork_waiting)!!.mutate().apply {
-            setBounds(0, 0, width, width * 9 / 16)
+            setBounds(0, 0, width, libraryArt.height(width))
         }
         card.setCompoundDrawables(null, slot, null, null)
     }
@@ -575,12 +580,12 @@ class HomeActivity : Activity() {
                 if (existing == null) reserveArtwork(grid, card)
                 else {
                     val width = thumbnailWidth(grid)
-                    existing.setBounds(0, 0, width, width * 9 / 16)
+                    existing.setBounds(0, 0, width, libraryArt.height(width))
                     card.setCompoundDrawables(null, existing, null, null)
                 }
             }
             val space = (resources.displayMetrics.density * (if (compact) 54 else 68) * scale).toInt()
-            params.height = thumbnailWidth(grid) * 9 / 16 + space
+            params.height = libraryArt.height(thumbnailWidth(grid)) + space
         }
         val available = resources.displayMetrics.widthPixels - sidebar.width -
             (findViewById<View>(R.id.home_content)).let { it.paddingLeft + it.paddingRight }
@@ -695,6 +700,7 @@ class HomeActivity : Activity() {
     private fun resetGrid() {
         loaded()
         sidebar.hide()
+        libraryArt = LibraryArt.STILL
         rail.clear()
         endChange()
         cancelPress()
@@ -2762,7 +2768,7 @@ class HomeActivity : Activity() {
             val drawable = TileArt(resources, image, viewerPrimary(), progress = (overlay?.watched ?: 0) / 100f,
                 duration = overlay?.clock, live = overlay?.live == true, youtube = true)
             drawable.magnification = button.scaleX.coerceAtLeast(1f)
-            drawable.setBounds(0, 0, width, width * 9 / 16)
+            drawable.setBounds(0, 0, width, libraryArt.height(width))
             button.setCompoundDrawables(null, drawable, null, null)
         }
         fun current() = !mark.cancelled && mark.ticket == request
@@ -2826,7 +2832,7 @@ class HomeActivity : Activity() {
             }
             val choice = if (combined) rendered.getOrNull(index)?.firstOrNull() ?: continue
                 else SearchChoice(provider, index)
-            val single = active == 0 && rendered.getOrNull(index)?.size == 1
+            val single = active == 2 || (active == 0 && rendered.getOrNull(index)?.size == 1)
             pictured.add(card)
             card.setTag(R.id.feature_art, mark)
             val payload = JSONObject().put("action", "artwork").put("owner", owner).put("term", "")
@@ -2847,7 +2853,7 @@ class HomeActivity : Activity() {
                     if (timed) {
                         val elapsed = android.text.format.DateUtils.formatElapsedTime(if (progress > 0) duration - resume else duration)
                         card.setTag(R.id.byline, if (progress > 0) getString(R.string.time_left, elapsed) else elapsed)
-                        if (card === featuredCard()) feature()
+                        if (active == 0 && card === featuredCard()) feature()
                     }
                     if (!plan.has("cover")) return@enqueue
                     val sleeve = findViewById<android.widget.ImageView>(R.id.album_sleeve)
@@ -2868,7 +2874,7 @@ class HomeActivity : Activity() {
                                 android.text.format.DateUtils.formatElapsedTime(duration) else null
                             val drawable = TileArt(resources, bitmap, viewerPrimary(), sample, progress, duration = clock)
                             drawable.magnification = card.scaleX.coerceAtLeast(1f)
-                            drawable.setBounds(0, 0, artWidth, artWidth * 9 / 16)
+                            drawable.setBounds(0, 0, artWidth, libraryArt.height(artWidth))
                             card.setCompoundDrawables(null, drawable, null, null)
                             if (active == 0 && card === featuredCard()) feature()
                         }
@@ -3406,9 +3412,10 @@ class HomeActivity : Activity() {
         status.text = libraryHeading ?: providerTitle()
         val grid = findViewById<GridLayout>(R.id.grid)
         val rows = reply.getJSONArray("rows")
-        val tracks = rows.length() > 0 && (0 until rows.length()).all { rows.getJSONObject(it).optBoolean("track") }
+        libraryArt = LibraryArt.collection(List(rows.length()) { rows.getJSONObject(it).optString("media") })
+        grid.columnCount = columns
+        val tracks = libraryArt == LibraryArt.TRACK
         if (tracks) {
-            grid.columnCount = 1
             findViewById<android.widget.ImageView>(R.id.album_sleeve).apply {
                 clipToOutline = true
                 visibility = View.VISIBLE

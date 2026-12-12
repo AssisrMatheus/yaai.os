@@ -125,7 +125,7 @@ Sea is the original accent. Sky, lilac, rose and amber are equal alternatives fo
 
 ## Collection navigation
 
-Outside Home, reserve a leading column for available collections or recent searches. It stays in the layout alongside the results. Keep the current route in the viewer color, remote focus in paper and inactive labels in the foreground color. Use control corners, a minimum 48-unit target and up to two lines. Fit whole 16:9 thumbnail slots to the available content width after sidebar and outer padding. Reduce grid columns by one when the sidebar is present. Never impose this on a single-column track list. Artwork uses contain scaling, including posters and square sleeves. Do not crop authored text.
+Outside Home, reserve a leading column for available collections or recent searches. It stays in the layout alongside the results. Keep the current route in the viewer color, remote focus in paper and inactive labels in the foreground color. Use control corners, a minimum 48-unit target and up to two lines. Fit whole 16:9 thumbnail slots to the available content width after sidebar and outer padding. Reduce grid columns by one when the sidebar is present. Never impose this on a single-column track list. In Library use 2:3 posters at four, five or six across beside the sidebar, square sleeves at three, four or five and 16:9 episodes at two, three or four. The 8 dp artwork corner fits inside the focus outline with a 4 dp inset. Mixed shelves retain one common row height. Artwork uses contain scaling, including posters and square sleeves. Do not crop authored text.
 
 ## Loading and density
 

@@ -59,7 +59,7 @@ Open [[screens/tv-queue.screen]] for the current viewer. Hold OK on a YouTube ti
 
 ### Library
 
-Keep the left collection list visible beside YouTube and library content. Keep Home full width. Left at the leading card enters the list. Right returns to the remembered content, or the first card if none was selected. Move within the list without loading. OK selects a collection. Back or Up at its start returns to main navigation. Distinguish the current collection from the remote focus. Let content reflow from three to five full-width columns to two to four beside the list. Calculate image bounds from the remaining width after margins, gutters and padding. Keep missing and loaded images in the same slot.
+Keep the left collection list visible beside YouTube and library content. Keep Home full width. Left at the leading card enters the list. Right returns to the remembered content, or the first card if none was selected. Move within the list without loading. OK selects a collection. Back or Up at its start returns to main navigation. Distinguish the current collection from the remote focus. Let content reflow from three to five full-width columns to two to four beside the list. Calculate image bounds from the remaining width after margins, gutters and padding. Keep missing and loaded images in the same slot. In Plex and Jellyfin libraries use posters for films, series and seasons, landscape stills for episode lists, square covers for albums and a single list for tracks. Preserve the focused item on return.
 
 When the page contains only tracks, Up and Down move by one title. Use source order. Keep the heading visible and restore the track on return. Other collections use the viewer’s grid density.
 

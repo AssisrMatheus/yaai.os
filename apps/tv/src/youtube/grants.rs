@@ -201,7 +201,7 @@ impl Viewer {
             Err(SourceError::Unauthorized) if !renewing => {
                 self.pending = Some(self.client.refresh(&account.token)?);
                 self.commit()?;
-                if matches!(action, 0 | 1 | 5 | 7 | 29 | 32) {
+                if matches!(action, 0 | 1 | 5 | 7 | 29 | 32 | 35..=40) {
                     self.session
                         .as_mut()
                         .ok_or(SourceError::InvalidResponse)?

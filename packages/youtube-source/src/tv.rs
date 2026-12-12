@@ -11,10 +11,14 @@ use serde_json::{Map, Value, json};
 use std::{fmt, time::Duration};
 
 mod actions;
+mod chat;
+pub use chat::LiveChatPage;
 mod comments;
 mod feeds;
+mod home;
+pub use home::{HomePage, HomeRow};
 
-pub use actions::{PlaylistOption, VideoChannel};
+pub use actions::{ChannelPage, PlaylistOption, VideoChannel};
 pub use comments::{Comment, CommentId, CommentPage, Comments};
 
 /// Base of the TV client endpoints.
@@ -538,54 +542,10 @@ impl VideoPage {
 /// Read only the TV Home surface and its top-level continuation. Shelf menus, promotions
 /// and horizontal pagination may also contain valid video IDs and browse tokens.
 fn home_page(response: &Value) -> VideoPage {
-    let surface = response
-        .pointer("/contents/tvBrowseRenderer/content/tvSurfaceContentRenderer/content")
-        .or_else(|| response.pointer("/continuationContents/tvSurfaceContentContinuation/content"));
-    let sections = surface
-        .and_then(|value| value.get("sectionListRenderer"))
-        .or_else(|| response.pointer("/continuationContents/sectionListContinuation"));
-    let grid = surface
-        .and_then(|value| value.get("gridRenderer"))
-        .or_else(|| response.pointer("/continuationContents/gridContinuation"));
-    let mut videos = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let mut append = |items: Option<&Value>| {
-        videos.extend(
-            items
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-                .filter_map(|item| item.get("tileRenderer"))
-                .filter_map(tile_video)
-                .filter(|video| seen.insert(video.id.clone())),
-        );
-    };
-    if let Some(sections) = sections {
-        for shelf in sections
-            .get("contents")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-        {
-            if let Some(content) = shelf.pointer("/shelfRenderer/content") {
-                append(
-                    content
-                        .pointer("/horizontalListRenderer/items")
-                        .or_else(|| content.pointer("/expandedShelfContentsRenderer/items"))
-                        .or_else(|| content.pointer("/gridRenderer/items")),
-                );
-            }
-        }
-    } else {
-        append(grid.and_then(|grid| grid.get("items")));
-    }
-    let next_page_token = sections
-        .or(grid)
-        .and_then(|list| list.get("continuations"))
-        .and_then(shallowest_continuation);
+    let page = home::parse(response);
     VideoPage {
-        videos,
-        next_page_token,
+        videos: page.rows.into_iter().flat_map(|row| row.videos).collect(),
+        next_page_token: page.next_page_token,
     }
 }
 

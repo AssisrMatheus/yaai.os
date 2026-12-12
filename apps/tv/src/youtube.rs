@@ -1,9 +1,11 @@
 //! One account per worker lifetime. Its credential never crosses the UI callback.
 //! screen: docs/screens/youtube-home.screen.md
+mod chat;
 mod choices;
 mod community;
 mod discussion;
 mod grants;
+mod home;
 use grants::Viewer;
 use jni::{
     EnvUnowned, JValue,
@@ -30,6 +32,10 @@ struct Account {
     videos: Vec<Video>,
     /// The cursor is never shared with the platform or another query.
     next: Option<String>,
+    /// Independent horizontal pages and discovery membership.
+    home: home::Shelves,
+    /// Live continuation bound to the active video.
+    chat: Option<(VideoId, String)>,
     /// Provider choices expire with this account.
     choices: choices::Choices,
     /// Active discussion for this viewer only.
@@ -56,6 +62,8 @@ impl Account {
             issued: worker_time(),
             videos: Vec::new(),
             next: None,
+            home: home::Shelves::default(),
+            chat: None,
             history: None,
             discussion: None,
             choices: choices::Choices::default(),
@@ -68,13 +76,12 @@ impl Account {
             Some(self.next.as_deref().ok_or(SourceError::InvalidResponse)?)
         } else {
             self.videos.clear();
+            self.home = home::Shelves::default();
             self.next = None;
             None
         };
-        let mut page = match index {
-            0 => self
-                .client
-                .collection(&self.token, Collection::Home, cursor),
+        let page = match index {
+            0 => return self.home_feed(append),
             1 => self.client.subscriptions(&self.token, cursor),
             2 => self
                 .client
@@ -88,9 +95,6 @@ impl Account {
             }
             _ => return Err(SourceError::InvalidQuery),
         }?;
-        if append && index == 0 {
-            page.exclude_displayed(&self.videos);
-        }
         self.next = page
             .next_page_token
             .filter(|next| Some(next.as_str()) != cursor);
@@ -170,6 +174,12 @@ impl Account {
 
     /// Load a collection or query and verify an explicit vote.
     fn request(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
+        match action {
+            36 => return self.more_row(index),
+            37 => return self.live_chat(index, term),
+            39 | 40 => return self.watch_later_row(action == 40),
+            _ => {}
+        }
         // spec: docs/specs/youtube-source.spec.md#more-videos-from-this-channel
         if action == choices::CHANNEL_VIDEOS {
             return choices::channel_videos(&self.client, &self.token, index, term);
@@ -218,7 +228,7 @@ impl Account {
                 .id
                 .clone()
         };
-        if matches!(action, 29..=34) {
+        if matches!(action, 29..=34 | 38) {
             return self
                 .choices
                 .request(&self.client, &self.token, &id, action, selection);

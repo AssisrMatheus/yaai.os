@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 use yaai_youtube_source::{
-    AccessToken, PlaylistOption, SourceError, VideoChannel, VideoId, YouTubeClient,
+    AccessToken, PlaylistOption, SourceError, Video, VideoChannel, VideoId, YouTubeClient,
 };
 
 /// Only the last displayed picker can authorize an edit.
@@ -14,7 +14,7 @@ pub(super) enum Choices {
     #[default]
     Closed,
     /// Channel from the signed primary video metadata.
-    Channel(VideoChannel),
+    Channel(VideoChannel, Option<String>),
     /// Exact ordered rows shown to the viewer.
     Lists(Vec<PlaylistOption>),
     /// One unconfirmed edit. Polling may only read the picker.
@@ -37,16 +37,37 @@ impl Choices {
         match (action, previous) {
             (29, _) => {
                 let channel = client.video_channel(token, video)?;
+                let page = client.channel_page(token, &channel);
                 let reply = json!({"name":channel.name,"subscribed":channel.subscribed,
+                    "avatar":page.avatar,"banner":page.banner,"featured":page.videos.first().map(channel_tile),
+                    "recommended":page.recommended.iter().map(channel_tile).collect::<Vec<_>>(),
+                    "videos":page.videos.iter().map(channel_tile).collect::<Vec<_>>(),"more":page.next_page_token.is_some(),
                     "published":channel.published,"views":channel.views});
-                *self = Self::Channel(channel);
+                *self = Self::Channel(channel, page.next_page_token);
                 Ok(reply)
             }
-            (30 | 31, Self::Channel(channel))
+            (38, Self::Channel(channel, Some(cursor))) if channel.video() == video => {
+                let result = client.more_channel_videos(token, &channel, &cursor);
+                let page = match result {
+                    Ok(page) => page,
+                    Err(error) => {
+                        *self = Self::Channel(channel, Some(cursor));
+                        return Err(error);
+                    }
+                };
+                let next = page.next_page_token.filter(|key| key != &cursor);
+                let rows = page.videos.iter().map(channel_tile).collect::<Vec<_>>();
+                let more = next.is_some();
+                *self = Self::Channel(channel, next);
+                Ok(json!({"videos":rows,"more":more}))
+            }
+            (30 | 31, Self::Channel(channel, cursor))
                 if channel.video() == video && channel.subscribed != (action == 30) =>
             {
                 let confirmed = client.set_subscription(token, &channel, action == 30)?;
-                Ok(json!({"subscribed":confirmed.subscribed}))
+                let subscribed = confirmed.subscribed;
+                *self = Self::Channel(confirmed, cursor);
+                Ok(json!({"subscribed":subscribed}))
             }
             (32, _) => {
                 let lists = client.playlists(token, video)?;
@@ -111,14 +132,16 @@ pub(super) fn channel_videos(
         return Err(SourceError::InvalidVideoId);
     }
     let videos = client.channel_videos(token, &VideoId::try_from(term)?)?;
-    let rows = videos
-        .iter()
-        .map(|video| {
-            json!({
-                "id": video.id.as_str(), "video": video.id.as_str(), "title": video.title,
-                "channel": video.channel, "image": video.thumbnail_url, "duration": video.duration, "live": video.live
-            })
-        })
-        .collect::<Vec<_>>();
+    let rows = videos.iter().map(channel_tile).collect::<Vec<_>>();
     Ok(json!({"videos":rows}))
+}
+
+/// The player and channel page share the same direct playback target.
+// spec: docs/specs/youtube-source.spec.md#channel-page
+fn channel_tile(video: &Video) -> Value {
+    json!({
+        "id":video.id.as_str(),"video":video.id.as_str(),"title":video.title,
+        "channel":video.channel,"image":video.thumbnail_url,"duration":video.duration,
+        "published":video.published,"views":video.views,"live":video.live,"watchedPercent":video.watched_percent
+    })
 }

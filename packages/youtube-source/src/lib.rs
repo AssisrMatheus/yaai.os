@@ -20,8 +20,8 @@ pub mod streams;
 mod tv;
 
 pub use tv::{
-    Collection, Comment, CommentId, CommentPage, Comments, PlaybackNonce, PlaybackSession,
-    PlaylistOption, Rating, VideoChannel, VideoId,
+    ChannelPage, Collection, Comment, CommentId, CommentPage, Comments, HomePage, HomeRow,
+    LiveChatPage, PlaybackNonce, PlaybackSession, PlaylistOption, Rating, VideoChannel, VideoId,
 };
 
 /// Official Google OAuth device code endpoint.
@@ -354,7 +354,7 @@ const THUMBNAIL_LIMIT: usize = 2 * 1024 * 1024;
 /// never follows redirects and never attaches credentials.
 #[must_use]
 pub fn thumbnail(url: &str) -> Option<Vec<u8>> {
-    if !approved_thumbnail(url) {
+    if !approved_thumbnail(url) && !approved_branding(url) {
         return None;
     }
     let url = url::Url::parse(url).ok()?;
@@ -540,6 +540,22 @@ fn redact_transport(_: curl::Error) -> SourceError {
 /// RFC HTTP success status range.
 fn is_success(status: u16) -> bool {
     (200..300).contains(&status)
+}
+
+/// Channel avatars and banners live on separate, credential-free origins.
+// spec: docs/specs/youtube-source.spec.md#channel-page
+fn approved_branding(value: &str) -> bool {
+    url::Url::parse(value).is_ok_and(|url| {
+        url.scheme() == "https"
+            && matches!(
+                url.host_str(),
+                Some("yt3.googleusercontent.com" | "yt3.ggpht.com")
+            )
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path() != "/"
+    })
 }
 
 /// Accept only the documented `YouTube` image origins and video-thumbnail paths.

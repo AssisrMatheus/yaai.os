@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
 mod uploads;
+pub use uploads::ChannelPage;
 
 /// The account's playlist identifier.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -53,6 +54,8 @@ pub struct VideoChannel {
     video: VideoId,
     /// Channel display name.
     pub name: String,
+    /// Verified primary owner image, independent of channel branding availability.
+    avatar: Option<String>,
     /// Confirmed subscription state.
     pub subscribed: bool,
     /// Publication label in the provider's locale.
@@ -266,6 +269,17 @@ impl<F: FnMut(&str, Value) -> Result<Value, SourceError>> Actions<F> {
             id,
             video: video.clone(),
             name: text(owner.get("title")).ok_or(SourceError::InvalidResponse)?,
+            avatar: owner
+                .pointer("/thumbnail/thumbnails")
+                .and_then(Value::as_array)
+                .and_then(|images| {
+                    images
+                        .iter()
+                        .rev()
+                        .filter_map(|entry| entry.get("url")?.as_str())
+                        .map(super::absolute_url)
+                        .find(|url| crate::approved_branding(url))
+                }),
             subscribed,
             published: ["publishedTimeText", "publishedTime", "dateText"]
                 .iter()
@@ -417,6 +431,7 @@ mod tests {
                     "videoId":"video",
                     "owner":{"videoOwnerRenderer":{
                         "title":{"simpleText":"Author"},
+                        "thumbnail":{"thumbnails":[{"url":"//yt3.ggpht.com/avatar"},{"url":"https://example.invalid/foreign"}]},
                         "navigationEndpoint":{"browseEndpoint":{"browseId":owner}},
                         "subscribeButton":{"subscribeButtonRenderer":{
                             "channelId":owner,"subscribed":subscribed,"enabled":true,
@@ -664,6 +679,10 @@ mod tests {
         ] {
             let channel = valid(read("next", next(CHANNEL, !subscribe)).channel(&video));
             assert_eq!(channel.name, "Author");
+            assert_eq!(
+                channel.avatar.as_deref(),
+                Some("https://yt3.ggpht.com/avatar")
+            );
             assert_eq!(channel.id(), CHANNEL);
             assert_eq!(channel.published.as_deref(), Some("Yesterday"));
             assert_eq!(channel.views.as_deref(), Some("90 views"));

@@ -236,6 +236,15 @@ importers:
         specifier: workspace:*
         version: link:../../packages/youtube-source
 
+  apps/tv:
+    dependencies:
+      '@yaai/ui-behaviours':
+        specifier: workspace:*
+        version: link:../../packages/ui-behaviours
+      '@yaai/ui-kernel':
+        specifier: workspace:*
+        version: link:../../packages/ui-kernel
+
   packages/adapter-memory:
     dependencies:
       '@yaai/repositories':
@@ -270,6 +279,8 @@ importers:
         version: link:../ui-primitives
 
   packages/i18n: {}
+
+  packages/jellyfin-source: {}
 
   packages/library-control:
     dependencies:
@@ -309,11 +320,22 @@ importers:
 
   packages/player: {}
 
+  packages/plex-source: {}
+
   packages/plugin-sample:
     dependencies:
       '@yaai/core':
         specifier: workspace:*
         version: link:../core
+
+  packages/profile-store:
+    dependencies:
+      '@yaai/repositories':
+        specifier: workspace:*
+        version: link:../repositories
+      '@yaai/services':
+        specifier: workspace:*
+        version: link:../services
 
   packages/repositories: {}
 
@@ -403,6 +425,8 @@ importers:
 
   tooling/doc-links: {}
 
+  tooling/elgato: {}
+
   tooling/gallery:
     dependencies:
       '@yaai/hearth-components':
@@ -420,6 +444,8 @@ importers:
       '@yaai/lints':
         specifier: workspace:*
         version: link:../../packages/lints
+
+  tooling/playback-runtime: {}
 
   tooling/test-shard: {}
 

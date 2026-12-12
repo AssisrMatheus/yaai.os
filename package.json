@@ -34,6 +34,18 @@
   "packageManager": "pnpm@12.22.0",
   "knip": {
     "workspaces": {
+      "packages/profile-store": {
+        "ignoreDependencies": [
+          "@yaai/services",
+          "@yaai/repositories"
+        ]
+      },
+      "apps/tv": {
+        "ignoreDependencies": [
+          "@yaai/ui-behaviours",
+          "@yaai/ui-kernel"
+        ]
+      },
       "apps/native": {
         "ignoreDependencies": [
           "@yaai/adapter-memory",

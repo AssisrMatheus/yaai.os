@@ -45,3 +45,7 @@ Use the contracts indexed below.
 
 | Device store | [[specs/device-store.spec]] |
 | Profile queue | [[specs/queue.spec]] |
+| Jellyfin source | [[specs/jellyfin-source.spec]] |
+| Plex source | [[specs/plex-source.spec]] |
+| Profile store | [[specs/profile-store.spec]] |
+| Media identity | [[specs/identity.spec]] |

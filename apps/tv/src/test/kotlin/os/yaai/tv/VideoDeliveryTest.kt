@@ -9,6 +9,24 @@ import org.junit.Test
 
 // spec: docs/specs/android-video.spec.md#transport
 class VideoDeliveryTest {
+    @Test fun textRequiresABoundedWebVttFile() {
+        val data = "\uFEFFWEBVTT\n\n00:00:00.000 --> 00:00:01.000\nYes".toByteArray()
+        assertTrue(readVtt(data.inputStream(), data.size).contentEquals(data))
+        assertTrue(readVtt(data.inputStream(), data.size - 1).isEmpty())
+        for (invalid in listOf("", "WEBVTTbad", "WEBVTT\n\u0000", "<html>")) {
+            assertTrue(readVtt(invalid.byteInputStream()).isEmpty())
+        }
+    }
+
+    @Test fun subtitleOrdinalRequiresTheOriginalLanguageOrder() {
+        val list = listOf("en", "en", "ja")
+        assertEquals(1, matchTextOrdinal(1 to list, listOf("eng", "eng", "jpn")))
+        assertNull(matchTextOrdinal(1 to list, listOf("en", "ja", "en")))
+        assertNull(matchTextOrdinal(1 to list, listOf("en", "en")))
+        assertNull(matchTextOrdinal(-1 to list, list))
+        assertNull(matchTextOrdinal(0 to listOf(null), listOf(null)))
+    }
+
     @Test fun skipSilentRemuxWhenTransportStreamCannotCarryTheSelectedCodec() {
         assertFalse(transportStreamCompatible("video/hevc", "audio/opus"))
         assertFalse(transportStreamCompatible("video/av01", "audio/ac3"))

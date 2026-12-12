@@ -26,3 +26,17 @@ internal fun preferredSubtitle(tracks: List<SubtitleLanguage>, preference: Strin
     }
     return tracks.indices.firstOrNull { tracks[it].tag.isNullOrBlank() || tracks[it].tag.equals("und", true) }
 }
+
+/** The original and separate tracks have the same source order. Reject a changed language layout. */
+// spec: docs/specs/android-video.spec.md#transport
+internal fun matchTextOrdinal(selection: Pair<Int, List<String?>>, languages: List<String?>): Int? {
+    fun iso(tag: String?): String? {
+        if (tag.isNullOrBlank() || tag == "und") return null
+        val language = Locale.forLanguageTag(tag.replace('_', '-'))
+        return try { language.isO3Language.takeIf { it.isNotBlank() } } catch (_: MissingResourceException) { null }
+    }
+    val (index, original) = selection
+    if (index !in original.indices || original.size != languages.size) return null
+    if (iso(original[index]) == null || original.indices.any { iso(original[it]) != iso(languages[it]) }) return null
+    return index
+}

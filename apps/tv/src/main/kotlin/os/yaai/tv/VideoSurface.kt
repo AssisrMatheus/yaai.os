@@ -382,6 +382,10 @@ class VideoSurface(
     }
 
     // spec: docs/specs/android-video.spec.md#transport
+    fun cancelText() { current?.textCalls?.cancelAll() }
+
+    fun textFetcher(): ((String) -> ByteArray)? = current?.textFetcher
+
     fun bindSubtitles(view: SubtitleView?) {
         if (released) return
         subtitles?.setCues(emptyList())
@@ -526,9 +530,30 @@ class VideoSurface(
             player.playWhenReady = true
         }
 
+        val textCalls = okhttp3.Dispatcher()
+        @Volatile private var textClosed = false
+        var textFetcher: ((String) -> ByteArray)? = null
+            private set
+
         fun start(inputs: List<HttpUrl>, headers: Map<String, String>, storage: PlaybackCache?, agent: String?) {
             cache = storage
             val upstream = transport(client, inputs.first(), headers, agent)
+            if (headers.isNotEmpty()) {
+                val bounded = client.newBuilder().dispatcher(textCalls).readTimeout(35, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
+                val text = transport(bounded, inputs.first(), headers, null)
+                textFetcher = { address ->
+                    if (textClosed) byteArrayOf() else try {
+                        val spec = DataSpec(Uri.parse(address))
+                        androidx.media3.datasource.DataSourceInputStream(text.createDataSource(), spec).use {
+                            if (address.endsWith("/Stream.ass")) AssReader(it).dialogue() else readVtt(it)
+                        }
+                    } catch (_: IOException) {
+                        byteArrayOf()
+                    } catch (_: IllegalArgumentException) {
+                        byteArrayOf()
+                    }
+                }
+            }
             streams = inputs.map { origin ->
                 val uri = Uri.parse(origin.toString())
                 val item = MediaItem.Builder().setUri(uri).setMimeType(uri.manifestMime()).build()
@@ -684,6 +709,8 @@ class VideoSurface(
             player.removeListener(this)
             helpers.forEach { it.release() }
             downloads.forEach { it.cancel() }
+            textClosed = true
+            textCalls.cancelAll()
             client.dispatcher.cancelAll()
             player.release()
             workers.shutdownNow()

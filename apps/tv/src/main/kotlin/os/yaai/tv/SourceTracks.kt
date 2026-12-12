@@ -23,7 +23,7 @@ internal class SourceTracks(player: VideoSurface) {
     private val audio = player.choices(C.TRACK_TYPE_AUDIO).singleOrNull { it.selected }?.identity()
     private val text = player.choices(C.TRACK_TYPE_TEXT).singleOrNull { it.selected }?.identity()
 
-    fun restore(player: VideoSurface) {
+    fun restore(player: VideoSurface, includeText: Boolean = true) {
         fun restore(type: Int, track: TrackIdentity?) {
             if (track == null) return
             val choices = player.choices(type)
@@ -31,6 +31,6 @@ internal class SourceTracks(player: VideoSurface) {
             if (!choices[index].selected) player.choose(type, choices[index])
         }
         restore(C.TRACK_TYPE_AUDIO, audio)
-        restore(C.TRACK_TYPE_TEXT, text)
+        if (includeText) restore(C.TRACK_TYPE_TEXT, text)
     }
 }

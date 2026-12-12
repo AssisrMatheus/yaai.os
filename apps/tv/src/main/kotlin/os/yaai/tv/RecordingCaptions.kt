@@ -13,7 +13,8 @@ internal class RecordingCaptions(
     private val resolver: Executor,
     tracks: JSONArray,
     private val fetch: (Int) -> ByteArray,
-    private val feedback: (Int) -> Unit
+    private val feedback: (Int) -> Unit,
+    private val cancel: () -> Unit = {}
 ) {
     private var current: Subtitle? = null
     private var event = Int.MIN_VALUE
@@ -52,6 +53,7 @@ internal class RecordingCaptions(
     fun choose(index: Int) {
         finishLoading()
         val ticket = ++generation
+        cancel()
         if (index == 0) {
             current = null
             selected = 0
@@ -89,5 +91,37 @@ internal class RecordingCaptions(
         if (event == next) return
         event = next
         view.setCues(text.getCues(time).filter { it.text != null && it.bitmap == null })
+    }
+}
+
+private const val TEXT_LIMIT = 8 * 1024 * 1024
+private const val VTT_HEADER = "WEBVTT"
+
+/** Limit decompressed text even when the response has no declared size. */
+// spec: docs/specs/android-video.spec.md#transport
+internal fun readVtt(input: java.io.InputStream, limit: Int = TEXT_LIMIT): ByteArray {
+    val bytes = java.io.ByteArrayOutputStream()
+    val block = ByteArray(DEFAULT_BUFFER_SIZE)
+    while (true) {
+        val count = input.read(block)
+        if (count < 0) break
+        if (count == 0 || count > limit - bytes.size()) return byteArrayOf()
+        bytes.write(block, 0, count)
+    }
+    val data = bytes.toByteArray()
+    val header = String(data, 0, minOf(10, data.size), Charsets.UTF_8).removePrefix("\uFEFF")
+    if (!header.startsWith(VTT_HEADER) || header.getOrNull(VTT_HEADER.length) !in listOf(' ', '\t', '\r', '\n')) return byteArrayOf()
+    return if (data.contains(0)) byteArrayOf() else data
+}
+
+// spec: docs/specs/android-video.spec.md#transport
+internal class AssReader(private val stream: java.io.InputStream) {
+    external fun dialogue(): ByteArray
+
+    @Suppress("unused") // Called by the native streaming parser. Only -1 is a clean end.
+    private fun read(block: ByteArray): Int = try {
+        stream.read(block)
+    } catch (_: java.io.IOException) {
+        -2
     }
 }

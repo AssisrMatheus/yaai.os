@@ -95,6 +95,7 @@ class HomeActivity : Activity() {
         accountWorker.shutdown()
         community.close()
         artwork.shutdownNow()
+        textWorker.shutdownNow()
         resolver.shutdownNow()
         libraryThread.shutdownNow()
         super.onDestroy()
@@ -838,6 +839,7 @@ class HomeActivity : Activity() {
     private var recordingCaptions: RecordingCaptions? = null
     private external fun rate(live: Boolean, index: Int): Int
     private external fun transport(key: Int, position: Long, duration: Long, failed: Boolean): Long
+    private val textWorker = Executors.newSingleThreadExecutor()
     private val resolver = Executors.newSingleThreadExecutor()
     private var videoLayer: View? = null
     private var musicView: NowPlaying? = null
@@ -1058,7 +1060,7 @@ class HomeActivity : Activity() {
                         if (delivery?.handle(event) == true) return@VideoSurface
                         if (defaultsPending && state == "ready") {
                             defaultsPending = false
-                            if (prior == null) applyPlaybackDefaults() else surface?.let(prior::restore)
+                            if (prior == null) applyPlaybackDefaults() else surface?.let { prior.restore(it) }
                         }
                         if (resolutions?.handle(state) != true) playerEvent(layer, state)
                     }
@@ -1103,6 +1105,41 @@ class HomeActivity : Activity() {
         private var tracks: SourceTracks? = null
         private var audio: Pair<Int, Int>? = null
         private var remux = true
+        private var captions = org.json.JSONArray()
+        private var textSelection: Pair<Int, List<String?>>? = null
+
+        private fun rememberText() {
+            val sidecar = recordingCaptions
+            if (sidecar != null) {
+                textSelection = sidecar.selected - 1 to List(captions.length()) { captions.getJSONObject(it).optString("language") }
+            } else if (mode == VideoDelivery.ORIGINAL) {
+                val choices = player.choices(C.TRACK_TYPE_TEXT)
+                textSelection = choices.indexOfFirst { it.selected } to choices.map { it.format.language }
+            }
+        }
+
+        private fun restoreText() {
+            val view = videoLayer?.findViewById<androidx.media3.ui.SubtitleView>(R.id.captions) ?: return
+            val selection = textSelection
+            if (mode == VideoDelivery.ORIGINAL) {
+                if (selection != null) {
+                    val choices = player.choices(C.TRACK_TYPE_TEXT)
+                    val index = matchTextOrdinal(selection, choices.map { it.format.language })
+                    if (index != null) player.choose(C.TRACK_TYPE_TEXT, choices[index])
+                }
+                return
+            }
+            val fetch = player.textFetcher() ?: return
+            val rows = captions
+            if (rows.length() == 0) return
+            val separate = RecordingCaptions(view, textWorker, rows,
+                { index -> fetch(rows.getJSONObject(index).getString("url")) }, ::notifyViewer, player::cancelText)
+            recordingCaptions = separate
+            if (selection != null) {
+                val languages = List(rows.length()) { rows.getJSONObject(it).optString("language") }
+                matchTextOrdinal(selection, languages)?.let { separate.choose(it + 1) }
+            }
+        }
         val modes get() = VideoDelivery.entries.filter {
             it != VideoDelivery.REPACK || (if (mode == VideoDelivery.ORIGINAL) player.remuxSupported() else remux)
         }
@@ -1117,6 +1154,7 @@ class HomeActivity : Activity() {
                 audio = player.audioSelection()
                 remux = player.remuxSupported()
             }
+            rememberText()
             manual = true
             change(next)
         }
@@ -1133,7 +1171,8 @@ class HomeActivity : Activity() {
                     return true
                 }
                 ready = true
-                if (mode == VideoDelivery.ORIGINAL) tracks?.restore(player)
+                if (mode == VideoDelivery.ORIGINAL) tracks?.restore(player, includeText = false)
+                restoreText()
             }
             if (event != "failed" && event != "unsupported") return false
             val next = mode.recovery(event == "unsupported", manual, ready) ?: return false
@@ -1145,6 +1184,9 @@ class HomeActivity : Activity() {
             val layer = videoLayer ?: return
             val session = timeline ?: return
             ready = false
+            recordingCaptions?.choose(0)
+            recordingCaptions = null
+            player.bindSubtitles(if (next == VideoDelivery.ORIGINAL) layer.findViewById(R.id.captions) else null)
             player.suspendSource()
             val payload = JSONObject().put("action", "delivery").put("owner", owner).put("term", "")
                 .put("session", session).put("mode", next.wire).put("job", java.util.UUID.randomUUID().toString())
@@ -1164,6 +1206,7 @@ class HomeActivity : Activity() {
                         else playerEvent(layer, "failed")
                         return@runOnUiThread
                     }
+                    captions = plan.optJSONArray("captions") ?: org.json.JSONArray()
                     val url = if (next == VideoDelivery.ORIGINAL) original else plan.getString("video")
                     player.open(url, null, headers, position)
                     if (!autoplay) player.toggle()

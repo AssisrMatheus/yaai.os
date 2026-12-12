@@ -1,0 +1,5 @@
+<!-- screen: docs/screens/tv-home.screen.md#states -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient android:angle="315" android:startColor="?attr/viewerTool" android:endColor="@color/surface"/>
+    <corners android:radius="@dimen/radius_art"/>
+</shape>

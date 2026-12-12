@@ -530,6 +530,24 @@ class HomeActivity : Activity() {
         return artWidth(inner, grid.columnCount, (inset * resources.displayMetrics.density).toInt())
     }
 
+    private fun missingArtwork(card: Button, mark: ArtworkRequest) {
+        if (isDestroyed || request != mark.ticket || card.getTag(R.id.feature_art) !== mark ||
+            card.compoundDrawables[1] is TileArt || libraryArt == LibraryArt.TRACK) return
+        val bounds = card.compoundDrawables[1]?.bounds ?: return
+        val icon = when (libraryArt) {
+            LibraryArt.SLEEVE -> R.drawable.player_music_note
+            LibraryArt.POSTER -> R.drawable.vision_icon_library
+            else -> R.drawable.player_tv
+        }
+        val symbol = getDrawable(icon)!!.mutate().apply { setTint(viewerPrimary()) }
+        val size = minOf(symbol.intrinsicHeight, bounds.height() / 2)
+        val art = android.graphics.drawable.LayerDrawable(arrayOf(getDrawable(R.drawable.artwork_missing), symbol))
+        art.setLayerSize(1, size, size)
+        art.setLayerGravity(1, android.view.Gravity.CENTER)
+        art.bounds = bounds
+        card.setCompoundDrawables(null, art, null, null)
+    }
+
     private fun reserveArtwork(grid: GridLayout, card: Button) {
         val width = thumbnailWidth(grid)
         val slot = getDrawable(R.drawable.artwork_waiting)!!.mutate().apply {
@@ -707,6 +725,7 @@ class HomeActivity : Activity() {
     private fun resetGrid() {
         loaded()
         sidebar.hide()
+        servicePreview?.hide()
         libraryArt = LibraryArt.STILL
         previewCard = null
         previewRevision++
@@ -2811,11 +2830,16 @@ class HomeActivity : Activity() {
             }
         }
         val url = button.getTag(R.id.thumbnail_address) as? String ?: return
-        if (url.isNotEmpty()) artwork.execute {
+        if (url.isEmpty()) return missingArtwork(button, mark)
+        artwork.execute {
             if (!current()) return@execute
-            val bytes = thumbnail(url) ?: return@execute
+            val bytes = thumbnail(url)
             if (!current()) return@execute
-            val image = videoBitmap(bytes, 640)?.let(::framedVideo) ?: return@execute
+            val image = bytes?.let { videoBitmap(it, 640) }?.let(::framedVideo)
+            if (image == null) {
+                runOnUiThread { missingArtwork(button, mark) }
+                return@execute
+            }
             runOnUiThread {
                 if (current() && ownsCard(grid, button) && button.getTag(R.id.community_frame) == null) {
                     bind(image)
@@ -2889,7 +2913,7 @@ class HomeActivity : Activity() {
                         card.setTag(R.id.byline, if (progress > 0) getString(R.string.time_left, elapsed) else elapsed)
                         if (active == 0 && card === featuredCard()) feature()
                     }
-                    if (plans.none { it.has("cover") }) return@enqueue
+                    if (plans.none { it.has("cover") }) return@enqueue missingArtwork(card, mark)
                     val sleeve = findViewById<android.widget.ImageView>(R.id.album_sleeve)
                     if (width == 1 && (index != anchor.coerceAtLeast(0) || sleeve.drawable != null)) return@enqueue
                     val sampleGlass = active == 0 && glass
@@ -2902,7 +2926,11 @@ class HomeActivity : Activity() {
                         val bitmap = if (home) {
                             homeStill(plans, null, ::current)?.let(::homeThumbnail)
                         } else loadCardImage(plan, landscape = landscape, current = ::current)
-                        if (bitmap == null || !current()) return@image
+                        if (!current()) return@image
+                        if (bitmap == null) {
+                            runOnUiThread { missingArtwork(card, mark) }
+                            return@image
+                        }
                         val sample = when {
                             poster -> diffuse(bitmap, 16)
                             sampleGlass && bitmap.width >= bitmap.height * 1.45f -> diffuse(bitmap)
@@ -3222,11 +3250,23 @@ class HomeActivity : Activity() {
 
     private var libraryCategory = R.string.libraries
 
+    private var servicePreview: ServicePreview? = null
+
+    private fun serviceStills(source: String): List<android.graphics.Bitmap> {
+        if (active != 0 || boundPage !== page || page?.ticket != request) return emptyList()
+        return rendered.asSequence().withIndex().filter { (_, choices) ->
+            choices.any { it.provider == source }
+        }.mapNotNull { (index, _) ->
+            (controls.getOrNull(tabs + index)?.compoundDrawables?.get(1) as? TileArt)?.bitmap
+        }.take(3).toList()
+    }
+
     private fun libraryMenu() {
         if (active == 2 && sidebar.visible) {
             enterSidebar()
             return
         }
+        val stills = mapOf(R.string.plex to serviceStills("plex"), R.string.jellyfin to serviceStills("jellyfin"))
         if (active != 2) {
             request++
             libraryBusy = false
@@ -3234,15 +3274,20 @@ class HomeActivity : Activity() {
             focusLibrary()
             provider = ""
         }
-        status.text = viewer
-        librarySidebar()
+        status.setText(R.string.library)
+        val preview = servicePreview ?: ServicePreview(findViewById<android.view.ViewStub>(R.id.service_stub).inflate())
+            .also { servicePreview = it }
+        librarySidebar { label ->
+            preview.present(label, viewer, stills[label].orEmpty(), scale, motion)
+        }
         enterSidebar()
     }
 
-    private fun librarySidebar() {
+    private fun librarySidebar(preview: ((Int) -> Unit)? = null) {
         val choices = mutableListOf(R.string.plex, R.string.jellyfin, R.string.switch_profile)
         if (active == 2 && provider.isNotEmpty()) choices.addAll(listOf(R.string.libraries, R.string.resume, R.string.recent, R.string.watched, R.string.music, R.string.search, R.string.disconnect))
-        sidebar.show(choices.map { message(it) }, choices.indexOf(libraryCategory), scale, motion) { index ->
+        sidebar.show(choices.map { message(it) }, choices.indexOf(libraryCategory), scale, motion,
+            preview = preview?.let { show -> { row -> show(choices[row]) } }) { index ->
                 if (libraryBusy) return@show
                 when (choices[index]) {
                     R.string.plex, R.string.jellyfin -> openLibrary(index == 0)

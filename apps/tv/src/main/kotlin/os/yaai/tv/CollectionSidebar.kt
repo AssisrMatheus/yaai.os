@@ -22,7 +22,7 @@ internal class CollectionSidebar(private val pane: ScrollView) {
         pane.scrollTo(0, 0)
     }
 
-    fun show(labels: List<String>, active: Int, scale: Float, motion: Boolean, choose: (Int) -> Unit) {
+    fun show(labels: List<String>, active: Int, scale: Float, motion: Boolean, preview: ((Int) -> Unit)? = null, choose: (Int) -> Unit) {
         val inflater = LayoutInflater.from(pane.context)
         rows.removeAllViews()
         current = active.coerceIn(0, labels.lastIndex)
@@ -33,7 +33,7 @@ internal class CollectionSidebar(private val pane: ScrollView) {
             button.text = title
             button.textSize = 17 * scale
             button.isActivated = index == active
-            button.setOnFocusChangeListener { view, focused -> view.isSelected = focused }
+            button.setOnFocusChangeListener { view, focused -> view.isSelected = focused; if (focused) preview?.invoke(index) }
             button.setOnClickListener { choose(index) }
             rows.addView(button)
         }

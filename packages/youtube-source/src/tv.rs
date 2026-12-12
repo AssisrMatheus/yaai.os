@@ -305,19 +305,27 @@ impl super::YouTubeClient {
         })
     }
 
-    /// Prepare an account history update after public recording playback begins.
-    /// No account data is sent until the reporting call.
+    /// Obtain tracking information for the current viewer after playback starts.
+    /// Never pass authenticated media locations from this response to the player.
     /// spec: docs/specs/youtube-source.spec.md#playback-history
     ///
     /// # Errors
     /// Rejects unavailable recordings and unexpected tracking metadata.
     pub fn recording_history(
+        token: &AccessToken,
         video: &VideoId,
         nonce: PlaybackNonce,
     ) -> Result<PlaybackSession, SourceError> {
-        let response = crate::streams::player_response(video.as_str())
-            .map_err(|_| SourceError::InvalidResponse)?;
-        recording_session(video, nonce, &response)
+        let body = history_context(video).to_string();
+        let response = perform(&Request {
+            endpoint: &format!("{INNERTUBE_URL}player?prettyPrint=false"),
+            body: Some(Body::Json(body.as_bytes())),
+            bearer: Some(&token.bearer),
+            user_agent: Some(HISTORY_AGENT),
+            timeout: REQUEST_TIMEOUT,
+            limit: INNERTUBE_LIMIT,
+        })?;
+        recording_session(video, nonce, &decode_success(&response)?)
     }
 
     /// Report the current position; the first report also creates the watch record.
@@ -638,6 +646,24 @@ fn watch_later_state(response: &Value) -> Result<bool, SourceError> {
     }
 }
 
+/// The signed living-room history client has a separate player contract from browse.
+/// spec: docs/specs/youtube-source.spec.md#playback-history
+const HISTORY_AGENT: &str =
+    "Mozilla/5.0 (DirectFB; Linux x86_64) Cobalt/4.13031-qa (unlike Gecko) Starboard/1";
+
+/// Pin the timestamp with the player version. No script execution is needed.
+/// spec: docs/specs/youtube-source.spec.md#playback-history
+fn history_context(video: &VideoId) -> Value {
+    json!({
+        "context":{"client":{"clientName":TV_CLIENT_NAME,"clientVersion":"5.20260901"}},
+        "videoId":video.as_str(),
+        "playbackContext":{
+            "devicePlaybackCapabilities":{"supportsVp9Encoding":true,"supportXhr":false},
+            "contentPlaybackContext":{"html5Preference":"HTML5_PREF_WANTS","signatureTimestamp":20795}
+        }
+    })
+}
+
 /// Refuse a mismatched or ambiguous video before sending authorized statistics.
 /// spec: docs/specs/youtube-source.spec.md#playback-history
 fn recording_session(
@@ -645,6 +671,18 @@ fn recording_session(
     nonce: PlaybackNonce,
     response: &Value,
 ) -> Result<PlaybackSession, SourceError> {
+    if response
+        .pointer("/videoDetails/videoId")
+        .and_then(Value::as_str)
+        != Some(video.as_str())
+        || response
+            .pointer("/playabilityStatus/status")
+            .and_then(Value::as_str)
+            != Some("OK")
+        || !crate::streams::allowed(response)
+    {
+        return Err(SourceError::InvalidResponse);
+    }
     let (mut playback_url, mut watchtime_url) = tracking_urls(response)?;
     for url in [&mut playback_url, &mut watchtime_url] {
         if !url
@@ -1033,13 +1071,22 @@ mod tests {
 
     /// spec: docs/specs/youtube-source.spec.md#playback-history
     #[test]
-    fn public_history_binds_both_addresses_to_the_playing_video() {
+    fn signed_history_binds_both_addresses_to_the_playing_video() {
         let video = VideoId::try_from("abc").unwrap();
-        let check = |query: &str| {
+        let context = super::history_context(&video);
+        assert_eq!(context["videoId"], "abc");
+        assert_eq!(
+            context["playbackContext"]["contentPlaybackContext"]["signatureTimestamp"],
+            20795
+        );
+        let check = |query: &str, id: &str, status: &str, ads: Value| {
             super::recording_session(
                 &video,
                 PlaybackNonce::from_seed([1; 12]),
                 &json!({
+                    "videoDetails":{"videoId":id},
+                    "playabilityStatus":{"status":status},
+                    "adPlacements":ads,
                     "playbackTracking":{
                         "videostatsPlaybackUrl":{"baseUrl":"https://s.youtube.com/api/stats/playback?docid=abc"},
                         "videostatsWatchtimeUrl":{"baseUrl":format!("https://s.youtube.com/api/stats/watchtime?{query}")}
@@ -1047,7 +1094,11 @@ mod tests {
                 }),
             )
         };
-        let session = check("ei=e&docid=abc&unused=extra").unwrap();
+        let query = "ei=e&docid=abc&unused=extra";
+        let session = check(query, "abc", "OK", Value::Null).unwrap();
+        assert!(check(query, "other", "OK", Value::Null).is_err());
+        assert!(check(query, "abc", "UNPLAYABLE", Value::Null).is_err());
+        assert!(check(query, "abc", "OK", json!([{}])).is_err());
         assert_eq!(
             session.watchtime_url.as_str(),
             "https://www.youtube.com/api/stats/watchtime?ns=yt&ei=e"
@@ -1058,7 +1109,7 @@ mod tests {
             "other=abc",
             "docid=abc#junk",
         ] {
-            assert!(check(bad).is_err());
+            assert!(check(bad, "abc", "OK", Value::Null).is_err());
         }
     }
 

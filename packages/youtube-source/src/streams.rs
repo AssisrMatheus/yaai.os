@@ -5,7 +5,6 @@
 //! spec: docs/specs/tv-streams.spec.md
 
 mod public;
-pub(crate) use public::player_response;
 pub use public::{
     AGENT as RECORDING_AGENT, CaptionTrack, caption_tracks, recording, recording_with_captions,
 };
@@ -70,7 +69,7 @@ enum Delivery<'a> {
 
 /// Reject explicit and uncertain exclusions without treating strings as booleans.
 /// spec: docs/specs/tv-streams.spec.md#input
-fn allowed(row: &Value) -> bool {
+pub(crate) fn allowed(row: &Value) -> bool {
     [
         "has_drm",
         "is_drm",

@@ -118,7 +118,11 @@ impl Account {
             if stopped {
                 return Err(SourceError::InvalidResponse);
             }
-            let session = YouTubeClient::recording_history(&video, PlaybackNonce::from_seed(seed))?;
+            let session = YouTubeClient::recording_history(
+                &self.token,
+                &video,
+                PlaybackNonce::from_seed(seed),
+            )?;
             self.history = Some((seed, video, session));
         }
         let (_, _, session) = self.history.as_mut().ok_or(SourceError::InvalidResponse)?;

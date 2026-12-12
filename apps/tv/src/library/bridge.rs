@@ -59,6 +59,7 @@ struct Viewer {
 /// spec: docs/specs/tv-library.spec.md#discovery
 fn home_collection(input: &Value) -> Option<Shelf> {
     match input.get("shelf")?.as_str()? {
+        "mixed" => Some(Shelf::Mixed),
         "resume" => Some(Shelf::Resume),
         "recent" => Some(Shelf::Recent),
         "watched" => Some(Shelf::Watched),
@@ -106,6 +107,7 @@ fn encode(message: Reply) -> Value {
                 super::MediaKind::Other => "other"
             }})).collect::<Vec<_>>()}),
         Reply::Play(stream) => json!({"kind":"play","title":stream.title,"video":stream.url,
+            "releaseYear":stream.release_year.map(|year| year.to_string()),"artwork":stream.title_artwork(),
             "header":stream.header,"value":stream.value,"position":stream.position,"music":stream.music,"expectsAudio":stream.expects_audio,
             "files":files(&stream.files),
             "artist":stream.artist,"album":stream.album,"cover":stream.cover}),
@@ -466,11 +468,10 @@ fn results(viewer: &Viewer, generation: u64, term: &str) -> Value {
         Some(Reply::Page(rows, _, _)) => rows.as_slice(),
         _ => &[],
     });
-    let reconciled = groups(plex, jellyfin);
     let ordered = if term.is_empty() {
-        super::search::home_groups(reconciled)
+        super::search::discovery_groups(plex, jellyfin)
     } else {
-        reconciled
+        groups(plex, jellyfin)
     };
     let rows = ordered.into_iter()
         .filter_map(|choices| {
@@ -482,7 +483,7 @@ fn results(viewer: &Viewer, generation: u64, term: &str) -> Value {
                 })
                 .find(|row| {
                     if term.is_empty() {
-                        row.playable
+                        row.playable || row.shelf == Some(super::mixed::Group::Recent)
                     } else {
                         super::search::relevant(row, term)
                     }
@@ -494,7 +495,7 @@ fn results(viewer: &Viewer, generation: u64, term: &str) -> Value {
                     Choice::Jellyfin(index) => json!({"provider":"jellyfin","index":index}),
                 })
                 .collect::<Vec<_>>();
-            Some(json!({"title":row.title,"detail":row.detail,"playable":row.playable,"choices":sources}))
+            Some(json!({"title":row.title,"detail":row.detail,"playable":row.playable,"choices":sources,"shelf":row.shelf.map(super::mixed::Group::key)}))
         })
         .collect::<Vec<_>>();
     let states = replies.map(|reply| match reply {
@@ -506,7 +507,7 @@ fn results(viewer: &Viewer, generation: u64, term: &str) -> Value {
     json!({"kind":"results","rows":rows,"states":states})
 }
 
-/// Render only the current cue. A stale request cannot read another session's lyrics.
+/// Render the current cue and its neighbors only for this session.
 /// spec: docs/specs/tv-library.spec.md#lyrics
 fn lyric_frame(viewer: &mut Viewer, input: &Value, load: bool) -> Option<Value> {
     use std::time::Duration;
@@ -527,15 +528,20 @@ fn lyric_frame(viewer: &mut Viewer, input: &Value, load: bool) -> Option<Value> 
     };
     let position = Duration::from_millis(input.get("position")?.as_u64()?);
     let duration = Duration::from_millis(input.get("duration")?.as_u64()?);
-    let Some(line) = lyrics.at(position, (!duration.is_zero()).then_some(duration)) else {
-        return Some(json!({"kind":"gap"}));
+    let limit = (!duration.is_zero()).then_some(duration);
+    let (cue, previous, next) = lyrics.context_at(position, limit);
+    let Some(line) = lyrics.at(position, limit) else {
+        return Some(json!({"kind":"gap","cue":cue,"previous":previous,"next":next}));
     };
     let word = line.word.and_then(|word| {
         let from = line.text.get(..word.range.start)?.encode_utf16().count();
         let to = line.text.get(..word.range.end)?.encode_utf16().count();
         Some([from, to])
     });
-    Some(json!({"kind":"line","text":line.text,"word":word,"progress":line.progress}))
+    Some(
+        json!({"kind":"line","text":line.text,"word":word,"progress":line.progress,
+        "cue":cue,"previous":previous,"next":next}),
+    )
 }
 
 /// Accept only an operation on the current viewer’s current library video.

@@ -63,6 +63,8 @@ pub struct Lyrics {
     offset: Offset,
     /// Absolute starts in the file clock.
     starts: Vec<(Duration, RowId)>,
+    /// Nonblank occurrences, indexed once so gaps never require a linear scan.
+    phrases: Vec<usize>,
     /// Each valid source row stored once.
     rows: Vec<Row>,
 }
@@ -218,7 +220,7 @@ impl FromStr for Lyrics {
                 add_row(&mut lyrics, line)?;
             }
         }
-        lyrics.starts.sort_by_key(|&(start, _)| start);
+        lyrics.index_phrases();
         Ok(lyrics)
     }
 }
@@ -329,8 +331,62 @@ impl Lyrics {
                 words,
             });
         }
-        lyrics.starts.sort_by_key(|(start, _)| *start);
+        lyrics.index_phrases();
         Ok(lyrics)
+    }
+
+    /// Sort once, retaining only the last occurrence at each shared timestamp.
+    fn index_phrases(&mut self) {
+        self.starts.sort_by_key(|(start, _)| *start);
+        self.starts.dedup_by(|later, earlier| {
+            if later.0 != earlier.0 {
+                return false;
+            }
+            earlier.1 = later.1;
+            true
+        });
+        self.phrases = self
+            .starts
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (_, id))| {
+                self.rows
+                    .get(id.0)
+                    .filter(|row| !row.text.trim().is_empty())
+                    .map(|_| index)
+            })
+            .collect();
+    }
+
+    /// Return the number of elapsed starts and the nearest surrounding phrases.
+    /// An instrumental gap occupies the center like any other timed occurrence.
+    /// spec: docs/specs/player.spec.md#timed-lyrics
+    #[must_use]
+    pub fn context_at(
+        &self,
+        position: Duration,
+        duration: Option<Duration>,
+    ) -> (usize, Option<&str>, Option<&str>) {
+        let count = self.offset.clock(position).map_or(0, |now| {
+            self.starts.partition_point(|(start, _)| *start <= now)
+        });
+        if duration.is_some_and(|end| position >= end) {
+            return (count, None, None);
+        }
+        let phrase = |ordinal: usize| {
+            let (start, id) = self.starts.get(*self.phrases.get(ordinal)?)?;
+            if duration
+                .is_some_and(|end| self.offset.clock(end).is_none_or(|limit| *start >= limit))
+            {
+                return None;
+            }
+            Some(self.rows.get(id.0)?.text.as_str())
+        };
+        let before = self
+            .phrases
+            .partition_point(|index| *index < count.saturating_sub(1));
+        let after = self.phrases.partition_point(|index| *index < count);
+        (count, before.checked_sub(1).and_then(phrase), phrase(after))
     }
 
     /// True when no line can be displayed.
@@ -373,6 +429,24 @@ mod tests {
     //! spec: docs/specs/player.spec.md#timed-lyrics
     use super::{ActiveLine, ActiveWord, Limit, Lyrics};
     use std::time::Duration;
+
+    #[test]
+    fn surrounding_phrases_follow_gaps_repeats_and_reverse_seeks() {
+        let lyrics: Lyrics = "[00:01]A\n[00:02]\n[00:03]ignored\n[00:03]A\n[00:04]B"
+            .parse()
+            .expect("lyrics");
+        let frame =
+            |second| lyrics.context_at(Duration::from_secs(second), Some(Duration::from_secs(4)));
+        assert_eq!(frame(0), (0, None, Some("A")));
+        assert_eq!(frame(1), (1, None, Some("A")));
+        assert_eq!(frame(3), (3, Some("A"), None));
+        assert_eq!(frame(2), (2, Some("A"), Some("A")));
+        assert_eq!(frame(4), (4, None, None));
+        assert_eq!(
+            lyrics.at(Duration::from_secs(3), None).expect("cue").text,
+            "A"
+        );
+    }
 
     /// Provider words preserve whitespace and seekable gaps. Invalid ranges keep plain text.
     #[test]

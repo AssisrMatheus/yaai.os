@@ -51,15 +51,20 @@ impl Plex {
     #[cfg(target_os = "android")]
     pub(super) fn artwork(&self, index: usize, primary: bool) -> Option<serde_json::Value> {
         let browser = self.worker.as_ref().ok()?.browser()?;
-        let Entry::Media(item) = browser.pages.last()?.entries.get(index)? else {
+        let page = browser.pages.last()?;
+        let Entry::Media(item) = page.entries.get(index)? else {
             return None;
         };
-        let details = super::description(
-            item.summary.as_deref(),
-            item.duration,
-            item.resume,
-            playable(item.kind),
-        );
+        let details = if page.folder(index).is_some() {
+            super::description(None, None, None, false)
+        } else {
+            super::description(
+                item.summary.as_deref(),
+                item.duration,
+                item.resume,
+                playable(item.kind),
+            )
+        };
         let landscape = !primary
             && matches!(
                 item.kind,
@@ -547,6 +552,8 @@ fn grant_for(token: &AccountToken, machine_id: Option<MachineId>) -> Grant {
 
 /// An ordered collection retains its cursor and selected row across descent.
 struct Collection {
+    /// Default Home folder and shelf mappings for this collection.
+    mixed: Option<super::mixed::Mixed<Item>>,
     /// Entered folder name, absent on independent top-level queries.
     heading: Option<String>,
     /// Typed source rows, never presentation indexes alone.
@@ -586,7 +593,9 @@ impl Folder {
             Self::Discovery(Shelf::Recent) => client.recent(offset),
             Self::Discovery(Shelf::Music) => client.music(offset),
             Self::Discovery(Shelf::Watched) => client.watched(offset),
-            Self::Discovery(Shelf::Resume) => Err(PlexError::Malformed("resume has no cursor")),
+            Self::Discovery(Shelf::Resume | Shelf::Mixed) => {
+                Err(PlexError::Malformed("unpaged discovery"))
+            }
             Self::Section(key) => client.library_page(key, offset),
             Self::Children(key) => client.children(key, offset),
         }
@@ -594,9 +603,15 @@ impl Folder {
 }
 
 impl Collection {
+    /// A local recently added series, never a guessed provider identifier.
+    fn folder(&self, index: usize) -> Option<&super::mixed::Series<Item>> {
+        self.mixed.as_ref()?.folders.get(&index)
+    }
+
     /// Libraries form a single page.
     fn libraries(libraries: Vec<Library>) -> Self {
         Self {
+            mixed: None,
             heading: None,
             entries: libraries.into_iter().map(Entry::Section).collect(),
             next: None,
@@ -607,6 +622,7 @@ impl Collection {
     /// Search and resume results have no cursor.
     fn items(items: Vec<Item>) -> Self {
         Self {
+            mixed: None,
             heading: None,
             entries: items.into_iter().map(Entry::from).collect(),
             next: None,
@@ -616,11 +632,11 @@ impl Collection {
 
     /// Project the entire collection without exposing keys, credentials or URLs.
     fn reply(&self) -> Reply {
-        Reply::Page(
-            self.entries.iter().map(Row::from).collect(),
-            self.next.is_some(),
-            self.focus,
-        )
+        let mut rows: Vec<_> = self.entries.iter().map(Row::from).collect();
+        if let Some(mixed) = &self.mixed {
+            mixed.annotate(&mut rows);
+        }
+        Reply::Page(rows, self.next.is_some(), self.focus)
     }
 }
 
@@ -692,6 +708,7 @@ impl From<&Entry> for Row {
     fn from(entry: &Entry) -> Self {
         match entry {
             Entry::Section(section) => Self {
+                shelf: None,
                 candidate: None,
                 section: Some(match section.kind {
                     LibraryKind::Movie => "movie",
@@ -705,6 +722,7 @@ impl From<&Entry> for Row {
                 kind: super::MediaKind::Other,
             },
             Entry::Media(item) => Self {
+                shelf: None,
                 section: None,
                 candidate: candidate(item),
                 title: item.title.clone(),
@@ -811,6 +829,32 @@ impl<T: Transport> Browser<T> {
             Request::Collection(Shelf::Resume) => self
                 .pages
                 .push(Collection::items(self.client.continue_watching()?)),
+            Request::Collection(Shelf::Mixed) => {
+                let (items, mixed) = super::mixed::load(
+                    |shelf| match shelf {
+                        Shelf::Resume => self.client.continue_watching().map(|rows| {
+                            rows.into_iter()
+                                .filter(|item| playable(item.kind))
+                                .collect()
+                        }),
+                        Shelf::Recent | Shelf::Watched | Shelf::Mixed | Shelf::Music => {
+                            Folder::Discovery(shelf)
+                                .fetch(&self.client, 0)
+                                .map(|page| page.items)
+                        }
+                    },
+                    |error| matches!(error, PlexError::Unauthorized),
+                    |item| item.key.as_str(),
+                    |item| {
+                        item.grandparent_title.as_deref().filter(|title| {
+                            item.kind == ItemKind::Episode && !title.trim().is_empty()
+                        })
+                    },
+                )?;
+                let mut view = Collection::items(items);
+                view.mixed = Some(mixed);
+                self.pages.push(view);
+            }
             Request::Collection(collection) => {
                 let folder = Folder::Discovery(*collection);
                 let page = folder.fetch(&self.client, 0)?;
@@ -860,6 +904,13 @@ impl<T: Transport> Browser<T> {
         let Some(page) = self.pages.last_mut() else {
             return Ok(Reply::Failed);
         };
+        if let Some(folder) = page.folder(index) {
+            let mut child = Collection::items(folder.episodes.clone());
+            child.heading = Some(super::folder_heading(&folder.title, None));
+            page.focus = index;
+            self.pages.push(child);
+            return Ok(self.current());
+        }
         let Some(entry) = page.entries.get(index) else {
             return Ok(Reply::Failed);
         };
@@ -869,11 +920,13 @@ impl<T: Transport> Browser<T> {
                 let stream = if item.kind == ItemKind::Track {
                     stream(&self.client, item, self.client.direct_play(&item.key)?)?
                 } else {
-                    let (fresh, plans) = self.client.play_versions(&item.key)?;
+                    let (mut fresh, plans) = self.client.play_versions(&item.key)?;
                     if fresh.kind != item.kind {
                         return Ok(Reply::Failed);
                     }
-                    video_stream(&self.client, item, plans)?
+                    fresh.year = fresh.year.or(item.year);
+                    fresh.logo = fresh.logo.or_else(|| item.logo.clone());
+                    video_stream(&self.client, &fresh, plans)?
                 };
                 let key = item.key.clone();
                 page.focus = index;
@@ -911,7 +964,11 @@ impl<T: Transport> Browser<T> {
 
     /// A playable row of the current collection, by position.
     fn queue_item(&self, index: usize) -> Option<(String, String, bool)> {
-        match self.pages.last()?.entries.get(index)? {
+        let page = self.pages.last()?;
+        if page.folder(index).is_some() {
+            return None;
+        }
+        match page.entries.get(index)? {
             Entry::Media(item) if playable(item.kind) => Some((
                 item.key.as_str().to_owned(),
                 item.title.clone(),
@@ -1048,6 +1105,14 @@ fn stream<T: Transport>(
     Ok(Stream {
         versions: Vec::new(),
         title: item.title.clone(),
+        release_year: item.year,
+        #[cfg(any(target_os = "android", test))]
+        logo: item.logo.as_ref().map(|image| {
+            Box::new(super::TitleLogo {
+                origin: client.connection().as_str().to_owned(),
+                image: image.to_string(),
+            })
+        }),
         url: direct.url.into(),
         header,
         value: value.to_owned(),
@@ -1562,10 +1627,57 @@ mod tests {
         );
         assert!(script.0.borrow().is_empty());
     }
+    /// spec: docs/specs/tv-library.spec.md#discovery
+    #[test]
+    fn mixed_home_keeps_show_folders_out_of_the_queue_and_playable_rows_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProfileStore::open(dir.path()).unwrap();
+        let owner = store.create("One").unwrap().id;
+        store.save_grant(owner, &saved()).unwrap();
+        let script = Script(RefCell::new(VecDeque::from([
+            ("/api/v2/resources", 200, RESOURCES),
+            ("/identity", 200, HOME),
+            ("/library/sections", 200, ROOT),
+            (
+                "/hubs/continueWatching/items",
+                200,
+                r#"{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":"Pilot","type":"episode","grandparentTitle":"Alpha"}]}}"#,
+            ),
+            (
+                "/library/all",
+                200,
+                r#"{"MediaContainer":{"offset":0,"totalSize":2,"Metadata":[{"ratingKey":"2","title":"Second","type":"episode","grandparentTitle":"Alpha"},{"ratingKey":"3","title":"Movie","type":"movie"}]}}"#,
+            ),
+            ("/library/all", 503, ""),
+        ])));
+        let mut worker = Worker::new("tv-test", &script).unwrap();
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Restore),
+            Reply::Page(..)
+        ));
+        let browser = worker.browser_mut().unwrap();
+        let Reply::Page(rows, false, 0) = browser
+            .browse(&Request::Collection(super::Shelf::Mixed))
+            .unwrap()
+        else {
+            panic!("mixed page")
+        };
+        assert!(
+            rows.iter()
+                .map(|row| row.title.as_str())
+                .eq(["Pilot", "Alpha", "Movie", "Second"])
+        );
+        assert!(browser.queue_item(1).is_none());
+        assert!(browser.queue_item(2).is_some_and(|(id, _, _)| id == "3"));
+        assert!(browser.queue_item(3).is_some_and(|(id, _, _)| id == "2"));
+        assert!(matches!(browser.open(1), Ok(Reply::Page(rows, false, 0)) if rows.len() == 1));
+        assert!(browser.queue_item(0).is_some_and(|(id, _, _)| id == "2"));
+    }
+
     /// spec: docs/specs/tv-library.spec.md#plex-video-compatibility
     #[test]
     fn only_an_active_video_can_start_a_job_and_replacement_stops_it_once() {
-        const VIDEO: &str = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"9","type":"movie","title":"Film","Media":[{"Part":[{"key":"/library/parts/9/film","Stream":[{"id":1,"streamType":1,"codec":"hevc"},{"id":2,"streamType":3,"codec":"srt","forced":true,"key":"/library/streams/2"},{"id":3,"streamType":3,"codec":"ass"},{"id":4,"streamType":3,"codec":"pgs","key":"/library/streams/4"}]}]}]}]}}"#;
+        const VIDEO: &str = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"9","type":"movie","title":"Film","year":2001,"Image":[{"type":"clearLogo","url":"/library/metadata/9/clearLogo/5"}],"Media":[{"Part":[{"key":"/library/parts/9/film","Stream":[{"id":1,"streamType":1,"codec":"hevc"},{"id":2,"streamType":3,"codec":"srt","forced":true,"key":"/library/streams/2"},{"id":3,"streamType":3,"codec":"ass"},{"id":4,"streamType":3,"codec":"pgs","key":"/library/streams/4"}]}]}]}]}}"#;
         const DECISION: &str = r#"{"MediaContainer":{"generalDecisionCode":1000,"Metadata":[{"ratingKey":"9","Media":[{"Part":[{"decision":"transcode","Stream":[{"streamType":1,"decision":"copy","codec":"hevc"}]}]}]}]}}"#;
         const JOB: &str = "abc11111-2222-3333-4444-555555555555";
         let dir = tempfile::tempdir().unwrap();
@@ -1591,6 +1703,14 @@ mod tests {
         let Reply::Play(stream) = browser.queue_play("9") else {
             panic!("video")
         };
+        assert_eq!(stream.release_year, Some(2001));
+        let logo = stream.title_artwork().expect("queued logo");
+        assert_eq!(
+            logo["logo"],
+            "https://home.invalid/library/metadata/9/clearLogo/5"
+        );
+        assert_eq!(logo["header"], TOKEN_HEADER);
+        assert_eq!(logo["value"], stream.value);
         assert_eq!(stream.files.len(), 1);
         assert!(stream.files[0].forced);
         assert_eq!(

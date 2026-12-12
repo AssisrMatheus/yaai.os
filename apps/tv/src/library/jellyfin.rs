@@ -92,6 +92,9 @@ trait ClientApi {
     fn token(&self) -> &str;
     /// Authorization header value for same-origin direct playback without redirects.
     fn authorization(&self) -> &str;
+    /// Origin for same-server artwork requests.
+    #[cfg(any(target_os = "android", test))]
+    fn server_root(&self) -> &str;
     /// List configured libraries visible to the authenticated user.
     fn libraries(&self) -> Result<Vec<Item>, SourceError>;
     /// Browse immediate children of a library, folder, show, season, artist or album.
@@ -177,6 +180,11 @@ impl ClientApi for SourceClient {
         SourceClient::authorization(self)
     }
 
+    #[cfg(any(target_os = "android", test))]
+    fn server_root(&self) -> &str {
+        SourceClient::server_root(self)
+    }
+
     fn libraries(&self) -> Result<Vec<Item>, SourceError> {
         SourceClient::libraries(self)
     }
@@ -211,6 +219,7 @@ impl ClientApi for SourceClient {
         cursor: Option<Self::Cursor>,
     ) -> Result<Batch<Self::Cursor>, SourceError> {
         let page = match collection {
+            Shelf::Mixed => return Err(SourceError::InvalidInput),
             Shelf::Resume => SourceClient::resume(self, cursor),
             Shelf::Music => SourceClient::music(self, cursor),
             Shelf::Recent => SourceClient::recent_video(self, cursor),
@@ -284,6 +293,8 @@ impl Backend for Live {
 
 /// Collection source used so `More` appends the matching next page only.
 enum Query {
+    /// Default Home first pages with provider-local series folders.
+    Mixed(super::mixed::Mixed<Item>),
     /// Configured libraries (`UserViews`, single unpaged list).
     Root,
     /// Discovery collection bound to its original filters.
@@ -306,6 +317,53 @@ struct View<K> {
     next: Option<K>,
     /// Row index to restore on `Back` or return after append.
     focus: usize,
+}
+
+impl<K> View<K> {
+    /// Keep the same rows when restoring a mixed page from a series folder.
+    fn reply(&self) -> Reply {
+        let mut result = rows(&self.items);
+        if let Query::Mixed(mixed) = &self.query {
+            mixed.annotate(&mut result);
+        }
+        Reply::Page(result, self.next.is_some(), self.focus)
+    }
+
+    /// Return the local series only when this exact row is a folder.
+    fn folder(&self, index: usize) -> Option<&super::mixed::Series<Item>> {
+        let Query::Mixed(mixed) = &self.query else {
+            return None;
+        };
+        mixed.folders.get(&index)
+    }
+
+    /// Load a shelf or the bounded discovery pages in one authenticated session.
+    /// spec: docs/specs/tv-library.spec.md#discovery
+    fn discover(client: &impl ClientApi<Cursor = K>, shelf: Shelf) -> Result<Self, SourceError> {
+        let (query, items, next) = if shelf == Shelf::Mixed {
+            let (items, mixed) = super::mixed::load(
+                |kind| client.collection(kind, None).map(|batch| batch.items),
+                |error| matches!(error, SourceError::Unauthorized),
+                |item| item.id.as_ref(),
+                |item| {
+                    item.series
+                        .as_deref()
+                        .filter(|title| item.kind == Kind::Episode && !title.trim().is_empty())
+                },
+            )?;
+            (Query::Mixed(mixed), items, None)
+        } else {
+            let batch = client.collection(shelf, None)?;
+            (Query::Collection(shelf), batch.items, batch.next)
+        };
+        Ok(Self {
+            heading: None,
+            query,
+            items,
+            next,
+            focus: 0,
+        })
+    }
 }
 
 /// Navigation state and active playback handle for a connected session.
@@ -708,18 +766,11 @@ impl<B: Backend> Core<B> {
             State::Unsaved(_) => return Reply::Storage,
             State::Pairing(_) => return Reply::Failed,
             State::Connected(Connected { client, browse }) => {
-                match client.collection(collection, None) {
-                    Ok(batch) => {
-                        let has_more = batch.next.is_some();
-                        let reply = Reply::Page(rows(&batch.items), has_more, 0);
+                match View::discover(client, collection) {
+                    Ok(view) => {
+                        let reply = view.reply();
                         browse.history.clear();
-                        browse.current = Some(View {
-                            heading: None,
-                            query: Query::Collection(collection),
-                            items: batch.items,
-                            next: batch.next,
-                            focus: 0,
-                        });
+                        browse.current = Some(view);
                         return reply;
                     }
                     Err(error) => error,
@@ -777,6 +828,21 @@ impl<B: Backend> Core<B> {
                 let Some(item) = view.items.get(index) else {
                     return Reply::Failed;
                 };
+                if let Some(folder) = view.folder(index) {
+                    let child = View {
+                        heading: Some(super::folder_heading(&folder.title, None)),
+                        query: Query::Collection(Shelf::Recent),
+                        items: folder.episodes.clone(),
+                        next: None,
+                        focus: 0,
+                    };
+                    let reply = child.reply();
+                    view.focus = index;
+                    if let Some(previous) = browse.current.replace(child) {
+                        browse.history.push(previous);
+                    }
+                    return reply;
+                }
                 match item.kind {
                     Kind::Folder
                     | Kind::Series
@@ -849,10 +915,10 @@ impl<B: Backend> Core<B> {
                     return Reply::Failed;
                 };
                 let Some(cursor) = view.next else {
-                    return Reply::Page(rows(&view.items), false, view.focus);
+                    return view.reply();
                 };
                 let fetched = match &view.query {
-                    Query::Root => return Reply::Page(rows(&view.items), false, view.focus),
+                    Query::Root | Query::Mixed(_) => return view.reply(),
                     Query::Collection(collection) => client.collection(*collection, Some(cursor)),
                     Query::Search(term) => client.search(term, Some(cursor)),
                     Query::Children(parent) => client.children(parent, Some(cursor)),
@@ -885,11 +951,7 @@ impl<B: Backend> Core<B> {
         let Some(previous) = browse.history.pop() else {
             return Reply::Exit;
         };
-        let reply = Reply::Page(
-            rows(&previous.items),
-            previous.next.is_some(),
-            previous.focus,
-        );
+        let reply = previous.reply();
         browse.current = Some(previous);
         reply
     }
@@ -1001,6 +1063,14 @@ fn prepare_file(
     let stream = Stream {
         versions: Vec::new(),
         title: item.title.clone(),
+        release_year: item.year,
+        #[cfg(any(target_os = "android", test))]
+        logo: item.logo.as_ref().map(|image| {
+            Box::new(super::TitleLogo {
+                origin: client.server_root().to_owned(),
+                image: image.clone(),
+            })
+        }),
         url: direct.url,
         header: AUTH_HEADER,
         value: client.authorization().to_owned(),
@@ -1175,13 +1245,18 @@ impl Jellyfin {
         let State::Connected(connection) = &self.core.state else {
             return None;
         };
-        let item = connection.browse.current.as_ref()?.items.get(index)?;
-        let details = super::description(
-            item.overview.as_deref(),
-            item.duration,
-            item.position,
-            is_playable(item.kind),
-        );
+        let view = connection.browse.current.as_ref()?;
+        let item = view.items.get(index)?;
+        let details = if view.folder(index).is_some() {
+            super::description(None, None, None, false)
+        } else {
+            super::description(
+                item.overview.as_deref(),
+                item.duration,
+                item.position,
+                is_playable(item.kind),
+            )
+        };
         Some(super::artwork_plan(
             &details,
             connection.client.server_root(),
@@ -1207,7 +1282,11 @@ impl Jellyfin {
         let State::Connected(connection) = &self.core.state else {
             return None;
         };
-        let item = connection.browse.current.as_ref()?.items.get(index)?;
+        let view = connection.browse.current.as_ref()?;
+        if view.folder(index).is_some() {
+            return None;
+        }
+        let item = view.items.get(index)?;
         is_playable(item.kind).then(|| {
             (
                 item.id.as_ref().to_owned(),
@@ -1436,6 +1515,7 @@ fn candidate(item: &Item) -> Option<yaai_services::identity::Candidate> {
 /// spec: docs/specs/tv-library.spec.md#browse
 fn row(item: &Item) -> Row {
     Row {
+        shelf: None,
         section: None,
         candidate: candidate(item),
         title: item.title.clone(),
@@ -1704,6 +1784,10 @@ mod tests {
 
         fn authorization(&self) -> &str {
             &self.authorization
+        }
+
+        fn server_root(&self) -> &'static str {
+            "https://media.invalid/jf/"
         }
 
         fn libraries(&self) -> Result<Vec<Item>, SourceError> {
@@ -2582,6 +2666,129 @@ mod tests {
 
     /// spec: docs/specs/tv-library.spec.md#discovery
     #[test]
+    fn mixed_home_opens_grouped_episodes_and_preserves_suggestion_playback() {
+        let (_dir, mut store, mut session, harness) = connected_session(
+            "mixed",
+            "device-m",
+            "t1",
+            vec![item("lib-1", "Library", Kind::Folder)],
+        );
+        let episode = |id: &str| {
+            let mut row = item(id, id, Kind::Episode);
+            row.series = Some("Delta".into());
+            row
+        };
+        for items in [
+            vec![episode("one")],
+            vec![
+                episode("three"),
+                item("film", "Movie", Kind::Movie),
+                episode("two"),
+            ],
+            vec![episode("two")],
+        ] {
+            harness
+                .resume
+                .borrow_mut()
+                .push_back(Ok(Batch { items, next: None }));
+        }
+        let Reply::Page(rows, false, 0) =
+            send(&mut session, &mut store, &Request::Collection(Shelf::Mixed))
+        else {
+            panic!("mixed page")
+        };
+        assert!(
+            rows.iter()
+                .map(|row| (
+                    row.title.as_str(),
+                    row.playable,
+                    row.shelf.map(super::super::mixed::Group::key)
+                ))
+                .eq([
+                    ("one", true, Some("resume")),
+                    ("Delta", false, Some("recent")),
+                    ("Movie", true, Some("recent")),
+                    ("three", true, Some("for_you"))
+                ])
+        );
+        assert!(
+            matches!(send(&mut session, &mut store, &Request::Open(1)), Reply::Page(rows, false, 0) if rows.iter().map(|row| row.title.as_str()).eq(["three","two"]))
+        );
+        assert!(
+            matches!(send(&mut session, &mut store, &Request::Back), Reply::Page(rows, false, 1) if rows.iter().any(|row| row.title == "Delta" && !row.playable))
+        );
+        harness.playback.borrow_mut().push_back(Ok(direct(
+            "https://media.invalid/jf/Videos/three/stream",
+            "mkv",
+        )));
+        assert!(
+            matches!(send(&mut session, &mut store, &Request::Open(3)), Reply::Play(stream) if stream.title == "three")
+        );
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#discovery
+    #[test]
+    fn mixed_home_keeps_the_available_page_and_fails_when_both_are_unavailable() {
+        let (_dir, mut store, mut session, harness) = connected_session(
+            "mixed-partial",
+            "device-m",
+            "t1",
+            vec![item("lib-1", "Library", Kind::Folder)],
+        );
+        let page = || {
+            Ok(Batch {
+                items: vec![item("film", "Movie", Kind::Movie)],
+                next: None,
+            })
+        };
+        harness.resume.borrow_mut().extend([
+            Err(SourceError::Transport),
+            page(),
+            page(),
+            Err(SourceError::Transport),
+            Err(SourceError::Transport),
+            Err(SourceError::Transport),
+        ]);
+        let mut home = || send(&mut session, &mut store, &Request::Collection(Shelf::Mixed));
+        for name in ["recent", "resume"] {
+            let Reply::Page(rows, false, 0) = home() else {
+                panic!("partial page")
+            };
+            assert!(
+                matches!(rows.as_slice(), [row] if row.shelf.map(super::super::mixed::Group::key) == Some(name))
+            );
+        }
+        assert!(matches!(home(), Reply::Failed));
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#discovery
+    #[test]
+    fn mixed_home_drops_successful_rows_after_access_is_revoked() {
+        let (_dir, mut store, mut session, harness) = connected_session(
+            "mixed-auth",
+            "device-m",
+            "t1",
+            vec![item("lib-1", "Library", Kind::Folder)],
+        );
+        harness.resume.borrow_mut().extend([
+            Ok(Batch {
+                items: vec![item("film", "Movie", Kind::Movie)],
+                next: None,
+            }),
+            Err(SourceError::Unauthorized),
+        ]);
+        assert!(matches!(
+            send(&mut session, &mut store, &Request::Collection(Shelf::Mixed)),
+            Reply::Connect
+        ));
+        assert!(matches!(
+            send(&mut session, &mut store, &Request::Open(0)),
+            Reply::Connect
+        ));
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#discovery
+    #[test]
     fn each_collection_keeps_its_own_continuation() {
         let (_dir, mut store, mut session, harness) = connected_session(
             "collections",
@@ -2723,6 +2930,7 @@ mod tests {
 
         let mut movie = item("film-1", "Arrival", Kind::Movie);
         movie.year = Some(2016);
+        movie.logo = Some("https://media.invalid/jf/Items/film-1/Images/Logo".to_owned());
         movie.duration = Some(Duration::from_mins(116));
         movie.position = Some(Duration::from_millis(45_250));
 
@@ -2755,6 +2963,15 @@ mod tests {
             panic!("EXPECTED_PLAY: opening playable movie should return Stream");
         };
         assert_eq!(video_stream.title, "Arrival");
+        assert_eq!(video_stream.release_year, Some(2016));
+        let logo = video_stream.title_artwork().expect("movie logo");
+        assert_eq!(logo["origin"], "https://media.invalid/jf/");
+        assert_eq!(
+            logo["logo"],
+            "https://media.invalid/jf/Items/film-1/Images/Logo"
+        );
+        assert_eq!(logo["header"], video_stream.header);
+        assert_eq!(logo["value"], video_stream.value);
         assert_eq!(
             video_stream.url,
             "https://media.invalid/jf/Videos/film-1/stream?Static=true&MediaSourceId=src1"
@@ -2797,6 +3014,8 @@ mod tests {
             panic!("EXPECTED_PLAY: opening playable track should return music Stream");
         };
         assert_eq!(audio_stream.title, "Dogs");
+        assert_eq!(audio_stream.release_year, None);
+        assert!(audio_stream.title_artwork().is_none());
         assert_eq!(audio_stream.position, 0);
         assert!(audio_stream.music);
         assert_eq!(

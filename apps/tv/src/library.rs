@@ -7,6 +7,7 @@ use yaai_services::queue::ProfileId;
 pub mod jellyfin;
 /// Profile-bound queue references.
 pub mod lineup;
+mod mixed;
 /// Plex server session.
 pub mod plex;
 /// Cross-library search and source selection.
@@ -22,6 +23,8 @@ pub mod versions;
 /// spec: docs/specs/tv-library.spec.md#discovery
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shelf {
+    /// Independent discovery rows in default Home.
+    Mixed,
     /// Incomplete playback.
     Resume,
     /// Playable movies and episodes in descending addition order.
@@ -217,6 +220,8 @@ pub enum MediaKind {
 
 /// Renderable row without network capabilities.
 pub struct Row {
+    /// Default Home group only. Absent on regular collections and search.
+    shelf: Option<mixed::Group>,
     /// Private matching evidence, never serialized to a display row.
     candidate: Option<yaai_services::identity::Candidate>,
     /// Library, folder or media name.
@@ -255,6 +260,11 @@ pub struct Stream {
     pub versions: Vec<versions::Version>,
     /// Media name for the overlay.
     pub title: String,
+    /// Original release year from this provider item.
+    pub release_year: Option<u16>,
+    /// Validated server root and logo for the current title only.
+    #[cfg(any(target_os = "android", test))]
+    logo: Option<Box<TitleLogo>>,
     /// Direct media endpoint.
     pub url: String,
     /// Authentication header name.
@@ -275,6 +285,33 @@ pub struct Stream {
     pub files: Vec<TextFile>,
     /// Music transport.
     pub music: bool,
+}
+
+/// Bind a title image to the same provider that supplied the stream.
+/// spec: docs/specs/tv-library.spec.md#browse
+#[cfg(any(target_os = "android", test))]
+struct TitleLogo {
+    /// Authenticated server root.
+    origin: String,
+    /// Validated provider image.
+    image: String,
+}
+
+#[cfg(any(target_os = "android", test))]
+impl Stream {
+    /// Only the image loader receives this temporary authenticated plan.
+    /// spec: docs/specs/tv-library.spec.md#browse
+    fn title_artwork(&self) -> Option<serde_json::Value> {
+        let logo = self.logo.as_ref()?;
+        Some(artwork_plan(
+            &serde_json::Value::Null,
+            &logo.origin,
+            (self.header, &self.value),
+            None,
+            None,
+            Some(&logo.image),
+        ))
+    }
 }
 
 /// Worker reply, deliberately with redacted diagnostics.

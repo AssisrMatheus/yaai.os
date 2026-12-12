@@ -325,18 +325,60 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_streams<'local>(
     unowned
         .with_env(|env| {
             CAPTIONS.set(Vec::new());
-            let plan = yaai_youtube_source::streams::recording_with_captions(&requested.to_string()).ok();
-            let result = plan.map_or_else(String::new, |(p, tracks)| {
+            RECORDINGS.set(None);
+            let id = requested.to_string();
+            let plan = yaai_youtube_source::streams::recording_choices(&id).ok();
+            let result = plan.map_or_else(String::new, |(p, tracks, choices)| {
                 let names = tracks.iter().map(|t| json!({"name":t.name(),"language":t.language(),"automatic":t.automatic()})).collect::<Vec<_>>();
                 CAPTIONS.set(tracks);
-                json!({"video":p.video,"audio":p.audio,"live":p.live,"captions":names,"agent":yaai_youtube_source::streams::RECORDING_AGENT}).to_string()
+                let heights = choices.iter().map(|(height, _)| *height).collect::<Vec<_>>();
+                let selected = choices.iter().find(|(_, plan)| *plan == p).map(|(height,_)| *height);
+                if !p.live && selected.is_some() && choices.len() > 1 {
+                    RECORDINGS.set(Some(RecordingChoices { id, choices }));
+                }
+                json!({"video":p.video,"audio":p.audio,"live":p.live,"captions":names,"agent":yaai_youtube_source::streams::RECORDING_AGENT,
+                       "heights":heights,"selected":selected}).to_string()
             });
             JString::from_str(env, result)
         })
         .resolve::<ThrowRuntimeExAndDefault>()
 }
 
+/// One recording's approved stream pairs, private to the resolver thread.
+/// spec: docs/specs/android-video.spec.md#transport
+struct RecordingChoices {
+    /// Exact public recording identity.
+    id: String,
+    /// One complete native plan for each height.
+    choices: Vec<(u32, yaai_youtube_source::streams::Resolved)>,
+}
+
+/// Return one validated pair without another player request.
+/// JVM-owned strings live only for the duration of this native method.
+/// spec: docs/specs/android-video.spec.md#transport
+#[expect(unsafe_code, reason = "JVM entry point")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_os_yaai_tv_HomeActivity_rendition<'local>(
+    mut unowned: EnvUnowned<'local>,
+    _host: JObject<'local>,
+    requested: JString<'local>,
+    height: i32,
+) -> JString<'local> {
+    unowned.with_env(|env| {
+        let id = requested.to_string();
+        let result = RECORDINGS.with_borrow(|inventory| {
+            let recording = inventory.as_ref().filter(|r| r.id == id)?;
+            let wanted = u32::try_from(height).ok()?;
+            let (_, pair) = recording.choices.iter().find(|(h,_)| *h == wanted)?;
+            Some(json!({"video":pair.video,"audio":pair.audio,"agent":yaai_youtube_source::streams::RECORDING_AGENT}).to_string())
+        });
+        JString::from_str(env, result.unwrap_or_default())
+    }).resolve::<ThrowRuntimeExAndDefault>()
+}
+
 thread_local! {
+    /// Release stream alternatives with captions on close or replacement.
+    static RECORDINGS: std::cell::RefCell<Option<RecordingChoices>> = const { std::cell::RefCell::new(None) };
     /// Signed addresses live only on the serial playback resolver, outside view state.
     static CAPTIONS: std::cell::RefCell<Vec<yaai_youtube_source::streams::CaptionTrack>> =
         const { std::cell::RefCell::new(Vec::new()) };
@@ -360,6 +402,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_caption<'local>(
                 CAPTIONS.with_borrow(|tracks| tracks.get(index)?.webvtt(&video).ok())
             } else {
                 CAPTIONS.set(Vec::new());
+                RECORDINGS.set(None);
                 None
             };
             env.byte_array_from_slice(bytes.as_deref().unwrap_or_default())

@@ -767,6 +767,8 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/youtube-playback-controls.screen.md
     private external fun streams(requested: String): String
+    private external fun rendition(requested: String, height: Int): String
+    private var resolutions: RecordingResolutions? = null
     private external fun caption(requested: String, index: Int): ByteArray
     private var recordingCaptions: RecordingCaptions? = null
     private external fun rate(live: Boolean, index: Int): Int
@@ -962,10 +964,15 @@ class HomeActivity : Activity() {
                             defaultsPending = false
                             applyPlaybackDefaults()
                         }
-                        playerEvent(layer, state)
+                        if (resolutions?.handle(state) != true) playerEvent(layer, state)
                     }
                 }
                 surface = player
+                val heights = result.optJSONArray("heights")
+                if (local == null && heights != null && heights.length() > 1 && result.optInt("selected") > 0) {
+                    resolutions = RecordingResolutions(id, player, List(heights.length()) { heights.getInt(it) },
+                        result.getInt("selected"))
+                }
                 val tracks = result.optJSONArray("captions")
                 if (tracks != null && tracks.length() > 0) {
                     recordingCaptions = RecordingCaptions(layer.findViewById(R.id.captions),
@@ -977,6 +984,68 @@ class HomeActivity : Activity() {
                 if (local != null && !local.optBoolean("autoplay", true)) player.toggle()
                 if (local != null && local.has("speed")) player.speed(local.getInt("speed") / 100f)
             }
+        }
+    }
+
+    // spec: docs/specs/android-video.spec.md#transport
+    private inner class RecordingResolutions(
+        private val video: String, private val player: VideoSurface,
+        val heights: List<Int>, private var selectedHeight: Int
+    ) {
+        val index get() = heights.indexOf(selectedHeight)
+        private var pending: Int? = null
+        private var restore: (() -> Unit)? = null
+
+        fun select(height: Int) {
+            if (pending != null || height == selectedHeight || height !in heights) return
+            pending = height
+            notifyViewer(R.string.track_loading)
+            resolver.execute {
+                val next = rendition(video, height)
+                runOnUiThread {
+                    if (resolutions !== this || pending != height) return@runOnUiThread
+                    if (next.isEmpty() || playbackState != "ready") {
+                        pending = null
+                        notifyViewer(R.string.track_failed)
+                        return@runOnUiThread
+                    }
+                    val position = player.positionMs
+                    val autoplay = player.autoplay
+                    val speed = player.ratePercent
+                    fun open(pair: JSONObject) {
+                        player.open(pair.getString("video"), if (pair.isNull("audio")) null else pair.getString("audio"),
+                            emptyMap(), position, pair.getString("agent"))
+                        if (!autoplay) player.toggle()
+                        player.speed(speed / 100f)
+                    }
+                    val previous = selectedHeight
+                    restore = {
+                        resolver.execute {
+                            val old = rendition(video, previous)
+                            runOnUiThread recover@{
+                                if (resolutions !== this) return@recover
+                                if (old.isEmpty()) videoLayer?.let { playerEvent(it, "failed") }
+                                else open(JSONObject(old))
+                            }
+                        }
+                    }
+                    open(JSONObject(next))
+                }
+            }
+        }
+
+        fun handle(state: String): Boolean {
+            val fallback = restore ?: return false
+            if (state != "failed" && state != "ready") return false
+            restore = null
+            if (state == "ready") pending?.let { selectedHeight = it }
+            pending = null
+            if (state == "failed") {
+                notifyViewer(R.string.track_failed)
+                fallback()
+                return true
+            }
+            return false
         }
     }
 
@@ -1005,6 +1074,7 @@ class HomeActivity : Activity() {
         reportClock(true)
         recordingCaptions?.choose(0)
         recordingCaptions = null
+        resolutions = null
         if (reportingProvider == "youtube") resolver.execute { caption("", -1) }
         musicView?.close()
         musicView = null
@@ -1072,7 +1142,7 @@ class HomeActivity : Activity() {
         val items = buildList {
             if (occurrence == 0L && combined && (rendered.getOrNull(playbackIndex)?.size ?: 0) > 1) add(R.string.find_source)
             if (player.behind) add(R.string.jump_live)
-            if (player.choices(C.TRACK_TYPE_VIDEO).size > 1) add(R.string.quality)
+            if (resolutions != null || player.choices(C.TRACK_TYPE_VIDEO).size > 1) add(R.string.quality)
             if (rates.isNotEmpty()) add(R.string.speed)
             if (player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
             if (recordingCaptions != null || player.choices(C.TRACK_TYPE_TEXT).isNotEmpty()) add(R.string.track_text)
@@ -1103,7 +1173,14 @@ class HomeActivity : Activity() {
             val picker = AlertDialog.Builder(this).setTitle(title)
             val locale = resources.configuration.locales[0]
             val captions = recordingCaptions
-            if (title == R.string.quality) {
+            val recording = resolutions
+            if (title == R.string.quality && recording != null) {
+                val labels = recording.heights.map { getString(R.string.resolution, it) }
+                optionSheet(picker.checkedChoices(labels.toTypedArray(), recording.index) { dialog, index ->
+                    dialog.dismiss()
+                    if (recording === resolutions) recording.select(recording.heights[index])
+                })
+            } else if (title == R.string.quality) {
                 val tracks = player.choices(C.TRACK_TYPE_VIDEO)
                     .sortedWith(compareByDescending<VideoSurface.Choice> { it.format.frameRate }
                         .thenByDescending { it.format.bitrate }).distinctBy { it.format.height }.sortedByDescending { it.format.height }

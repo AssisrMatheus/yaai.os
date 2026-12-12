@@ -51,6 +51,7 @@ A control sends its action to the current session. Updates from a previous video
 - The progress bar shows the buffered span from the start up to the buffered end, behind the elapsed fill. It grows as the player buffers the whole video.
 - Click the progress bar to seek to that position, or drag to preview a position and release to seek. The fill, handle and elapsed time follow pointer movement continuously, including directly over the track. On click or release, keep the chosen position visible while the player seeks.
 - Open Quality with the strip button, Q or the remote Menu key. Show the resolutions exposed by the current video, with the active resolution checked. Arrows move the highlight, OK switches tracks in place, preferring the highest available frame rate at the new resolution, and Back dismisses the picker. Keep the strip visible while choosing. Disable Quality until video tracks are known.
+- On Android TV, open Quality from playback options when multiple resolutions are available. For recordings show the selected resolution, retain position, pauses, playback speed and active captions across changes, and return to the previous resolution if the replacement fails to start. Live broadcasts also offer automatic selection.
 - Activate either volume button to adjust volume by five percentage points.
 - Clicking elsewhere on the picture retains its pause or resume action. Each control handles its own click once.
 

@@ -218,19 +218,7 @@ impl Worker {
         }
         let request = command(action, term, index)?;
         let provider = input.get("provider")?.as_str()?;
-        let reply = match provider {
-            "plex" => match query {
-                Some(token) => viewer.plex.selection(token, index?),
-                None => viewer.plex.browse(),
-            }
-            .map_or(Reply::Failed, |s| s.request(&mut self.store, request)),
-            "jellyfin" => match query {
-                Some(token) => viewer.jellyfin.selection(token, index?),
-                None => viewer.jellyfin.browse(),
-            }
-            .map_or(Reply::Failed, |s| s.request(&mut self.store, request)),
-            _ => return None,
-        };
+        let reply = navigate(viewer, &mut self.store, provider, query, index, request)?;
         if matches!(reply, Reply::Play(_)) {
             viewer.lyrics = None;
             viewer.timeline = input
@@ -240,6 +228,39 @@ impl Worker {
         }
         Some(encode(reply))
     }
+}
+
+/// Resolve the row and retire a consumed search before returning its replacement.
+// spec: docs/specs/tv-library.spec.md#search
+fn navigate(
+    viewer: &mut Viewer,
+    store: &mut ProfileStore,
+    provider: &str,
+    query: Option<u64>,
+    index: Option<usize>,
+    request: Request<'_>,
+) -> Option<Reply> {
+    let reply = match (provider, query) {
+        ("plex", Some(token)) => viewer
+            .plex
+            .activate(token, index?, |s| s.request(store, request)),
+        ("jellyfin", Some(token)) => viewer
+            .jellyfin
+            .activate(token, index?, |s| s.request(store, request)),
+        ("plex", None) => viewer
+            .plex
+            .browse()
+            .map_or(Reply::Failed, |s| s.request(store, request)),
+        ("jellyfin", None) => viewer
+            .jellyfin
+            .browse()
+            .map_or(Reply::Failed, |s| s.request(store, request)),
+        _ => return None,
+    };
+    if query.is_some() && matches!(reply, Reply::Page(..)) {
+        viewer.query = None;
+    }
+    Some(reply)
 }
 
 /// Authorize artwork from a current server item, never a URL from the caller.

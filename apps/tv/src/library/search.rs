@@ -181,6 +181,23 @@ impl<S: Session + Send + 'static> Slot<S> {
         self.session.as_mut()
     }
 
+    /// A folder replaces the provider's rows even if presentation was cancelled.
+    /// spec: docs/specs/tv-library.spec.md#search
+    pub fn activate(
+        &mut self,
+        generation: u64,
+        index: usize,
+        open: impl FnOnce(&mut S) -> Reply,
+    ) -> Reply {
+        let reply = self
+            .selection(generation, index)
+            .map_or(Reply::Failed, open);
+        if matches!(reply, Reply::Page(..)) {
+            self.result = None;
+        }
+        reply
+    }
+
     /// Read completed rows without exposing stream data.
     pub fn page(&self, generation: u64) -> Option<&Reply> {
         self.result
@@ -318,6 +335,27 @@ mod tests {
             groups(&plex, &[movie(2, 2021)]),
             [vec![Plex(0)], vec![Plex(1)], vec![Jellyfin(0)]]
         );
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#search
+    #[test]
+    fn opening_a_folder_retires_indices_before_any_presentation() {
+        let mut slot = Slot::new(super::super::jellyfin::Jellyfin::new(
+            ProfileId(1),
+            "test".into(),
+        ));
+        slot.result = Some((4, Reply::Page(vec![movie(2, 2020)], false, 0)));
+        assert!(matches!(
+            slot.activate(4, 0, |_| Reply::Failed),
+            Reply::Failed
+        ));
+        assert!(matches!(
+            slot.activate(4, 0, |_| Reply::Page(vec![movie(3, 2021)], false, 0)),
+            Reply::Page(..)
+        ));
+        assert!(slot.page(4).is_none());
+        assert!(slot.selection(4, 0).is_none());
+        assert!(slot.browse().is_some());
     }
 
     /// spec: docs/specs/tv-library.spec.md#search

@@ -39,7 +39,7 @@ For music supply artist, album and optional same-origin sleeve (including the pa
 
 ### Search
 
-Run at most one search per server at a time. The library worker lends the session exclusively to its provider task until completion. Replace queued queries with the newest. The active viewer owns the result receivers. Each successful top-level search or Home refresh replaces the previous combined results without stacking old lists. Drop stale pages before publishing. Use fresh worker-local database connections and retain provider keys inside Rust. Reconcile complete and partial result sets with [[specs/identity.spec]]. Resolve an activation against the current query, provider and original row only.
+Run at most one search per server at a time. The library worker lends the session exclusively to its provider task until completion. Replace queued queries with the newest. The active viewer owns the result receivers. Each successful top-level search or Home refresh replaces the previous combined results without stacking old lists. Drop stale pages before publishing. Use fresh worker-local database connections and retain provider keys inside Rust. Reconcile complete and partial result sets with [[specs/identity.spec]]. Resolve an activation against the current query, provider and original row only. Opening a folder replaces provider rows. Retire both the query and the changed provider’s index mapping before returning the folder, even when the caller has cancelled.
 
 ### Queue
 

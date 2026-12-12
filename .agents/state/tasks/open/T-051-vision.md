@@ -15,7 +15,7 @@ Replace the production theme throughout the TV OS. Preserve data, signing, Home 
 
 - [ ] Research, screen flows, typed foundations, Nucleo, native gallery and rendering documented and reviewed
 - [ ] All destinations migrated including music, settings, search, launcher, onboarding and recovery
-- [ ] Video and audio clocks update independently and Down opens contextual content
+- [x] Video and audio clocks update independently and Down opens contextual content
 - [ ] Scale, material, motion, offline, input, profile, playback and lifecycle matrix verified
 - [ ] Shield cold and warm measurements, glass comparisons, captures, reviews and delivery complete
 
@@ -47,3 +47,4 @@ Owner update preserved verbatim at work/vision/brief.md:1966, following the full
 SHA-256 of appended message with final LF is 531b0530754548eff5bd6c97b24c6f683af96a38bbc29ac9e535c5ceddc8ab34.
 Both briefs govern acceptance. See .agents/state/handoff/2026-12-12-vision.md for the open comparison matrix.
 Owner addition. YouTube seek bar displays colored bands for skipped parts as in SmartTube. Preserve opt-in and ignore different cuts.
+Revision 37. See handoff/2026-12-12-vision.md for independent acceptances, household digest, captures and remaining performance work.

@@ -13,7 +13,7 @@ The opening feature takes about 70% of the height. Under the logo sit one fact l
 three lines of synopsis and two actions. Only a sliver of the first rail remains.
 Around the second sample the rail moves up. By the third, the feature has gone,
 the navigation remains and one wide selection occupies about half the row.
-Two lines of description follow the selected image. Neighbouring posters have no helper text.
+Three lines of description follow the selected image. Neighbouring posters have no helper text.
 Later rails repeat that structure. No resting row needs instructions for directional movement.
 
 On the 1280 × 720 Shield baseline at abe2fa5, the first row starts around two thirds down.

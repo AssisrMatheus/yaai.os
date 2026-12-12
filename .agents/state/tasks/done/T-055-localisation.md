@@ -13,9 +13,9 @@ Localise TV from the native message catalogue.
 
 ## Done when
 
-- [ ] All supported locales cover TV controls, player and recovery.
-- [ ] Generated Android resources follow catalogue ownership and fallback.
-- [ ] Translation checks and a household build pass.
+- [x] All supported locales cover TV controls, player and recovery.
+- [x] Generated Android resources follow catalogue ownership and fallback.
+- [x] Translation checks and a household build pass.
 
 ## Notes / evidence
 
@@ -49,3 +49,4 @@ per locale. French XML retains U+00A0 before both question marks and distinguish
 Désactivés. Self-review found no open issues under BP-I18N-001/007/009/020/023, BP-UI-008,
 BP-STATE-008 and BP-A11Y-004. Parent retains Android build, fresh locale gallery and device proof,
 including large text, remote navigation and announcements. Independent validation pending.
+Independent PASS at 5b4292c after attempt 2. 214 matched keys, XML, nine locale captures, catalogue, generator and household build verified. TalkBack device testing remains with T-051.

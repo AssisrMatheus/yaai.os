@@ -1,10 +1,10 @@
 # Progress
 
-G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-shield-home.md.
+G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-vision.md.
 
-- Open 5, blocked 0, done 50.
+- Open 2, blocked 0, done 53.
 - Running: T-003 orchestrator owns Shield, browser, launcher and integration. T-033 through T-035 accepted. T-036 recording quality accepted. T-037 and T-038 accepted, T-039 through T-041 accepted. T-042 through T-044 accepted. T-045 Plex adapter accepted. T-046 Plex timed lyrics accepted. T-047 recording audio alternatives accepted. T-003 owns device evidence, performance and household packaging.
 - Blocked or awaiting owner: none.
 - Recently completed: T-004 through T-025 independently validated, T-026 OAuth design and T-027 exchange, T-028 community services and T-029 preferences accepted. T-030 to T-032 YouTube controls and library collections validated. Android account check in T-003.
 - Accepted T-048 through T-050. T-003 release timing and subtitle rechecks passed. Title art and standalone karaoke rechecks passed. Household e6c4d86 deployed. Open cold frame pacing and acceptance gaps recorded in T-003.
-- T-051 Vision integrated redesign, T-052 research delivered. T-053 accepted. T-054 desktop and T-055 catalogue implemented, validation pending. Main session retains device and browser.
+- T-051 Vision integrated redesign, T-052 through T-055 independently accepted. Main session retains device and browser.

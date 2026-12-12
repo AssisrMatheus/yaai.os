@@ -70,6 +70,7 @@ val visionRoles = tasks.register<Exec>("visionRoles") {
 tasks.named("preBuild") { dependsOn(stageRust, tvResources, visionRoles) }
 
 dependencies {
+    implementation("androidx.recyclerview:recyclerview:1.3.0")
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.media3:media3-exoplayer:1.11.1")
     implementation("androidx.media3:media3-ui:1.11.1")

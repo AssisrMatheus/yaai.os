@@ -3,7 +3,8 @@ package os.yaai.tv
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.BaseAdapter
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.LinearLayoutManager
 import android.widget.ImageView
 import android.widget.TextView
 
@@ -21,44 +22,97 @@ internal fun upcoming(queue: List<QueuePick>, playing: Long): Upcoming {
 
 // INV-PRODUCT-001: only a collection, explicit search or the same YouTube channel.
 internal fun relatedPlayback(youtube: Boolean, collection: Boolean, search: Boolean, current: String, candidate: String): Boolean =
-    search || collection && !youtube || youtube && current.isNotBlank() && current == candidate
+    if (youtube) current.isNotBlank() && current == candidate else search || collection
 
-internal data class PlaybackChoice(val title: String, val detail: String, val entry: Long = 0, val index: Int? = null, val source: SearchChoice? = null)
+internal data class PlaybackChoice(
+    val title: String,
+    val detail: String,
+    val entry: Long = 0,
+    val index: Int? = null,
+    val source: SearchChoice? = null,
+    val video: String? = null,
+    val thumbnail: String? = null
+)
 
 internal class PlaybackChoices(
-    private val inflater: LayoutInflater,
-    loading: String,
-    private val artwork: (Int) -> TileArt?
-) : BaseAdapter() {
-    private var rows = listOf(PlaybackChoice(loading, ""))
+    private val root: View,
+    youtube: Boolean,
+    private val scale: Float,
+    private val artwork: (PlaybackChoice, ImageView) -> Unit,
+    private val activate: (PlaybackChoice) -> Unit
+) {
+    private val queue = root.findViewById<RecyclerView>(R.id.queueShelf)
+    private val related = root.findViewById<RecyclerView>(R.id.relatedShelf)
+    private var queueReady = false
 
-    fun replace(items: List<PlaybackChoice>) {
-        rows = items
-        notifyDataSetChanged()
+    init {
+        root.findViewById<TextView>(R.id.relatedHeading).setText(if (youtube) R.string.more_from_channel else R.string.related_titles)
+        for (id in listOf(R.id.queueHeading, R.id.relatedHeading)) root.findViewById<TextView>(id).textSize = 21 * scale
+        for (id in listOf(R.id.queueStatus, R.id.relatedStatus)) root.findViewById<TextView>(id).textSize = 16 * scale
+        for (row in listOf(queue, related)) {
+            row.layoutManager = LinearLayoutManager(root.context, RecyclerView.HORIZONTAL, false)
+            row.itemAnimator = null
+            row.isFocusable = false
+        }
     }
 
-    override fun getCount() = rows.size
-    override fun getItem(position: Int) = rows[position]
-    override fun getItemId(position: Int) = position.toLong()
-    override fun areAllItemsEnabled() = false
-    override fun isEnabled(position: Int) = rows[position].let { it.entry != 0L || it.index != null }
+    fun queue(items: List<PlaybackChoice>, next: Int?, error: Boolean) {
+        queueReady = true
+        bind(queue, R.id.queueStatus, items, if (error) R.string.playback_queue_error else R.string.queue_blank)
+        if (items.isNotEmpty()) focus(queue, next ?: 0) else focus(related, 0)
+    }
 
-    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
-        val view = convertView ?: inflater.inflate(R.layout.playback_choice, parent, false)
-        val row = rows[position]
-        view.findViewById<TextView>(R.id.playbackChoiceTitle).text = row.title
-        view.findViewById<TextView>(R.id.playbackChoiceDetail).apply {
-            text = row.detail
-            visibility = if (row.detail.isBlank()) View.GONE else View.VISIBLE
+    fun related(items: List<PlaybackChoice>, error: Boolean) {
+        bind(related, R.id.relatedStatus, items, if (error) R.string.channel_error else R.string.playback_empty)
+        if (queueReady && queue.adapter?.itemCount == 0) focus(related, 0)
+    }
+
+    private fun focus(row: RecyclerView, position: Int) {
+        if ((row.adapter?.itemCount ?: 0) <= position) return
+        (row.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(position, 0)
+        row.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) {
+                row.removeOnLayoutChangeListener(this)
+                row.findViewHolderForAdapterPosition(position)?.itemView?.requestFocusFromTouch()
+            }
+        })
+    }
+
+    fun atTop() = queue.hasFocus() || queue.adapter?.itemCount == 0 || !related.hasFocus()
+
+    private fun bind(row: RecyclerView, status: Int, items: List<PlaybackChoice>, empty: Int) {
+        root.findViewById<TextView>(status).apply {
+            visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
+            setText(empty)
         }
-        val art = row.index?.let(artwork)
-        view.findViewById<ImageView>(R.id.playbackChoiceImage).apply {
-            setImageBitmap(art?.bitmap)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            visibility = if (art == null) View.GONE else View.VISIBLE
+        row.adapter = object : RecyclerView.Adapter<Holder>() {
+            override fun getItemCount() = items.size
+            override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
+                val view = LayoutInflater.from(parent.context).inflate(R.layout.playback_choice, parent, false)
+                view.layoutParams.width = (view.layoutParams.width * scale).toInt()
+                view.setOnFocusChangeListener { target, focused -> target.isSelected = focused }
+                return Holder(view)
+            }
+
+            override fun onBindViewHolder(holder: Holder, position: Int) {
+                val item = items[position]
+                holder.title.text = item.title
+                holder.title.textSize = 16 * scale
+                holder.detail.text = item.detail
+                holder.detail.textSize = 14 * scale
+                holder.detail.visibility = if (item.detail.isBlank()) View.GONE else View.VISIBLE
+                holder.image.tag = item
+                holder.image.setImageDrawable(null)
+                holder.image.visibility = if (item.index == null && item.video == null) View.GONE else View.VISIBLE
+                if (holder.image.visibility == View.VISIBLE) artwork(item, holder.image)
+                holder.itemView.setOnClickListener { activate(item) }
+            }
         }
-        view.pointerIcon = android.view.PointerIcon.getSystemIcon(view.context,
-            if (isEnabled(position)) android.view.PointerIcon.TYPE_HAND else android.view.PointerIcon.TYPE_ARROW)
-        return view
+    }
+
+    private class Holder(view: View) : RecyclerView.ViewHolder(view) {
+        val title: TextView = view.findViewById(R.id.playbackChoiceTitle)
+        val detail: TextView = view.findViewById(R.id.playbackChoiceDetail)
+        val image: ImageView = view.findViewById(R.id.playbackChoiceImage)
     }
 }

@@ -73,6 +73,6 @@ class PlaybackControlsTest {
         assertFalse(relatedPlayback(false, false, false, "S1E2 · Series", "S1E3 · Series"))
         assertFalse(relatedPlayback(false, false, false, "Artist · Album", "Artist · Other"))
         assertTrue(relatedPlayback(false, true, false, "", ""))
-        assertTrue(relatedPlayback(true, false, true, "One", "Two"))
+        assertFalse(relatedPlayback(true, false, true, "One", "Two"))
     }
 }

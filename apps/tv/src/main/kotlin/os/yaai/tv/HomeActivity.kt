@@ -735,6 +735,14 @@ class HomeActivity : Activity() {
         }
         runOnUiThread {
             if (action.viewerId != owner || isDestroyed) return@runOnUiThread
+            if (action.kind == 35) {
+                val pending = channelReply
+                if (pending != null && pending.first === action) {
+                    channelReply = null
+                    if (signedIn && checkCurrent(action)) pending.second(result)
+                }
+                return@runOnUiThread
+            }
             if (action.kind == 34) {
                 if (checking !== action || !checkCurrent(action)) return@runOnUiThread
                 checking = null
@@ -1801,19 +1809,38 @@ class HomeActivity : Activity() {
         val profile = owner
         val playing = occurrence
         val collection = controls
-        val adapter = PlaybackChoices(layoutInflater, message(R.string.playback_loading)) { index ->
-            collection[index].compoundDrawables[1] as? TileArt
-        }
+        val video = youtubePlaying
+        val youtube = reportingProvider == "youtube"
+        val content = layoutInflater.inflate(R.layout.playback_shelf, findViewById<ViewGroup>(android.R.id.content), false)
         playerStrip?.dismiss()
-        optionSheet(AlertDialog.Builder(this).setTitle(R.string.playback_choices).setAdapter(adapter) { _, position ->
-            if (videoLayer !== layer || owner != profile) return@setAdapter
-            val item = adapter.getItem(position)
-            if (item.entry != 0L) queueAction("play", item.entry)
-            else if (item.index != null && controls === collection && starts.resumed && !libraryBusy) {
-                // Retain the current decoder until playVideo accepts a replacement.
+        optionSheet(AlertDialog.Builder(this).setView(content), contextual = true)
+        val sheet = optionsDialog ?: return
+        choicesSheet = sheet
+        fun valid() = videoLayer === layer && owner == profile && sheet.isShowing && choicesSheet === sheet
+        val shelf = PlaybackChoices(content, youtube, scale, { item, image ->
+            item.index?.let { image.setImageBitmap((collection[it].compoundDrawables[1] as? TileArt)?.bitmap) }
+            item.thumbnail?.let { url ->
+                artwork.execute {
+                    val bitmap = thumbnail(url)?.let { cardBitmap(it, 320) } ?: return@execute
+                    runOnUiThread {
+                        if (valid() && image.tag === item) image.setImageBitmap(bitmap)
+                    }
+                }
+            }
+        }) select@{ item ->
+            if (!valid() || !starts.resumed) return@select
+            if (item.entry != 0L) {
+                sheet.dismiss()
+                queueAction("play", item.entry)
+            } else if (item.video != null) {
+                if (!signedIn || video != youtubePlaying) return@select
+                sheet.dismiss()
+                playVideo(-1, queued = JSONObject().put("video", item.video).put("title", item.title))
+            } else if (item.index != null && controls === collection && !libraryBusy) {
                 val index = item.index - tabs
                 val target = collection[item.index]
-                if (item.source != null && page == null) return@setAdapter
+                if (item.source != null && page == null) return@select
+                sheet.dismiss()
                 controls[selected].isSelected = false
                 selected = item.index
                 target.isSelected = true
@@ -1823,15 +1850,37 @@ class HomeActivity : Activity() {
                     active == 2 -> libraryRequest("open", index)
                 }
             }
-        }, contextual = true)
-        val sheet = optionsDialog ?: return
-        choicesSheet = sheet
+        }
+        sheet.setOnKeyListener { _, key, event ->
+            if (key == KeyEvent.KEYCODE_DPAD_UP && event.action == KeyEvent.ACTION_DOWN && shelf.atTop()) {
+                sheet.dismiss()
+                true
+            } else false
+        }
         sheet.window?.apply {
             setGravity(android.view.Gravity.BOTTOM)
             val display = resources.displayMetrics
-            setLayout((display.widthPixels * 0.86f).toInt(), (display.heightPixels * 0.46f).toInt())
+            setLayout((display.widthPixels * 0.94f).toInt(), (display.heightPixels * 0.56f).toInt())
         }
         renderPlayback(layer)
+        if (video != null && signedIn) {
+            val action = Action(35, -1, playbackGeneration, video, owner, background = true)
+            channelReply = action to { response ->
+                if (valid() && controls === collection) {
+                    val rows = response.optJSONArray("videos")
+                    val videos = List(rows?.length() ?: 0) { rows!!.getJSONObject(it) }
+                        .filter { it.getString("video") != video }.distinctBy { it.getString("video") }
+                        .map { item ->
+                            val clock = if (item.optBoolean("live")) message(R.string.live) else item.opt("duration") as? String
+                            PlaybackChoice(item.getString("title"), listOfNotNull(item.opt("channel") as? String, clock)
+                                .joinToString(getString(R.string.metadata_separator)), video = item.getString("video"),
+                                thumbnail = item.opt("image") as? String)
+                        }
+                    shelf.related(videos.ifEmpty { relatedChoices() }, rows == null)
+                }
+            }
+            actions.offer(action)
+        } else shelf.related(relatedChoices(), false)
         libraryThread.execute {
             val payload = JSONObject().put("action", "queue").put("owner", profile).put("term", "").put("verb", "list")
             val rows = if (profile == 0L) org.json.JSONArray()
@@ -1850,19 +1899,13 @@ class HomeActivity : Activity() {
                 val items = queue.items.mapIndexed { index, item ->
                     val label = if (queue.next == index) next else null
                     PlaybackChoice(item.title, listOfNotNull(label, sources[item.provider]).joinToString(separator), item.entry)
-                } + if (controls === collection) relatedChoices() else emptyList()
-                val empty = if (rows == null) R.string.playback_queue_error else R.string.playback_empty
-                adapter.replace(items.ifEmpty { listOf(PlaybackChoice(message(empty), "")) })
-                if (items.isNotEmpty()) {
-                    if (rows == null) notifyViewer(R.string.playback_queue_error)
-                    val list = sheet.listView
-                    list.requestFocusFromTouch()
-                    list.setSelection(queue.next ?: queue.items.size.coerceAtMost(items.lastIndex))
                 }
+                shelf.queue(items, queue.next, rows == null)
             }
         }
     }
 
+    private var channelReply: Pair<Action, (JSONObject) -> Unit>? = null
     private var fixedRate = false
     private var rateChange = 0L
     private var choicesSheet: AlertDialog? = null
@@ -1872,7 +1915,10 @@ class HomeActivity : Activity() {
         val sheet = builder.create()
         optionsDialog = sheet
         sheet.setOnDismissListener {
-            if (choicesSheet === sheet) choicesSheet = null
+            if (choicesSheet === sheet) {
+                choicesSheet = null
+                channelReply = null
+            }
             if (optionsDialog === sheet) {
                 optionsDialog = null
                 playerStrip?.restore()

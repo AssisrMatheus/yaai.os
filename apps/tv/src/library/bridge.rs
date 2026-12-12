@@ -36,6 +36,8 @@ struct Viewer {
     jellyfin: Jellyfin,
     /// The current transport instance, distinct from the account identity.
     timeline: Option<(String, String)>,
+    /// A successful timed lyric lookup for this session only.
+    lyrics: Option<yaai_player::lyrics::Lyrics>,
 }
 
 /// Restrict service requests to known commands and bounded row indices.
@@ -88,6 +90,7 @@ impl Worker {
             plex: Plex::new(owner, device.clone()),
             jellyfin: Jellyfin::new(owner, device),
             timeline: None,
+            lyrics: None,
         });
         Some(json!({"kind":"selected","id":owner.0,"name":profile.display_name}))
     }
@@ -115,6 +118,9 @@ impl Worker {
             _ => {}
         }
         let viewer = self.active.as_mut().filter(|v| v.id == owner)?;
+        if action == "lyrics" || action == "cue" {
+            return lyric_frame(viewer, input, action == "lyrics");
+        }
         if action == "timeline" {
             return report(viewer, input);
         }
@@ -130,6 +136,7 @@ impl Worker {
             _ => return None,
         };
         if matches!(reply, Reply::Play(_)) {
+            viewer.lyrics = None;
             viewer.timeline = input
                 .get("session")
                 .and_then(Value::as_str)
@@ -137,6 +144,33 @@ impl Worker {
         }
         Some(encode(reply))
     }
+}
+
+/// Render only the current cue. A stale request cannot read another session's lyrics.
+/// spec: docs/specs/tv-library.spec.md#lyrics
+fn lyric_frame(viewer: &mut Viewer, input: &Value, load: bool) -> Option<Value> {
+    use std::time::Duration;
+    let (provider, session) = viewer.timeline.as_ref()?;
+    if input.get("session")? != session || input.get("provider")? != provider {
+        return None;
+    }
+    if load && viewer.lyrics.is_none() && provider == "jellyfin" {
+        viewer.lyrics = viewer.jellyfin.timed_lyrics().filter(|l| !l.is_empty());
+    }
+    let Some(lyrics) = &viewer.lyrics else {
+        return Some(json!({"kind":"unavailable"}));
+    };
+    let position = Duration::from_millis(input.get("position")?.as_u64()?);
+    let duration = Duration::from_millis(input.get("duration")?.as_u64()?);
+    let Some(line) = lyrics.at(position, (!duration.is_zero()).then_some(duration)) else {
+        return Some(json!({"kind":"gap"}));
+    };
+    let word = line.word.and_then(|word| {
+        let from = line.text.get(..word.range.start)?.encode_utf16().count();
+        let to = line.text.get(..word.range.end)?.encode_utf16().count();
+        Some([from, to])
+    });
+    Some(json!({"kind":"line","text":line.text,"word":word,"progress":line.progress}))
 }
 
 /// Only the last resolved title can update its playback position.
@@ -174,6 +208,7 @@ fn report(viewer: &mut Viewer, input: &Value) -> Option<Value> {
     };
     if state == PlaybackState::Stopped {
         viewer.timeline = None;
+        viewer.lyrics = None;
     }
     Some(json!({"kind":if ok {"saved"} else {"failed"}}))
 }

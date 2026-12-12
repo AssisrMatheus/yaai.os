@@ -71,4 +71,9 @@
     <string name="track_empty">No alternate tracks available.</string>
     <string name="rate_label">{0,number,0.##}×</string>
     <string name="rate_failed">This audio output can’t play at the selected speed.</string>
+    <string name="lyrics">↓  Lyrics</string>
+    <string name="credits">↓  Credits</string>
+    <string name="lyric_loading">Finding lyrics…</string>
+    <string name="lyric_missing">No synced lyrics for this track</string>
+    <string name="lyric_gap">♪</string>
 </resources>

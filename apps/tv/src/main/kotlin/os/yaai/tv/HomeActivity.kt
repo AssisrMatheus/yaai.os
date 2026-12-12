@@ -96,7 +96,7 @@ class HomeActivity : Activity() {
         val key = event.keyCode
         if (videoLayer != null) {
             if (key !in 19..23 && key != 4 && key != 66 && key != 85 && key != KeyEvent.KEYCODE_MENU) return super.dispatchKeyEvent(event)
-            if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || key in 19..22)) control(key)
+            if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || key in 21..22)) control(key)
             return true
         }
         if (key == KeyEvent.KEYCODE_SEARCH && active == 1 && started && owner == 1L) {
@@ -445,6 +445,10 @@ class HomeActivity : Activity() {
         layer.findViewById<TextView>(R.id.videoTitle).text = local?.getString("title") ?: item.text
         if (local?.optBoolean("music") == true) {
             musicView = NowPlaying(layer).also { it.show(local, artwork) }
+            layer.findViewById<Button>(R.id.lyrics).apply {
+                visibility = View.VISIBLE
+                setOnClickListener { control(KeyEvent.KEYCODE_DPAD_DOWN) }
+            }
         }
         layer.findViewById<Button>(R.id.options).setOnClickListener { control(KeyEvent.KEYCODE_MENU) }
         layer.findViewById<Button>(R.id.toggle).apply {
@@ -516,6 +520,13 @@ class HomeActivity : Activity() {
 
     private fun control(key: Int) {
         val player = surface
+        val music = musicView
+        if (music != null && (key == KeyEvent.KEYCODE_DPAD_DOWN ||
+                (key == KeyEvent.KEYCODE_BACK && music.reading))) {
+            music.toggleLyrics()
+            updateLyrics()
+            return
+        }
         when (val command = transport(key, player?.positionMs ?: 0, player?.durationMs ?: 0, playbackState == "failed")) {
             -1L -> closeVideo()
             -2L -> if (active == 2) { closeVideo(); libraryRequest("open", playbackIndex) }
@@ -612,12 +623,27 @@ class HomeActivity : Activity() {
         videoLayer?.let { renderPlayback(it) }
     }
 
+    // screen: docs/screens/now-playing.screen.md
+    private fun updateLyrics() {
+        val session = timeline ?: return
+        val player = surface ?: return
+        val source = provider
+        val profile = owner
+        musicView?.updateLyrics(libraryThread, player.positionMs, player.durationMs) { action, position, duration ->
+            val payload = JSONObject().put("action", action).put("owner", profile).put("term", "")
+                .put("provider", source).put("session", session)
+                .put("position", position).put("duration", duration).toString()
+            JSONObject(library(filesDir.absolutePath, "", payload))
+        }
+    }
+
     private val tick = object : Runnable {
         override fun run() {
             val layer = videoLayer ?: return
             reportClock(false)
             renderPlayback(layer)
-            layer.postDelayed(this, 350)
+            if (musicView?.reading == true) updateLyrics()
+            layer.postDelayed(this, if (musicView?.reading == true) 120 else 350)
         }
     }
 

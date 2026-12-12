@@ -881,6 +881,38 @@ impl fmt::Debug for Jellyfin {
 }
 
 impl Jellyfin {
+    /// Read only the current music selection, independently of stream startup.
+    /// spec: docs/specs/tv-library.spec.md#lyrics
+    #[cfg(target_os = "android")]
+    pub(super) fn timed_lyrics(&self) -> Option<yaai_player::lyrics::Lyrics> {
+        use yaai_player::lyrics::{Lyrics, TimedLine, TimedWord};
+        let State::Connected(connected) = &self.core.state else {
+            return None;
+        };
+        let item = connected
+            .browse
+            .active
+            .as_ref()
+            .filter(|media| media.music)?;
+        let lines = connected.client.lyrics(item.id()).ok()?;
+        Lyrics::from_timed(lines.into_iter().map(|line| {
+            TimedLine {
+                start: line.start,
+                text: line.text,
+                words: line
+                    .words
+                    .into_iter()
+                    .map(|word| TimedWord {
+                        start: word.start,
+                        end: word.end,
+                        range: word.range,
+                    })
+                    .collect(),
+            }
+        }))
+        .ok()
+    }
+
     /// Typed handle to the active playable title for playback progress reporting.
     /// spec: docs/specs/tv-library.spec.md#browse
     #[must_use]

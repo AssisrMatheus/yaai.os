@@ -15,7 +15,7 @@
             android:visibility="invisible"
             android:layout_width="match_parent" android:layout_height="match_parent"/>
     </FrameLayout>
-    <LinearLayout android:layout_width="0dp" android:layout_weight="1"
+    <LinearLayout android:id="@+id/credits" android:layout_width="0dp" android:layout_weight="1"
         android:layout_height="wrap_content" android:orientation="vertical"
         android:layout_marginStart="52dp">
         <TextView android:id="@+id/artist" android:textSize="21sp" android:maxLines="2"
@@ -28,5 +28,16 @@
         <TextView android:id="@+id/album" android:textSize="18sp" android:maxLines="2"
             android:ellipsize="end" android:fontFamily="@font/allo" android:textColor="@color/credit"
             android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/verse" android:layout_width="0dp" android:layout_weight="1"
+        android:visibility="gone" android:layout_height="wrap_content"
+        android:orientation="vertical" android:layout_marginStart="52dp">
+        <TextView android:id="@+id/lyric" style="@style/Heading" android:textSize="32sp"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:maxLines="5" android:ellipsize="end" android:textColor="@color/foreground"/>
+        <ProgressBar android:id="@+id/lineProgress" style="?android:attr/progressBarStyleHorizontal"
+            android:importantForAccessibility="no" android:layout_marginTop="16dp"
+            android:layout_width="100dp" android:layout_height="4dp"
+            android:max="1000" android:progressTint="@color/foreground"/>
     </LinearLayout>
 </LinearLayout>

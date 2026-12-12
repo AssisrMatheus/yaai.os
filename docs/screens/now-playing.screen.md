@@ -54,6 +54,9 @@ Report observed playback to the library. Load the sleeve separately so it cannot
 **Listen**  
 OK plays, pauses or retries. Left and Right seek five seconds. Up opens playback options. Back closes options before leaving playback.
 
+**Follow lyrics**  
+Down toggles lyrics while listening. Keep the sleeve and transport fixed. Replace credits with the active line, highlight the current word only with real word timings, and show line progress when timing permits. Derive the selection from the playback clock on every update, including pauses and seeks. Show loading, an instrumental gap or unavailable timed lyrics without interrupting sound. Back closes lyrics before leaving playback.
+
 ## Navigation
 
 - Reached from and returns to [[screens/tv-home.screen]].

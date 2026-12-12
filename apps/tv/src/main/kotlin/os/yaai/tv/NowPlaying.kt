@@ -4,6 +4,10 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.ImageDecoder
 import android.graphics.drawable.GradientDrawable
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
+import android.widget.ProgressBar
 import android.view.View
 import android.view.ViewStub
 import android.widget.ImageView
@@ -93,7 +97,71 @@ internal class NowPlaying(private val layer: View) {
         }
     }
 
+    var reading = false
+        private set
+    private var available = false
+    private var loading = false
+    private var fetching = false
+    private var revision = 0L
+    private var previous = ""
+    private val line = panel.findViewById<TextView>(R.id.lyric)
+    private val progress = panel.findViewById<ProgressBar>(R.id.lineProgress)
+
+    fun toggleLyrics() {
+        revision++
+        reading = !reading
+        loading = reading
+        available = false
+        previous = ""
+        panel.findViewById<View>(R.id.credits).visibility = if (reading) View.GONE else View.VISIBLE
+        panel.findViewById<View>(R.id.verse).visibility = if (reading) View.VISIBLE else View.GONE
+        layer.findViewById<TextView>(R.id.lyrics).setText(if (reading) R.string.credits else R.string.lyrics)
+        line.setText(R.string.lyric_loading)
+        progress.visibility = View.INVISIBLE
+    }
+
+    // spec: docs/specs/tv-library.spec.md#lyrics
+    fun updateLyrics(worker: Executor, clock: Long, duration: Long, lookup: (String, Long, Long) -> JSONObject) {
+        if (!reading || fetching || (!loading && !available)) return
+        val request = revision
+        val initial = loading
+        fetching = true
+        worker.execute {
+            val result = lookup(if (initial) "lyrics" else "cue", clock, duration)
+            layer.post {
+                fetching = false
+                if (revision != request) return@post
+                loading = false
+                val kind = result.optString("kind")
+                available = kind == "line" || kind == "gap"
+                if (!available) {
+                    line.setText(R.string.lyric_missing)
+                    progress.visibility = View.INVISIBLE
+                    return@post
+                }
+                if (initial) return@post // Use a fresh clock after the network round trip.
+                val text = result.optString("text").ifEmpty { line.context.getString(R.string.lyric_gap) }
+                val word = result.optJSONArray("word")
+                val start = word?.optInt(0, -1) ?: -1
+                val end = word?.optInt(1, -1) ?: -1
+                val key = "$start/$end/$text"
+                if (key != previous) {
+                    previous = key
+                    val highlight = start >= 0 && end > start && end <= text.length
+                    line.setTextColor(line.context.getColor(if (highlight) R.color.credit else R.color.foreground))
+                    line.text = if (!highlight) text else SpannableString(text).apply {
+                        setSpan(ForegroundColorSpan(Color.WHITE), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
+                val fraction = result.optDouble("progress", -1.0)
+                progress.visibility = if (fraction in 0.0..1.0) View.VISIBLE else View.INVISIBLE
+                progress.progress = (fraction * 1000).toInt()
+            }
+        }
+    }
+
     fun close() {
+        revision++
         pending?.cancel()
         pending = null
     }

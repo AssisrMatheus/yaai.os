@@ -29,6 +29,10 @@ For music supply artist, album and optional same-origin sleeve (including the pa
 
 Send Plex or Jellyfin the observed media clock only after playback starts. Use one new session ID per open, report playing every ten seconds plus pause, resume and stop, and reject a changed owner, different provider or stale session. Never infer watched time from read-ahead. Keep network writes off the video and input threads.
 
+### Lyrics
+
+Only the current music session can request lyrics. Resolve its identity on the worker. Fetch on explicit request and keep the parsed timeline on that worker until stop or replacement. Use the clock and word spans from [[specs/player.spec#Timed lyrics]]. Convert byte ranges to UTF-16 only at the Android boundary. Never store text or endpoint data in logs. A missing or failed lyric request leaves playback untouched.
+
 ## Covers
 
 - `apps/tv/src/library.rs`

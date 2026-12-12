@@ -135,6 +135,7 @@ pub(crate) const TV: &[Message<'static>] = &[
     Message::TvSearch,
     Message::TvSeek,
     Message::TvServer,
+    Message::TvSettingOff,
     Message::TvSettingOn,
     Message::TvSettingSaving,
     Message::TvSettingSummary {

@@ -120,7 +120,7 @@ internal class ViewerSettings(
         fun numbers(key: String, title: Int, values: List<Int>, label: (Int) -> String) =
             Option(key, title, values, values.map(label))
         fun toggle(key: String, title: Int) = Option(key, title, listOf(false, true),
-            listOf(host.getString(R.string.track_off), host.getString(R.string.setting_on)))
+            listOf(host.getString(R.string.setting_off), host.getString(R.string.setting_on)))
         val items = when (group) {
             Group.APPEARANCE -> listOf(
                 numbers("scale", R.string.interface_size, listOf(90, 100, 110)) { percent.format(it / 100.0) },
@@ -239,10 +239,11 @@ internal class ViewerSettings(
 
     private fun manage(viewer: String, prefs: JSONObject, parent: Int, focus: Int) {
         val items = categories(host, prefs)
-        val labels = items.map {
-            if (it.visible) it.title else host.getString(R.string.setting_summary, it.title, host.getString(R.string.hidden_category))
+        val categoryRows = items.map { item ->
+            val value = if (item.visible) null else host.getString(R.string.hidden_category)
+            SettingRow(item.title, value, R.drawable.player_playlist_4)
         }
-        display(host.getString(R.string.categories), labels.map { SettingRow(it, icon = R.drawable.player_playlist_4) },
+        display(host.getString(R.string.categories), categoryRows,
             focus, { show(viewer, prefs, parent) }) { index ->
             val item = items[index]
             val next = JSONObject(prefs.toString())

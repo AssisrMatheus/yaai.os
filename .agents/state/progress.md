@@ -1,6 +1,6 @@
 # Progress
 
-G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-vision-shield.md.
+G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-vision-comments.md.
 
 - Open 2, blocked 0, done 58.
 - T-056 through T-060 accepted. Household f6ebb0f installed on Shield. T-003 retains device coverage and T-051 tracks Vision.

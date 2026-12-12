@@ -118,6 +118,8 @@ pub struct Item {
     pub position: Option<Duration>,
     /// Same-server image endpoint without credentials.
     pub artwork: Option<String>,
+    /// First local landscape image for a movie or series.
+    pub backdrop: Option<String>,
 }
 
 /// Shared envelope for catalogue endpoints.
@@ -588,6 +590,8 @@ struct RawItem {
     artists: Vec<String>,
     /// Primary image tag from `ImageTags.Primary`.
     primary_tag: Option<String>,
+    /// Tag for backdrop index zero. Never substitute a tag from a later index.
+    backdrop_tag: Option<String>,
     /// Optional release year.
     year: FieldState<u16>,
     /// External provider identifiers.
@@ -644,6 +648,13 @@ impl RawItem {
                     .flatten()
                     .filter_map(label)
                     .collect();
+            }
+            "BackdropImageTags" => {
+                self.backdrop_tag = map
+                    .next_value::<Value>()?
+                    .as_array()
+                    .and_then(|tags| tags.first())
+                    .and_then(label);
             }
             "ImageTags" => {
                 self.primary_tag = map
@@ -859,6 +870,17 @@ fn item_with_filter(server: &Server, row: RawRow, filter: RowFilter) -> Option<I
         let _ = url.query_pairs_mut().append_pair("tag", &tag);
         Some(url.into())
     });
+    let backdrop = row
+        .backdrop_tag
+        .filter(|_| matches!(kind, Kind::Movie | Kind::Series))
+        .and_then(|tag| {
+            let mut url = server
+                .endpoint(&format!("Items/{}/Images/Backdrop/0", id.as_ref()))
+                .ok()?;
+            // Only mutate the trusted server URL.
+            let _ = url.query_pairs_mut().append_pair("tag", &tag);
+            Some(url.into())
+        });
     let is_episode = kind == Kind::Episode;
     let index_end = if is_episode {
         row.index_end
@@ -884,6 +906,7 @@ fn item_with_filter(server: &Server, row: RawRow, filter: RowFilter) -> Option<I
         title,
         kind,
         artwork,
+        backdrop,
         overview: row.overview,
         series: row.series,
         album: row.album,
@@ -1096,6 +1119,33 @@ impl Jellyfin {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A backdrop is distinct from its poster and cannot choose a server or path.
+    // spec: docs/specs/jellyfin-source.spec.md#library-pages
+    #[test]
+    fn first_landscape_tag_is_scoped_to_the_title() {
+        let server = Server::new("https://example.invalid/media", "tv").unwrap();
+        let parse = |kind: &str, tags: Value| {
+            let row: RawRow = serde_json::from_value(serde_json::json!({
+                "Name":"One","Id":"film","Type":kind,"ImageTags":{"Primary":"poster"},"BackdropImageTags":tags
+            })).unwrap();
+            item(&server, row).unwrap()
+        };
+        let film = parse("Movie", serde_json::json!(["a&b", "next"]));
+        assert_eq!(
+            film.backdrop.as_deref(),
+            Some("https://example.invalid/media/Items/film/Images/Backdrop/0?tag=a%26b")
+        );
+        assert_eq!(
+            film.artwork.as_deref(),
+            Some("https://example.invalid/media/Items/film/Images/Primary?tag=poster")
+        );
+        assert_eq!(
+            parse("Series", serde_json::json!([null, "b"])).backdrop,
+            None
+        );
+        assert_eq!(parse("Episode", serde_json::json!(["b"])).backdrop, None);
+    }
 
     /// Album artwork uses only the trusted base and a validated album ID.
     #[test]

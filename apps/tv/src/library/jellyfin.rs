@@ -1031,12 +1031,12 @@ impl Jellyfin {
             item.position,
             is_playable(item.kind),
         );
-        let Some(image) = item.artwork.as_ref() else {
+        let Some(image) = item.backdrop.as_ref().or(item.artwork.as_ref()) else {
             return Some(serde_json::json!({"details":details}));
         };
         Some(
             serde_json::json!({"details":details,"origin":connection.client.server_root(),
-            "cover":image,"header":AUTH_HEADER,"value":connection.client.authorization()}),
+            "cover":image,"fallback":item.artwork.as_ref().filter(|other| *other != image),"header":AUTH_HEADER,"value":connection.client.authorization()}),
         )
     }
 
@@ -1621,6 +1621,7 @@ mod tests {
             index: None,
             duration: None,
             position: None,
+            backdrop: None,
             artwork: Some(format!(
                 "https://media.invalid/jf/Items/{id}/Images/Primary?tag=t"
             )),

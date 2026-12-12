@@ -164,6 +164,11 @@
     <string name="music">Music</string>
     <string name="recent">Recently added</string>
     <string name="watched">Recently watched</string>
+    <string name="pin_library">Add to Home</string>
+    <string name="unpin_library">Remove from Home</string>
+    <string name="pin_hint">Hold OK for Home options</string>
+    <string name="pin_limit">Remove a library in Settings › Home categories to make room.</string>
+    <string name="shortcut_unavailable">Can’t open this library. Check the server in Library or remove the shortcut in Settings › Home categories.</string>
     <string name="categories">Home categories</string>
     <string name="hide_category">Hide from Home</string>
     <string name="show_category">Show on Home</string>

@@ -219,6 +219,14 @@ class HomeActivity : Activity() {
             return
         }
         val ticket = request
+        val shortcut = card.getTag(R.id.library_shortcut) as? String
+        if (active == 2 && shortcut != null) {
+            val name = getString(R.string.setting_summary, providerTitle(), card.text.lineSequence().first())
+            settings.libraryOptions(preferences ?: return, shortcut, name) {
+                if (ticket == request && card === controls.getOrNull(selected)) send(KeyEvent.KEYCODE_DPAD_CENTER)
+            }
+            return
+        }
         val choice = if (combined) rendered.getOrNull(selected - tabs)?.firstOrNull() else null
         val fields = card.getTag(R.id.detail_summary) as? JSONObject
         if (fields == null) {
@@ -1912,6 +1920,10 @@ class HomeActivity : Activity() {
 
     private fun enterHome(chosen: String? = null) {
         if (owner == 0L) { profilePicker(forHome = true); return }
+        if (chosen != null && ':' in chosen) {
+            openLibrary(chosen.startsWith("plex:"), chosen)
+            return
+        }
         controls.getOrNull(selected)?.isSelected = false
         resetGrid()
         active = 0
@@ -1922,7 +1934,7 @@ class HomeActivity : Activity() {
         rendered = emptyList()
         term = ""
         category = chosen
-        val keys = visibleCategories.map { it.key }
+        val keys = visibleCategories.filterNot { it.library }.map { it.key }
         val target = chosen ?: keys.firstOrNull()?.takeIf { "resume" !in keys && "youtube" !in keys }
         featuredCategory = target
         val local = if (target == null) "resume" in keys else target in listOf("resume", "recent", "music", "watched")
@@ -2460,14 +2472,14 @@ class HomeActivity : Activity() {
 
     private var setupReturn: HomeAction? = null
 
-    private fun openLibrary(plex: Boolean) {
+    private fun openLibrary(plex: Boolean, shortcut: String? = null) {
         setupReturn = controls.getOrNull(selected)?.tag as? HomeAction
         request++
         libraryBusy = false
         focusLibrary()
         resetGrid()
         provider = if (plex) "plex" else "jellyfin"
-        libraryRequest("restore")
+        if (shortcut == null) libraryRequest("restore") else libraryRequest("shortcut", term = shortcut)
     }
 
     private fun libraryMenu() {
@@ -2634,7 +2646,11 @@ class HomeActivity : Activity() {
                     else -> {
                         val storage = kind == "storage"
                         val retry = if (storage && action in listOf("poll", "server")) "save" else action
-                        status.text = message(if (storage) R.string.storage_error else R.string.library_error)
+                        status.text = message(when {
+                            storage -> R.string.storage_error
+                            action == "shortcut" -> R.string.shortcut_unavailable
+                            else -> R.string.library_error
+                        })
                         dialog = AlertDialog.Builder(this).setMessage(status.text)
                             .setNegativeButton(R.string.cancel, null)
                             .setPositiveButton(R.string.retry) { _, _ -> libraryRequest(retry, index, term, profile) }.show()
@@ -2668,6 +2684,11 @@ class HomeActivity : Activity() {
         status.text = libraryHeading ?: providerTitle()
         val grid = findViewById<GridLayout>(R.id.grid)
         val rows = reply.getJSONArray("rows")
+        val shortcuts = reply.optJSONArray("shortcuts")
+        if (shortcuts != null) findViewById<TextView>(R.id.queue_hint).apply {
+            setText(R.string.pin_hint)
+            visibility = View.VISIBLE
+        }
         val size = rows.length() + if (reply.getBoolean("more")) 1 else 0
         val buttons = List(size) { index ->
             val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
@@ -2677,6 +2698,9 @@ class HomeActivity : Activity() {
                 button.text = message(R.string.yt_more)
             } else {
                 val row = rows.getJSONObject(index)
+                if (shortcuts != null && !shortcuts.isNull(index)) {
+                    button.setTag(R.id.library_shortcut, shortcuts.getString(index))
+                }
                 if (!row.isNull("section")) {
                     val symbol = when (row.getString("section")) {
                         "movie" -> R.drawable.player_play

@@ -59,6 +59,8 @@ Library opens the active viewer’s service list with Switch profile. If no view
 
 Pick Plex or Jellyfin. If disconnected, pair through the provider's short-lived code screen. Never store a pairing code. Back cancels pairing. For a connected server browse libraries, open folders, use search or resume and return to the same selection. Show more extends the collection without replacing prior items. Keep server choices and sign-out in the library menu.
 
+On a root library, hold OK or press Info to open it or add it to Home. Include the server type with the initial name to distinguish libraries. Keep pinned libraries in the Home category menu. Open one directly in Library, with Back to the server’s root. Allow renaming, moving, hiding and removing shortcuts under Home categories, including disconnected ones. Keep one built-in feed visible. If the list is full, show how to remove a shortcut.
+
 Keep card widths and row alignment stable even if fewer than a full row of results load. In an empty folder, keep Library focused and let Back return to the parent collection. Omit a folder only if the source explicitly reports zero children. Use the folder title as the heading. Keep show and season together above episodes and artist and album together above tracks. Preserve that heading after playback, retry and on Back. In an empty folder keep the name alongside the empty message.
 
 ## Data

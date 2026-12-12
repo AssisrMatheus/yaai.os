@@ -9,7 +9,9 @@ import android.icu.text.NumberFormat
 import org.json.JSONObject
 
 // screen: docs/screens/tv-home.screen.md#preferences
-internal data class HomeCategory(val key: String, val title: String, val visible: Boolean)
+internal data class HomeCategory(val key: String, val title: String, val visible: Boolean) {
+    val library get() = ':' in key
+}
 
 internal fun categories(host: Activity, prefs: JSONObject?): List<HomeCategory> {
     val rows = prefs?.getJSONArray("categories") ?: return emptyList()
@@ -164,6 +166,37 @@ internal class ViewerSettings(
         }
     }
 
+    // screen: docs/screens/tv-home.screen.md#library
+    fun libraryOptions(prefs: JSONObject, key: String, name: String, open: () -> Unit) {
+        close()
+        val items = categories(host, prefs)
+        val index = items.indexOfFirst { it.key == key }
+        val action = if (index < 0) R.string.pin_library else R.string.unpin_library
+        val actions = arrayOf(host.getString(R.string.open_item), host.getString(action))
+        sheet = AlertDialog.Builder(host).setTitle(name).choices(actions) { _, choice ->
+            if (choice == 0) {
+                open()
+                return@choices
+            }
+            val next = JSONObject(prefs.toString())
+            val rows = next.getJSONArray("categories")
+            when {
+                index >= 0 -> rows.remove(index)
+                items.count { it.library } >= 8 -> {
+                    sheet = AlertDialog.Builder(host).setMessage(R.string.pin_limit)
+                        .setPositiveButton(android.R.string.ok, null).show()
+                    return@choices
+                }
+                else -> {
+                    val title = name.filterNot { it.isISOControl() }.trim()
+                    val end = title.offsetByCodePoints(0, minOf(32, title.codePointCount(0, title.length)))
+                    rows.put(JSONObject().put("key", key).put("label", title.substring(0, end).trim()).put("visible", true))
+                }
+            }
+            persist(generation, next) {}
+        }.show()
+    }
+
     private fun manage(viewer: String, prefs: JSONObject, parent: Int, focus: Int) {
         val items = categories(host, prefs)
         val labels = items.map {
@@ -178,11 +211,12 @@ internal class ViewerSettings(
                 val row = rows.getJSONObject(index)
                 val actions = buildList {
                     if (!item.visible) add(R.string.show_category)
-                    else if (items.count { it.visible } > 1) add(R.string.hide_category)
+                    else if (item.library || items.count { it.visible && !it.library } > 1) add(R.string.hide_category)
                     if (index > 0) add(R.string.queue_up)
                     if (index < items.lastIndex) add(R.string.queue_down)
                     add(R.string.rename_category)
-                    if (!row.isNull("label")) add(R.string.restore_category)
+                    if (item.library) add(R.string.unpin_library)
+                    else if (!row.isNull("label")) add(R.string.restore_category)
                 }
                 fun back() = manage(viewer, prefs, parent, index)
                 fun commit(position: Int = index) = persist(generation, next) {
@@ -200,6 +234,10 @@ internal class ViewerSettings(
                             R.string.rename_category -> rename(item.title, ::back) {
                                 row.put("label", it)
                                 commit()
+                            }
+                            R.string.unpin_library -> {
+                                rows.remove(index)
+                                commit(index.coerceAtMost(rows.length() - 1))
                             }
                             R.string.restore_category -> {
                                 row.put("label", JSONObject.NULL)

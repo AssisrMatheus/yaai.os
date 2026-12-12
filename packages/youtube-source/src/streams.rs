@@ -1,12 +1,14 @@
-//! Select one native presentation from an authorised, ad-free extraction.
+//! Select native presentations from an authorised, ad-free extraction.
 //! The worker checks request identity before opening. Two scans of a bounded
-//! formats array retain the best audio per delivery and first equal video.
-//! No I/O. Errors and debug output never expose signed locators.
+//! formats array retain the best audio per delivery, the default video and each
+//! recording height's winning presentation. No I/O. Errors and debug output
+//! never expose signed locators.
 //! spec: docs/specs/tv-streams.spec.md
 
 mod public;
 pub use public::{
-    AGENT as RECORDING_AGENT, CaptionTrack, caption_tracks, recording, recording_with_captions,
+    AGENT as RECORDING_AGENT, CaptionTrack, caption_tracks, recording, recording_choices,
+    recording_with_captions,
 };
 
 use core::fmt;
@@ -231,7 +233,7 @@ fn supported_vp9(code: &str) -> bool {
 
 /// Video preference after delivery and audio-language checks.
 /// spec: docs/specs/tv-streams.spec.md#selection
-fn video(row: &Value) -> Option<(VideoCodec, u64, f64)> {
+fn video(row: &Value) -> Option<(VideoCodec, u32, f64)> {
     let (codec, max_width, max_height) = match row["vcodec"].as_str()? {
         "vp9" | "vp9.0" => (VideoCodec::Vp9, 3840, 2160),
         code if supported_vp9(code) => (VideoCodec::Vp9, 3840, 2160),
@@ -247,7 +249,7 @@ fn video(row: &Value) -> Option<(VideoCodec, u64, f64)> {
         }
         _ => return None,
     };
-    let height = row["height"].as_u64()?;
+    let height = u32::try_from(row["height"].as_u64()?).ok()?;
     let width = row["width"].as_u64()?;
     let fps = if row["fps"].is_null() {
         0.0
@@ -266,6 +268,36 @@ type AudioRank = (i64, bool, f64);
 
 /// An audio track with a native endpoint and preferences.
 type Audio<'a> = (AudioRank, AudioCodec, &'a str);
+
+/// Direct delivery, audio preference, height, frame rate, video bitrate and audio bitrate.
+type Rank = (bool, i64, bool, u32, f64, f64, f64);
+
+/// One ranked presentation candidate before native-plan validation.
+#[derive(Clone, Copy)]
+struct Pick<'a> {
+    /// Comparable preference key for the selector.
+    rank: Rank,
+    /// Video, combined stream or manifest endpoint.
+    url: &'a str,
+    /// Separate audio endpoint for adaptive direct video.
+    audio: Option<&'a str>,
+    /// Selected video codec.
+    codec: VideoCodec,
+    /// Selected audio codec.
+    sound: AudioCodec,
+    /// Selected container.
+    container: Container,
+}
+
+/// Ranked outcome from one shared scan of a bounded, normalized response.
+struct Ranked<'a> {
+    /// Whether the response describes a live broadcast.
+    live: bool,
+    /// Overall default presentation.
+    default: Pick<'a>,
+    /// Best presentation per distinct height for recordings only.
+    by_height: BTreeMap<u32, Pick<'a>>,
+}
 
 /// Recognise only supported audio and prefer the original mix.
 /// spec: docs/specs/tv-streams.spec.md#selection
@@ -314,8 +346,10 @@ pub fn resolve(input: &str) -> Result<Resolved, ResolveError> {
     select(data)
 }
 
-/// Rank a bounded, normalized response.
-fn select(data: &Value) -> Result<Resolved, ResolveError> {
+/// Rank eligible presentations in one shared pass, retaining the overall winner
+/// and each recording height's winner.
+/// spec: docs/specs/tv-streams.spec.md#recording-quality-choices
+fn rank(data: &Value) -> Result<Ranked<'_>, ResolveError> {
     let formats = data["formats"].as_array().ok_or(ResolveError::Invalid)?;
     if (!data["_type"].is_null() && data["_type"] != "video") || !data["entries"].is_null() {
         return Err(ResolveError::Invalid);
@@ -341,7 +375,8 @@ fn select(data: &Value) -> Result<Resolved, ResolveError> {
             let _ = tracks.insert(delivery, track); // Discard the lower-ranked track.
         }
     }
-    let mut best: Option<(_, _, _, _, _, _)> = None;
+    let mut best: Option<Pick<'_>> = None;
+    let mut by_height: BTreeMap<u32, Pick<'_>> = BTreeMap::new();
     for row in formats {
         let (Some((delivery, url)), Some((codec, height, fps))) = (endpoint(row, live), video(row))
         else {
@@ -365,27 +400,46 @@ fn select(data: &Value) -> Result<Resolved, ResolveError> {
             .or_else(|| row["tbr"].as_f64())
             .unwrap_or_default();
         let rank = (direct, language, natural, height, fps, bitrate, rate);
-        if best.as_ref().is_none_or(|(prior, ..)| rank > *prior) {
-            let extra = (direct && separate).then_some(audio_url);
-            let container = match row["ext"].as_str() {
+        let pick = Pick {
+            rank,
+            url,
+            audio: (direct && separate).then_some(audio_url),
+            codec,
+            sound,
+            container: match row["ext"].as_str() {
                 Some("webm") => Container::WebM,
                 Some("mp4") => Container::Mp4,
                 _ => Container::Other,
-            };
-            best = Some((rank, url, extra, codec, sound, container));
+            },
+        };
+        if best.is_none_or(|prior| rank > prior.rank) {
+            best = Some(pick);
+        }
+        if !live && by_height.get(&height).is_none_or(|prior| rank > prior.rank) {
+            let _ = by_height.insert(height, pick); // Replace with higher-ranked presentation at this height.
         }
     }
-    let (_, url, extra, codec, sound, container) = best.ok_or(ResolveError::Unavailable)?;
+    let default = best.ok_or(ResolveError::Unavailable)?;
+    Ok(Ranked {
+        live,
+        default,
+        by_height,
+    })
+}
+
+/// Validate one ranked candidate against the native player contract.
+/// spec: docs/specs/tv-streams.spec.md#selection
+fn materialize(pick: Pick<'_>, live: bool) -> Result<Resolved, ResolveError> {
     let candidate = StreamCandidate {
-        locator: NativeLocator::new(url.into()).ok_or(ResolveError::Unavailable)?,
-        container,
-        codec,
+        locator: NativeLocator::new(pick.url.into()).ok_or(ResolveError::Unavailable)?,
+        container: pick.container,
+        codec: pick.codec,
         video: VideoFormat::Sdr,
         video_subtitles: VideoSubtitles::Separate,
         audio: vec![AudioTrack {
             id: TrackId("primary".into()),
             format: AudioFormat {
-                codec: sound,
+                codec: pick.sound,
                 channels: None,
                 atmos: None,
             },
@@ -395,7 +449,8 @@ fn select(data: &Value) -> Result<Resolved, ResolveError> {
     let plan = candidate
         .validate(&SubtitleSelection::Off)
         .map_err(|_| ResolveError::Unavailable)?;
-    let audio = extra
+    let audio = pick
+        .audio
         .map(|value| NativeLocator::new(value.into()).ok_or(ResolveError::Unavailable))
         .transpose()?;
     Ok(Resolved {
@@ -405,10 +460,30 @@ fn select(data: &Value) -> Result<Resolved, ResolveError> {
     })
 }
 
+/// Rank a bounded, normalized response and return the default presentation.
+fn select(data: &Value) -> Result<Resolved, ResolveError> {
+    let ranked = rank(data)?;
+    materialize(ranked.default, ranked.live)
+}
+
+/// Rank a bounded, normalized response and return the default plus descending height choices.
+/// spec: docs/specs/tv-streams.spec.md#recording-quality-choices
+fn select_choices(data: &Value) -> Result<(Resolved, Vec<(u32, Resolved)>), ResolveError> {
+    let ranked = rank(data)?;
+    let default = materialize(ranked.default, ranked.live)?;
+    let choices = ranked
+        .by_height
+        .into_iter()
+        .rev()
+        .map(|(height, pick)| Ok((height, materialize(pick, ranked.live)?)))
+        .collect::<Result<Vec<_>, ResolveError>>()?;
+    Ok((default, choices))
+}
+
 #[cfg(test)]
 mod tests {
     //! Offline extraction fixtures exercise only the native worker interface.
-    use super::{ResolveError, resolve};
+    use super::{ResolveError, resolve, select_choices};
     use serde_json::{Value, json};
 
     /// Distinct CDN labels exercise normal hyphens and signed query strings.
@@ -682,5 +757,116 @@ mod tests {
         assert_eq!(resolve(&oversized), Err(ResolveError::Invalid));
         unavailable(&json!({"formats":[],"url":LOW}));
         unavailable(&json!({"formats":[combined(LOW)],"live_status":"is_upcoming"}));
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#recording-quality-choices
+    #[test]
+    fn recording_choices_rank_each_height_with_audio_and_drop_unsafe_rows() {
+        let uhd = "https://rr1.googlevideo.com/videoplayback?sig=secret-uhd&itag=315";
+        let uhd_low_fps = "https://rr1.googlevideo.com/videoplayback?itag=313";
+        let fhd_win = "https://rr2.googlevideo.com/videoplayback?sig=secret-1080&itag=248";
+        let fhd_tie = "https://rr2.googlevideo.com/videoplayback?itag=248-second";
+        let fhd_low_vbr = "https://rr2.googlevideo.com/videoplayback?itag=137";
+        let hd_win = "https://rr3.googlevideo.com/videoplayback?itag=247";
+        let input = json!({"formats":[
+            {"url":"https://rr9.googlevideo.com/videoplayback?itag=bad-drm","protocol":"https","vcodec":"vp9","acodec":"none","height":2160,"width":3840,"fps":60,"vbr":9000,"has_drm":true},
+            {"url":uhd_low_fps,"protocol":"https","vcodec":"vp9","acodec":"none","height":2160,"width":3840,"fps":30,"vbr":5000,"ext":"webm"},
+            {"url":uhd,"protocol":"https","vcodec":"vp9","acodec":"none","height":2160,"width":3840,"fps":60,"vbr":4000,"ext":"webm"},
+            {"url":"https://rr9.googlevideo.com/videoplayback?itag=av1","protocol":"https","vcodec":"av01.0.08M.08","acodec":"none","height":1440,"width":2560,"fps":60,"vbr":8000},
+            {"url":"https://rr9.googlevideo.com/videoplayback?itag=hdr","protocol":"https","vcodec":"vp09.02.51.10","acodec":"none","height":1440,"width":2560,"fps":60,"vbr":8000},
+            {"url":"https://rr9.googlevideo.com/videoplayback?itag=avc-4k","protocol":"https","vcodec":"avc1.640028","acodec":"none","height":1440,"width":2560,"fps":30,"vbr":8000},
+            {"url":"https://rr9.googlevideo.com/videoplayback?itag=ai","protocol":"https","vcodec":"vp9","acodec":"none","height":1080,"width":1920,"fps":60,"vbr":9999,"format_note":"AI-upscaled"},
+            {"url":fhd_low_vbr,"protocol":"https","vcodec":"avc1.640028","acodec":"none","height":1080,"width":1920,"fps":60,"vbr":1800,"ext":"mp4"},
+            {"url":fhd_win,"protocol":"https","vcodec":"vp9","acodec":"none","height":1080,"width":1920,"fps":60,"vbr":2400,"ext":"webm"},
+            {"url":fhd_tie,"protocol":"https","vcodec":"vp9","acodec":"none","height":1080,"width":1920,"fps":60,"vbr":2400,"ext":"webm"},
+            {"url":"https://evil.invalid/videoplayback?itag=720","protocol":"https","vcodec":"vp9","acodec":"none","height":720,"width":1280,"fps":60,"vbr":9000},
+            {"url":hd_win,"protocol":"https","vcodec":"vp9","acodec":"none","height":720,"width":1280,"fps":30,"vbr":1200,"ext":"webm"},
+            combined(LOW),
+            {"url":LOW,"protocol":"https","vcodec":"none","acodec":"opus","format_note":"English (original), DRC","abr":260},
+            {"url":AUDIO,"protocol":"https","vcodec":"none","acodec":"opus","language_preference":10,"abr":128}
+        ]});
+        let (default, choices) = select_choices(&input).expect("ranked recording choices");
+        assert_eq!(default.video, uhd);
+        assert_eq!(default.audio.as_deref(), Some(AUDIO));
+        assert!(!default.live);
+        let summary: Vec<_> = choices
+            .iter()
+            .map(|(height, item)| {
+                (
+                    *height,
+                    item.video.as_str(),
+                    item.audio.as_deref(),
+                    item.live,
+                )
+            })
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                (2160, uhd, Some(AUDIO), false),
+                (1080, fhd_win, Some(AUDIO), false),
+                (720, hd_win, Some(AUDIO), false),
+                (360, LOW, None, false),
+            ]
+        );
+        assert_eq!(choices.first().map(|(_, item)| item), Some(&default));
+        let debug = format!("{default:?} {choices:?}");
+        assert!(!debug.contains("secret"));
+        assert!(!debug.contains("googlevideo"));
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#recording-quality-choices
+    #[test]
+    fn recording_choices_include_non_top_default_height_and_skip_lone_video() {
+        let mut hls_high = combined(HLS);
+        hls_high["protocol"] = json!("m3u8_native");
+        hls_high["height"] = json!(1080);
+        hls_high["width"] = json!(1920);
+        hls_high["language_preference"] = json!(10);
+        let mut direct_mid = combined(VIDEO);
+        direct_mid["height"] = json!(720);
+        direct_mid["width"] = json!(1280);
+        direct_mid["language_preference"] = json!(10);
+        let mut lone_uhd = combined(LOW);
+        lone_uhd["vcodec"] = json!("vp9");
+        lone_uhd["acodec"] = json!("none");
+        lone_uhd["height"] = json!(2160);
+        lone_uhd["width"] = json!(3840);
+        let mut dash_blocked = combined(VIDEO);
+        dash_blocked["protocol"] = json!("dash");
+        dash_blocked["manifest_url"] = json!(DASH);
+        dash_blocked["height"] = json!(480);
+        dash_blocked["width"] = json!(854);
+        let input = json!({"formats":[
+            hls_high,
+            direct_mid,
+            lone_uhd,
+            dash_blocked,
+            {"manifest_url": DASH, "is_ad": true}
+        ]});
+        let (default, choices) = select_choices(&input).expect("mixed delivery choices");
+        assert_eq!(default.video, VIDEO);
+        assert_eq!(default.audio, None);
+        let heights: Vec<_> = choices.iter().map(|(height, _)| *height).collect();
+        assert_eq!(heights, vec![1080, 720]);
+        assert_eq!(
+            choices.first().map(|(_, item)| item.video.as_str()),
+            Some(HLS)
+        );
+        assert_eq!(choices.get(1).map(|(_, item)| item), Some(&default));
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#recording-quality-choices
+    #[test]
+    fn live_selection_leaves_choices_empty() {
+        let mut variant = combined(HLS);
+        variant["protocol"] = json!("m3u8_native");
+        variant["height"] = json!(1080);
+        variant["width"] = json!(1920);
+        let input = json!({"live_status":"is_live","formats":[combined(LOW), variant]});
+        let (default, choices) = select_choices(&input).expect("live choice");
+        assert!(default.live);
+        assert_eq!(default.video, HLS);
+        assert_eq!(choices, Vec::new());
     }
 }

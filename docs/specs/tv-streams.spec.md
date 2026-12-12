@@ -26,6 +26,10 @@ During playback resolution, discover separate text tracks from the matched publi
 
 Accept only the exact HTTPS endpoint `www.youtube.com/api/timedtext` with one matching video ID and source language. Reject translated tracks, conflicting kinds, duplicate query fields and keys outside lowercase ASCII letters, digits and underscores. Request only WebVTT and retain all other signed parameters. Recheck the current video before fetching a selected track through the same anonymous transport and five-second, 8 MiB limits. Require UTF-8 with a WebVTT header and no NUL. Give the native text decoder the original bytes, including cue positioning, styles, markup and overlaps, per INV-PLAYBACK-001.
 
+### Recording quality choices
+
+When resolving a public recording with alternative native video qualities, reuse the same matched public player response with no additional network requests. Return the default presentation, optional recording captions and descending distinct eligible video heights for recordings, including the default presentation's height. Select each height's presentation in the same shared ranking pass by applying the input and selection rules below restricted to that height, retaining eligible paired audio, rejecting unsafe or incompatible rows and preserving the first row on exact ties. Leave quality choices empty for live broadcasts and keep existing stream resolution interfaces unchanged. Never expose signed endpoints in errors or debug output.
+
 ### Input
 
 - Parse up to 8 MiB of normalized format JSON. Request the identity, collection markers, live status, exclusion flags and formats only. Omit unrelated metadata, including storyboard and caption inventories outside the formats array. Inspect only a single video's `formats` array. Ignore top-level download choices, related results, embedded players, headers and cookies.

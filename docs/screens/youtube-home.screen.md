@@ -67,6 +67,10 @@ Moving the pointer over a playing video reveals [[screens/youtube-playback-contr
 
 The TV launcher opens the signed-in Home feed on explicit selection. A worker restores the account and returns only video presentation data. Focus a title and open its account actions. Read the current rating before offering a change. Confirm a rating by reading the provider again. Back dismisses actions, then returns to launcher navigation. A failed load offers retry and never shows another user’s rows.
 
+### TV collections
+
+Select the active YouTube tab again to pick Home, Subscriptions, Watch later, History, Liked videos or Search. Open the system keyboard for an explicit term. Back cancels the picker or keyboard. Back from a grid focuses its tab, then returns from a collection to YouTube Home. When the worker has another page, a final Show more tile appends results in place. Keep the cursor private to this account and collection. Failed pagination leaves earlier titles available. Clear stale content on collection changes and ignore obsolete results.
+
 ### TV playback
 
 Play opens [[screens/youtube-playback-controls.screen]] on the native video surface. The selection stays on its video when the viewer cancels or returns. A failed stream offers retry. A late result must never start playback.

@@ -1,4 +1,5 @@
 <resources>
+    <item name="more" type="id"/>
     <color name="ink">#0B0D12</color>
     <color name="snow">#FAFBFF</color>
     <color name="slate">#222630</color>

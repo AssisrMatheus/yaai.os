@@ -17,6 +17,8 @@ struct Account {
     token: AccessToken,
     /// Resolve activation against this batch only.
     videos: Vec<Video>,
+    /// The cursor is never shared with the platform or another query.
+    next: Option<String>,
 }
 
 impl Account {
@@ -30,19 +32,56 @@ impl Account {
             client,
             token,
             videos: Vec::new(),
+            next: None,
         })
     }
 
-    /// Load the current account or query and verify an explicit vote.
-    fn request(&mut self, action: i32, index: i32) -> Result<Value, SourceError> {
-        if action == 0 {
-            let page = self
+    /// Replace the feed or append to this account's active page on demand.
+    fn browse(&mut self, index: i32, term: &str, append: bool) -> Result<Value, SourceError> {
+        let cursor = if append {
+            Some(self.next.as_deref().ok_or(SourceError::InvalidResponse)?)
+        } else {
+            self.videos.clear();
+            self.next = None;
+            None
+        };
+        let page = match index {
+            0 => self
                 .client
-                .collection(&self.token, Collection::Home, None)?;
-            self.videos = page.videos;
-            return Ok(json!({"videos": self.videos.iter().map(|v| json!({
-                "title": v.title, "image": v.thumbnail_url, "id": v.id.as_str()
-            })).collect::<Vec<_>>() }));
+                .collection(&self.token, Collection::Home, cursor),
+            1 => self.client.subscriptions(&self.token, cursor),
+            2 => self
+                .client
+                .collection(&self.token, Collection::WatchLater, cursor),
+            3 => self
+                .client
+                .collection(&self.token, Collection::History, cursor),
+            4 => self.client.liked_videos(&self.token, cursor),
+            5 if term.trim().chars().count() <= 256 => {
+                self.client.search(&self.token, term, cursor)
+            }
+            _ => return Err(SourceError::InvalidQuery),
+        }?;
+        self.next = page
+            .next_page_token
+            .filter(|next| Some(next.as_str()) != cursor);
+        let tiles = page
+            .videos
+            .iter()
+            .map(|v| {
+                json!({
+                    "title": v.title, "image": v.thumbnail_url, "id": v.id.as_str()
+                })
+            })
+            .collect::<Vec<_>>();
+        self.videos.extend(page.videos);
+        Ok(json!({"videos": tiles, "more": self.next.is_some()}))
+    }
+
+    /// Load a collection or query and verify an explicit vote.
+    fn request(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
+        if matches!(action, 0 | 5) {
+            return self.browse(index, term, action == 5);
         }
         let video = usize::try_from(index)
             .ok()
@@ -88,8 +127,12 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
                 return Ok(());
             }
             let index = env.call_method(&host, jni_str!("itemIndex"), jni_sig!("()I"), &[])?.i()?;
+            let query = env.with_local_frame(2, |frame| -> jni::errors::Result<String> {
+                let value = frame.call_method(&host, jni_str!("itemQuery"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+                Ok(frame.cast_local::<JString<'_>>(value)?.to_string())
+            })?;
             let reply = account.as_mut().map_err(|error| *error)
-                .and_then(|session| session.request(action,index))
+                .and_then(|session| session.request(action,index,&query))
                 .unwrap_or_else(|error| json!({"error":true,"signIn":matches!(error, SourceError::Unauthorized | SourceError::Revoked | SourceError::MissingConfiguration)}));
             env.with_local_frame(4, |frame| -> jni::errors::Result<()> {
                 let payload = JString::from_str(frame, reply.to_string())?;

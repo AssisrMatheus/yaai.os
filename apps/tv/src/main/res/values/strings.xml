@@ -27,4 +27,14 @@
     <string name="retry">Try again</string>
     <string name="play_failed">Couldn’t start this video. Try again or go back.</string>
     <string name="time_pair">{0}  /  {1}</string>
+    <string name="yt_home">Home</string>
+    <string name="yt_subscriptions">Subscriptions</string>
+    <string name="yt_history">History</string>
+    <string name="yt_later">Watch later</string>
+    <string name="yt_liked">Liked videos</string>
+    <string name="yt_search">Search YouTube</string>
+    <string name="yt_more">Show more</string>
+    <string name="yt_collections">YouTube collections</string>
+    <string name="yt_more_failed">Couldn’t load more. Select Show more to retry.</string>
+    <string name="cancel">Cancel</string>
 </resources>

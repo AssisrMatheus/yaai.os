@@ -16,6 +16,8 @@ import android.provider.Settings
 import android.view.KeyEvent
 import android.widget.Button
 import android.widget.GridLayout
+import android.widget.EditText
+import android.view.inputmethod.EditorInfo
 import android.widget.TextView
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
@@ -57,6 +59,7 @@ class HomeActivity : Activity() {
         super.onNewIntent(intent)
         closeVideo()
         dialog?.dismiss()
+        resetGrid()
         active = 0
         request++
         discover()
@@ -99,6 +102,10 @@ class HomeActivity : Activity() {
     }
 
     private fun send(key: Int, index: Int = -1, restored: Int = -1) {
+        if (key == KeyEvent.KEYCODE_BACK && selected == 1 && active == 1 && section != 0) {
+            openFeed()
+            return
+        }
         val result = input(selected, active, controls.size - 4, key, index, restored)
         controls.getOrNull(selected)?.isSelected = false
         selected = result.toInt()
@@ -107,11 +114,14 @@ class HomeActivity : Activity() {
             requestFocus()
         }
         when ((result ushr 32).toInt()) {
-            1 -> { active = 0; discover() }
+            1 -> { if (active != 0) resetGrid(); active = 0; discover() }
             2 -> launch(Intent(Settings.ACTION_SETTINGS))
             3 -> launch(original?.let { Intent.makeMainActivity(it) })
-            5 -> openFeed()
-            4 -> if (active == 1) submit(1, selected - 4) else launch(tiles.getOrNull(selected - 4)?.let { Intent.makeMainActivity(it.component) })
+            5 -> if (active == 1 && started) collections() else openFeed()
+            4 -> if (active == 1) {
+                if (controls[selected].id == R.id.more) submit(5, section)
+                else submit(1, selected - 4)
+            } else launch(tiles.getOrNull(selected - 4)?.let { Intent.makeMainActivity(it.component) })
         }
     }
 
@@ -182,7 +192,7 @@ class HomeActivity : Activity() {
     private external fun thumbnail(url: String): ByteArray?
     private val accountWorker = Executors.newSingleThreadExecutor()
     private val artwork = Executors.newFixedThreadPool(3)
-    private data class Action(val kind: Int, val index: Int, val generation: Long)
+    private data class Action(val kind: Int, val index: Int, val generation: Long, val term: String = "")
     private val actions = LinkedBlockingQueue<Action>()
     private lateinit var current: Action
     private var active = 0
@@ -196,20 +206,68 @@ class HomeActivity : Activity() {
     }
 
     private fun itemIndex() = current.index
+    private fun itemQuery() = current.term
+    private var section = 0
+    private var term = ""
+    private val sections = listOf(R.string.yt_home, R.string.yt_subscriptions, R.string.yt_later,
+        R.string.yt_history, R.string.yt_liked, R.string.yt_search)
+
+    private fun collections() {
+        dialog = AlertDialog.Builder(this).setTitle(R.string.yt_collections)
+            .setItems(sections.map { message(it) }.toTypedArray()) { _, index ->
+                if (index == sections.lastIndex) search() else openFeed(index)
+            }.show()
+    }
+
+    private fun search() {
+        val field = EditText(this).apply {
+            setSingleLine()
+            hint = message(R.string.yt_search)
+            imeOptions = EditorInfo.IME_ACTION_SEARCH or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            setText(term)
+            selectAll()
+        }
+        val prompt = AlertDialog.Builder(this).setView(field).setPositiveButton(R.string.yt_search, null)
+            .setNegativeButton(R.string.cancel, null).show()
+        dialog = prompt
+        val submitSearch = {
+            val query = field.text.toString().trim()
+            if (query.isNotEmpty()) {
+                prompt.dismiss()
+                openFeed(sections.lastIndex, query)
+            }
+        }
+        prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submitSearch() }
+        field.setOnEditorActionListener { _, action, _ ->
+            if (action == EditorInfo.IME_ACTION_SEARCH) { submitSearch(); true } else false
+        }
+        field.requestFocus()
+    }
+
+    private fun resetGrid() {
+        controls = controls.take(4)
+        findViewById<GridLayout>(R.id.grid).removeAllViews()
+        actions.clear()
+        busy = false
+    }
 
     private fun submit(kind: Int, index: Int) {
         if (busy) return
         busy = true
-        actions.offer(Action(kind, index, request))
+        if (kind == 5) status.text = message(R.string.yt_loading)
+        actions.offer(Action(kind, index, request, term))
     }
 
-    private fun openFeed() {
+    private fun openFeed(index: Int = 0, query: String = "") {
         request++
         active = 1
-        busy = false
-        actions.clear()
-        controls = controls.take(4)
-        findViewById<GridLayout>(R.id.grid).removeAllViews()
+        section = index
+        term = query
+        resetGrid()
+        controls.getOrNull(selected)?.isSelected = false
+        selected = 1
+        controls[selected].isSelected = true
+        controls[selected].requestFocus()
         status.text = message(R.string.yt_loading)
         if (!started) {
             started = true
@@ -229,7 +287,7 @@ class HomeActivity : Activity() {
                 }
             }
         }
-        submit(0, 0)
+        submit(0, section)
     }
 
     private fun deliver(data: String) {
@@ -240,8 +298,9 @@ class HomeActivity : Activity() {
             busy = false
             when {
                 result.optBoolean("signIn") -> status.text = message(R.string.yt_account)
+                result.optBoolean("error") && action.kind == 5 -> status.text = message(R.string.yt_more_failed)
                 result.optBoolean("error") -> status.text = message(if (action.kind == 0) R.string.yt_failed else R.string.yt_error)
-                action.kind == 0 -> bindVideos(result, action.generation)
+                action.kind == 0 || action.kind == 5 -> bindVideos(result, action.generation, action.kind == 5)
                 action.kind == 1 && selected == action.index + 4 -> showActions(action.index, result)
                 action.kind > 1 -> status.text = message(R.string.yt_saved)
             }
@@ -260,9 +319,15 @@ class HomeActivity : Activity() {
             }.show()
     }
 
-    private fun bindVideos(result: JSONObject, generation: Long) {
+    private fun bindVideos(result: JSONObject, generation: Long, append: Boolean) {
         val videos = result.getJSONArray("videos")
         val grid = findViewById<GridLayout>(R.id.grid)
+        val restore = append && controls.getOrNull(selected)?.id == R.id.more
+        if (append && controls.last().id == R.id.more) {
+            grid.removeView(controls.last())
+            controls = controls.dropLast(1)
+        }
+        val offset = controls.size
         val width = (resources.displayMetrics.density * 145).toInt()
         val height = width * 9 / 16
         val buttons = List(videos.length()) { index ->
@@ -270,7 +335,7 @@ class HomeActivity : Activity() {
             val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
             button.text = video.getString("title")
             button.tag = video.getString("id")
-            button.setOnClickListener { send(-1, index + 4) }
+            button.setOnClickListener { send(-1, index + offset) }
             val slot = android.graphics.drawable.ColorDrawable(getColor(R.color.background))
             slot.setBounds(0, 0, width, height)
             button.setCompoundDrawables(null, slot, null, null)
@@ -288,8 +353,27 @@ class HomeActivity : Activity() {
             }
             button
         }
-        controls = controls.take(4) + buttons
-        status.text = message(if (buttons.isEmpty()) R.string.yt_empty else R.string.youtube)
+        controls = controls + buttons
+        if (result.getBoolean("more")) {
+            val more = layoutInflater.inflate(R.layout.video, grid, false) as Button
+            more.id = R.id.more
+            more.text = message(R.string.yt_more)
+            more.gravity = android.view.Gravity.CENTER
+            more.setOnClickListener { send(-1, controls.lastIndex) }
+            grid.addView(more)
+            controls = controls + more
+        }
+        if (restore) {
+            selected = offset.coerceAtMost(controls.lastIndex)
+            controls[selected].isSelected = true
+            controls[selected].requestFocus()
+        }
+        status.text = when {
+            controls.size == 4 -> message(R.string.yt_empty)
+            term.isNotEmpty() -> term
+            section == 0 -> message(R.string.yt_collections)
+            else -> message(sections[section])
+        }
     }
 
     // screen: docs/screens/youtube-playback-controls.screen.md

@@ -87,6 +87,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - Find the top-comments continuation in the video's comments engagement panel (`panelIdentifier` or `identifier.tag` equal to `comment-item-section`), checking the panel's sort menu before panel content continuations. A video without that panel has disabled comments, distinct from a failed request or an error-bearing response.
 - Read top-level comment pages and reply pages from validated provider continuation roots (`itemSectionContinuation`, `commentRepliesContinuation`, or `onResponseReceivedEndpoints` / `onResponseReceivedActions` body items). Support both classic `commentRenderer` and modern `commentViewModel` with `frameworkUpdates.entityBatchUpdate` payloads. Reject blank cursors before sending and reject unrecognized or error-bearing roots.
 - Each page returns comment identifiers, authors, text, optional published labels, reported liked state, optional reply cursor and provider-issued vote capability on comments and replies in provider order, plus only that list's own continuation for the next page. Keep inline replies, active TV detail parent comments and nested comment tokens out of parent and reply lists, and keep opaque continuation and action tokens out of `Debug`.
+- Preserve Unicode emoji and accessible custom emoji labels in the text of comments and replies, including emoji-only messages. For inline artwork return optional text and image runs only when a native YouTube image is available. Accept classic emoji thumbnails and modern image attachments with valid UTF-16 ranges. Keep all other text intact. Accept at most 64 inline images per message from the same public image hosts as live chat.
 - Support comment and reply like and unlike exclusively through provider-issued `performCommentActionEndpoint` tokens sent to `comment/perform_comment_action` — directly when present on the comment or its toolbar surface, or resolved once from the comment's TV `detailViewEndpoint` continuation after verifying the active comment identifier matches. Reject disabled or unsupported vote states without sending a mutation, and confirm `STATUS_SUCCEEDED` in `actionResults` before reporting success.
 
 ### Live chat
@@ -131,6 +132,7 @@ On explicit request resolve the selected video's live chat continuation from TV 
 - `apps/tv/src/youtube/choices.rs`
 - `apps/tv/src/youtube/home.rs`
 - `apps/tv/src/youtube/chat.rs`
+- `apps/tv/src/youtube/discussion.rs`
 
 ## References
 

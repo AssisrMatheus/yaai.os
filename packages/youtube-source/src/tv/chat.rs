@@ -128,8 +128,9 @@ struct ChatRun {
 }
 
 /// Restrict artwork to public `YouTube` image hosts.
-fn image(icon: &Value) -> Option<String> {
-    icon.get("thumbnails")?
+pub(super) fn image(icon: &Value) -> Option<String> {
+    icon.get("thumbnails")
+        .or_else(|| icon.get("sources"))?
         .as_array()?
         .iter()
         .rev()

@@ -6,6 +6,8 @@
 //!
 //! spec: docs/specs/youtube-source.spec.md#comments
 
+mod emoji;
+
 use super::{AccessToken, SourceError, VideoId, innertube, renderers, text};
 use crate::YouTubeClient;
 use serde_json::{Map, Value, json};
@@ -85,6 +87,8 @@ pub struct Comment {
     pub author: Option<String>,
     /// Comment text as the provider renders it.
     pub text: String,
+    /// Ordered alternative representation for clients with inline image support.
+    runs: Vec<emoji::Run>,
     /// Provider-localised age label, such as "2 days ago".
     pub published: Option<String>,
     /// Reported liked state for the signed-in account, when supplied.
@@ -96,6 +100,12 @@ pub struct Comment {
 }
 
 impl Comment {
+    /// Text and image runs only when this comment has supported native artwork.
+    #[must_use]
+    pub fn runs(&self) -> Option<impl serde::Serialize + '_> {
+        (!self.runs.is_empty()).then_some(&self.runs)
+    }
+
     /// Opaque continuation cursor for loading replies to this comment, if available.
     #[must_use]
     pub fn reply_cursor(&self) -> Option<&str> {
@@ -719,7 +729,7 @@ fn parse_bare_item(item: &Value, store: &EntityStore<'_>) -> Option<Comment> {
 /// Parse a classic or TV `commentRenderer`.
 fn parse_comment_renderer(renderer: &Value, replies_cursor: Option<String>) -> Option<Comment> {
     let id = renderer.get("commentId").and_then(non_blank_str)?;
-    let body = text(renderer.get("contentText"))?;
+    let (body, runs) = emoji::body(renderer.get("contentText")?)?;
     let detail_token = renderer
         .get("detailViewEndpoint")
         .and_then(tv_detail_continuation);
@@ -747,6 +757,7 @@ fn parse_comment_renderer(renderer: &Value, replies_cursor: Option<String>) -> O
         id: CommentId(id.to_owned()),
         author: text(renderer.get("authorText")),
         text: body,
+        runs,
         published: text(renderer.get("publishedTimeText")),
         is_liked,
         reply_cursor,
@@ -773,9 +784,7 @@ fn parse_comment_view_model(
                 .and_then(|entity| entity.pointer("/properties/commentId"))
                 .and_then(non_blank_str)
         })?;
-    let body = comment_entity
-        .and_then(|entity| entity.pointer("/properties/content"))
-        .and_then(plain_or_rich_text)?;
+    let (body, runs) = emoji::body(comment_entity?.pointer("/properties/content")?)?;
     let author = comment_entity
         .and_then(|entity| entity.pointer("/author/displayName"))
         .and_then(plain_or_rich_text);
@@ -806,6 +815,7 @@ fn parse_comment_view_model(
         id: CommentId(id.to_owned()),
         author,
         text: body,
+        runs,
         published,
         is_liked,
         reply_cursor,
@@ -1132,6 +1142,78 @@ mod tests {
     /// Parse a fixture, failing loudly when malformed.
     fn fixture(source: &str) -> Value {
         serde_json::from_str(source).unwrap_or_else(|error| panic!("invalid fixture: {error}"))
+    }
+
+    /// Classic replies keep text around custom artwork and retain emoji-only messages.
+    // spec: docs/specs/youtube-source.spec.md#comments
+    #[test]
+    fn retains_emoji_only_replies_and_accessible_fallbacks() {
+        let reply = |id: &str, runs: Value| {
+            json!({
+                "commentRenderer":{"commentId":id,"contentText":{"runs":runs}}
+            })
+        };
+        let contents = [
+            reply(
+                "one",
+                json!([{"emoji":{"emojiId":"👩🏾‍💻","shortcuts":[":coder:"]}}]),
+            ),
+            reply(
+                "two",
+                json!([
+                    {"text":"hi "},
+                    {"emoji":{"isCustomEmoji":true,"shortcuts":[":猫:"],
+                        "image":{"thumbnails":[{"url":"https://yt3.ggpht.com/cat"}]}}},
+                    {"emoji":{"shortcuts":[":skip:"],"image":{"thumbnails":[
+                        {"url":"https://yt3.ggpht.com.example/icon"}]}}},
+                    {"text":"!"}
+                ]),
+            ),
+        ];
+        let data =
+            json!({"continuationContents":{"commentRepliesContinuation":{"contents":contents}}});
+        let page = parse_page(&data, PageKind::Replies).expect("valid replies");
+        let [one, two] = page.comments.as_slice() else {
+            panic!("missing emoji reply")
+        };
+        assert_eq!(one.text, "👩🏾‍💻");
+        assert!(one.runs().is_none());
+        assert_eq!(two.text, "hi :猫::skip:!");
+        assert_eq!(
+            json!(two.runs()),
+            json!([
+                {"text":"hi "},{"text":":猫:","image":"https://yt3.ggpht.com/cat"},{"text":":skip:!"}
+            ])
+        );
+    }
+
+    /// Modern image offsets use UTF-16. Overlaps and split surrogate pairs leave text intact.
+    // spec: docs/specs/youtube-source.spec.md#comments
+    #[test]
+    fn validates_modern_attachment_ranges_after_emoji() {
+        let attachment = |start: u64, length: u64| {
+            json!({
+                "startIndex":start,"length":length,"element":{"type":{"imageType":{
+                    "image":{"sources":[{"url":"https://yt3.googleusercontent.com/star"}]}
+                }}}
+            })
+        };
+        let mut response = fixture(include_str!("../../tests/fixtures/comments-modern.json"));
+        let content = response.pointer_mut(
+            "/frameworkUpdates/entityBatchUpdate/mutations/0/payload/commentEntityPayload/properties/content"
+        ).expect("modern content");
+        *content = json!({"content":"🌔 :star: hi","attachmentRuns":[
+            attachment(1, 1), attachment(3, 6), attachment(4, 2), attachment(u64::MAX, 4)
+        ]});
+        let page = parse_page(&response, PageKind::TopLevel).expect("valid modern page");
+        let first = page.comments.first().expect("first comment");
+        assert_eq!(first.text, "🌔 :star: hi");
+        assert_eq!(
+            json!(first.runs()),
+            json!([
+                {"text":"🌔 "},{"text":":star:","image":"https://yt3.googleusercontent.com/star"},{"text":" hi"}
+            ])
+        );
     }
 
     /// Classic TV top-level comments keep order, isolate replies and expose reply/vote cursors.
@@ -1685,6 +1767,7 @@ mod tests {
             id: CommentId("c-debug".to_owned()),
             author: Some("@ada".to_owned()),
             text: "Visible text".to_owned(),
+            runs: Vec::new(),
             published: Some("1 hour ago".to_owned()),
             is_liked: Some(false),
             reply_cursor: Some("secret-reply-cursor".to_owned()),
@@ -1697,6 +1780,7 @@ mod tests {
             id: CommentId("c-deferred".to_owned()),
             author: None,
             text: "Deferred".to_owned(),
+            runs: Vec::new(),
             published: None,
             is_liked: None,
             reply_cursor: None,

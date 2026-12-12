@@ -14,7 +14,8 @@ pub(super) struct Discussion {
     replies: Option<CommentPage>,
 }
 
-/// Return only renderable text and the capability for an explicit vote.
+/// Return only renderable content and the capability for an explicit vote.
+// spec: docs/specs/youtube-source.spec.md#comments
 fn render(page: &CommentPage, replies: bool) -> Value {
     let rows = page
         .comments
@@ -25,8 +26,14 @@ fn render(page: &CommentPage, replies: bool) -> Value {
                 Some(false) | None if row.can_like() => Some(true),
                 _ => None,
             };
-            json!({"author":row.author,"body":row.text,"published":row.published,
-            "replies":!replies && row.reply_cursor().is_some(),"vote":vote})
+            let mut item = json!({"author":row.author,"body":row.text,"published":row.published,
+            "replies":!replies && row.reply_cursor().is_some(),"vote":vote});
+            if let Some(runs) = row.runs()
+                && let Some(fields) = item.as_object_mut()
+            {
+                let _ = fields.insert("runs".into(), json!(runs));
+            }
+            item
         })
         .collect::<Vec<_>>();
     json!({"rows":rows,"more":page.next_page_token.is_some(),"replies":replies})

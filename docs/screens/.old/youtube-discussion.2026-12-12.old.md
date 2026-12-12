@@ -2,7 +2,7 @@
 description: Prior TV replies and page selection.
 tags: [screens, youtube, old]
 superseded_by: '[[screens/youtube-home.screen#TV discussion]]'
-commit: pending
+commit: d69dfe2
 ---
 
 # TV discussion

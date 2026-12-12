@@ -2,7 +2,7 @@
 description: Start a TV session, open installed applications and recover access to the system.
 tags: [screens, tv]
 superseded_by: '[[screens/tv-home.screen]]'
-commit: pending
+commit: d69dfe2
 ---
 
 # TV Home

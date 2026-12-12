@@ -2,7 +2,7 @@
 description: YouTube account adapter using Google device authorization, the YouTube Data API and the account's authorized TV endpoints.
 tags: [specs, sources, old]
 superseded_by: '[[specs/youtube-source.spec]]'
-commit: pending
+commit: d69dfe2
 ---
 
 # YouTube source

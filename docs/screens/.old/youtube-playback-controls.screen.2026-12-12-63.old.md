@@ -2,7 +2,7 @@
 description: Control the current YouTube video from a strip over the picture.
 tags: [screens, youtube]
 superseded_by: '[[screens/youtube-playback-controls.screen]]'
-commit: pending
+commit: d69dfe2
 ---
 
 # YouTube playback controls

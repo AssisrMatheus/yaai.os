@@ -41,3 +41,4 @@ Independent design critique, Neon medium, 04fae82a-af38-4381-8f96-cca7418b945d. 
 1d8fddb + fe1f3b7 household 58078d88 installed after certificate match. cold2 660ms, 13/55 janky,
 p95 93ms GPU 14ms, higher than pre. down2 active Home mark, yt2 full frame, play2 at 0,
 context2 bottom sheet, back2 at 12s, exit2 restores focused video. Work continues.
+59da337 checkpoint in .agents/state/handoff/2026-12-12-vision.md. Next compare nref with down2 and yt2 and implement the discovery transition.

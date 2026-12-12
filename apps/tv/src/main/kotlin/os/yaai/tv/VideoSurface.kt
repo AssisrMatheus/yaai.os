@@ -30,7 +30,10 @@ import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -278,14 +281,42 @@ private class PlaybackCache(
     }
 }
 
+// spec: docs/specs/android-video.spec.md#transport
+/** One opportunity per user start, even if later quality changes create new player sessions. */
+internal class RecordingStartup(@Volatile private var pending: Boolean) {
+    fun refused(status: Int?) = pending && status == 403
+
+    fun ready() { pending = false }
+
+    fun refresh(status: Int?): Boolean {
+        if (!refused(status)) return false
+        pending = false
+        return true
+    }
+}
+
+private fun Throwable.responseStatus(): Int? =
+    generateSequence(this) { it.cause }.take(8)
+        .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+
+/** A rejected signed URL needs a new public plan. Do not spend the startup budget repeating it. */
+@UnstableApi
+private class RecordingLoads(private val startup: RecordingStartup) : DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long =
+        if (startup.refused(loadErrorInfo.exception.responseStatus())) C.TIME_UNSET
+        else super.getRetryDelayMsFor(loadErrorInfo)
+}
+
 /** The Android surface host. The activity calls on the main thread and supplies validated plans. */
 // spec: docs/specs/android-video.spec.md#lifetime-and-playback
 @UnstableApi
 class VideoSurface(
     activity: Activity,
     private val surface: SurfaceView,
+    private val refreshRecording: ((Boolean) -> Unit)?,
     private val onState: (String) -> Unit,
 ) {
+    private val startup = RecordingStartup(refreshRecording != null)
     private val context = activity.applicationContext
     private val main = Handler(Looper.getMainLooper())
     private var current: Session? = null
@@ -581,7 +612,9 @@ class VideoSurface(
                     DataSource.Factory { LibraryWindow(data.createDataSource()) }, library
                 )
                     .setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)
-                else DefaultMediaSourceFactory(data).setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)
+                else DefaultMediaSourceFactory(data).apply {
+                    if (direct && headers.isEmpty()) setLoadErrorHandlingPolicy(RecordingLoads(startup))
+                }.setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)
             }
             val source = if (sources.size == 1) sources.first() else MergingMediaSource(true, *sources.toTypedArray())
             if (broadcast) player.setMediaSource(source) else player.setMediaSource(source, startPosition)
@@ -598,6 +631,7 @@ class VideoSurface(
                     onState("buffering")
                 }
                 Player.STATE_READY -> {
+                    startup.ready()
                     trace?.ready(android.os.SystemClock.elapsedRealtime())
                     if (!started && !player.isCurrentMediaItemLive) {
                         started = true
@@ -612,7 +646,12 @@ class VideoSurface(
 
         override fun onPlayerError(error: PlaybackException) {
             if (current !== this) return
+            val play = player.playWhenReady
             stop()
+            if (refreshRecording != null && startup.refresh(error.responseStatus())) {
+                refreshRecording.invoke(play)
+                return
+            }
             onState(if (incompatibleStream(error.errorCode)) "unsupported" else "failed")
         }
 

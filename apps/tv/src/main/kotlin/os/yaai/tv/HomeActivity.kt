@@ -1070,7 +1070,8 @@ class HomeActivity : Activity() {
         reveal()
         if (local == null && preferences?.optBoolean("sponsorblock") == true) community.start(id)
         layer.post(tick)
-        resolver.execute {
+        // A fresh plan retains the original operation, including the history request and queue occurrence.
+        fun resolve(replacement: Long?, play: Boolean): Unit = resolver.execute {
             if (ticket != playbackGeneration) return@execute
             val result = try {
                 local ?: JSONObject(streams(id))
@@ -1078,7 +1079,7 @@ class HomeActivity : Activity() {
                 null
             }
             if (result != null && !result.optBoolean("live") && ticket == playbackGeneration && resume != null) {
-                val start = try {
+                val start = replacement ?: try {
                     resume.get(250, java.util.concurrent.TimeUnit.MILLISECONDS)
                 } catch (_: java.util.concurrent.TimeoutException) {
                     0L
@@ -1095,7 +1096,19 @@ class HomeActivity : Activity() {
                     return@runOnUiThread
                 }
                 var defaultsPending = musicView == null
-                val player = VideoSurface(this, layer.findViewById(R.id.picture)) { event ->
+                val startPosition = result.optLong("position")
+                val refresh: ((Boolean) -> Unit)? = if (local != null || replacement != null || result.optBoolean("live")) null
+                else refreshPlan@{ autoplay ->
+                    if (videoLayer !== layer || ticket != playbackGeneration) return@refreshPlan
+                    recordingCaptions?.choose(0)
+                    recordingCaptions = null
+                    resolutions = null
+                    surface?.release()
+                    surface = null
+                    playerEvent(layer, "opening")
+                    resolve(startPosition, autoplay)
+                }
+                val player = VideoSurface(this, layer.findViewById(R.id.picture), refresh) { event ->
                     val state = if (event == "unsupported") "failed" else event
                     if (ticket == playbackGeneration) {
                         if (delivery?.handle(event) == true) return@VideoSurface
@@ -1123,11 +1136,12 @@ class HomeActivity : Activity() {
                         local.optLong("position"), local.optBoolean("autoplay", true), local.optInt("speed", 100))
                 }
                 player.open(result.getString("video"), if (result.isNull("audio")) null else result.getString("audio"),
-                    headers, result.optLong("position"), if (local == null) result.getString("agent") else null, result.optBoolean("live"))
-                if (local != null && !local.optBoolean("autoplay", true)) player.toggle()
+                    headers, startPosition, if (local == null) result.getString("agent") else null, result.optBoolean("live"))
+                if (!play) player.toggle()
                 if (local != null && local.has("speed")) player.speed(local.getInt("speed") / 100f)
             }
         }
+        resolve(null, local?.optBoolean("autoplay", true) ?: true)
     }
 
     // spec: docs/specs/tv-library.spec.md#jellyfin-video-compatibility

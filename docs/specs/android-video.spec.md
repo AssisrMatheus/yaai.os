@@ -14,6 +14,8 @@ Rust owns selection, focus and controls as in [[architecture/platforms]] and [[s
 
 During Jellyfin HLS playback, request only the selected separate text track through the same restricted transport. Stream ASS through [[specs/player.spec#Styled dialogue]]. Limit the resulting WebVTT to 8 MiB, require a WebVTT header and ignore obsolete results. Preserve an unambiguous text selection when changing delivery. Original streams retain native embedded styling.
 
+If a public recording URL returns HTTP 403 before the first ready state, stop retrying that address. Request one fresh public plan for the same video within the same playback operation. Keep the resume point, pause intent, queue entry and history session. Discard late results after cancellation. Never refresh again on a second failure, after readiness, on a quality change, on live playback or on authenticated library streams. Keep existing failure controls and queue handling when recovery is exhausted.
+
 Read direct Google Video recordings using finite ranges of at most 2 MiB. Preserve the original signed URL and cache key. Verify each response’s Content-Range against the requested offset, final byte and stable total size. Never apply this to manifests, live segments or household servers.
 
 - Accept only a validated plan. Rust rejects burn-in before open. Use the original video or combined stream and optionally merge a separate audio stream on the same timeline. Recognize HLS and DASH including YouTube manifest paths.

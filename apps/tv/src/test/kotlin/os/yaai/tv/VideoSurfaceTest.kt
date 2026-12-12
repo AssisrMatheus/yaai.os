@@ -12,6 +12,18 @@ import org.junit.Test
 /** Offline checks of the decisions used by the Android player host. */
 @androidx.media3.common.util.UnstableApi
 class VideoSurfaceTest {
+    // spec: docs/specs/android-video.spec.md#transport
+    @Test fun refreshOnlyOneRefusedPublicRecordingBeforeReady() {
+        val start = RecordingStartup(true)
+        for (code in listOf(null, 401, 404, 429, 500)) assertFalse(start.refresh(code))
+        assertTrue(start.refresh(403))
+        assertFalse(start.refresh(403))
+        assertFalse(RecordingStartup(false).refresh(403))
+        val playing = RecordingStartup(true)
+        playing.ready()
+        assertFalse(playing.refresh(403))
+    }
+
     @Test fun aFullResponseCannotCauseAnUnboundedSkip() {
         assertTrue(ignoredRange("bytes=1000000000-", 200))
         assertFalse(ignoredRange("bytes=1000000000-", 206))

@@ -12,3 +12,15 @@ Native video occupies a separate surface, with interactive controls composited a
 Use the same HDR10, HDR10+ and Dolby Vision fixtures on each target, documenting profile, container, audio, device, display, receiver and OS. Compare the reported output with subtitles off, then on, then controls visible. Record untested combinations. See [[specs/player.spec]], [[invariants/playback.invariants]] and [[architecture/layers]].
 
 The Android TV emulator result and Linux native overlay evidence are in [[research/platform-spikes]]. Review [[adr/0020-native-android-tv.adr]] before extending the shell.
+
+## TV Home surface
+
+The Shield host starts Rust and forwards lifecycle and input. Rust controls focus and projects [[screens/tv-home.screen]] onto Android system controls through the platform boundary. Keep the original Home handler enabled. Opening another app always requires an explicit selection. Discover installed TV activities off the interaction thread.
+
+The Netflix sequence keeps top navigation stationary while selection changes below. Use that anchor and reserve a contrasting material for the active control. Avoid live background filtering until measured on the 32-bit Shield.
+
+## References
+
+- [Netflix TV interaction](https://downloads.ctfassets.net/4cd45et68cgf/61IUzZnwqhPnnjpf5OhOmf/400fcfd2c00744f7375bac0b584cd8b4/Wednesday-slide16.gif?w=2000)
+- [Glass renderer](https://github.com/SaMaili/liquid-glass-renderer)
+- [Apple materials](https://developer.apple.com/design/human-interface-guidelines/materials)

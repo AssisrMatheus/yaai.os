@@ -1,0 +1,70 @@
+---
+description: Start a TV session, open installed applications and recover access to the system.
+tags: [screens, tv]
+---
+
+# TV Home
+
+## Name
+
+TV Home, root screen.
+
+## Description
+
+Start at the main navigation. Installed television applications and device controls stay available without a connection or profile.
+
+## View
+
+```text
+ yaai.os                 [Apps]    Settings    Original Home
+
+ Applications
+ [icon and name] [icon and name] [icon and name] ...
+ [icon and name] [icon and name] [icon and name] ...
+```
+
+## Data
+
+Read launchable TV activities from the system on entry. Omit this launcher, deduplicate activities by package and sort by display name. Resolve the original Home separately, excluding this app.
+
+## States
+
+Keep navigation operable while loading. Show a translated status when loading, empty or unavailable. Apps retries discovery. On a failed launch keep focus and offer another choice.
+
+## Lifecycle
+
+Refresh after returning from another application. Preserve the selected package if present. Return to Apps when it disappears or a new Home request arrives. Discard obsolete responses.
+
+## Props
+
+The system supplies the application list, display names, icons and system destinations.
+
+## Events
+
+Receive directions, activation, Back, Home and discovery results. Emit discovery or explicit launch requests.
+
+## Hooks and callbacks
+
+On resume request discovery. Accept only results for the current request. Leave selection unchanged on departure.
+
+## Behaviours
+
+**Browse**  
+Left and Right move within the row. Up and Down move between rows, clamping the column in a short final row. Down from Apps enters the grid. Up from the first row returns to Apps.
+
+**Return**  
+Back in the grid focuses Apps. Back at the top focuses Apps and stays on Home.
+
+**Activate**  
+OK on an application opens it. Settings opens device settings. Original Home opens the system launcher without changing defaults. OK on Apps refreshes the list.
+
+## Navigation
+
+- Reached from: system Home or app launcher.
+- Leads to: installed apps, device settings or the original system launcher.
+- Parent: none.
+- Child subviews: none.
+
+## Input and accessibility
+
+Use four directions, OK and Back as above. Pointer activation selects the same target. Identify buttons by name, expose selection, keep the focused row visible and use a contrasting filled shape around focus.

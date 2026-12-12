@@ -195,3 +195,7 @@ _Avoid_: direct mutation
 
 **Result message**: A past-participle message carrying a command's identity and terminal outcome.
 _Avoid_: callback state
+
+**Profile**: One household member's separate settings, connections, history and personal data on a device.
+
+**Queue**: A profile's ordered list of media entries and its current selection. The same item can appear more than once.

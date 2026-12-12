@@ -21,7 +21,8 @@ mod tv;
 
 pub use tv::{
     ChannelPage, Collection, Comment, CommentId, CommentPage, Comments, HomePage, HomeRow,
-    LiveChatPage, PlaybackNonce, PlaybackSession, PlaylistOption, Rating, VideoChannel, VideoId,
+    LiveChatMessage, LiveChatPage, PlaybackNonce, PlaybackSession, PlaylistOption, Rating,
+    VideoChannel, VideoId,
 };
 
 /// Official Google OAuth device code endpoint.

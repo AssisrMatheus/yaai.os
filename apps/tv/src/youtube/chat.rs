@@ -24,11 +24,6 @@ impl Account {
         };
         let page = self.client.live_chat(&self.token, &video, cursor)?;
         self.chat = page.cursor.map(|cursor| (video, cursor));
-        let rows: Vec<_> = page
-            .rows
-            .into_iter()
-            .map(|(id, author, body)| json!({"id":id,"author":author,"body":body}))
-            .collect();
-        Ok(json!({"rows":rows,"more":self.chat.is_some(),"delay":page.delay_ms}))
+        Ok(json!({"rows":page.rows,"more":self.chat.is_some(),"delay":page.delay_ms}))
     }
 }

@@ -67,6 +67,10 @@ OK or Enter toggles playback, Left and Right seek five seconds, and Up and Down 
 
 Open Comments beside a recording as described by [[screens/youtube-home.screen#TV discussion]]. For signed-in broadcasts, Live chat in More opens a trailing panel beside the video. Place a circular icon button at the top left of the chat panel beside the heading. Use layers to offer overlay and a divided screen to offer side by side. After 700 ms of hover or remote focus show the next action as a tooltip for two seconds. Name it immediately for accessibility. Activation switches placement in one step without moving the reader. Left or Right from any message returns to placement. Back or outside click closes chat and restores the picture. Read only the selected broadcast while the panel is open. Follow the latest messages, preserving the reader’s position while browsing older messages. Keep the last 100 messages. Resolve BetterTTV global emote codes to static images through its public catalogue and CDN without sending video, credentials or chat content. Keep the original text for unavailable emotes and accessible reading. Show disabled, waiting or failed states without disturbing playback.
 
+Keep chat at its original panel width. Use compact 14 sp messages and stable contrasting author colors. Pin the latest message to the bottom and scroll up over 110 ms for one or two arrivals. Snap for bursts, reduced motion and initial history. Keep the reader anchored when reviewing older messages. After four idle seconds reclaim the heading area for chat until remote, pointer or touch input. Never let a poll reveal the header.
+
+Center BetterTTV emotes inline at up to 1.75 times the text size, preserving aspect ratio. Give YouTube's own emoji and member badges priority. Fetch their images only from HTTPS on yt3.ggpht.com and yt3.googleusercontent.com without credentials or redirects. Reuse decoded images while the panel is open and let failed downloads retry after a delay.
+
 Anchor playback option lists above the trailing controls. Contain focus in the list, distinguish the saved choice from the focused row and restore the invoking control on dismissal.
 
 For opted-in YouTube recordings, mark every valid SponsorBlock skip interval before and after it plays. Preserve the time scale during scrubbing. Clear markers on replacement, unknown duration, live playback or disabled lookups. The playhead remains visible above the bands.
@@ -101,6 +105,7 @@ On TV open a bottom sheet in place of the strip. Show Queue first. Below it show
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/Discussion.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/ChatEmotes.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/ChatEmotesTest.kt`
 - `apps/tv/src/main/res/layout/discussion.xml`
 
 - `apps/tv/src/main/res/layout/playback_shelf.xml`

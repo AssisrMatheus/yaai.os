@@ -12,7 +12,7 @@ use std::{fmt, time::Duration};
 
 mod actions;
 mod chat;
-pub use chat::LiveChatPage;
+pub use chat::{LiveChatMessage, LiveChatPage};
 mod comments;
 mod feeds;
 mod home;

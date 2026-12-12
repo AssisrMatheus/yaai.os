@@ -2294,8 +2294,8 @@ class HomeActivity : Activity() {
             }
             if (optionsDialog === sheet) {
                 optionsDialog = null
-                playerStrip?.restore()
                 reveal()
+                playerStrip?.restore()
             }
         }
         sheet.show()
@@ -2358,7 +2358,7 @@ class HomeActivity : Activity() {
             R.string.jump_live -> { player.jumpLive(); return }
             R.string.comments, R.string.chat -> {
                 youtubePlaying?.let {
-                    discussion.open(it, videoLayer, title == R.string.chat, glass, scale) {
+                    discussion.open(it, videoLayer, title == R.string.chat, glass, scale, motion) {
                         if (surface === player) {
                             reveal()
                             playerStrip?.restore()
@@ -2686,7 +2686,7 @@ class HomeActivity : Activity() {
             if (hide || musicView != null) View.INVISIBLE else View.VISIBLE
         positionCaptions(layer, strip)
         if (hide) {
-            if (!discussion.visible && choicesSheet?.isShowing != true) playerStrip?.hide()
+            if (!discussion.visible && choicesSheet?.isShowing != true && subtitleSheet?.isShowing != true) playerStrip?.hide()
             return
         }
         val feedback = layer.findViewById<TextView>(R.id.feedback)

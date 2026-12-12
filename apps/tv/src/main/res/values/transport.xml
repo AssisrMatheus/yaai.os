@@ -1,5 +1,9 @@
 <!-- screen: docs/screens/youtube-playback-controls.screen.md#android-tv -->
 <resources>
+    <dimen name="chat_text">14sp</dimen>
+    <dimen name="chat_spacing">4dp</dimen>
+    <integer name="chat_arrival">110</integer>
+    <integer name="chat_header_idle">4000</integer>
     <color name="transport_sponsor">#32DC63</color>
     <color name="transport_edge">#40FAF8F2</color>
     <color name="transport_rail">#42FAF8F2</color>

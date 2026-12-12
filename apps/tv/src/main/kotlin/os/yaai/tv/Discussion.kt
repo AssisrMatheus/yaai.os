@@ -2,12 +2,14 @@ package os.yaai.tv
 
 import android.app.Activity
 import android.app.Dialog
+import android.content.res.ColorStateList
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
+import android.text.style.TextAppearanceSpan
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -75,6 +77,9 @@ internal class Discussion(
     private var overlay = false
     private var live = false
     private var readingPosition = -1
+    private var animateChat = false
+    private var textScale = 1f
+    private val authors = intArrayOf(R.color.sky, R.color.lilac, R.color.rose, R.color.amber, R.color.sea_glass)
     private var emotes: ChatEmotes? = null
     private var rows = emptyList<DiscussionEntry>()
     private lateinit var list: ListView
@@ -114,10 +119,13 @@ internal class Discussion(
     }
 
     fun open(id: String, layer: View? = null, chat: Boolean = false, glass: Boolean = true,
-             scale: Float = 1f, dismissed: () -> Unit = {}) {
+             scale: Float = 1f, motion: Boolean = true, dismissed: () -> Unit = {}) {
         close()
         video = id
         live = chat
+        overlay = false
+        animateChat = motion
+        textScale = scale
         readingPosition = -1
         picture = layer
         originalWidth = layer?.layoutParams?.width ?: 0
@@ -145,6 +153,7 @@ internal class Discussion(
         val adapter = Messages()
         list.adapter = adapter
         if (live) {
+            list.isStackFromBottom = true
             placement.visibility = View.VISIBLE
             if (!glass) tip.setBackgroundResource(R.drawable.player_label_solid)
             placement.setOnFocusChangeListener { view, focused ->
@@ -182,13 +191,46 @@ internal class Discussion(
                 }
             })
         }
-        val dialog = Dialog(host, R.style.Sheet)
+        val header = placement.parent as View
+        val params = header.layoutParams as ViewGroup.MarginLayoutParams
+        val gap = params.bottomMargin
+        fun headerVisible(visible: Boolean) {
+            // Collapse the footprint without transferring remote focus to the first message.
+            params.height = if (visible) ViewGroup.LayoutParams.WRAP_CONTENT else 0
+            params.bottomMargin = if (visible) gap else 0
+            header.layoutParams = params
+            if (!visible) hint(false)
+        }
+        val idle = Runnable { headerVisible(false) }
+        fun activity() {
+            if (!chat) return
+            if (params.height == 0) headerVisible(true)
+            panel.removeCallbacks(idle)
+            panel.postDelayed(idle, host.resources.getInteger(R.integer.chat_header_idle).toLong())
+        }
+        val dialog = object : Dialog(host, R.style.Sheet) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (event.action == KeyEvent.ACTION_DOWN) activity()
+                return super.dispatchKeyEvent(event)
+            }
+
+            override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                activity()
+                return super.dispatchTouchEvent(event)
+            }
+
+            override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_HOVER_MOVE || event.actionMasked == MotionEvent.ACTION_SCROLL) activity()
+                return super.dispatchGenericMotionEvent(event)
+            }
+        }
         sheet = dialog
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE)
         dialog.setContentView(panel)
         dialog.setCanceledOnTouchOutside(true)
         dialog.setOnCancelListener { if (sheet === dialog) close() }
         dialog.setOnDismissListener {
+            panel.removeCallbacks(idle)
             hint(false)
             if (sheet == null) dismissed()
         }
@@ -218,6 +260,7 @@ internal class Discussion(
         placement.setOnClickListener { hint(false); overlay = !overlay; place() }
         place()
         dialog.show()
+        activity()
         if (live) placement.requestFocusFromTouch()
         request(if (live) 37 else 20, 0)
     }
@@ -309,6 +352,7 @@ internal class Discussion(
         }
         page.more = result.optBoolean("more") && (live || page.rows.size > offset)
         if (live) {
+            val arrivals = page.rows.size - offset
             val trim = (page.rows.size - 100).coerceAtLeast(0)
             if (trim > 0) page.rows.subList(0, trim).clear()
             if (page.more) list.postDelayed(poll, result.optLong("delay", 5000).coerceIn(1000, Int.MAX_VALUE.toLong()))
@@ -316,13 +360,20 @@ internal class Discussion(
             if (page.rows.isEmpty() && page.more) show(R.string.chat_wait)
             if (emotes == null && page.rows.isNotEmpty()) {
                 val adapter = list.adapter as Messages
-                emotes = ChatEmotes { adapter.notifyDataSetChanged() }
+                emotes = ChatEmotes {
+                    list.transcriptMode = AbsListView.TRANSCRIPT_MODE_DISABLED
+                    adapter.notifyDataSetChanged()
+                }
             }
             val target = if (touch) chatAnchor(page.rows.size, trim, anchor, follow)
                 else chatSelection(page.rows.size, trim, anchor, rows.lastIndex)
+            if (arrivals == 0) return
             readingPosition = target
+            val latest = if (touch) follow else target == page.rows.lastIndex
+            list.transcriptMode = if (latest) AbsListView.TRANSCRIPT_MODE_ALWAYS_SCROLL else AbsListView.TRANSCRIPT_MODE_DISABLED
             project(DiscussionEntry(false, target))
             if (touch && !follow) list.setSelectionFromTop(target, topOffset)
+            if (latest && offset > 0 && animateChat && arrivals in 1..2) animateArrival(list, arrivals)
         } else {
             if (page.rows.isEmpty()) show(if (result.optBoolean("disabled")) R.string.comments_disabled
                 else R.string.comments_empty)
@@ -332,6 +383,21 @@ internal class Discussion(
                 list.setSelectionFromTop(list.selectedItemPosition, list.paddingTop)
             }
         }
+    }
+
+    private fun animateArrival(view: ListView, count: Int) {
+        view.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                view.viewTreeObserver.removeOnPreDrawListener(this)
+                if (view !== list || sheet == null || view.lastVisiblePosition != rows.lastIndex) return true
+                val first = view.getChildAt(view.childCount - count) ?: return true
+                view.animate().cancel()
+                view.translationY = (view.height - first.top).coerceIn(0, view.height / 5).toFloat()
+                view.animate().translationY(0f).setInterpolator(browseEase)
+                    .setDuration(view.resources.getInteger(R.integer.chat_arrival).toLong()).start()
+                return true
+            }
+        })
     }
 
     private fun project(anchor: DiscussionEntry? = rows.getOrNull(list.selectedItemPosition)) {
@@ -357,7 +423,13 @@ internal class Discussion(
             val entry = rows[position]
             val row = (if (entry.reply) replies else top).rows[entry.index]
             val indent = label.paddingRight * (if (entry.reply) 2 else 1)
-            label.setPadding(indent, label.paddingTop, label.paddingRight, label.paddingBottom)
+            if (live) {
+                val spacing = label.resources.getDimensionPixelSize(R.dimen.chat_spacing)
+                label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, label.resources.getDimension(R.dimen.chat_text) * textScale)
+                label.minHeight = 0
+                label.minimumHeight = 0
+                label.setPadding(indent, spacing, label.paddingRight, spacing)
+            } else label.setPadding(indent, label.paddingTop, label.paddingRight, label.paddingBottom)
             val toggle = !entry.reply && row.optBoolean("replies")
             label.pointerIcon = PointerIcon.getSystemIcon(host, if (entry.vote || toggle) PointerIcon.TYPE_HAND else PointerIcon.TYPE_ARROW)
             if (entry.vote) {
@@ -367,15 +439,34 @@ internal class Discussion(
             val title = listOf("author", "published").mapNotNull { row.opt(it) as? String }
                 .joinToString(host.getString(R.string.metadata_separator))
             val value = SpannableStringBuilder()
+            fun appendRuns(key: String, size: Float) {
+                val runs = row.optJSONArray(key) ?: return
+                for (index in 0 until runs.length()) {
+                    val run = runs.getJSONObject(index)
+                    val from = value.length
+                    value.append(run.getString("text"))
+                    (run.opt("image") as? String)?.let { url ->
+                        emotes?.native(value, from, value.length, url, label.resources, (label.textSize * size).toInt())
+                    }
+                    if (key == "badges") value.append(" ")
+                }
+            }
+            if (live) appendRuns("badges", 1.4f)
             if (title.isNotEmpty()) {
+                val authorStart = value.length
                 value.append(title)
-                value.setSpan(StyleSpan(Typeface.BOLD), 0, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                value.setSpan(RelativeSizeSpan(0.86f), 0, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                value.setSpan(StyleSpan(Typeface.BOLD), authorStart, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (live) {
+                    val colors = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()),
+                        intArrayOf(host.getColor(R.color.on_selected), host.getColor(authors[Math.floorMod(title.hashCode(), authors.size)])))
+                    value.setSpan(TextAppearanceSpan(null, Typeface.BOLD, -1, colors, null),
+                        authorStart, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                } else value.setSpan(RelativeSizeSpan(0.86f), authorStart, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 value.append(if (live) "  " else "\n")
             }
             val start = value.length
-            value.append(row.getString("body"))
-            emotes?.style(value, start, label.resources, label.lineHeight)
+            if (live) appendRuns("runs", 1.75f) else value.append(row.getString("body"))
+            emotes?.style(value, start, label.resources, label.textSize.toInt())
             if (toggle) {
                 value.append("\n")
                 val from = value.length

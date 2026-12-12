@@ -6,10 +6,16 @@ import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.style.DynamicDrawableSpan
 import android.text.style.ImageSpan
+import android.util.LruCache
 import java.io.IOException
+import java.net.URI
+import java.net.URISyntaxException
+import kotlin.math.roundToInt
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -18,16 +24,36 @@ import org.json.JSONArray
 import org.json.JSONException
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
-/** A private per-panel image loader. Public catalogue IDs are the only dynamic URL parts. */
+internal fun allowedChatImage(url: String): Boolean {
+    if (url.length !in 1..2048) return false
+    val address = try { URI(url) } catch (_: URISyntaxException) { return false }
+    return address.scheme == "https" && address.rawAuthority in setOf("yt3.ggpht.com", "yt3.googleusercontent.com") &&
+        !address.rawPath.isNullOrBlank() && address.rawFragment == null
+}
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+internal fun emoteBounds(width: Int, height: Int, target: Int): Pair<Int, Int> {
+    val scale = minOf(target.toFloat() / height, target * 3f / width)
+    return (width * scale).roundToInt().coerceAtLeast(1) to (height * scale).roundToInt().coerceAtLeast(1)
+}
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+/** Only visible rows request images. No chat, account headers or cookies go to either CDN. */
 internal class ChatEmotes(private val changed: () -> Unit) {
+    private class NativeRange
     private val client = OkHttpClient.Builder().followRedirects(false)
         .callTimeout(5, TimeUnit.SECONDS).build()
-    private val worker = Executors.newSingleThreadExecutor()
+    private val worker = Executors.newFixedThreadPool(2)
     private val main = Handler(Looper.getMainLooper())
     private var closed = false
     private var codes = emptyMap<String, String>()
-    private val requested = mutableSetOf<String>()
-    private val images = mutableMapOf<String, Bitmap>()
+    private val pending = mutableSetOf<String>()
+    private val retryAfter = LruCache<String, Long>(256)
+    // One panel owns up to 8 MiB of successful frames, keyed by the exact public asset URL.
+    private val images = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    }
+    private val refresh = Runnable { if (!closed) changed() }
     private val words = Regex("\\S{1,64}(?=\\s|$)")
 
     init {
@@ -67,21 +93,47 @@ internal class ChatEmotes(private val changed: () -> Unit) {
         null
     }
 
-    private fun load(id: String) {
-        if (closed || requested.size >= 64 || !requested.add(id)) return
+    private fun decode(url: String): Bitmap? {
+        val data = read(url, 512 * 1024) ?: return null
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        if (bounds.outWidth !in 1..512 || bounds.outHeight !in 1..512) return null
+        bounds.inJustDecodeBounds = false
+        while (maxOf(bounds.outWidth, bounds.outHeight) / bounds.inSampleSize.coerceAtLeast(1) > 128) {
+            bounds.inSampleSize = bounds.inSampleSize.coerceAtLeast(1) * 2
+        }
+        return BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+    }
+
+    private fun load(url: String) {
+        if (closed || pending.size >= 12 || (retryAfter.get(url) ?: 0L) > SystemClock.elapsedRealtime() ||
+            !pending.add(url)) return
         worker.execute {
-            val data = read("https://cdn.betterttv.net/emote/$id/2x", 512 * 1024) ?: return@execute
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
-            if (bounds.outWidth !in 1..256 || bounds.outHeight !in 1..128) return@execute
-            val frame = BitmapFactory.decodeByteArray(data, 0, data.size) ?: return@execute
+            val frame = decode(url)
             main.post {
                 if (!closed) {
-                    images[id] = frame
-                    changed()
+                    pending.remove(url)
+                    if (frame == null) retryAfter.put(url, SystemClock.elapsedRealtime() + 30_000L)
+                    else images.put(url, frame)
+                    if (!main.hasCallbacks(refresh)) main.postDelayed(refresh, 32L)
                 }
             }
         }
+    }
+
+    private fun inlineImage(label: SpannableStringBuilder, start: Int, end: Int, url: String,
+                            resources: Resources, height: Int) {
+        val image = images.get(url) ?: return load(url)
+        val glyph = BitmapDrawable(resources, image)
+        val (w, h) = emoteBounds(image.width, image.height, height)
+        glyph.setBounds(0, 0, w, h)
+        label.setSpan(ImageSpan(glyph, DynamicDrawableSpan.ALIGN_CENTER), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    fun native(label: SpannableStringBuilder, start: Int, end: Int, url: String, resources: Resources, height: Int) {
+        if (closed || start < 0 || end <= start || end > label.length || height <= 0) return
+        label.setSpan(NativeRange(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        if (allowedChatImage(url)) inlineImage(label, start, end, url, resources, height)
     }
 
     fun style(label: SpannableStringBuilder, start: Int, resources: Resources, height: Int) {
@@ -90,23 +142,23 @@ internal class ChatEmotes(private val changed: () -> Unit) {
             val id = codes[match.value] ?: continue
             val from = match.range.first
             if (from > start && !label[from - 1].isWhitespace()) continue
-            val image = images[id]
-            if (image == null) load(id)
-            else {
-                val glyph = BitmapDrawable(resources, image)
-                val width = (height * image.width / image.height).coerceIn(1, height * 3)
-                glyph.setBounds(0, 0, width, height)
-                label.setSpan(ImageSpan(glyph, ImageSpan.ALIGN_BASELINE), from, match.range.last + 1,
-                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
+            val end = match.range.last + 1
+            if (label.getSpans(from, end, NativeRange::class.java).isNotEmpty()) continue
+            inlineImage(label, from, end, "https://cdn.betterttv.net/emote/$id/3x", resources,
+                (height * 1.75f).roundToInt())
         }
     }
 
     fun close() {
+        if (closed) return
         closed = true
-        worker.shutdownNow()
-        client.dispatcher.cancelAll()
-        client.closePlayback()
-        images.clear()
+        // Closing a pooled TLS socket can write a final record.
+        client.dispatcher.executorService.execute {
+            worker.shutdownNow()
+            client.dispatcher.cancelAll()
+            client.closePlayback()
+        }
+        main.removeCallbacks(refresh)
+        images.evictAll()
     }
 }

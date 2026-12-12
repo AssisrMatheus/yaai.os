@@ -14,6 +14,7 @@ Rust owns selection, focus and controls as in [[architecture/platforms]] and [[s
 
 - Accept only a validated plan. Rust rejects burn-in before open. Use the original video or combined stream and optionally merge a separate audio stream on the same timeline. Recognize HLS and DASH including YouTube manifest paths.
 - Validate HTTPS requests before transmission, including nested requests and up to five redirects. Permit the original origin or another HTTPS Google Video subdomain on port 443 for a Google Video source. Reject embedded credentials. Apply source headers only to their original origin. Never expose an endpoint, request header or exception to the controls.
+- Authenticated server media must stay on the exact approved origin. Reject redirects for streams with server credentials. Never attach those headers to a manifest on a different host.
 - Bind the supplied native subtitle view separately. Start with subtitles off. Only select supported text tracks on request. Pass text cues without bitmaps and clear stale cues on disable, replacement or release.
 - Media3 can convert subtitles into `application/x-media3-cues`. For that type, check the original MIME type in the first space-delimited field of `codecs`. Apply the same text allowlist as for direct tracks. Reject unknown origins, PGS, DVB and VobSub even after conversion.
 - Fit the native surface to its host frame using the video and pixel aspect ratios. Preserve the full picture.

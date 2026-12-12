@@ -55,6 +55,8 @@ class VideoSurfaceTest {
         val video = "https://a.googlevideo.com/videoplayback".toHttpUrl()
         val server = "https://video.example.org:9443/video".toHttpUrl()
         assertTrue(permitted(video, "https://b.googlevideo.com/a".toHttpUrl()))
+        assertFalse(permitted(video, "https://b.googlevideo.com/a".toHttpUrl(), authenticated = true))
+        assertTrue(permitted(server, "https://video.example.org:9443/part".toHttpUrl(), authenticated = true))
         assertTrue(permitted(server, "https://video.example.org:9443/part".toHttpUrl()))
         assertFalse(permitted(server, video))
         assertFalse(permitted(server, "https://video.example.org/v".toHttpUrl()))

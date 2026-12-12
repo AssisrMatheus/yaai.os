@@ -68,10 +68,10 @@ private fun HttpUrl.secure() = isHttps && username.isEmpty() && password.isEmpty
 private fun HttpUrl.googleVideo() = port == 443 && host.endsWith(".googlevideo.com")
 
 /** Check both the initial request and every redirected or manifest-supplied target. */
-internal fun permitted(origin: HttpUrl, target: HttpUrl): Boolean =
+internal fun permitted(origin: HttpUrl, target: HttpUrl, authenticated: Boolean = false): Boolean =
     origin.secure() && target.secure() &&
         ((target.host == origin.host && target.port == origin.port) ||
-            (origin.googleVideo() && target.googleVideo()))
+            (!authenticated && origin.googleVideo() && target.googleVideo()))
 
 // spec: docs/specs/android-video.spec.md#transport
 private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String, String>): DataSource.Factory {
@@ -80,13 +80,17 @@ private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String
         val original = chain.request()
         var target = original.url
         for (hop in 0..MAX_REDIRECTS) {
-            if (!permitted(origin, target)) throw IOException("Unapproved media origin")
+            if (!permitted(origin, target, headers.isNotEmpty())) throw IOException("Unapproved media origin")
             val request = original.newBuilder().url(target)
             if (target.host == origin.host && target.port == origin.port) {
                 for ((name, value) in headers) request.header(name, value)
             }
             val response = chain.proceed(request.build())
             if (!response.isRedirect) return@addInterceptor response
+            if (headers.isNotEmpty()) {
+                response.close()
+                throw IOException("Unexpected server redirect")
+            }
             val location = response.use { it.header("Location") }
             target = location?.let(target::resolve) ?: throw IOException("Invalid media redirect")
         }

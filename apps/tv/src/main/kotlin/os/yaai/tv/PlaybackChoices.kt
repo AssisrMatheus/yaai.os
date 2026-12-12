@@ -89,7 +89,10 @@ internal class PlaybackChoices(
             override fun getItemCount() = items.size
             override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
                 val view = LayoutInflater.from(parent.context).inflate(R.layout.playback_choice, parent, false)
-                view.layoutParams.width = (view.layoutParams.width * scale).toInt()
+                val params = view.layoutParams as RecyclerView.LayoutParams
+                val slots = if (scale > 1f) 2 else 3
+                params.width = (parent.measuredWidth - parent.paddingLeft - parent.paddingRight) / slots -
+                    params.leftMargin - params.rightMargin
                 view.setOnFocusChangeListener { target, focused -> target.isSelected = focused }
                 return Holder(view)
             }

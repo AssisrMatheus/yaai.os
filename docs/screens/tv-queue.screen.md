@@ -15,7 +15,7 @@ Line up music and videos, including repeated items, without leaving the current 
 
 ## View
 
-Reserve a thumbnail beside every occurrence, both here and on the playback shelf. Resolve art by viewer, original source and occurrence. Keep labels and action targets stable while images load. Supply a quiet fallback for missing art. Use separate current and focused indicators.
+Reserve a thumbnail beside every occurrence, both here and on the playback shelf. Resolve art by viewer, original source and occurrence. Keep labels and action targets stable while images load. Supply a quiet fallback for missing art. Use separate current and focused indicators. Retry a missing plan once after a short delay while the same occurrence remains visible. Fit three whole shelf slots at regular size and two at the largest scale.
 
 ```text
 Queue

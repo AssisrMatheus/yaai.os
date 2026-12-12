@@ -51,7 +51,7 @@ Resolve a playable row against the current account and collection. Store only op
 
 For a visible queue thumbnail, request `queue` with verb `artwork`, active owner and exact occurrence ID. Recheck the saved source binding as for playback. Look up the provider key in that owner's snapshot even for repeated titles. Ignore display labels and row positions. Never select an entry, restore a connection, alter the browse stack, prepare playback or write the queue for artwork.
 
-Use the connected server's existing artwork for that key when available. Otherwise request the same server's `/library/metadata/{key}/thumb` for a validated Plex rating key or `Items/{id}/Images/Primary` under the Jellyfin server prefix for a validated item ID. Only the image loader receives the temporary authenticated plan. For public YouTube video IDs return the validated `https://i.ytimg.com/vi/{id}/hqdefault.jpg` address without credentials. Network reads belong on the artwork worker. Missing, borrowed or changed sessions leave the label usable without a thumbnail.
+Use the connected server's existing artwork for that key when available. Otherwise request the same server's `/library/metadata/{key}/thumb` and fall back to its same-key art for a validated Plex rating key or `Items/{id}/Images/Primary` under the Jellyfin server prefix for a validated item ID. Only the image loader receives the temporary authenticated plan. For public YouTube video IDs return the validated `https://i.ytimg.com/vi/{id}/hqdefault.jpg` address without credentials. Network reads belong on the artwork worker. Missing, borrowed or changed sessions leave the label usable without a thumbnail.
 
 ### Timeline
 

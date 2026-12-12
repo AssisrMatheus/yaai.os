@@ -890,6 +890,9 @@ impl<T: Transport> Browser<T> {
         let thumb = origin
             .join(&format!("/library/metadata/{}/thumb", key.as_str()))
             .ok()?;
+        let art = origin
+            .join(&format!("/library/metadata/{}/art", key.as_str()))
+            .ok()?;
         let known = self
             .pages
             .iter()
@@ -906,7 +909,11 @@ impl<T: Transport> Browser<T> {
             origin.as_str(),
             self.client.token().header(),
             known.or(Some(thumb.as_str())),
-            Some(thumb.as_str()),
+            Some(if known.is_some() {
+                thumb.as_str()
+            } else {
+                art.as_str()
+            }),
             None,
         ))
     }
@@ -1362,6 +1369,10 @@ mod tests {
         assert_eq!(
             art["cover"],
             "https://home.invalid/library/metadata/8/thumb"
+        );
+        assert_eq!(
+            art["fallback"],
+            "https://home.invalid/library/metadata/8/art"
         );
         assert_eq!(art["header"], TOKEN_HEADER);
         assert_eq!(art["value"], "server");

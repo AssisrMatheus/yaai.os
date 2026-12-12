@@ -12,6 +12,8 @@ The Android surface supplies immutable actions, never endpoints for playback.
 
 ### Sessions
 
+Return the active viewer’s validated preferences with selection. Save a whole replacement only for the current owner on the library worker. On storage failure keep the prior settings and let the viewer retry.
+
 - Create one server session per provider and active profile. Drop both when switching. Never reuse a challenge, cursor, artwork or token from a previous session.
 - Restore only the selected profile's grant. An absent grant offers connection. Start Plex PIN or Jellyfin Quick Connect only on explicit request. Keep the challenge on the worker and deliver its display code only to the pairing surface. Never include it in diagnostics or captures. Handle pending, expiry, denial, cancellation and retry.
 - Persist an issued grant before entering the library. Retain it on the worker if storage fails and retry the save before asking for another grant. Forget removes only this provider from this profile.

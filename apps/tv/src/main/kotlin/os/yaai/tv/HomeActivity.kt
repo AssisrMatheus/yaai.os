@@ -62,6 +62,7 @@ class HomeActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        settings.close()
         cancelQueue()
         closeVideo()
         dialog?.dismiss()
@@ -80,6 +81,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onStop() {
+        settings.close()
         discussion.close()
         cancelQueue()
         closeVideo()
@@ -189,7 +191,7 @@ class HomeActivity : Activity() {
         if (selected >= tabs && active != 5) loadNearby()
         when ((result ushr 32).toInt()) {
             1 -> { if (active != 5) resetGrid(); active = 5; discover() }
-            2 -> launch(Intent(Settings.ACTION_SETTINGS))
+            2 -> settings.show(viewer, preferences)
             3 -> launch(original?.let { Intent.makeMainActivity(it) })
             5 -> when {
                 owner == 0L -> profilePicker(forYouTube = true)
@@ -252,8 +254,19 @@ class HomeActivity : Activity() {
     }
 
     // screen: docs/screens/tv-home.screen.md
+    private fun thumbnailWidth(grid: GridLayout): Int {
+        val root = grid.parent.parent as View
+        val inner = resources.displayMetrics.widthPixels - root.paddingLeft - root.paddingRight
+        return (inner / grid.columnCount - (22 * resources.displayMetrics.density).toInt()).coerceAtLeast(1)
+    }
+
     private fun addCard(grid: GridLayout, card: Button) {
         val params = card.layoutParams as GridLayout.LayoutParams
+        card.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, card.textSize * scale)
+        if (active != 5) {
+            val space = (resources.displayMetrics.density * 68 * scale).toInt()
+            params.height = thumbnailWidth(grid) * 9 / 16 + space
+        }
         val available = resources.displayMetrics.widthPixels -
             (grid.parent.parent as View).let { it.paddingLeft + it.paddingRight }
         params.width = (available / grid.columnCount - params.leftMargin - params.rightMargin).coerceAtLeast(1)
@@ -581,7 +594,7 @@ class HomeActivity : Activity() {
             controls = controls.dropLast(1)
         }
         val offset = controls.size
-        val width = (resources.displayMetrics.density * 145).toInt()
+        val width = thumbnailWidth(grid)
         val height = width * 9 / 16
         val buttons = List(videos.length()) { index ->
             val video = videos.getJSONObject(index)
@@ -810,8 +823,13 @@ class HomeActivity : Activity() {
                     playerEvent(layer, "failed")
                     return@runOnUiThread
                 }
+                var defaultsPending = musicView == null && local?.has("speed") != true
                 val player = VideoSurface(this, layer.findViewById(R.id.picture)) { state ->
                     if (ticket == playbackGeneration) {
+                        if (defaultsPending && state == "ready") {
+                            defaultsPending = false
+                            applyPlaybackDefaults()
+                        }
                         playerEvent(layer, state)
                     }
                 }
@@ -827,6 +845,21 @@ class HomeActivity : Activity() {
                 if (local != null && !local.optBoolean("autoplay", true)) player.toggle()
                 if (local != null && local.has("speed")) player.speed(local.getInt("speed") / 100f)
             }
+        }
+    }
+
+    private fun applyPlaybackDefaults() {
+        val prefs = preferences ?: return
+        val player = surface ?: return
+        if (!player.live && prefs.getInt("speed") != 100) player.speed(prefs.getInt("speed") / 100f)
+        if (!prefs.getBoolean("captions")) return
+        val captions = recordingCaptions
+        if (captions != null) captions.choose(1)
+        else {
+            val tracks = player.choices(C.TRACK_TYPE_TEXT)
+            val language = resources.configuration.locales[0].language
+            val preferred = tracks.firstOrNull { it.format.language?.substringBefore('-') == language }
+            (preferred ?: tracks.firstOrNull())?.let { player.choose(C.TRACK_TYPE_TEXT, it) }
         }
     }
 
@@ -1272,7 +1305,7 @@ class HomeActivity : Activity() {
                         val bitmap = loadCardImage(plan) ?: return@image
                         runOnUiThread {
                             if (ticket != request || card.parent !== grid || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@runOnUiThread
-                            val height = (resources.displayMetrics.density * 81).toInt()
+                            val height = thumbnailWidth(grid) * 9 / 16
                             val ratio = bitmap.width.toFloat() / bitmap.height
                             val width = minOf((height * ratio).toInt(), height * 16 / 9)
                             val drawable = BitmapDrawable(resources, bitmap)
@@ -1361,6 +1394,39 @@ class HomeActivity : Activity() {
     private external fun library(directory: String, device: String, message: String): String
     private val libraryThread = Executors.newSingleThreadExecutor()
     private var libraryBusy = false
+    // screen: docs/screens/tv-home.screen.md#preferences
+    private var preferences: JSONObject? = null
+    private val settings = ViewerSettings(this, { launch(Intent(Settings.ACTION_SETTINGS)) }) { next, done ->
+        val profile = owner
+        val payload = JSONObject().put("action", "preferences").put("owner", profile)
+            .put("term", "").put("preferences", next).toString()
+        libraryThread.execute {
+            val result = JSONObject(library(filesDir.absolutePath, "", payload))
+            runOnUiThread {
+                if (owner != profile || isDestroyed) return@runOnUiThread
+                val saved = result.optString("kind") == "saved"
+                if (saved) {
+                    resetGrid()
+                    applyPreferences(result.getJSONObject("preferences"))
+                    enterHome()
+                }
+                done(saved)
+            }
+        }
+    }
+    private val sizes = mutableMapOf<TextView, Float>()
+    private val scale get() = (preferences?.optInt("scale", 100) ?: 100) / 100f
+
+    private fun applyPreferences(value: JSONObject) {
+        preferences = value
+        val grid = findViewById<GridLayout>(R.id.grid)
+        grid.columnCount = value.getInt("columns")
+        (grid.parent as android.widget.ScrollView).isSmoothScrollingEnabled = !value.getBoolean("reduced_motion")
+        for (view in controls.take(tabs) + listOf(status, findViewById<TextView>(R.id.headline), findViewById<TextView>(R.id.kicker))) {
+            view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizes.getOrPut(view) { view.textSize } * scale)
+        }
+    }
+
     private var owner = 0L
     private var viewer = ""
     private var provider = ""
@@ -1490,6 +1556,7 @@ class HomeActivity : Activity() {
                         viewer = reply.getString("name")
                         provider = ""
                         clearProfilePresentation()
+                        applyPreferences(reply.getJSONObject("preferences"))
                         if (choosingForQueue) {
                             controls[selected].isSelected = false
                             selected = 4

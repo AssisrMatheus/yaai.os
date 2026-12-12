@@ -118,4 +118,13 @@
     <string name="comments_disabled">Comments are turned off for this video.</string>
     <string name="comments_empty">No comments yet</string>
     <string name="comments_failed">Couldn’t confirm with YouTube. Open Comments to try again.</string>
+    <string name="device_settings">Device settings</string>
+    <string name="interface_size">Interface size</string>
+    <string name="row_size">Thumbnails per row</string>
+    <string name="default_rate">Default video speed</string>
+    <string name="default_captions">Show subtitles when available</string>
+    <string name="reduce_motion">Reduce motion</string>
+    <string name="setting_on">On</string>
+    <string name="setting_summary">%1$s   ·   %2$s</string>
+    <string name="setting_saving">Saving changes…</string>
 </resources>

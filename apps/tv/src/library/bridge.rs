@@ -90,6 +90,7 @@ impl Worker {
     fn select(&mut self, owner: ProfileId) -> Option<Value> {
         let profiles = self.store.list().ok()?;
         let profile = profiles.iter().find(|profile| profile.id == owner)?;
+        let preferences = self.store.preferences(owner).ok()?;
         let device = format!("{}-{}", self.device, owner.0);
         self.active = Some(Viewer {
             id: owner,
@@ -99,7 +100,9 @@ impl Worker {
             timeline: None,
             lyrics: None,
         });
-        Some(json!({"kind":"selected","id":owner.0,"name":profile.display_name}))
+        Some(
+            json!({"kind":"selected","id":owner.0,"name":profile.display_name,"preferences":preferences}),
+        )
     }
 
     /// Serialize profile changes, grant saves and catalogue requests.
@@ -126,6 +129,11 @@ impl Worker {
         }
         let viewer = self.active.as_mut().filter(|v| v.id == owner)?;
         match action {
+            "preferences" => {
+                let preferences = serde_json::from_value(input.get("preferences")?.clone()).ok()?;
+                self.store.save_preferences(owner, &preferences).ok()?;
+                return Some(json!({"kind":"saved","preferences":preferences}));
+            }
             "queue" => return queue::handle(viewer, &mut self.store, input),
             "recent" | "clearRecent" => {
                 if action == "clearRecent" {

@@ -11,6 +11,17 @@ as Home. Keep your current launcher installed and enabled. Record its component 
 
 To undo a Home change, run `adb shell cmd package set-home-activity PACKAGE/ACTIVITY` with that original component.
 
+## Update a provisioned development Shield
+
+Run `gradle -p apps/tv assembleHousehold` on the original development machine. This private build keeps the
+local debug certificate so an update preserves profiles, pairing and device settings. It disables debugging and
+omits the one-use account pipe reader. Keep the local signing key private. Never distribute this build.
+
+Verify the existing and replacement certificates match before installing. Use the SDK build tools’ `apksigner verify --print-certs`
+on both APKs. Then run `adb install -r apps/tv/build/outputs/apk/household/yaai-tv-household.apk`.
+If Android rejects the signature, keep the installed app and its data. Rebuild with the original signing key.
+The unsigned `assembleRelease` output requires separate distribution signing.
+
 ## Check styled dialogue on the Shield
 
 Build and install the matching debug APK first. This test restarts yaai.os and displays a short subtitle fixture.

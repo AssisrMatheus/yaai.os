@@ -6,6 +6,13 @@ plugins {
 android {
     namespace = "os.yaai.tv"
     compileSdk = 36
+    buildTypes {
+        create("household") {
+            initWith(getByName("release"))
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
+        }
+    }
     defaultConfig {
         minSdk = 30
         testInstrumentationRunner = "os.yaai.tv.DialogueCheck"
@@ -14,6 +21,7 @@ android {
         versionCode = 1
         versionName = "0.1"
     }
+    sourceSets["household"].kotlin.srcDir("src/release/kotlin")
     sourceSets["main"].jniLibs.srcDir("build/native")
 }
 

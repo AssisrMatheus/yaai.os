@@ -475,7 +475,7 @@ class VideoSurface(
 
     // spec: docs/specs/android-video.spec.md#lifetime-and-playback
     private inner class Session(var startPosition: Long, val broadcast: Boolean) : Player.Listener {
-        private val trace = if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        private val trace = if (DEVELOPMENT && context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
             PlaybackTrace(android.os.SystemClock.elapsedRealtime()) else null
         val player = ExoPlayer.Builder(context)
             .setLoadControl(DefaultLoadControl.Builder()
@@ -635,7 +635,7 @@ class VideoSurface(
             dialogue.receive(text, if (cueGroup.presentationTimeUs >= 0) cueGroup.presentationTimeUs / 1000 else positionMs)
             main.removeCallbacks(highlight)
             if (dialogue.active) highlight.run() else subtitles?.setCues(text)
-            if (observedCues < 4 && text.isNotEmpty() &&
+            if (DEVELOPMENT && observedCues < 4 && text.isNotEmpty() &&
                 context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                 observedCues++
                 val spans = text.mapNotNull { it.text as? android.text.Spanned }

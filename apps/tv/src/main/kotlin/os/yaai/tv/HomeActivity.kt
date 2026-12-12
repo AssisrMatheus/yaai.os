@@ -514,9 +514,9 @@ class HomeActivity : Activity() {
         if (!started) {
             started = true
             accountWorker.execute {
-                val pipe = File(filesDir, "youtube-in")
-                val data = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && pipe.exists()) {
-                    runCatching { pipe.bufferedReader().use { it.readLine() } }.getOrNull()
+                val data = if (DEVELOPMENT && applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                    val pipe = File(filesDir, "youtube-in")
+                    if (pipe.exists()) runCatching { pipe.bufferedReader().use { it.readLine() } }.getOrNull() else null
                 } else null
                 account(filesDir.absolutePath, data.orEmpty())
             }
@@ -603,7 +603,7 @@ class HomeActivity : Activity() {
                 return@runOnUiThread
             }
             if (action.kind == 6) {
-                if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                if (DEVELOPMENT && applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                     PlaybackTrace.history(action.generation, result.optBoolean("reported"))
                 }
                 if (action.generation == playbackGeneration && !isDestroyed && !result.optBoolean("reported")) {

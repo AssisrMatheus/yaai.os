@@ -17,6 +17,8 @@ The Android TV emulator result and Linux native overlay evidence are in [[resear
 
 The Shield host starts Rust and forwards lifecycle and input. Rust controls focus and projects [[screens/tv-home.screen]] onto Android system controls through the platform boundary. Keep the original Home handler enabled. Opening another app always requires an explicit selection. Discover installed TV activities off the interaction thread.
 
+For an already provisioned development Shield, make a non-debuggable household build with the same local installation key so it can update in place without clearing data. Keep that build private to the test household. Distribution builds use a separate release signing process. Omit the development pipe reader at compile time outside debug and verify this in the packaged DEX.
+
 The Netflix sequence keeps top navigation stationary while selection changes below. Use that anchor and reserve a contrasting material for the active control. Avoid live background filtering until measured on the 32-bit Shield.
 
 ## Paired account exchange

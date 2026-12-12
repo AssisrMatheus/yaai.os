@@ -1,0 +1,63 @@
+---
+description: Find a recording or video from the active viewer’s libraries or signed-in YouTube feed.
+tags: [screens, tv, search]
+---
+
+# TV search
+
+## Name
+
+TV search, a destination in TV Home.
+
+## Description
+
+Enter a title once. Browse matching household media and YouTube videos as each service answers. Keep results from working services available through partial failures.
+
+## View
+
+```text
+ yaai.os    Apps   YouTube   Library   [Search]   Settings   Original Home
+ Search term
+ [Title and sources] [Title and year] [YouTube thumbnail and title] ...
+```
+
+## Data
+
+Search only the active profile’s connections. Remember the most recent twenty distinct searches per viewer. Reconcile matching household titles using [[specs/identity.spec]]. Preserve each source choice. Never merge by title alone.
+
+## States
+
+Offer text entry, recent searches and clear history. Announce loading while providers are pending. Keep available results and indicate partial failure. Give empty results, unavailable accounts and failure distinct feedback. Repeat a search from the navigation to retry.
+
+## Lifecycle
+
+Cancel presentation on Back, Home, query replacement or a profile change. Ignore old completions. Keep the current focus when adding late results. Preserve the selected result when leaving playback.
+
+## Props
+
+Receive the active profile and connected sources. Return an explicit provider selection with its original result position.
+
+## Events
+
+Listen for text confirmation, search history actions, provider pages and failures. Publish results independently. Never open an item just because it appeared.
+
+## Hooks and callbacks
+
+A submitted query starts one request per available provider. Opening a folder hands navigation to that library. Opening a recording keeps the search in place.
+
+## Behaviours
+
+**Search**  
+Choose Search or use the remote Search key. Pick a recent term or enter one with the system keyboard. Confirm to search. A blank query leaves the keyboard open. Clear history affects only the active viewer.
+
+**Browse**  
+Down enters results. Use the directions to move and OK to open. For more than one source choose one explicitly before playback. Back in the results returns to Search.
+
+## Navigation
+
+- Parent and return destination are [[screens/tv-home.screen]].
+- Leads to the library, [[screens/now-playing.screen]] or [[screens/youtube-playback-controls.screen]].
+
+## Input and accessibility
+
+Expose source names and titles, visible focus, progress and an accessible text field. Keep Back available even when a service is slow.

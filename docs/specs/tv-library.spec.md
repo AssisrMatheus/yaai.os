@@ -25,6 +25,10 @@ For music supply artist, album and optional same-origin sleeve (including the pa
 - A playable selection prepares a direct stream at its resume position. Only the player bridge may consume the URL and authorization header. Never retain them in presentation data, saved state or logs. Report actual playback progress for the active title only.
 - Never use a failed provider to clear another provider's state. Errors retain the last successfully loaded collection for retry.
 
+### Search
+
+Run at most one search per server at a time. The library worker lends the session exclusively to its provider task until completion. Replace queued queries with the newest. The active viewer owns the result receivers. Drop stale pages before publishing. Use fresh worker-local database connections and retain provider keys inside Rust. Reconcile complete and partial result sets with [[specs/identity.spec]]. Resolve an activation against the current query, provider and original row only.
+
 ### Timeline
 
 Send Plex or Jellyfin the observed media clock only after playback starts. Use one new session ID per open, report playing every ten seconds plus pause, resume and stop, and reject a changed owner, different provider or stale session. Never infer watched time from read-ahead. Keep network writes off the video and input threads.

@@ -11,6 +11,7 @@
     "@yaai/player": "workspace:*",
     "@yaai/plex-source": "workspace:*",
     "@yaai/profile-store": "workspace:*",
+    "@yaai/repositories": "workspace:*",
     "@yaai/services": "workspace:*",
     "@yaai/ui-behaviours": "workspace:*",
     "@yaai/ui-kernel": "workspace:*",

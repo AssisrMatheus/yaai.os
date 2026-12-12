@@ -7858,6 +7858,7 @@ dependencies = [
  "yaai-player",
  "yaai-plex-source",
  "yaai-profile-store",
+ "yaai-repositories",
  "yaai-services",
  "yaai-youtube-source",
 ]

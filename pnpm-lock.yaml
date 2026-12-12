@@ -250,6 +250,9 @@ importers:
       '@yaai/profile-store':
         specifier: workspace:*
         version: link:../../packages/profile-store
+      '@yaai/repositories':
+        specifier: workspace:*
+        version: link:../../packages/repositories
       '@yaai/services':
         specifier: workspace:*
         version: link:../../packages/services

@@ -16,7 +16,7 @@ Start at the main navigation. Installed television applications and device contr
 ## View
 
 ```text
- yaai.os                 [Apps]    YouTube    Library    Settings    Original Home
+ yaai.os                 [Apps]    YouTube    Library    Search    Settings    Original Home
 
  Applications
  [icon and name] [icon and name] [icon and name] ...
@@ -77,7 +77,7 @@ YouTube opens [[screens/youtube-home.screen]] for the configured account and ret
 - Reached from: system Home or app launcher.
 - Leads to: installed apps, device settings or the original system launcher.
 - Parent: none.
-- Child subviews: [[screens/now-playing.screen]] for a selected music track.
+- Child subviews: [[screens/tv-search.screen]] and [[screens/now-playing.screen]] for a selected music track.
 
 ## Input and accessibility
 

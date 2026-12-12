@@ -50,6 +50,7 @@
           "@yaai/jellyfin-source",
           "@yaai/plex-source",
           "@yaai/profile-store",
+          "@yaai/repositories",
           "@yaai/services",
           "@yaai/player",
           "@yaai/ui-behaviours",

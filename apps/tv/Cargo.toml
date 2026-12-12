@@ -15,6 +15,7 @@ workspace = true
 yaai-jellyfin-source = { version = "0.1.0", path = "../../packages/jellyfin-source" }
 yaai-plex-source = { version = "0.1.0", path = "../../packages/plex-source" }
 yaai-profile-store = { version = "0.1.0", path = "../../packages/profile-store" }
+yaai-repositories = { version = "0.1.0", path = "../../packages/repositories" }
 yaai-services = { version = "0.1.0", path = "../../packages/services" }
 yaai-player = { version = "0.1.0", path = "../../packages/player" }
 ui-kernel = { version = "0.1.0", path = "../../packages/ui-kernel" }

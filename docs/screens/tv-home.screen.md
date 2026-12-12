@@ -25,7 +25,7 @@ Start on Home. Combine the selected viewer’s Continue watching from Plex and J
 
 ### For you
 
-Select a sole viewer automatically. For multiple viewers, ask before showing personal results. Show connected services independently and reuse the source picker, switching, queue and focus rules from [[screens/tv-search.screen]]. Fetch resume lists without recording a search. Reconcile equivalent resume items and alternate them with videos, starting with the featured video. Keep the original order within each list. Down from navigation reaches the featured item. Keep the focused title as other providers arrive. Home refreshes the feed. For a dense video thumbnail, keep the whole image beside the title. Keep navigation available if artwork or a provider fails.
+Select a sole viewer automatically. For multiple viewers, ask before showing personal results. Show connected services independently and reuse the source picker, switching, queue and focus rules from [[screens/tv-search.screen]]. Fetch resume lists without recording a search. Reconcile equivalent resume items and alternate them with videos, starting with the featured video. Keep the original order within each list. Down from navigation reaches the featured item. Keep the focused title as other providers arrive. Returning Home refreshes the feed. Activate the Home tab again to choose For you or a visible category. Offer Continue watching, YouTube, Subscriptions, Watch later, Recently added and Music. The Library menu also offers Recently watched. With a category selected, Back from Home returns to For you. Keep the selected category name above its grid and in the featured metadata. For a dense video thumbnail, keep the whole image beside the title. Keep navigation available if artwork or a provider fails.
 
 ### Typography
 
@@ -35,7 +35,7 @@ Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Op
 
 ### Preferences
 
-Use four, five or six columns. Keep remote navigation and nearby artwork aligned with that count. Default to five. Let the viewer adjust interface size to 90, 100 or 110 percent, reduce motion, choose a default video speed and request captions. Offer independent DeArrow and SponsorBlock controls. Community lookups require opt-in. Keep device settings available on failure. Apply saved changes to this viewer only. Restore them on selection and restart.
+Use four, five or six columns. Keep remote navigation and nearby artwork aligned with that count. Default to five. Let the viewer adjust interface size to 90, 100 or 110 percent, reduce motion, choose a default video speed and request captions. Let viewers reorder, rename, hide and restore Home categories while keeping at least one visible. For you mixes only visible Continue watching and YouTube sections. If both are hidden, use the first visible category. Offer independent DeArrow and SponsorBlock controls. Community lookups require opt-in. Keep device settings available on failure. Apply saved changes to this viewer only. Restore them on selection and restart.
 
 ### Queue
 

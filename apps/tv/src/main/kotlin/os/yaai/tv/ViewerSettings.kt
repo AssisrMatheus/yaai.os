@@ -3,10 +3,32 @@ package os.yaai.tv
 import android.app.Activity
 import android.app.AlertDialog
 import android.icu.text.MessageFormat
+import android.view.inputmethod.EditorInfo
+import android.widget.EditText
 import android.icu.text.NumberFormat
 import org.json.JSONObject
 
 // screen: docs/screens/tv-home.screen.md#preferences
+internal data class HomeCategory(val key: String, val title: String, val visible: Boolean)
+
+internal fun categories(host: Activity, prefs: JSONObject?): List<HomeCategory> {
+    val rows = prefs?.getJSONArray("categories") ?: return emptyList()
+    return List(rows.length()) { index ->
+        val row = rows.getJSONObject(index)
+        val key = row.getString("key")
+        val title = if (!row.isNull("label")) row.getString("label") else host.getString(when (key) {
+            "resume" -> R.string.resume
+            "youtube" -> R.string.youtube
+            "subscriptions" -> R.string.yt_subscriptions
+            "later" -> R.string.yt_later
+            "recent" -> R.string.recent
+            "music" -> R.string.music
+            else -> error("Unknown category")
+        })
+        HomeCategory(key, title, row.getBoolean("visible"))
+    }
+}
+
 internal class ViewerSettings(
     private val host: Activity,
     private val device: () -> Unit,
@@ -45,11 +67,16 @@ internal class ViewerSettings(
         fun current(item: Option) = item.values.indexOf(prefs?.get(item.key))
         val rows = options.map { item ->
             host.getString(R.string.setting_summary, host.getString(item.title), item.labels[current(item)])
-        } + host.getString(R.string.device_settings)
+        } + (if (prefs == null) emptyList() else listOf(host.getString(R.string.categories))) +
+            host.getString(R.string.device_settings)
         val title = viewer.ifEmpty { host.getString(R.string.settings) }
         val menu = AlertDialog.Builder(host).setTitle(title).choices(rows.toTypedArray()) { _, index ->
-            if (index == options.size || prefs == null) {
+            if (index == rows.lastIndex || prefs == null) {
                 device()
+                return@choices
+            }
+            if (index == options.size) {
+                manage(viewer, prefs, index, 0)
                 return@choices
             }
             val item = options[index]
@@ -63,21 +90,101 @@ internal class ViewerSettings(
                         return@checkedChoices
                     }
                     val next = JSONObject(prefs.toString()).put(item.key, item.values[choice])
-                    sheet = AlertDialog.Builder(host).setMessage(R.string.setting_saving).setCancelable(false).show()
-                    save(next) { saved ->
-                        if (ticket == generation) {
-                            sheet?.dismiss()
-                            if (saved) show(viewer, next, index)
-                            else sheet = AlertDialog.Builder(host).setMessage(R.string.storage_error)
-                                .setOnCancelListener { show(viewer, prefs, index) }
-                                .setPositiveButton(android.R.string.ok) { _, _ -> show(viewer, prefs, index) }.show()
-                        }
-                    }
+                    persist(ticket, next) { show(viewer, if (it) next else prefs, index) }
                 }.show()
             sheet = picker
             picker.listView.setSelection(selected)
         }.show()
         sheet = menu
         menu.listView.setSelection(focus)
+    }
+
+    private fun persist(ticket: Long, next: JSONObject, done: (Boolean) -> Unit) {
+        sheet = AlertDialog.Builder(host).setMessage(R.string.setting_saving).setCancelable(false).show()
+        save(next) { saved ->
+            if (ticket == generation) {
+                sheet?.dismiss()
+                if (saved) done(true)
+                else sheet = AlertDialog.Builder(host).setMessage(R.string.storage_error)
+                    .setOnCancelListener { done(false) }
+                    .setNegativeButton(R.string.cancel) { _, _ -> done(false) }
+                    .setPositiveButton(R.string.retry) { _, _ -> persist(ticket, next, done) }.show()
+            }
+        }
+    }
+
+    private fun manage(viewer: String, prefs: JSONObject, parent: Int, focus: Int) {
+        val items = categories(host, prefs)
+        val labels = items.map {
+            if (it.visible) it.title else host.getString(R.string.setting_summary, it.title, host.getString(R.string.hidden_category))
+        }
+        sheet = AlertDialog.Builder(host).setTitle(R.string.categories)
+            .setOnCancelListener { show(viewer, prefs, parent) }
+            .choices(labels.toTypedArray()) { _, index ->
+                val item = items[index]
+                val next = JSONObject(prefs.toString())
+                val rows = next.getJSONArray("categories")
+                val row = rows.getJSONObject(index)
+                val actions = buildList {
+                    if (!item.visible) add(R.string.show_category)
+                    else if (items.count { it.visible } > 1) add(R.string.hide_category)
+                    if (index > 0) add(R.string.queue_up)
+                    if (index < items.lastIndex) add(R.string.queue_down)
+                    add(R.string.rename_category)
+                    if (!row.isNull("label")) add(R.string.restore_category)
+                }
+                fun back() = manage(viewer, prefs, parent, index)
+                fun commit(position: Int = index) = persist(generation, next) {
+                    if (it) manage(viewer, next, parent, position) else back()
+                }
+                sheet = AlertDialog.Builder(host).setTitle(item.title)
+                    .setOnCancelListener { back() }
+                    .choices(actions.map { host.getString(it) }.toTypedArray()) { _, choice ->
+                        when (val action = actions[choice]) {
+                            R.string.queue_up, R.string.queue_down -> {
+                                val to = if (action == R.string.queue_up) index - 1 else index + 1
+                                rows.put(index, rows.getJSONObject(to)).put(to, row)
+                                commit(to)
+                            }
+                            R.string.rename_category -> rename(item.title, ::back) {
+                                row.put("label", it)
+                                commit()
+                            }
+                            R.string.restore_category -> {
+                                row.put("label", JSONObject.NULL)
+                                commit()
+                            }
+                            else -> {
+                                row.put("visible", !item.visible)
+                                commit()
+                            }
+                        }
+                    }.show()
+            }.show().also { it.listView.setSelection(focus) }
+    }
+
+    private fun rename(title: String, back: () -> Unit, accept: (String) -> Unit) {
+        val field = EditText(host).apply {
+            setSingleLine()
+            setText(title)
+            selectAll()
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+        }
+        val dialog = AlertDialog.Builder(host).setTitle(R.string.rename_category).setView(field)
+            .setNegativeButton(R.string.cancel) { _, _ -> back() }
+            .setOnCancelListener { back() }
+            .setPositiveButton(R.string.save, null).show()
+        sheet = dialog
+        val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        button.setOnClickListener {
+            val value = field.text.toString().trim()
+            if (value.codePointCount(0, value.length) !in 1..32 || value.any { it.isISOControl() }) {
+                field.error = host.getString(R.string.label_error)
+            } else {
+                dialog.dismiss()
+                accept(value)
+            }
+        }
+        field.setOnEditorActionListener { _, action, _ -> action == EditorInfo.IME_ACTION_DONE && button.performClick() }
     }
 }

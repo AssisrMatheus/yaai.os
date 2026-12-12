@@ -166,6 +166,10 @@ class HomeActivity : Activity() {
             if (key == KeyEvent.KEYCODE_BACK) { opening++; libraryBusy = false; page?.let { renderSearch(it) } }
             return
         }
+        if (active == 0 && selected == 0 && category != null && key == KeyEvent.KEYCODE_BACK) {
+            enterHome()
+            return
+        }
         if (active == 3 && key == KeyEvent.KEYCODE_BACK) {
             request++
             busy = false
@@ -202,7 +206,7 @@ class HomeActivity : Activity() {
             6 -> if (active == 2 && owner != 0L) libraryMenu() else profilePicker()
             7 -> enterSearch()
             8 -> showQueue()
-            9 -> enterHome()
+            9 -> if (active == 0 && preferences != null) homeMenu() else enterHome()
             4 -> if (combined) activateSearch(selected - tabs) else if (active == 2) {
                 if (controls[selected].id == R.id.more) libraryRequest("more")
                 else libraryRequest("open", selected - tabs)
@@ -1238,7 +1242,19 @@ class HomeActivity : Activity() {
     private var opening = 0L
 
     // screen: docs/screens/tv-home.screen.md#for-you
-    private fun enterHome() {
+    private var category: String? = null
+    private var visibleCategories = emptyList<HomeCategory>()
+    private var featuredCategory: String? = null
+
+    private fun homeMenu() {
+        val items = visibleCategories
+        val labels = listOf(message(R.string.for_you)) + items.map { it.title }
+        dialog = AlertDialog.Builder(this).setTitle(R.string.yt_home)
+            .choices(labels.toTypedArray()) { _, index -> enterHome(items.getOrNull(index - 1)?.key) }
+            .show().also { it.listView.setSelection(items.indexOfFirst { item -> item.key == category } + 1) }
+    }
+
+    private fun enterHome(chosen: String? = null) {
         if (owner == 0L) { profilePicker(forHome = true); return }
         controls.getOrNull(selected)?.isSelected = false
         resetGrid()
@@ -1249,12 +1265,24 @@ class HomeActivity : Activity() {
         controls.first().requestFocus()
         rendered = emptyList()
         term = ""
-        val home = SearchPage(++request, term)
+        category = chosen
+        val keys = visibleCategories.map { it.key }
+        val target = chosen ?: keys.firstOrNull()?.takeIf { "resume" !in keys && "youtube" !in keys }
+        featuredCategory = target
+        val local = if (target == null) "resume" in keys else target in listOf("resume", "recent", "music")
+        val account = if (target == null) "youtube" in keys else !local
+        val home = SearchPage(++request, term, local, account)
         page = home
         status.text = message(R.string.home_pending)
-        startAccount()
-        submit(0, 0)
-        pollResults(home, "home")
+        if (account) {
+            startAccount()
+            submit(0, when (target) {
+                "subscriptions" -> 1
+                "later" -> 2
+                else -> 0
+            })
+        }
+        if (local) pollResults(home, "home", target ?: "resume")
     }
 
     private fun featuredCard(): Button? = if (selected >= tabs) controls.getOrNull(selected)
@@ -1267,7 +1295,9 @@ class HomeActivity : Activity() {
         art.clipToOutline = true
         art.visibility = if (card.compoundDrawables[1] is BitmapDrawable) View.VISIBLE else View.INVISIBLE
         art.setImageBitmap((card.compoundDrawables[1] as? BitmapDrawable)?.bitmap)
-        findViewById<TextView>(R.id.kicker).text = message(if (video) R.string.youtube else R.string.resume)
+        findViewById<TextView>(R.id.kicker).text = visibleCategories
+            .firstOrNull { it.key == (featuredCategory ?: if (video) "youtube" else "resume") }?.title
+            ?: message(R.string.for_you)
         findViewById<TextView>(R.id.headline).text = if (video) card.text else card.text.toString().substringBefore('\n')
         findViewById<View>(R.id.feature).visibility = View.VISIBLE
     }
@@ -1326,9 +1356,9 @@ class HomeActivity : Activity() {
         pollResults(search, "find")
     }
 
-    private fun pollResults(search: SearchPage, action: String) {
+    private fun pollResults(search: SearchPage, action: String, shelf: String? = null) {
         if (search.ticket != request || !combined) return
-        searchRequest(action, search.ticket) { result ->
+        searchRequest(action, search.ticket, JSONObject().put("shelf", shelf)) { result ->
             if (search.library(result)) renderSearch(search)
             if (search.pending) status.postDelayed({ pollResults(search, "pollSearch") }, 200)
         }
@@ -1439,13 +1469,15 @@ class HomeActivity : Activity() {
         loadNearby()
         if (active == 0) {
             feature()
-            status.text = message(when (search.feedback()) {
+            val feedback = when (search.feedback()) {
                 R.string.find_empty -> R.string.home_empty
                 R.string.find_pending -> if (controls.size == tabs) R.string.home_pending else R.string.for_you
                 R.string.find_offline -> R.string.home_connect
                 R.string.find_failed -> R.string.find_failed
                 else -> R.string.for_you
-            })
+            }
+            status.text = if (feedback == R.string.for_you) visibleCategories.firstOrNull { it.key == category }?.title
+                ?: message(feedback) else message(feedback)
         } else status.text = listOfNotNull(search.text, search.feedback()?.let { message(it) }).joinToString("  ·  ")
     }
 
@@ -1509,6 +1541,7 @@ class HomeActivity : Activity() {
 
     private fun applyPreferences(value: JSONObject) {
         preferences = value
+        visibleCategories = categories(this, value).filter { it.visible }
         val grid = findViewById<GridLayout>(R.id.grid)
         grid.columnCount = value.getInt("columns")
         (grid.parent as android.widget.ScrollView).isSmoothScrollingEnabled = !value.getBoolean("reduced_motion")
@@ -1547,7 +1580,7 @@ class HomeActivity : Activity() {
 
     private fun libraryMenu() {
         val choices = mutableListOf(R.string.plex, R.string.jellyfin, R.string.switch_profile)
-        if (provider.isNotEmpty()) choices.addAll(listOf(R.string.libraries, R.string.resume, R.string.search, R.string.disconnect))
+        if (provider.isNotEmpty()) choices.addAll(listOf(R.string.libraries, R.string.resume, R.string.recent, R.string.watched, R.string.music, R.string.search, R.string.disconnect))
         dialog = AlertDialog.Builder(this).setTitle(viewer)
             .choices(choices.map { message(it) }.toTypedArray()) { _, index ->
                 when (choices[index]) {
@@ -1562,6 +1595,9 @@ class HomeActivity : Activity() {
                     R.string.switch_profile -> profilePicker()
                     R.string.libraries -> libraryRequest("root")
                     R.string.resume -> libraryRequest("resume")
+                    R.string.recent -> libraryRequest("added")
+                    R.string.watched -> libraryRequest("watched")
+                    R.string.music -> libraryRequest("music")
                     R.string.search -> prompt(R.string.search, R.string.search) { libraryRequest("search", term = it) }
                     R.string.disconnect -> dialog = AlertDialog.Builder(this).setTitle(R.string.disconnect)
                         .setNegativeButton(R.string.cancel, null)

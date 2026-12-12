@@ -6,9 +6,9 @@ import org.json.JSONObject
 // screen: docs/screens/tv-search.screen.md
 internal data class SearchChoice(val provider: String, val index: Int)
 
-internal class SearchPage(val ticket: Long, val text: String) {
-    private var states = listOf("pending", "pending")
-    private var youtube = "pending"
+internal class SearchPage(val ticket: Long, val text: String, libraryEnabled: Boolean = true, accountEnabled: Boolean = true) {
+    private var states = if (libraryEnabled) listOf("pending", "pending") else emptyList()
+    private var youtube = if (accountEnabled) "pending" else "disabled"
     var videos: JSONObject? = null
         private set
     var rows = emptyList<JSONObject>()
@@ -45,7 +45,7 @@ internal class SearchPage(val ticket: Long, val text: String) {
     fun feedback(): Int? = when {
         pending || youtube == "pending" -> R.string.find_pending
         "failed" in states || youtube == "failed" -> R.string.find_failed
-        youtube == "offline" && "ready" !in states -> R.string.find_offline
+        youtube != "ready" && "ready" !in states -> R.string.find_offline
         rows.isEmpty() && (videos?.getJSONArray("videos")?.length() ?: 0) == 0 -> R.string.find_empty
         else -> null
     }

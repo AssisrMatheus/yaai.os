@@ -19,6 +19,10 @@ Return the active viewer’s validated preferences with selection. Save a whole 
 - Persist an issued grant before entering the library. Retain it on the worker if storage fails and retry the save before asking for another grant. Forget removes only this provider from this profile.
 - Use [[specs/plex-source.spec]] for server choice and [[specs/jellyfin-source.spec]] for explicit server configuration. Keep the device identifier stable per profile.
 
+### Discovery
+
+The active viewer can open Continue watching, Recently added, Recently watched or Music on either server. Keep the collection kind with its pagination state. A Home request specifies Continue watching, Recently added or Music for both servers, independently returning each first page under a fresh generation. Reuse the search identity and source rules, but never write collection names into search history. A changed category invalidates previous row indices. A library request can page through the same collection without switching the query on More.
+
 ### Browse
 
 For visible cards, the artwork worker requests a short-lived image plan by viewer, source and row index. On Home and Search also require the current query generation. Resolve the image from the server item only. Prefer a Plex landscape background, otherwise the primary thumbnail. Use the same origin checks, byte limit and redirect policy as music sleeves. Keep credentials out of the row model. Release obsolete images on navigation.

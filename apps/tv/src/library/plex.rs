@@ -2,7 +2,7 @@
 //! A failed fetch leaves the current collection and its next offset available for retry.
 //! spec: docs/specs/tv-library.spec.md
 
-use super::{Reply, Request, Row, Session, Stream};
+use super::{Reply, Request, Row, Session, Shelf, Stream};
 use yaai_plex_source::{
     AccountToken, ClientIdentity, DirectPlay, HttpTransport, Item, ItemKey, ItemKind, Library,
     LibraryKey, Page, PinCode, PinOutcome, PlexAccount, PlexError, PlexServer, PlexServerClient,
@@ -249,7 +249,7 @@ impl<T: Transport + Clone> Worker<T> {
             Request::Back
             | Request::Root
             | Request::Search(_)
-            | Request::Resume
+            | Request::Collection(_)
             | Request::More
             | Request::Open(_) => {
                 let State::Ready(browser) = &mut self.state else {
@@ -426,6 +426,8 @@ enum Entry {
 
 /// Only these collections have a continuation.
 enum Folder {
+    /// Paged discovery, independent of the current section.
+    Discovery(Shelf),
     /// All titles in one section.
     Section(LibraryKey),
     /// Children of one item.
@@ -440,6 +442,10 @@ impl Folder {
         offset: u32,
     ) -> Result<Page, PlexError> {
         match self {
+            Self::Discovery(Shelf::Recent) => client.recent(offset),
+            Self::Discovery(Shelf::Music) => client.music(offset),
+            Self::Discovery(Shelf::Watched) => client.watched(offset),
+            Self::Discovery(Shelf::Resume) => Err(PlexError::Malformed("resume has no cursor")),
             Self::Section(key) => client.library_page(key, offset),
             Self::Children(key) => client.children(key, offset),
         }
@@ -570,9 +576,16 @@ impl<T: Transport> Browser<T> {
             Request::Search(query) => self
                 .pages
                 .push(Collection::items(self.client.search(query, SEARCH_LIMIT)?)),
-            Request::Resume => self
+            Request::Collection(Shelf::Resume) => self
                 .pages
                 .push(Collection::items(self.client.continue_watching()?)),
+            Request::Collection(collection) => {
+                let folder = Folder::Discovery(*collection);
+                let page = folder.fetch(&self.client, 0)?;
+                let mut view = Collection::items(page.items);
+                view.next = page.next_offset.map(|offset| (folder, offset));
+                self.pages.push(view);
+            }
             Request::Open(index) => return self.open(*index),
             Request::More => {
                 let Some(page) = self.pages.last_mut() else {
@@ -949,7 +962,7 @@ mod tests {
             matches!(run(&Request::Search("Movie")),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Movie" && r.playable))
         );
         assert!(
-            matches!(run(&Request::Resume),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Pilot" && r.playable))
+            matches!(run(&Request::Collection(super::Shelf::Resume)),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Pilot" && r.playable))
         );
         assert!(
             matches!(run(&Request::Root),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Music"))

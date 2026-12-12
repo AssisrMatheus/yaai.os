@@ -1,7 +1,7 @@
 //! One bounded operation per provider. The serial library executor polls completions,
 //! so a slow server cannot hold the other server's results hostage.
 //! spec: docs/specs/tv-library.spec.md#search
-use super::{Reply, Request, Row, Session};
+use super::{Reply, Request, Row, Session, Shelf};
 use std::{
     path::Path,
     thread::{Builder, JoinHandle},
@@ -173,7 +173,13 @@ impl<S: Session + Send + 'static> Slot<S> {
 
     /// Launch only the latest requested generation. A dropped viewer never
     /// publishes a completion, and provider requests enforce their own deadlines.
-    pub fn poll(&mut self, generation: u64, term: &str, directory: &Path) {
+    pub fn poll(
+        &mut self,
+        generation: u64,
+        term: &str,
+        collection: Option<Shelf>,
+        directory: &Path,
+    ) {
         self.collect();
         if self.page(generation).is_some() || self.job.is_some() {
             return;
@@ -193,11 +199,7 @@ impl<S: Session + Send + 'static> Slot<S> {
                         return reply;
                     }
                 }
-                let request = if query.is_empty() {
-                    Request::Resume
-                } else {
-                    Request::Search(&query)
-                };
+                let request = collection.map_or(Request::Search(&query), Request::Collection);
                 let reply = session.request(&mut store, request);
                 if matches!(reply, Reply::Page(..)) {
                     session.retain_current();

@@ -2,7 +2,7 @@
 //! spec: docs/specs/tv-library.spec.md#sessions
 mod queue;
 use super::search::{Choice, Slot, groups};
-use super::{Reply, Request, Session, jellyfin::Jellyfin, plex::Plex};
+use super::{Reply, Request, Session, Shelf, jellyfin::Jellyfin, plex::Plex};
 use jni::{
     EnvUnowned,
     errors::ThrowRuntimeExAndDefault,
@@ -39,11 +39,22 @@ struct Viewer {
     /// Independent Jellyfin session.
     jellyfin: Slot<Jellyfin>,
     /// Current query generation and text.
-    query: Option<(u64, String)>,
+    query: Option<(u64, String, Option<Shelf>)>,
     /// The current transport instance, distinct from the account identity.
     timeline: Option<(String, String)>,
     /// A successful timed lyric lookup for this session only.
     lyrics: Option<yaai_player::lyrics::Lyrics>,
+}
+
+/// Accept only the visible library-backed Home routes.
+/// spec: docs/specs/tv-library.spec.md#discovery
+fn home_collection(input: &Value) -> Option<Shelf> {
+    match input.get("shelf")?.as_str()? {
+        "resume" => Some(Shelf::Resume),
+        "recent" => Some(Shelf::Recent),
+        "music" => Some(Shelf::Music),
+        _ => None,
+    }
 }
 
 /// Restrict service requests to known commands and bounded row indices.
@@ -57,7 +68,10 @@ fn command<'a>(action: &str, term: &'a str, index: Option<usize>) -> Option<Requ
         "forget" => Request::Forget,
         "server" => Request::Server(index?),
         "root" => Request::Root,
-        "resume" => Request::Resume,
+        "resume" => Request::Collection(Shelf::Resume),
+        "added" => Request::Collection(Shelf::Recent),
+        "watched" => Request::Collection(Shelf::Watched),
+        "music" => Request::Collection(Shelf::Music),
         "search" => Request::Search(term),
         "open" => Request::Open(index?),
         "more" => Request::More,
@@ -144,17 +158,22 @@ impl Worker {
             "home" | "find" | "pollSearch" => {
                 let generation = input.get("query")?.as_u64()?;
                 if action == "home" {
-                    viewer.query = Some((generation, String::new()));
+                    let collection = home_collection(input)?;
+                    viewer.query = Some((generation, String::new(), Some(collection)));
                 } else if action == "find" {
                     self.store.remember_search(owner, term).ok()?;
-                    viewer.query = Some((generation, term.to_owned()));
+                    viewer.query = Some((generation, term.to_owned(), None));
                 }
-                let (current, text) = viewer.query.as_ref()?;
+                let (current, text, collection) = viewer.query.as_ref()?;
                 if *current != generation {
                     return None;
                 }
-                viewer.plex.poll(generation, text, &self.directory);
-                viewer.jellyfin.poll(generation, text, &self.directory);
+                viewer
+                    .plex
+                    .poll(generation, text, *collection, &self.directory);
+                viewer
+                    .jellyfin
+                    .poll(generation, text, *collection, &self.directory);
                 return Some(results(viewer, generation, text));
             }
             _ => {}

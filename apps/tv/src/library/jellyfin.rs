@@ -23,7 +23,7 @@ use yaai_profile_store::{
 };
 use yaai_services::queue::ProfileId;
 
-use super::{Reply, Request, Row, Session, Stream};
+use super::{Reply, Request, Row, Session, Shelf, Stream};
 
 /// Observed player state accepted by [`Jellyfin::report`].
 pub use yaai_jellyfin_source::timeline::PlaybackState;
@@ -102,8 +102,12 @@ trait ClientApi {
         term: &str,
         cursor: Option<Self::Cursor>,
     ) -> Result<Batch<Self::Cursor>, SourceError>;
-    /// List unfinished items for continue watching.
-    fn resume(&self, cursor: Option<Self::Cursor>) -> Result<Batch<Self::Cursor>, SourceError>;
+    /// Read one page of a discovery collection.
+    fn collection(
+        &self,
+        collection: Shelf,
+        cursor: Option<Self::Cursor>,
+    ) -> Result<Batch<Self::Cursor>, SourceError>;
     /// Resolve a direct static playback plan for a playable item.
     fn playback(&self, item: &Item) -> Result<Direct, SourceError>;
     /// Report one observed state for the active timeline.
@@ -197,8 +201,17 @@ impl ClientApi for SourceClient {
         })
     }
 
-    fn resume(&self, cursor: Option<Self::Cursor>) -> Result<Batch<Self::Cursor>, SourceError> {
-        let page = SourceClient::resume(self, cursor)?;
+    fn collection(
+        &self,
+        collection: Shelf,
+        cursor: Option<Self::Cursor>,
+    ) -> Result<Batch<Self::Cursor>, SourceError> {
+        let page = match collection {
+            Shelf::Resume => SourceClient::resume(self, cursor),
+            Shelf::Music => SourceClient::music(self, cursor),
+            Shelf::Recent => SourceClient::recent_video(self, cursor),
+            Shelf::Watched => SourceClient::watched(self, cursor),
+        }?;
         Ok(Batch {
             items: page.items,
             next: page.next,
@@ -269,8 +282,8 @@ impl Backend for Live {
 enum Query {
     /// Configured libraries (`UserViews`, single unpaged list).
     Root,
-    /// Unfinished items (`UserItems/Resume`).
-    Resume,
+    /// Discovery collection bound to its original filters.
+    Collection(Shelf),
     /// Recursive search for a trimmed nonblank term.
     Search(String),
     /// Immediate children of a library, folder, show, season, artist or album.
@@ -412,7 +425,7 @@ impl<B: Backend> Core<B> {
             Request::Forget => self.forget(store),
             Request::Server(_) => self.unsupported_server_choice(),
             Request::Root => self.load_root(store),
-            Request::Resume => self.load_resume(store),
+            Request::Collection(collection) => self.load_shelf(store, collection),
             Request::Search(term) => self.load_search(store, term),
             Request::Open(index) => self.open(store, index),
             Request::More => self.more(store),
@@ -623,28 +636,30 @@ impl<B: Backend> Core<B> {
         self.handle_error(store, error)
     }
 
-    /// Load the user's continue-watching list and reset navigation history on success.
+    /// Load the requested collection and reset navigation history on success.
     /// spec: docs/specs/tv-library.spec.md#browse
-    fn load_resume(&mut self, store: &mut ProfileStore) -> Reply {
+    fn load_shelf(&mut self, store: &mut ProfileStore, collection: Shelf) -> Reply {
         let error = match &mut self.state {
             State::Disconnected => return Reply::Connect,
             State::Unsaved(_) => return Reply::Storage,
             State::Pairing(_) => return Reply::Failed,
-            State::Connected(Connected { client, browse }) => match client.resume(None) {
-                Ok(batch) => {
-                    let has_more = batch.next.is_some();
-                    let reply = Reply::Page(rows(&batch.items), has_more, 0);
-                    browse.history.clear();
-                    browse.current = Some(View {
-                        query: Query::Resume,
-                        items: batch.items,
-                        next: batch.next,
-                        focus: 0,
-                    });
-                    return reply;
+            State::Connected(Connected { client, browse }) => {
+                match client.collection(collection, None) {
+                    Ok(batch) => {
+                        let has_more = batch.next.is_some();
+                        let reply = Reply::Page(rows(&batch.items), has_more, 0);
+                        browse.history.clear();
+                        browse.current = Some(View {
+                            query: Query::Collection(collection),
+                            items: batch.items,
+                            next: batch.next,
+                            focus: 0,
+                        });
+                        return reply;
+                    }
+                    Err(error) => error,
                 }
-                Err(error) => error,
-            },
+            }
         };
         self.handle_error(store, error)
     }
@@ -754,7 +769,7 @@ impl<B: Backend> Core<B> {
                 };
                 let fetched = match &view.query {
                     Query::Root => return Reply::Page(rows(&view.items), false, view.focus),
-                    Query::Resume => client.resume(Some(cursor)),
+                    Query::Collection(collection) => client.collection(*collection, Some(cursor)),
                     Query::Search(term) => client.search(term, Some(cursor)),
                     Query::Children(parent) => client.children(parent, Some(cursor)),
                 };
@@ -1208,7 +1223,7 @@ mod tests {
         /// Recursive search with term and optional cursor.
         Search(String, Option<FakeCursor>),
         /// Continue-watching fetch with optional cursor.
-        Resume(Option<FakeCursor>),
+        Shelf(Shelf, Option<FakeCursor>),
         /// Direct playback resolution for one item ID.
         Playback(String),
         /// Report with item ID, state, position, duration and session.
@@ -1355,8 +1370,12 @@ mod tests {
             Harness::take(&self.harness.search, "search")
         }
 
-        fn resume(&self, cursor: Option<Self::Cursor>) -> Result<Batch<Self::Cursor>, SourceError> {
-            self.harness.record(Call::Resume(cursor));
+        fn collection(
+            &self,
+            collection: Shelf,
+            cursor: Option<Self::Cursor>,
+        ) -> Result<Batch<Self::Cursor>, SourceError> {
+            self.harness.record(Call::Shelf(collection, cursor));
             Harness::take(&self.harness.resume, "resume")
         }
 
@@ -2020,6 +2039,45 @@ mod tests {
         assert_eq!(harness.remaining(), 0);
     }
 
+    /// spec: docs/specs/tv-library.spec.md#discovery
+    #[test]
+    fn each_collection_keeps_its_own_continuation() {
+        let (_dir, mut store, mut session, harness) = connected_session(
+            "collections",
+            "device-c",
+            "t1",
+            vec![item("lib-1", "Library", Kind::Folder)],
+        );
+        for collection in [Shelf::Recent, Shelf::Watched, Shelf::Music] {
+            let kind = if collection == Shelf::Music {
+                Kind::Audio
+            } else {
+                Kind::Movie
+            };
+            harness.resume.borrow_mut().extend([
+                Ok(Batch {
+                    items: vec![item("first", "First", kind)],
+                    next: Some(FakeCursor(7)),
+                }),
+                Ok(Batch {
+                    items: vec![item("second", "Second", kind)],
+                    next: None,
+                }),
+            ]);
+            assert!(matches!(
+                send(&mut session, &mut store, &Request::Collection(collection)),
+                Reply::Page(_, true, 0)
+            ));
+            assert!(
+                matches!(send(&mut session, &mut store, &Request::More), Reply::Page(rows,false,1) if rows.len() == 2)
+            );
+            assert!(harness.calls().ends_with(&[
+                Call::Shelf(collection, None),
+                Call::Shelf(collection, Some(FakeCursor(7)))
+            ]));
+        }
+    }
+
     /// spec: docs/specs/tv-library.spec.md#browse
     #[test]
     fn resume_search_and_errors_retain_collection_and_isolate_cursors() {
@@ -2036,7 +2094,11 @@ mod tests {
             next: Some(FakeCursor(1)),
         }));
         assert!(matches!(
-            send(&mut session, &mut store, &Request::Resume),
+            send(
+                &mut session,
+                &mut store,
+                &Request::Collection(Shelf::Resume)
+            ),
             Reply::Page(_, true, 0)
         ));
 
@@ -2096,9 +2158,9 @@ mod tests {
                     "t1".to_owned(),
                 ),
                 Call::Libraries,
-                Call::Resume(None),
-                Call::Resume(Some(FakeCursor(1))),
-                Call::Resume(Some(FakeCursor(1))),
+                Call::Shelf(Shelf::Resume, None),
+                Call::Shelf(Shelf::Resume, Some(FakeCursor(1))),
+                Call::Shelf(Shelf::Resume, Some(FakeCursor(1))),
                 Call::Search("Dune".to_owned(), None),
                 Call::Search("Dune".to_owned(), Some(FakeCursor(10))),
             ]
@@ -2265,7 +2327,7 @@ mod tests {
                 | Call::Libraries
                 | Call::Children(..)
                 | Call::Search(..)
-                | Call::Resume(_)
+                | Call::Shelf(..)
                 | Call::Playback(_) => None,
             })
             .collect();

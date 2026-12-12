@@ -12,6 +12,20 @@ pub mod plex;
 /// Cross-library search and source selection.
 pub mod search;
 
+/// A viewer-scoped discovery query, kept separate from typed search terms.
+/// spec: docs/specs/tv-library.spec.md#discovery
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shelf {
+    /// Incomplete playback.
+    Resume,
+    /// Playable movies and episodes in descending addition order.
+    Recent,
+    /// Played movies and episodes in descending viewing order.
+    Watched,
+    /// Newest music tracks.
+    Music,
+}
+
 /// One explicit request to a single source.
 pub enum Request<'a> {
     /// Restore this profile, or return Connect.
@@ -30,8 +44,8 @@ pub enum Request<'a> {
     Server(usize),
     /// List configured libraries.
     Root,
-    /// Continue watching.
-    Resume,
+    /// Read a discovery collection.
+    Collection(Shelf),
     /// Search across this source.
     Search(&'a str),
     /// Descend into a collection or resolve a playable row.

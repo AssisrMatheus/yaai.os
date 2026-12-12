@@ -97,10 +97,16 @@ internal class SeekPreview(
         target = position.coerceIn(0, bar.max.toLong())
         bar.progress = target.toInt()
         val remaining = (bar.max - target) / 1000
-        label.text = layer.resources.getString(R.string.time_pair, DateUtils.formatElapsedTime(target / 1000),
-            minus + DateUtils.formatElapsedTime(remaining))
+        val live = player()?.live == true
+        label.text = when {
+            live && remaining == 0L -> layer.resources.getString(R.string.live)
+            live -> layer.resources.getString(R.string.live_offset, DateUtils.formatElapsedTime(remaining))
+            else -> layer.resources.getString(R.string.time_pair, DateUtils.formatElapsedTime(target / 1000),
+                minus + DateUtils.formatElapsedTime(remaining))
+        }
         bar.stateDescription = label.text
         place()
+        if (live) return
         // Sample continuous drags at a bounded rate. Debouncing every move starves held keys.
         if (video) {
             layer.removeCallbacks(expire)

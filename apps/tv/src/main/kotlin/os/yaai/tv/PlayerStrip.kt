@@ -169,13 +169,13 @@ internal class PlayerStrip(
                     false
                 }
             }
-            val transport = main || action == R.string.queue_next || action == R.string.queue_previous
+            val transport = main || action == R.string.jump_live || action == R.string.queue_next || action == R.string.queue_previous
             val bounds = LinearLayout.LayoutParams(diameter, diameter)
             if (!transport || left > 0) bounds.marginStart = gap
             row.addView(button, if (transport) left++ else row.childCount, bounds)
             buttons.add(button)
         }
-        focus(actions.indexOf(selected).takeIf { it >= 0 } ?: if (selected == null) primary() else old, true)
+        focus(actions.indexOf(selected).takeIf { it >= 0 } ?: if (selected == null || selected == R.string.jump_live) primary() else old, true)
     }
 
     private fun isToggle(label: Int) = label == R.string.play || label == R.string.pause

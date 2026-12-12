@@ -556,6 +556,13 @@ class VideoSurface(
 
     fun seekTo(ms: Long) {
         val session = current ?: return
+        if (live) {
+            val edge = seekRangeMs
+            if (edge <= 0) return
+            if (ms >= edge) session.player.seekToDefaultPosition()
+            else session.player.seekTo(ms.coerceAtLeast(0))
+            return
+        }
         session.resetCoverage()
         session.startPosition = ms.coerceAtLeast(0)
         if (session.player.mediaItemCount > 0) session.player.seekTo(session.startPosition)
@@ -579,8 +586,21 @@ class VideoSurface(
     }
 
     val live get() = current?.let { it.broadcast || it.player.isCurrentMediaItemLive } == true
-    val liveOffsetMs get() = (current?.player?.currentLiveOffset ?: 0L).coerceAtLeast(0)
-    val behind get() = live && liveOffsetMs > 30000L
+    private val window = androidx.media3.common.Timeline.Window()
+    val seekRangeMs: Long get() {
+        if (!live) return durationMs
+        val player = current?.player ?: return 0L
+        val timeline = player.currentTimeline
+        if (timeline.isEmpty || !player.isCurrentMediaItemSeekable) return 0L
+        val edge = timeline.getWindow(player.currentMediaItemIndex, window).defaultPositionMs
+        return edge.coerceIn(0L, durationMs)
+    }
+    val liveOffsetMs: Long get() {
+        val edge = seekRangeMs
+        return if (edge > 0) (edge - positionMs).coerceAtLeast(0)
+            else (current?.player?.currentLiveOffset ?: 0L).coerceAtLeast(0)
+    }
+    val behind get() = live && liveOffsetMs > (if (seekRangeMs > 0) 4000L else 30000L)
     fun jumpLive() {
         if (live) current?.player?.let { it.seekToDefaultPosition(); it.play() }
     }

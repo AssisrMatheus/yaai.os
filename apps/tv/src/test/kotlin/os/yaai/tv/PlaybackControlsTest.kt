@@ -43,6 +43,20 @@ class PlaybackControlsTest {
         assertFalse(playbackRefreshNeeded(true, false, true, true))
     }
 
+    @Test fun rollingLiveRangeEndsAtTheJumpTargetAndKeepsOneReturnAction() {
+        val behind = playbackReadout(5000, 60000, 59000, true, 40000, true, 45000)
+        assertEquals(45000, behind.maximum)
+        assertEquals(45000, behind.buffered)
+        assertEquals(5000, behind.elapsed)
+        assertEquals(40L, behind.time.position)
+        val edge = playbackReadout(47000, 60000, 59000, true, 0, false, 45000)
+        assertEquals(edge.maximum, edge.elapsed)
+        val direct = listOf(R.string.pause, R.string.jump_live, R.string.track_audio)
+        val actions = transportActions(direct + R.string.chat)
+        assertEquals(direct + R.string.playback_more, actions.direct)
+        assertEquals(listOf(R.string.chat), actions.more)
+    }
+
     @Test fun liveAndUnknownTimesDisableFixedSeekingAndRecordedRangesAreBounded() {
         val live = playbackReadout(9000, 50000, 10000, true, 37000, true)
         assertEquals(0, live.maximum)

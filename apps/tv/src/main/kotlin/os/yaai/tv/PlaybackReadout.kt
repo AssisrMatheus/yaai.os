@@ -11,8 +11,8 @@ internal data class PlaybackTime(val position: Long, val duration: Long, val liv
 
 internal data class PlaybackReadout(val time: PlaybackTime, val maximum: Int, val elapsed: Int, val buffered: Int)
 
-internal fun playbackReadout(position: Long, duration: Long, buffered: Long, live: Boolean, offset: Long, behind: Boolean): PlaybackReadout {
-    val maximum = if (live) 0 else duration.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+internal fun playbackReadout(position: Long, duration: Long, buffered: Long, live: Boolean, offset: Long, behind: Boolean, liveWindow: Long = 0): PlaybackReadout {
+    val maximum = (if (live) liveWindow else duration).coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
     val time = when {
         live -> PlaybackTime(if (behind) offset.coerceAtLeast(0) / 1000 else 0, 0, true, behind)
         maximum == 0 -> PlaybackTime(0, 0, false, false)
@@ -55,8 +55,8 @@ internal class PlaybackClock(private val layer: View, private val source: () -> 
         }
         val live = player.live
         val value = playbackReadout(player.positionMs, player.durationMs, player.bufferedMs,
-            live, if (live) player.liveOffsetMs else 0, live && player.behind)
-        bar.visibility = if (value.time.live) View.INVISIBLE else View.VISIBLE
+            live, if (live) player.liveOffsetMs else 0, live && player.behind, if (live) player.seekRangeMs else 0)
+        bar.visibility = if (live && value.maximum == 0) View.INVISIBLE else View.VISIBLE
         bar.isEnabled = value.maximum > 0
         if (bar.max != value.maximum) bar.max = value.maximum
         if (!preview && bar.progress != value.elapsed) bar.progress = value.elapsed

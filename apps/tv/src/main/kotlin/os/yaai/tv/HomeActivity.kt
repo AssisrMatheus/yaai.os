@@ -2034,10 +2034,10 @@ class HomeActivity : Activity() {
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> player.toggle()
             KeyEvent.KEYCODE_MEDIA_NEXT -> if (occurrence != 0L && hasNext) playbackAction(R.string.queue_next)
             KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (occurrence != 0L && hasPrevious) playbackAction(R.string.queue_previous)
-            else -> if (!player.live && player.durationMs > 0) {
+            else -> if (player.seekRangeMs > 0) {
                 val direction = if (key == KeyEvent.KEYCODE_MEDIA_REWIND) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
                 if (dragging) preview?.move(direction, ::transport)
-                else player.seekTo(transport(direction, player.positionMs, player.durationMs, false))
+                else player.seekTo(transport(direction, player.positionMs, player.seekRangeMs, false))
             }
         }
         reveal()
@@ -2067,7 +2067,7 @@ class HomeActivity : Activity() {
         }
         if (key == 19 || key in 21..22 && hidden) {
             reveal()
-            if (player != null && !player.live && player.durationMs > 0 && playbackState == "ready") {
+            if (player != null && player.seekRangeMs > 0 && playbackState == "ready") {
                 preview?.begin(player.positionMs)
                 if (key != 19) preview?.move(key, ::transport)
             }
@@ -2309,9 +2309,9 @@ class HomeActivity : Activity() {
         if (player == null) return@buildList
         if (occurrence != 0L && hasPrevious) add(R.string.queue_previous)
         add(if (player.autoplay) R.string.pause else R.string.play)
+        if (player.behind) add(R.string.jump_live)
         if (occurrence != 0L && hasNext) add(R.string.queue_next)
         if (musicView != null) add(if (musicView?.reading == true) R.string.credits else R.string.lyrics)
-        if (player.behind) add(R.string.jump_live)
         if (occurrence == 0L && combined && (rendered.getOrNull(playbackIndex)?.size ?: 0) > 1) add(R.string.find_source)
         if (youtubePlaying != null && signedIn) {
             add(if (rating == 2) R.string.yt_unlike else R.string.yt_like)

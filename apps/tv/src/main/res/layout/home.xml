@@ -53,4 +53,13 @@
             android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingBottom="24dp"/>
     </ScrollView>
 </LinearLayout>
+    <LinearLayout android:id="@+id/changing" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:gravity="center" android:orientation="vertical"
+        android:clickable="true" android:background="@color/background" android:visibility="gone">
+        <TextView android:id="@+id/change_label" style="@style/Heading" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:text="@string/preparing_media" android:textSize="24sp"
+            android:textColor="@color/foreground" android:accessibilityLiveRegion="polite"/>
+        <Button android:id="@+id/change_cancel" style="@style/Control" android:layout_marginTop="20dp"
+            android:text="@string/cancel"/>
+    </LinearLayout>
 </FrameLayout>

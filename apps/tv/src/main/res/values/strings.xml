@@ -22,6 +22,7 @@
     <string name="play">Play</string>
     <string name="pause">Pause</string>
     <string name="seek">Playback position</string>
+    <string name="preparing_media">Starting playback…</string>
     <string name="preparing">Opening video…</string>
     <string name="buffering">Buffering…</string>
     <string name="retry">Try again</string>

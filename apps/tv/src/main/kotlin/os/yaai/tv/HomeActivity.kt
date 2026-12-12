@@ -80,6 +80,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onStop() {
+        if (changing.visibility == View.VISIBLE) stopChange()
         settings.close()
         discussion.close()
         cancelQueue()
@@ -128,10 +129,17 @@ class HomeActivity : Activity() {
             if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || key in 21..22)) control(key)
             return true
         }
+        if (changing.isShown) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0 &&
+                (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_MEDIA_STOP ||
+                    (cancelChange.isShown && (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER)))) {
+                stopChange()
+            }
+            return true
+        }
         if (queueBusy) {
             if (key == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
                 cancelQueue()
-                status.text = message(R.string.queue)
             }
             return true
         }
@@ -446,6 +454,7 @@ class HomeActivity : Activity() {
     }
 
     private fun resetGrid() {
+        endChange()
         cancelPress()
         checking = null
         findViewById<View>(R.id.queue_hint).visibility = View.GONE
@@ -879,6 +888,41 @@ class HomeActivity : Activity() {
         android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
     }
 
+    // screen: docs/screens/tv-queue.screen.md#behaviours
+    // screen: docs/screens/tv-search.screen.md#behaviours
+    private val changing by lazy { findViewById<View>(R.id.changing) }
+    private val cancelChange by lazy { findViewById<Button>(R.id.change_cancel) }
+    private val showChange = Runnable {
+        findViewById<View>(R.id.change_label).visibility = View.VISIBLE
+        cancelChange.visibility = View.VISIBLE
+        cancelChange.isSelected = true
+        cancelChange.requestFocusFromTouch()
+    }
+
+    private fun beginChange() {
+        if (changing.visibility == View.VISIBLE) return
+        findViewById<View>(R.id.change_label).visibility = View.INVISIBLE
+        cancelChange.visibility = View.INVISIBLE
+        cancelChange.setOnClickListener { stopChange() }
+        changing.visibility = View.VISIBLE
+        changing.postDelayed(showChange, 220)
+    }
+
+    private fun endChange() {
+        if (changing.visibility != View.VISIBLE) return
+        changing.removeCallbacks(showChange)
+        changing.visibility = View.GONE
+        controls.getOrNull(selected)?.requestFocus()
+    }
+
+    private fun stopChange() {
+        if (queueBusy) cancelQueue()
+        opening++
+        libraryBusy = false
+        endChange()
+        if (combined) page?.let { renderSearch(it) }
+    }
+
     private fun cancelQueue() {
         cancelPress()
         queueTicket++
@@ -915,9 +959,9 @@ class HomeActivity : Activity() {
         if (queueBusy || owner == 0L || isDestroyed) return
         val starting = verb in listOf("play", "next", "previous", "failed")
         if (starting) {
+            beginChange()
             closeVideo()
             queueMenu.dismiss()
-            status.text = message(R.string.library_busy)
         }
         queueBusy = true
         val identity = owner
@@ -930,7 +974,7 @@ class HomeActivity : Activity() {
             runOnUiThread {
                 if (ticket != queueTicket || identity != owner || isDestroyed) return@runOnUiThread
                 queueBusy = false
-                if (starting) status.text = message(R.string.queue)
+                if (starting && result.optString("kind") != "unavailable") endChange()
                 when (result.optString("kind")) {
                     "added" -> {
                         queueLearned = true
@@ -1553,6 +1597,7 @@ class HomeActivity : Activity() {
                     val autoplay = player.autoplay
                     val speed = player.ratePercent
                     val prior = SourceTracks(player)
+                    beginChange()
                     closeVideo()
                     openChoice(choices[index], position, autoplay, speed, prior)
                 }
@@ -2151,10 +2196,13 @@ class HomeActivity : Activity() {
         val operation = ++opening
         val index = selected - tabs
         libraryBusy = true
-        status.text = message(R.string.library_busy)
+        val collection = status.text
+        if (position == null) status.text = message(R.string.library_busy)
         val data = JSONObject().put("provider", choice.provider).put("index", choice.index).put("session", session)
         searchRequest("open", request, data) { result ->
             if (operation != opening) return@searchRequest
+            endChange()
+            status.text = collection
             libraryBusy = false
             provider = choice.provider
             when (result.optString("kind")) {

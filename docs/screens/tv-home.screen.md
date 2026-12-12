@@ -71,7 +71,7 @@ Keep navigation operable while loading. Show a translated status when loading, e
 
 ## Lifecycle
 
-Refresh after returning from another application. Preserve the selected package if present. Return to Apps when it disappears. A new Home request returns to Home. Discard obsolete responses.
+Refresh after returning from another application. Preserve the selected package if present. Return to Apps when it disappears. A new Home request returns to Home. Discard obsolete responses. Leaving the foreground cancels pending playback from Home, search, library and queue. A late result must not start playback, even after returning to the launcher. Allow ordinary folder requests to complete.
 
 ## Props
 

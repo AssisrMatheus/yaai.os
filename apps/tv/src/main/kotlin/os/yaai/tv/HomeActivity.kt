@@ -101,7 +101,8 @@ class HomeActivity : Activity() {
     }
 
     override fun onStop() {
-        if (changing.visibility == View.VISIBLE) stopChange()
+        if (changing.visibility == View.VISIBLE || (combined && libraryBusy)) stopChange()
+        else opening++
         settings.close()
         discussion.close()
         cancelQueue()
@@ -2475,6 +2476,7 @@ class HomeActivity : Activity() {
 
     private fun libraryRequest(action: String, index: Int = 0, term: String = "", profile: Long = owner) {
         if (libraryBusy || active != 2) return
+        val playbackRequest = opening
         val ticket = ++request
         libraryBusy = true
         status.text = message(R.string.library_busy)
@@ -2582,7 +2584,7 @@ class HomeActivity : Activity() {
                     }
                     "page" -> { setupReturn = null; bindLibrary(reply) }
                     "exit" -> { emptyLibrary = false; focusLibrary(); libraryMenu() }
-                    "play" -> if (selected == index + tabs) playVideo(index, reply)
+                    "play" -> if (playbackRequest == opening && selected == index + tabs) playVideo(index, reply)
                     else -> {
                         val storage = kind == "storage"
                         val retry = if (storage && action in listOf("poll", "server")) "save" else action

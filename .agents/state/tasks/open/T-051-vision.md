@@ -31,3 +31,9 @@ None.
 
 Baseline capture work/vision/baseline.png. Research pending.
 Owner addition: measure copy density and set per-surface limits for eyebrows, metadata, hints and help. Commit in small increments.
+
+Landscape TV and tablet evidence takes priority. Apple TV and Apple Music on TV govern playback and Nucleo selection.
+Baseline hardware household e6c4d86 matched installed bytes. am start -S -W, profile OK, mixed feed.
+TotalTime 802 ms, 10/64 janky, frame p95 65 ms, GPU p95 4 ms. Subsequent framestats including Down and Right
+in work/vision/pre.frames show traversal to draw intervals of 23.4 and 30.2 ms. No provider attribution yet.
+Captures cold-pre1, cold-pre2, focus-pre, youtube-pre-retry in work/vision. Blank first YouTube frame retried.

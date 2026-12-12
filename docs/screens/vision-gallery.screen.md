@@ -1,0 +1,57 @@
+---
+description: Inspect native TV components with local fixtures and the six remote keys.
+tags: [screens, tv, development]
+---
+
+# Vision gallery
+
+## Name
+
+Vision gallery, development builds only.
+
+## Description
+
+Inspect the real TV controls without starting a provider session or saving viewer preferences.
+
+## View
+
+A specimen uses the available screen. Direct entry chooses navigation, choices, music or playback.
+
+## Data
+
+Use local labels, fixed progress and a long mixed-script title. Never open household data.
+
+## States
+
+Navigation focus, selected choice with independent focus, paused or playing action and missing cover.
+
+## Lifecycle
+
+Start at the requested case. Destroy the specimen on exit. No work survives the activity.
+
+## Props
+
+The case name selects the initial example. Unknown names show navigation.
+
+## Events
+
+Directions, OK and Back.
+
+## Hooks and callbacks
+
+The playback action changes the local transport example. No decoder or session starts.
+
+## Behaviours
+
+Move through actual controls. Show the current saved choice when opening a list and allow cancelling.
+The transport toggles between Play and Pause. Examples leave the real queue and preferences untouched.
+
+## Navigation
+
+Enter directly from development tools. Back closes a choice list and returns to navigation.
+Back at the root exits. Compare [[screens/tv-home.screen]] and [[screens/now-playing.screen]].
+
+## Input and accessibility
+
+Left and Right move along navigation or transport. OK on a destination opens choices.
+Up and Down move among choices. Retain production labels, selection and focus.

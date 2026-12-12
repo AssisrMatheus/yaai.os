@@ -33,3 +33,4 @@ The shared screen contract is rendered through each supporting theme's flow. See
 | TV search                         | [[screens/tv-search.screen]]                 |
 | TV queue                          | [[screens/tv-queue.screen]]                  |
 | Now Playing                       | [[screens/now-playing.screen]]               |
+| Vision development gallery        | [[screens/vision-gallery.screen]]            |

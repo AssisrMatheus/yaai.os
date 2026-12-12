@@ -119,17 +119,16 @@ fn height(stream: &Value) -> Option<u32> {
 fn tracks(direct: &mut Direct, streams: &[Value]) -> (Vec<Track>, Option<u32>) {
     let mut files = Vec::new();
     let mut picture = None;
+    let mut saw_video = false;
     for stream in streams {
         let external = stream["IsExternal"] == true;
         if external && stream["Type"] != "Subtitle" {
             continue;
         }
-        let Some(codec) = label(&stream["Codec"]) else {
-            continue;
-        };
         let kind = Stream::deserialize(&stream["Type"]).unwrap_or(Stream::Other);
-        if matches!(kind, Stream::Video) && direct.video_codec.is_none() {
-            direct.video_codec = Some(codec);
+        if matches!(kind, Stream::Video) && !saw_video {
+            saw_video = true;
+            direct.video_codec = label(&stream["Codec"]);
             direct.dynamic_range =
                 label(&stream["VideoRangeType"]).or_else(|| label(&stream["VideoRange"]));
             direct.dolby_vision_profile = stream["DvProfile"]
@@ -138,6 +137,9 @@ fn tracks(direct: &mut Direct, streams: &[Value]) -> (Vec<Track>, Option<u32>) {
             picture = height(stream);
             continue;
         }
+        let Some(codec) = label(&stream["Codec"]) else {
+            continue;
+        };
         let Some(index) = stream["Index"].as_u64().and_then(|i| u32::try_from(i).ok()) else {
             continue;
         };

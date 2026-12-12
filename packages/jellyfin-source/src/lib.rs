@@ -715,6 +715,24 @@ mod tests {
 
     /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
     #[test]
+    fn first_picture_owns_its_height_even_without_a_codec() {
+        let client = session(|_| {
+            success(&json!({"MediaSources":[
+                {"Id":"film","Container":"mkv","SupportsDirectPlay":true,"MediaStreams":[
+                    {"Type":"Video","Height":2160},
+                    {"Type":"Video","Codec":"h264","Height":1080}
+                ]}
+            ]}))
+        });
+        let versions = client
+            .play_versions(&playable("film", Kind::Movie))
+            .unwrap();
+        assert_eq!(versions[0].0, Some(2160));
+        assert_eq!(versions[0].1.video_codec, None);
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
+    #[test]
     fn versions_are_bounded_and_refuse_items_without_a_direct_source() {
         let many = session(|_| {
             let sources: Vec<Value> = (0..40)

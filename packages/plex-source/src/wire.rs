@@ -221,6 +221,9 @@ pub(crate) struct Metadata {
     /// Poster path.
     #[serde(default)]
     pub(crate) thumb: Option<String>,
+    /// Optional artwork rows. Ignore unknown image shapes.
+    #[serde(default, rename = "Image")]
+    pub(crate) images: Option<Value>,
     /// Background path.
     #[serde(default)]
     pub(crate) art: Option<String>,

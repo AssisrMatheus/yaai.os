@@ -129,6 +129,8 @@ pub struct Item {
     pub thumb: Option<Url>,
     /// Background on the chosen server; fetch with the server token header.
     pub art: Option<Url>,
+    /// Verified title artwork for this movie or show.
+    pub logo: Option<Url>,
 }
 
 /// One page of rows.
@@ -732,6 +734,26 @@ impl<T: Transport> PlexServerClient<T> {
         })
     }
 
+    /// Require the exact title's image route, never an inherited series image.
+    // spec: docs/specs/plex-source.spec.md#library-pages
+    fn title_logo(&self, key: &ItemKey, images: &serde_json::Value) -> Option<Url> {
+        let prefix = format!("/library/metadata/{}/clearLogo", key.as_str());
+        images.as_array()?.iter().find_map(|image| {
+            if image.get("type")?.as_str()? != "clearLogo" {
+                return None;
+            }
+            let path = image.get("url")?.as_str()?;
+            let tail = path.strip_prefix(&prefix)?;
+            if !tail.is_empty() {
+                let revision = tail.strip_prefix('/')?;
+                if revision.is_empty() || !revision.bytes().all(|b| b.is_ascii_digit()) {
+                    return None;
+                }
+            }
+            self.on_server(path, &prefix)
+        })
+    }
+
     /// A domain item, or `None` when the row lacks a valid key or title.
     fn item(&self, row: Metadata) -> Option<Item> {
         let key = ItemKey::parse(&row.rating_key)?;
@@ -767,7 +789,13 @@ impl<T: Transport> PlexServerClient<T> {
         } else {
             ExternalIds::default()
         };
+        let logo = row
+            .images
+            .as_ref()
+            .filter(|_| matches!(kind, ItemKind::Movie | ItemKind::Show))
+            .and_then(|images| self.title_logo(&key, images));
         Some(Item {
+            logo,
             key,
             title,
             kind,

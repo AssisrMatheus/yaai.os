@@ -915,3 +915,28 @@ fn search_track_covers_fall_back_only_to_an_album_on_the_same_server() {
         ]
     );
 }
+
+/// Never forward credentials to inherited or malformed logo paths.
+// spec: docs/specs/plex-source.spec.md#library-pages
+#[test]
+fn title_logos_belong_to_one_movie() {
+    let fake = FakeTransport::default().reply(200, &identity_reply("abc123"))
+        .reply(200, r#"{"MediaContainer":{"Metadata":[
+          {"ratingKey":"1","title":"A","type":"movie","Image":[
+            {"type":"clearLogo","url":"/library/metadata/11/clearLogo/5"},
+            {"type":"clearLogo","url":"/library/metadata/1/clearLogo/5?token=1"},
+            {"type":"clearLogo","url":"/library/metadata/1/clearLogo/3"}]},
+          {"ratingKey":"2","title":"B","type":"episode","Image":[{"type":"clearLogo","url":"/library/metadata/2/clearLogo"}]},
+          {"ratingKey":"3","title":"C","type":"movie","Image":[{"type":"clearLogo","url":"https://other.invalid/library/metadata/3/clearLogo"}]}
+        ]}}"#);
+    let items = connected(&fake).continue_watching().unwrap();
+    let [movie, episode, other] = items.as_slice() else {
+        panic!("three titles")
+    };
+    assert_eq!(
+        movie.logo,
+        Some(url(&format!("{LOCAL}/library/metadata/1/clearLogo/3")))
+    );
+    assert_eq!(episode.logo, None);
+    assert_eq!(other.logo, None);
+}

@@ -81,7 +81,7 @@ impl Plex {
         let (header, value) = browser.client.token().header();
         Some(
             serde_json::json!({"details":details,"origin":browser.client.connection().as_str(),
-            "cover":image.as_str(),"fallback":fallback,"header":header,"value":value}),
+            "cover":image.as_str(),"logo":item.logo.as_ref().map(|logo| logo.as_str()),"fallback":fallback,"header":header,"value":value}),
         )
     }
 

@@ -34,6 +34,7 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 - Request `includeGuids=1` on library pages, children, search and continue watching. For movies, shows and episodes, take external IDs only from the item's own `Guid[].id` entries. Recognise the schemes `imdb`, `tmdb` or `themoviedb`, and `tvdb` or `thetvdb` case-insensitively. Ignore unrelated namespaces, the primary Plex GUID and ancestor IDs.
 - Preserve suffixes verbatim for [[specs/identity.spec]]. Keep identical repeats and mark conflicting values with an empty ID. Withhold all IDs on a malformed array or entry so the row stays separate.
 - Preserve `editionTitle` including blanks and the optional inclusive episode `indexEnd` when supplied. A malformed edition or end prevents matching. Leave version absent because Plex media IDs and technical formats identify local playback options.
+- For a movie or show use only a declared `Image` entry with type `clearLogo` whose URL names the same metadata key and clearLogo route, optionally followed by a numeric revision.
 - Preserve source order, rating key, title, kind and available detail: year, summary, duration, resume position, watched state, parent and grandparent titles, indexes and artwork. Keep a rating key or library key only when it is decimal digits. Drop rows missing a valid key or nonblank title. Normalise zero or absent durations and offsets to absence. Keep artwork only as a `/library/` path on the chosen server. For a track without a usable thumbnail, try its album’s `parentThumb` under the same checks, then the album thumbnail path for a valid decimal `parentRatingKey`.
 
 ### Recent, watched and music
@@ -93,6 +94,8 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 - Distinguish rejected tokens, missing items, other HTTP failures, transport failures, malformed responses, invalid inputs, unreachable servers, unavailable direct playback and unavailable alternatives. Keep tokens, URLs and response bodies out of error text.
 
 ### Accepted couplings
+
+- Plex lists title artwork in Image rows with type and url fields, as in Moonfin’s item mapper.
 
 - File-specific alternatives rely on Plex indexing the unfiltered `Media` array and preserving the original numeric `Part.id` in the transcoder decision.
 

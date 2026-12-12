@@ -98,8 +98,8 @@
     <string name="queue_not_playable">Choose a video or track first</string>
     <string name="for_you">For you</string>
     <string name="home_pending">Loading your Home…</string>
-    <string name="home_empty">Nothing to continue yet</string>
-    <string name="home_connect">Open Library to connect a service</string>
+    <string name="home_empty">Nothing here yet</string>
+    <string name="home_connect">Choose a service to connect</string>
     <string name="track_auto">Automatic</string>
     <string name="track_loading">Loading subtitles…</string>
     <string name="yt_check">Checking YouTube…</string>

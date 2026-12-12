@@ -121,7 +121,7 @@ class HomeActivity : Activity() {
                 if (!event.isCanceled && held === controls.getOrNull(selected)) send(key)
                 return true
             }
-            if (active != 5 && selected >= tabs && event.action == KeyEvent.ACTION_DOWN) {
+            if (active != 5 && selected >= tabs && controls[selected].tag !is HomeAction && event.action == KeyEvent.ACTION_DOWN) {
                 if (event.repeatCount == 0) {
                     cancelPress()
                     pressedCard = controls[selected]
@@ -277,7 +277,9 @@ class HomeActivity : Activity() {
     private fun addCard(grid: GridLayout, card: Button) {
         val params = card.layoutParams as GridLayout.LayoutParams
         card.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, card.textSize * scale)
-        if (active != 5) {
+        if (card.tag is HomeAction) {
+            params.height = (resources.displayMetrics.density * 58 * scale).toInt()
+        } else if (active != 5) {
             if (card.id != R.id.more) reserveArtwork(grid, card)
             val space = (resources.displayMetrics.density * 68 * scale).toInt()
             params.height = thumbnailWidth(grid) * 9 / 16 + space
@@ -824,7 +826,7 @@ class HomeActivity : Activity() {
 
     private fun addToQueue(index: Int) {
         val card = controls.getOrNull(index + tabs) ?: return
-        if (card.id == R.id.more || owner == 0L || active == 5 || libraryBusy) return
+        if (card.tag is HomeAction || card.id == R.id.more || owner == 0L || active == 5 || libraryBusy) return
         val video = card.tag as? String
         val choices = if (combined) rendered.getOrNull(index) else null
         fun append(source: SearchChoice) {
@@ -1522,6 +1524,7 @@ class HomeActivity : Activity() {
 
     private fun feature() {
         val card = featuredCard() ?: return
+        if (card.tag is HomeAction) return
         val video = card.tag is String
         val art = findViewById<android.widget.ImageView>(R.id.feature_art)
         val bitmap = (card.compoundDrawables[1] as? TileArt)?.bitmap
@@ -1620,6 +1623,31 @@ class HomeActivity : Activity() {
         message(if (choice.provider == "plex") R.string.plex else R.string.jellyfin)
 
     // screen: docs/screens/tv-home.screen.md#for-you
+    // screen: docs/screens/tv-home.screen.md#getting-started-and-recovery
+    private enum class HomeAction(val label: Int) {
+        RETRY(R.string.retry), YOUTUBE(R.string.youtube), PLEX(R.string.plex),
+        JELLYFIN(R.string.jellyfin), SEARCH(R.string.find), CATEGORIES(R.string.categories)
+    }
+
+    private fun showHomeActions(grid: GridLayout, feedback: Int?) {
+        val choices = when (feedback) {
+            R.string.find_failed -> listOf(HomeAction.RETRY)
+            R.string.find_offline -> listOf(HomeAction.YOUTUBE, HomeAction.PLEX, HomeAction.JELLYFIN)
+            R.string.find_empty -> listOf(HomeAction.SEARCH, HomeAction.CATEGORIES)
+            else -> return
+        }
+        controls = controls.take(tabs) + choices.mapIndexed { index, action ->
+            val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
+            button.tag = action
+            button.text = message(action.label)
+            button.textSize = 17f
+            button.gravity = android.view.Gravity.CENTER
+            button.setOnClickListener { send(-1, tabs + index) }
+            addCard(grid, button)
+            button
+        }
+    }
+
     private fun arrangeHome(grid: GridLayout) {
         val local = controls.drop(tabs).take(rendered.size)
         val videos = controls.drop(tabs + local.size)
@@ -1708,7 +1736,10 @@ class HomeActivity : Activity() {
             card
         }
         search.videos?.let { bindVideos(it, search.ticket, false) }
-        if (active == 0) arrangeHome(grid)
+        if (active == 0) {
+            arrangeHome(grid)
+            if (controls.size == tabs) showHomeActions(grid, search.feedback())
+        }
         selected = when {
             old != null -> rendered.indexOfFirst { old in it }.takeIf { it >= 0 }?.plus(tabs) ?: active
             video != null -> controls.indexOfFirst { it.tag == video }.takeIf { it >= tabs } ?: active
@@ -1734,6 +1765,17 @@ class HomeActivity : Activity() {
 
     private fun activateSearch(index: Int) {
         if (libraryBusy) return
+        val action = controls.getOrNull(index + tabs)?.tag as? HomeAction
+        if (action != null) {
+            when (action) {
+                HomeAction.RETRY -> enterHome(category)
+                HomeAction.YOUTUBE -> openFeed()
+                HomeAction.PLEX, HomeAction.JELLYFIN -> openLibrary(action == HomeAction.PLEX)
+                HomeAction.SEARCH -> enterSearch()
+                HomeAction.CATEGORIES -> homeMenu()
+            }
+            return
+        }
         val choices = rendered.getOrNull(index)
         if (choices.isNullOrEmpty()) { playVideo(index); return }
         if (choices.size == 1) openChoice(choices.first())
@@ -1829,20 +1871,22 @@ class HomeActivity : Activity() {
         libraryRequest("profiles", term = message(R.string.viewer))
     }
 
+    private fun openLibrary(plex: Boolean) {
+        request++
+        libraryBusy = false
+        focusLibrary()
+        resetGrid()
+        provider = if (plex) "plex" else "jellyfin"
+        libraryRequest("restore")
+    }
+
     private fun libraryMenu() {
         val choices = mutableListOf(R.string.plex, R.string.jellyfin, R.string.switch_profile)
         if (provider.isNotEmpty()) choices.addAll(listOf(R.string.libraries, R.string.resume, R.string.recent, R.string.watched, R.string.music, R.string.search, R.string.disconnect))
         dialog = AlertDialog.Builder(this).setTitle(viewer)
             .choices(choices.map { message(it) }.toTypedArray()) { _, index ->
                 when (choices[index]) {
-                    R.string.plex, R.string.jellyfin -> {
-                        request++
-                        libraryBusy = false
-                        focusLibrary()
-                        resetGrid()
-                        provider = if (index == 0) "plex" else "jellyfin"
-                        libraryRequest("restore")
-                    }
+                    R.string.plex, R.string.jellyfin -> openLibrary(index == 0)
                     R.string.switch_profile -> profilePicker()
                     R.string.libraries -> libraryRequest("root")
                     R.string.resume -> libraryRequest("resume")

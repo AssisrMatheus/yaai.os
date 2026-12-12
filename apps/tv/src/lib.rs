@@ -7,7 +7,7 @@ use ui_behaviours::roving_focus::{
 use ui_kernel::Position;
 
 /// Navigation destinations preceding the application grid.
-pub const TABS: usize = 4;
+pub const TABS: usize = 5;
 /// Number of application tiles in a complete row.
 pub const COLUMNS: usize = 5;
 
@@ -31,6 +31,8 @@ pub enum Command {
     Discover,
     /// Open the configured `YouTube` account.
     YouTube,
+    /// Choose a profile and browse household servers.
+    Library,
     /// Open the device settings.
     Settings,
     /// Return to the previous launcher without changing defaults.
@@ -95,8 +97,12 @@ impl Home {
                 self.active = 1;
                 Command::YouTube
             }
-            2 => Command::Settings,
-            3 => Command::Original,
+            2 => {
+                self.active = 2;
+                Command::Library
+            }
+            3 => Command::Settings,
+            4 => Command::Original,
             index => Command::Launch(Position(index.saturating_sub(TABS))),
         }
     }
@@ -174,14 +180,16 @@ mod tests {
         assert_eq!(model.update(Input::Move(Direction::Right)), None);
         assert_eq!(model.update(Input::Activate), Some(Command::YouTube));
         assert_eq!(model.update(Input::Move(Direction::Right)), None);
+        assert_eq!(model.update(Input::Activate), Some(Command::Library));
+        assert_eq!(model.update(Input::Move(Direction::Right)), None);
         assert_eq!(model.update(Input::Activate), Some(Command::Settings));
         assert_eq!(
-            model.update(Input::Click(Position(3))),
+            model.update(Input::Click(Position(4))),
             Some(Command::Original)
         );
-        assert_eq!(model.update(Input::Click(Position(4))), None);
+        assert_eq!(model.update(Input::Click(Position(TABS))), None);
         assert_eq!(model.update(Input::Back), None);
-        assert_eq!(model.focus(), Position(1));
+        assert_eq!(model.focus(), Position(2));
     }
 }
 
@@ -190,3 +198,6 @@ mod android;
 
 #[cfg(target_os = "android")]
 mod youtube;
+
+/// Worker-owned media server sessions.
+pub mod library;

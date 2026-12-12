@@ -51,7 +51,10 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
 ) -> jlong {
     {
         let mut home = Home {
-            active: usize::from(active == 1),
+            active: usize::try_from(active)
+                .ok()
+                .filter(|v| *v <= 2)
+                .unwrap_or_default(),
             ..Home::default()
         };
         home.installed(usize::try_from(count).unwrap_or_default(), None);
@@ -63,6 +66,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
             None => 0,
             Some(Command::Discover) => 1,
             Some(Command::YouTube) => 5,
+            Some(Command::Library) => 6,
             Some(Command::Settings) => 2,
             Some(Command::Original) => 3,
             Some(Command::Launch(_)) => 4,

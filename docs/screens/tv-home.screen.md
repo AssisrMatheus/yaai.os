@@ -27,6 +27,12 @@ Start at the main navigation. Installed television applications and device contr
 
 Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Open Font License. Set the wordmark at weight 820, headings at 660 and interactive labels at 570. Use optical sizes matched to the role with moderate roundness. Keep system glyph fallback for unsupported scripts. Preserve caption styling separately.
 
+### Library
+
+Library opens a profile picker, including an option to create a named profile. Selecting a viewer drops all previous media sessions and clears the old grid before loading that profile. Before the first personal feed, require a viewer choice when several profiles exist. The development YouTube handoff belongs only to the original profile. Never silently carry it to another viewer. See [[specs/tv-library.spec]].
+
+Pick Plex or Jellyfin. If disconnected, pair through the provider's short-lived code screen. Never store a pairing code. Back cancels pairing. For a connected server browse libraries, open folders, use search or resume and return to the same selection. Show more extends the collection without replacing prior items. Keep server choices and sign-out in the library menu.
+
 ## Data
 
 Read launchable TV activities from the system on entry. Omit this launcher, deduplicate activities by package and sort by display name. Resolve the original Home separately, excluding this app.

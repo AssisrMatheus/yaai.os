@@ -1,0 +1,124 @@
+//! Native library boundary. The account worker keeps protocol keys and cursors private.
+//! spec: docs/specs/tv-library.spec.md
+use yaai_profile_store::ProfileStore;
+use yaai_services::queue::ProfileId;
+
+/// Jellyfin server session.
+pub mod jellyfin;
+/// Plex server session.
+pub mod plex;
+
+/// One explicit request to a single source.
+pub enum Request<'a> {
+    /// Restore this profile, or return Connect.
+    Restore,
+    /// Start pairing. Only Jellyfin takes an origin.
+    Pair(&'a str),
+    /// Query an existing challenge.
+    Poll,
+    /// Drop pending sign-in.
+    Cancel,
+    /// Retry a failed grant save.
+    RetrySave,
+    /// Clear only this profile's provider.
+    Forget,
+    /// Choose a Plex server.
+    Server(usize),
+    /// List configured libraries.
+    Root,
+    /// Continue watching.
+    Resume,
+    /// Search across this source.
+    Search(&'a str),
+    /// Descend into a collection or resolve a playable row.
+    Open(usize),
+    /// Request the following page.
+    More,
+    /// Restore previous collection, or return Exit.
+    Back,
+}
+
+/// Renderable row without network capabilities.
+pub struct Row {
+    /// Library, folder or media name.
+    pub title: String,
+    /// Context such as artist, show or year.
+    pub detail: String,
+    /// Activating this row opens playback.
+    pub playable: bool,
+}
+
+/// Passed directly to the media transport. Never format or persist.
+pub struct Stream {
+    /// Media name for the overlay.
+    pub title: String,
+    /// Direct media endpoint.
+    pub url: String,
+    /// Authentication header name.
+    pub header: &'static str,
+    /// Authentication header value.
+    pub value: String,
+    /// Resume point in milliseconds.
+    pub position: u64,
+    /// Music transport.
+    pub music: bool,
+}
+
+/// Worker reply, deliberately with redacted diagnostics.
+pub enum Reply {
+    /// Offer sign-in.
+    Connect,
+    /// Show a short-lived user code.
+    Code(String),
+    /// Continue polling.
+    Pending,
+    /// Verification timed out.
+    Expired,
+    /// Choose a server.
+    Servers(Vec<String>),
+    /// Full current collection, next page availability and focus index.
+    Page(Vec<Row>, bool, usize),
+    /// Open a direct source.
+    Play(Stream),
+    /// Return to main navigation.
+    Exit,
+    /// Retry the last operation.
+    Failed,
+    /// Retry durable storage.
+    Storage,
+}
+
+/// Platform-independent, worker-owned protocol state.
+pub trait Session {
+    /// Execute a bounded action for the profile assigned at construction.
+    fn request(&mut self, store: &mut ProfileStore, request: Request<'_>) -> Reply;
+    /// Create a disconnected session with a stable profile-scoped device identifier.
+    fn new(owner: ProfileId, device: String) -> Self;
+}
+
+impl std::fmt::Debug for Request<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Request([redacted])")
+    }
+}
+
+impl std::fmt::Debug for Reply {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Reply([redacted])")
+    }
+}
+
+impl std::fmt::Debug for Row {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Row([redacted])")
+    }
+}
+
+impl std::fmt::Debug for Stream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Stream([redacted])")
+    }
+}
+
+#[cfg(target_os = "android")]
+mod bridge;

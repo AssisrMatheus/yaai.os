@@ -123,9 +123,14 @@ impl Plex {
     /// Resolve on the same verified server as the active stream.
     /// spec: docs/specs/tv-library.spec.md#plex-video-compatibility
     #[cfg(target_os = "android")]
-    pub(super) fn delivery(&mut self, mode: &str, job: &str) -> Option<serde_json::Value> {
+    pub(super) fn delivery(
+        &mut self,
+        mode: &str,
+        job: &str,
+        file: Option<&str>,
+    ) -> Option<serde_json::Value> {
         let browser = self.worker.as_mut().ok()?.browser_mut()?;
-        match browser.delivery(mode, job) {
+        match browser.delivery(mode, job, file) {
             Ok(url) => Some(serde_json::json!({"kind":"delivery","video":url})),
             Err(PlexError::NoAlternative) => Some(serde_json::json!({"kind":"incompatible"})),
             Err(_) => None,
@@ -700,7 +705,12 @@ impl<T: Transport> Browser<T> {
     /// A rejected alternative cannot replace a working server session.
     /// spec: docs/specs/tv-library.spec.md#plex-video-compatibility
     #[cfg(any(test, target_os = "android"))]
-    fn delivery(&mut self, mode: &str, job: &str) -> Result<Option<String>, PlexError> {
+    fn delivery(
+        &mut self,
+        mode: &str,
+        job: &str,
+        file: Option<&str>,
+    ) -> Result<Option<String>, PlexError> {
         use yaai_plex_source::Delivery;
         let item = self
             .active
@@ -724,7 +734,10 @@ impl<T: Transport> Browser<T> {
             "video" => Delivery::ConvertVideo,
             _ => return Err(PlexError::InvalidInput("mode")),
         };
-        let url = self.client.alternative(item, job, mode)?;
+        let url = match file {
+            Some(file) => self.client.alternative_for_file(item, job, mode, file)?,
+            None => self.client.alternative(item, job, mode)?,
+        };
         self.stop_encoding();
         self.job = Some(job.to_owned());
         Ok(Some(url))
@@ -1445,7 +1458,7 @@ mod tests {
             Reply::Page(..)
         ));
         let browser = worker.browser_mut().unwrap();
-        assert!(browser.delivery("remux", JOB).is_err());
+        assert!(browser.delivery("remux", JOB, None).is_err());
         let Reply::Play(stream) = browser.queue_play("9") else {
             panic!("video")
         };
@@ -1458,14 +1471,18 @@ mod tests {
         assert_eq!(stream.files[0].format, "srt");
         assert!(
             browser
-                .delivery("remux", JOB)
+                .delivery("remux", JOB, None)
                 .unwrap()
                 .unwrap()
                 .contains("/start.m3u8?")
         );
-        assert!(browser.delivery("audio", &JOB.to_uppercase()).is_err());
+        assert!(
+            browser
+                .delivery("audio", &JOB.to_uppercase(), None)
+                .is_err()
+        );
         assert_eq!(browser.job.as_deref(), Some(JOB));
-        assert!(browser.delivery("direct", "back").unwrap().is_none());
+        assert!(browser.delivery("direct", "back", None).unwrap().is_none());
         assert!(browser.job.is_none());
         assert!(browser.active.is_some());
         browser.retire();

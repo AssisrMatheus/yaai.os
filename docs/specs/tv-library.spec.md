@@ -57,7 +57,7 @@ Send external text tracks with the original movie or episode plan, separate from
 
 ### Direct versions
 
-Resolve all eligible versions on video open from a single provider response, including queued items. Start the first. Keep alternate endpoints, sidecars and Jellyfin report handles inside the current viewer’s library worker. Offer only compact technical metadata (height, codec, range and audio languages when known) and the ordinal. Do not derive labels from file paths. Match the active session and require the original transport before changing files. On Jellyfin, close the old timeline and bind progress to the selected source. Do not run default-file conversion against a different version. Retire choices on stop, replacement or viewer change.
+Resolve all eligible versions on video open from a single provider response, including queued items. Start the first. Keep alternate endpoints, sidecars and Jellyfin report handles inside the current viewer’s library worker. Offer only compact technical metadata (height, codec, range and audio languages when known) and the ordinal. Do not derive labels from file paths. Match the active session and require the original transport before changing files. On Jellyfin, close the old timeline and bind progress to the selected source. Do not run default-file conversion against a different version. For missing audio on an alternate file, allow audio conversion with copied video only on the exact active source. For Plex bind the decision to the selected part. Stop that job and restore direct transport before rebinding another file. Retire choices on stop, replacement or viewer change.
 
 ### Plex video compatibility
 

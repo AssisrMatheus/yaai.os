@@ -491,11 +491,17 @@ fn delivery(viewer: &mut Viewer, input: &Value, retire: bool) -> Option<Value> {
     if mode == "version" {
         return change_version(viewer, input);
     }
-    if viewer.selected_version != 0 {
+    if viewer.selected_version != 0 && (mode != "audio" || viewer.converted) {
         return None;
     }
     let result = match provider.as_str() {
-        "plex" => viewer.plex.transport()?.delivery(mode, job)?,
+        "plex" => {
+            let file = viewer
+                .versions
+                .get(viewer.selected_version)
+                .map(|v| v.url.as_str());
+            viewer.plex.transport()?.delivery(mode, job, file)?
+        }
         "jellyfin" => viewer.jellyfin.transport()?.delivery(
             mode,
             job,
@@ -519,19 +525,36 @@ fn delivery(viewer: &mut Viewer, input: &Value, retire: bool) -> Option<Value> {
 /// Caller has checked the host session. No file locator is accepted from Android.
 /// spec: docs/specs/tv-library.spec.md#direct-versions
 fn change_version(viewer: &mut Viewer, input: &Value) -> Option<Value> {
-    if viewer.converted {
-        return None;
-    }
     let (provider, session) = viewer.timeline.as_ref()?;
     let index = usize::try_from(input.get("version")?.as_u64()?).ok()?;
     let version = viewer.versions.get(index)?;
+    let mut position = input.get("position").and_then(Value::as_u64);
+    if viewer.converted {
+        if viewer.selected_version == 0 {
+            return None;
+        }
+        let job = input.get("job")?.as_str()?;
+        let direct = match provider.as_str() {
+            "plex" => viewer.plex.transport()?.delivery("direct", job, None)?,
+            "jellyfin" => viewer.jellyfin.transport()?.delivery(
+                "direct",
+                job,
+                session,
+                position.take(),
+                None,
+            )?,
+            _ => return None,
+        };
+        if direct.get("kind")? != "delivery" {
+            return None;
+        }
+        viewer.converted = false;
+    }
     match (provider.as_str(), version.reporting.as_deref()) {
-        ("jellyfin", Some((active, clock))) => viewer.jellyfin.transport()?.select_version(
-            active,
-            clock,
-            session,
-            input.get("position").and_then(Value::as_u64),
-        )?,
+        ("jellyfin", Some((active, clock))) => viewer
+            .jellyfin
+            .transport()?
+            .select_version(active, clock, session, position)?,
         ("plex", None) => {}
         _ => return None,
     }

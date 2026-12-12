@@ -182,8 +182,16 @@ impl<S: Session + Send + 'static> Slot<S> {
         }
     }
 
+    /// A search still owns the provider. Reclaim finished jobs even after the UI stopped polling.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    pub fn busy(&mut self) -> bool {
+        self.collect();
+        self.job.is_some()
+    }
+
     /// Playback reporting does not change the current row mapping.
-    pub const fn transport(&mut self) -> Option<&mut S> {
+    pub fn transport(&mut self) -> Option<&mut S> {
+        self.collect();
         self.session.as_mut()
     }
 
@@ -387,6 +395,32 @@ mod tests {
             groups(&plex, &[movie(2, 2021)]),
             [vec![Plex(0)], vec![Plex(1)], vec![Jellyfin(0)]]
         );
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[test]
+    fn cancelled_search_lends_the_session_only_until_completion() {
+        let session = super::super::jellyfin::Jellyfin::new(ProfileId(1), "test".into());
+        let (release, wait) = std::sync::mpsc::channel();
+        let job = std::thread::spawn(move || {
+            wait.recv().expect("released");
+            (session, Reply::Failed)
+        });
+        let mut slot = Slot {
+            job: Some((4, job)),
+            session: None,
+            result: None,
+        };
+        assert!(slot.busy());
+        assert!(slot.transport().is_none());
+        release.send(()).expect("release");
+        while !slot.job.as_ref().expect("loan").1.is_finished() {
+            std::thread::yield_now();
+        }
+        assert!(!slot.busy());
+        assert!(slot.transport().is_some());
+        assert!(matches!(slot.page(4), Some(Reply::Failed)));
+        assert!(slot.page(5).is_none());
     }
 
     /// spec: docs/specs/tv-library.spec.md#search

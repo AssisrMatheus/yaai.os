@@ -6,6 +6,23 @@ import org.junit.Test
 
 // screen: docs/screens/tv-home.screen.md#lifecycle
 class PlaybackStartsTest {
+    // screen: docs/screens/tv-queue.screen.md#events
+    @Test fun completionWaitsForEditsAndNeverAdvancesAReplacement() {
+        val event = QueueCompletion()
+        event.record(7, "ended")
+        assertTrue(event.take(7, "ended", true) == null)
+        assertTrue(event.take(7, "ended", false) == "next")
+        assertTrue(event.take(7, "ended", false) == null)
+        event.record(8, "failed")
+        assertTrue(event.take(9, "failed", false) == null)
+        assertTrue(event.take(8, "failed", false) == null)
+        event.record(8, "failed")
+        event.clear()
+        assertTrue(event.take(8, "failed", false) == null)
+        event.record(8, "failed")
+        assertTrue(event.take(8, "failed", false) == "failed")
+    }
+
     @Test fun translucentActivityRetiresPendingOpenEvenWithoutStop() {
         val starts = PlaybackStarts()
         starts.resume()

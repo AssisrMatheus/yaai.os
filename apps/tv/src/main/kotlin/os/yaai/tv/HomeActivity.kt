@@ -906,6 +906,7 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-queue.screen.md
     private var choosingForQueue = false
     private var queueTicket = 0L
+    private val completion = QueueCompletion()
     private var queueBusy = false
     private var hasPrevious = false
     private var hasNext = false
@@ -955,6 +956,7 @@ class HomeActivity : Activity() {
     private fun cancelQueue() {
         cancelPress()
         queueTicket++
+        completion.clear()
         queueBusy = false
         queueMenu.dismiss()
     }
@@ -986,7 +988,7 @@ class HomeActivity : Activity() {
 
     private fun queueAction(verb: String, entry: Long = 0, index: Int = 0, data: JSONObject = JSONObject()) {
         if (queueBusy || owner == 0L || isDestroyed) return
-        val starting = verb in listOf("play", "next", "previous", "failed")
+        val starting = verb in listOf("play", "next", "previous", "failed", "resolve")
         if (starting) {
             beginChange()
             closeVideo()
@@ -1002,6 +1004,15 @@ class HomeActivity : Activity() {
             val result = JSONObject(library(filesDir.absolutePath, "", payload))
             runOnUiThread {
                 if (ticket != queueTicket || identity != owner || isDestroyed) return@runOnUiThread
+                if (result.optString("kind") == "waiting") {
+                    changing.postDelayed({
+                        if (ticket == queueTicket && identity == owner && !isDestroyed) {
+                            queueBusy = false
+                            queueAction("resolve", result.getLong("entry"))
+                        }
+                    }, 120L)
+                    return@runOnUiThread
+                }
                 queueBusy = false
                 if (starting && result.optString("kind") != "unavailable") endChange()
                 when (result.optString("kind")) {
@@ -1015,7 +1026,10 @@ class HomeActivity : Activity() {
                     "queue" -> {
                         val rows = result.getJSONArray("rows")
                         if (occurrence != 0L) {
-                            if (result.optLong("current") != occurrence) occurrence = 0L
+                            if (result.optLong("current") != occurrence) {
+                                occurrence = 0L
+                                if (playbackState == "ended") closeVideo()
+                            }
                             hasPrevious = result.optBoolean("previous")
                             hasNext = result.optBoolean("next")
                             videoLayer?.let(::renderPlayback)
@@ -1031,20 +1045,23 @@ class HomeActivity : Activity() {
                     "boundary" -> if (verb != "failed") notifyViewer(R.string.queue_boundary)
                     else -> notifyViewer(R.string.storage_error)
                 }
+                finishQueueItem()
             }
         }
+    }
+
+    private fun finishQueueItem() {
+        val verb = completion.take(occurrence, playbackState, queueBusy) ?: return
+        if (verb == "failed") notifyViewer(R.string.queue_skipped)
+        queueAction(verb, occurrence)
     }
 
     private fun playerEvent(layer: View, state: String) {
         playbackState = state
         val entry = occurrence
         if (entry != 0L && (state == "ended" || state == "failed")) {
-            layer.post {
-                if (videoLayer === layer && occurrence == entry && playbackState == state) {
-                    if (state == "failed") notifyViewer(R.string.queue_skipped)
-                    queueAction(if (state == "failed") "failed" else "next", entry)
-                }
-            }
+            completion.record(entry, state)
+            layer.post { if (videoLayer === layer) finishQueueItem() }
         } else if (state == "ended") closeVideo() else reveal()
     }
 
@@ -1501,6 +1518,7 @@ class HomeActivity : Activity() {
     }
 
     private fun closeVideo() {
+        completion.clear()
         checking = null
         val layer = videoLayer ?: return
         playerStrip?.dismiss()

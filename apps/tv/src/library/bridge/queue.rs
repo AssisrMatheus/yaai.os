@@ -129,35 +129,57 @@ pub(super) fn handle(
     let snapshot = queue.snapshot()?;
     let verb = input.get("verb")?.as_str()?;
     let id = input.get("entry").and_then(Value::as_u64).map(EntryId);
-    let action = match verb {
-        "list" => {
-            let rows=snapshot.entries.iter().map(|entry|json!({
+    let change = if verb == "resolve" {
+        let selected = snapshot.selected.filter(|entry| Some(*entry) == id)?;
+        Change::Play(
+            snapshot
+                .entries
+                .iter()
+                .find(|entry| {
+                    entry.id == selected && entry.availability == Availability::Available
+                })?
+                .clone(),
+        )
+    } else {
+        let action = match verb {
+            "list" => {
+                let rows=snapshot.entries.iter().map(|entry|json!({
                 "entry":entry.id.0,"title":queue.label(entry),"selected":Some(entry.id)==snapshot.selected,
                 "failed":entry.availability==Availability::Failed,
                 "provider":Origin::decode(entry.media.source).map(Origin::name)
             })).collect::<Vec<_>>();
-            let (previous, next) = snapshot
-                .selected
-                .and_then(|id| queue.neighbors(id))
-                .unwrap_or_default();
-            return Some(
-                json!({"kind":"queue","rows":rows,"current":snapshot.selected.map(|id|id.0),
+                let (previous, next) = snapshot
+                    .selected
+                    .and_then(|id| queue.neighbors(id))
+                    .unwrap_or_default();
+                return Some(
+                    json!({"kind":"queue","rows":rows,"current":snapshot.selected.map(|id|id.0),
                 "previous":previous,"next":next}),
-            );
-        }
-        "add" => return add(viewer, store, queue, input),
-        "remove" => Action::Remove(id?),
-        "move" => Action::Move(id?, usize::try_from(input.get("index")?.as_u64()?).ok()?),
-        "play" => Action::Select(id?),
-        "next" if id.is_some() && id == snapshot.selected => Action::Next,
-        "previous" if id.is_some() && id == snapshot.selected => Action::Previous,
-        "failed" => Action::Failed(id?),
-        _ => return None,
+                );
+            }
+            "add" => return add(viewer, store, queue, input),
+            "remove" => Action::Remove(id?),
+            "move" => Action::Move(id?, usize::try_from(input.get("index")?.as_u64()?).ok()?),
+            "play" => Action::Select(id?),
+            "next" if id.is_some() && id == snapshot.selected => Action::Next,
+            "previous" if id.is_some() && id == snapshot.selected => Action::Previous,
+            "failed" => Action::Failed(id?),
+            _ => return None,
+        };
+        queue.edit(store, action)?
     };
-    match queue.edit(store, action)? {
+    match change {
         Change::Edited => Some(json!({"kind":"edited"})),
         Change::Boundary => Some(json!({"kind":"boundary"})),
         Change::Play(entry) => {
+            let busy = match Origin::decode(entry.media.source)? {
+                Origin::Plex => viewer.plex.busy(),
+                Origin::Jellyfin => viewer.jellyfin.busy(),
+                Origin::YouTube => false,
+            };
+            if busy {
+                return Some(json!({"kind":"waiting","entry":entry.id.0}));
+            }
             let label = Lineup::load(store, viewer.id)?;
             let session = input.get("session")?.as_str()?;
             let (previous, next) = label.neighbors(entry.id)?;

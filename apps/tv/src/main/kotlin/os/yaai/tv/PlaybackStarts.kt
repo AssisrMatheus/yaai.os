@@ -22,3 +22,23 @@ internal class PlaybackStarts {
     fun acceptsOpen(ticket: Long, switching: Boolean, folder: Boolean) =
         accepts(ticket) || (!switching && folder)
 }
+
+// screen: docs/screens/tv-queue.screen.md#events
+/** Retain at most one terminal event while a queue edit is in flight. */
+internal class QueueCompletion {
+    private var pending: Pair<Long, String>? = null
+
+    fun record(entry: Long, state: String) {
+        pending = entry to state
+    }
+
+    fun clear() { pending = null }
+
+    fun take(entry: Long, state: String, busy: Boolean): String? {
+        if (busy) return null
+        val event = pending ?: return null
+        clear()
+        if (event.first != entry || event.second != state) return null
+        return if (state == "failed") "failed" else "next"
+    }
+}

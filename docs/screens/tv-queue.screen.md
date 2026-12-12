@@ -40,7 +40,7 @@ Receive ordered occurrences and a selection. The row’s title and service ident
 
 ## Events
 
-Add, remove, move earlier or later, select, next and previous. End advances. Failure skips that occurrence.
+Add, remove, move earlier or later, select, next and previous. End advances. Failure skips that occurrence. Hold a completion that arrives during a queue read or edit. Apply it once after the update only if the same occurrence is still playing. A cancelled search may briefly delay an open. Keep Cancel available and do not mark a busy source as failed.
 
 ## Hooks and callbacks
 

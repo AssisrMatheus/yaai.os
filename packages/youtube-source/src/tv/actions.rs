@@ -1,0 +1,604 @@
+//! Signed TV playlist and subscription controls. Read once to bind the target to the
+//! current video. Writes block for a second request to verify state on the same account.
+//! spec: docs/specs/youtube-source.spec.md#playlist-and-channel-controls
+
+use super::{AccessToken, SourceError, VideoId, innertube, membership, playlist_edit, text};
+use crate::YouTubeClient;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+/// The account's playlist identifier.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PlaylistId(String);
+
+/// The video owner's canonical channel identifier.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ChannelId(String);
+
+/// One playlist offered for a specific video, in provider order.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlaylistOption {
+    /// The only target this option may edit.
+    id: PlaylistId,
+    /// Video for which membership was checked.
+    video: VideoId,
+    /// Account's playlist name.
+    pub title: String,
+    /// Confirmed membership.
+    pub saved: bool,
+}
+
+impl PlaylistOption {
+    /// Stable playlist identifier, independent of title or position.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id.0
+    }
+
+    /// Video for which this option is valid.
+    #[must_use]
+    pub fn video(&self) -> &VideoId {
+        &self.video
+    }
+}
+
+/// Primary video owner with confirmed account state and optional video labels.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VideoChannel {
+    /// Subscription target.
+    id: ChannelId,
+    /// Video identifying the owner on readback.
+    video: VideoId,
+    /// Channel display name.
+    pub name: String,
+    /// Confirmed subscription state.
+    pub subscribed: bool,
+    /// Publication label in the provider's locale.
+    pub published: Option<String>,
+    /// View count label in the provider's locale.
+    pub views: Option<String>,
+}
+
+impl VideoChannel {
+    /// Stable channel identifier.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.id.0
+    }
+
+    /// Video whose owner was identified.
+    #[must_use]
+    pub fn video(&self) -> &VideoId {
+        &self.video
+    }
+}
+
+// spec: docs/specs/youtube-source.spec.md#playlist-and-channel-controls
+impl YouTubeClient {
+    /// Read the account's playlist picker for this video.
+    ///
+    /// # Errors
+    /// Fails on request errors or malformed or ambiguous playlist data.
+    pub fn playlists(
+        &self,
+        token: &AccessToken,
+        video: &VideoId,
+    ) -> Result<Vec<PlaylistOption>, SourceError> {
+        signed(token).playlists(video)
+    }
+
+    /// Change one selected playlist and return the refreshed picker.
+    ///
+    /// # Errors
+    /// Fails on request errors or when the new membership cannot be confirmed.
+    pub fn set_playlist(
+        &self,
+        token: &AccessToken,
+        option: &PlaylistOption,
+        saved: bool,
+    ) -> Result<Vec<PlaylistOption>, SourceError> {
+        signed(token).set_playlist(option, saved)
+    }
+
+    /// Identify the active video's channel and read its subscription state.
+    ///
+    /// # Errors
+    /// Fails on request errors or missing or ambiguous owner or subscription data.
+    pub fn video_channel(
+        &self,
+        token: &AccessToken,
+        video: &VideoId,
+    ) -> Result<VideoChannel, SourceError> {
+        signed(token).channel(video)
+    }
+
+    /// Change the subscription and return the confirmed channel.
+    ///
+    /// # Errors
+    /// Fails on request errors or when the same video and owner do not confirm the change.
+    pub fn set_subscription(
+        &self,
+        token: &AccessToken,
+        channel: &VideoChannel,
+        subscribed: bool,
+    ) -> Result<VideoChannel, SourceError> {
+        signed(token).set_subscription(channel, subscribed)
+    }
+}
+
+/// Account operations share one transport for the edit and its readback.
+struct Actions<F>(F);
+
+/// Bind the worker's access token for this operation.
+fn signed(token: &AccessToken) -> Actions<impl Fn(&str, Value) -> Result<Value, SourceError>> {
+    Actions(|path: &str, body| innertube(token, path, body))
+}
+
+// spec: docs/specs/youtube-source.spec.md#playlist-and-channel-controls
+impl<F: FnMut(&str, Value) -> Result<Value, SourceError>> Actions<F> {
+    /// Reject application-level failures even under HTTP success.
+    fn request(&mut self, path: &str, body: Value) -> Result<Value, SourceError> {
+        let result = (self.0)(path, body)?;
+        if !result.is_object()
+            || result.get("error").is_some()
+            || result
+                .get("status")
+                .is_some_and(|status| status != "STATUS_SUCCEEDED")
+            || result
+                .get("alerts")
+                .and_then(Value::as_array)
+                .is_some_and(|alerts| {
+                    alerts.iter().any(|alert| {
+                        alert
+                            .pointer("/alertRenderer/type")
+                            .is_some_and(|kind| kind == "ERROR")
+                    })
+                })
+        {
+            return Err(SourceError::InvalidResponse);
+        }
+        Ok(result)
+    }
+
+    /// Read only direct picker options. A duplicate ID would give conflicting edit targets.
+    fn playlists(&mut self, video: &VideoId) -> Result<Vec<PlaylistOption>, SourceError> {
+        let response = self.request(
+            "playlist/get_add_to_playlist",
+            json!({"videoIds": [video.as_str()]}),
+        )?;
+        let picker = unique(
+            array(&response, "/contents")?
+                .iter()
+                .filter_map(|item| item.get("addToPlaylistRenderer")),
+        )?;
+        let mut seen = BTreeSet::new();
+        array(picker, "/playlists")?
+            .iter()
+            .filter_map(|item| item.get("playlistAddToOptionRenderer"))
+            .map(|option| {
+                let id = identifier(option.get("playlistId"))?;
+                if !seen.insert(id) {
+                    return Err(SourceError::InvalidResponse);
+                }
+                for (key, saved) in [
+                    ("addToPlaylistServiceEndpoint", true),
+                    ("removeFromPlaylistServiceEndpoint", false),
+                ] {
+                    if let Some(endpoint) = option.get(key) {
+                        validate_edit(endpoint, id, video, saved)?;
+                    }
+                }
+                Ok(PlaylistOption {
+                    id: PlaylistId(id.to_owned()),
+                    video: video.clone(),
+                    title: text(option.get("title")).ok_or(SourceError::InvalidResponse)?,
+                    saved: membership(option)?,
+                })
+            })
+            .collect()
+    }
+
+    /// Reordering or renaming a playlist cannot cause a different option to confirm the edit.
+    fn set_playlist(
+        &mut self,
+        option: &PlaylistOption,
+        saved: bool,
+    ) -> Result<Vec<PlaylistOption>, SourceError> {
+        if saved != option.saved {
+            drop(self.request(
+                "browse/edit_playlist",
+                playlist_edit(option.id(), option.video(), saved),
+            )?);
+        }
+        let updated = self.playlists(option.video())?;
+        if !updated
+            .iter()
+            .any(|entry| entry.id == option.id && entry.saved == saved)
+        {
+            return Err(SourceError::InvalidResponse);
+        }
+        Ok(updated)
+    }
+
+    /// Read primary watch results only. Autoplay, pivots and engagement panels have their own owners.
+    fn channel(&mut self, video: &VideoId) -> Result<VideoChannel, SourceError> {
+        let response = self.request("next", json!({"videoId":video.as_str()}))?;
+        if response
+            .pointer("/currentVideoEndpoint/watchEndpoint/videoId")
+            .and_then(Value::as_str)
+            != Some(video.as_str())
+        {
+            return Err(SourceError::InvalidResponse);
+        }
+        let items = array(
+            &response,
+            "/contents/singleColumnWatchNextResults/results/results/contents",
+        )?
+        .iter()
+        .filter_map(|item| item.pointer("/itemSectionRenderer/contents")?.as_array())
+        .flatten();
+        let metadata = unique(
+            items
+                .clone()
+                .filter_map(|item| item.get("videoMetadataRenderer")),
+        )?;
+        if metadata
+            .get("videoId")
+            .is_some_and(|id| id != video.as_str())
+        {
+            return Err(SourceError::InvalidResponse);
+        }
+        let owner = unique(
+            metadata
+                .pointer("/owner/videoOwnerRenderer")
+                .into_iter()
+                .chain(items.filter_map(|item| item.get("videoOwnerRenderer"))),
+        )?;
+        let (id, subscribed) = subscription(owner)?;
+        Ok(VideoChannel {
+            id,
+            video: video.clone(),
+            name: text(owner.get("title")).ok_or(SourceError::InvalidResponse)?,
+            subscribed,
+            published: ["publishedTimeText", "publishedTime", "dateText"]
+                .iter()
+                .find_map(|key| text(metadata.get(key))),
+            views: text(metadata.pointer("/viewCount/videoViewCountRenderer/viewCount"))
+                .or_else(|| text(metadata.get("viewCountText"))),
+        })
+    }
+
+    /// Leave notification settings unchanged and require confirmation from the original owner.
+    fn set_subscription(
+        &mut self,
+        channel: &VideoChannel,
+        subscribed: bool,
+    ) -> Result<VideoChannel, SourceError> {
+        if subscribed != channel.subscribed {
+            let path = if subscribed {
+                "subscription/subscribe"
+            } else {
+                "subscription/unsubscribe"
+            };
+            drop(self.request(path, json!({"channelIds":[channel.id()], "params":""}))?);
+        }
+        let updated = self.channel(channel.video())?;
+        if updated.id != channel.id || updated.subscribed != subscribed {
+            return Err(SourceError::InvalidResponse);
+        }
+        Ok(updated)
+    }
+}
+
+/// Require a list at a known location.
+fn array<'a>(value: &'a Value, path: &str) -> Result<&'a [Value], SourceError> {
+    value
+        .pointer(path)
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+        .ok_or(SourceError::InvalidResponse)
+}
+
+/// Require exactly one match before binding any mutation target.
+fn unique<T>(mut values: impl Iterator<Item = T>) -> Result<T, SourceError> {
+    values
+        .next()
+        .filter(|_| values.next().is_none())
+        .ok_or(SourceError::InvalidResponse)
+}
+
+/// Provider identifiers are bare ASCII URL-safe values.
+fn identifier(value: Option<&Value>) -> Result<&str, SourceError> {
+    value
+        .and_then(Value::as_str)
+        .filter(|id| {
+            !id.is_empty()
+                && id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+        })
+        .ok_or(SourceError::InvalidResponse)
+}
+
+/// The picker can carry suggested commands. Check their targets without retaining them.
+fn validate_edit(
+    endpoint: &Value,
+    id: &str,
+    video: &VideoId,
+    saved: bool,
+) -> Result<(), SourceError> {
+    let edit = endpoint
+        .get("playlistEditEndpoint")
+        .ok_or(SourceError::InvalidResponse)?;
+    let action = unique(array(edit, "/actions")?.iter())?;
+    let expected = super::playlist_action(video, saved);
+    if identifier(edit.get("playlistId"))? != id
+        || ["action", "addedVideoId", "removedVideoId"]
+            .iter()
+            .any(|key| action.get(key) != expected.get(key))
+    {
+        return Err(SourceError::InvalidResponse);
+    }
+    Ok(())
+}
+
+/// Check the owner's browse target and button against each other and the advertised commands.
+fn subscription(owner: &Value) -> Result<(ChannelId, bool), SourceError> {
+    const CHANNEL_ID_LENGTH: usize = 24;
+    let button = owner
+        .pointer("/subscribeButton/subscribeButtonRenderer")
+        .ok_or(SourceError::InvalidResponse)?;
+    let id = identifier(button.get("channelId"))?;
+    let subscribed = button
+        .get("subscribed")
+        .and_then(Value::as_bool)
+        .ok_or(SourceError::InvalidResponse)?;
+    if !id.starts_with("UC")
+        || id.len() != CHANNEL_ID_LENGTH
+        || owner
+            .pointer("/navigationEndpoint/browseEndpoint/browseId")
+            .is_some_and(|browse| browse != id)
+        || owner.get("channelId").is_some_and(|channel| channel != id)
+        || owner
+            .get("subscribed")
+            .is_some_and(|state| state != subscribed)
+        || button.get("enabled").is_some_and(|value| value != true)
+    {
+        return Err(SourceError::InvalidResponse);
+    }
+    let mut conflict = false;
+    super::walk(button, 0, &mut |fields, _| {
+        if let Some(targets) = fields.get("channelIds") {
+            conflict |= targets
+                .as_array()
+                .is_none_or(|entries| !matches!(entries.as_slice(), [target] if target == id));
+        }
+        !conflict
+    });
+    if conflict {
+        return Err(SourceError::InvalidResponse);
+    }
+    Ok((ChannelId(id.to_owned()), subscribed))
+}
+
+#[cfg(test)]
+mod tests {
+    //! Offline TV actions with synthetic primary and unrelated targets.
+    use super::{Actions, SourceError, VideoId};
+    use serde_json::{Value, json};
+
+    /// Primary channel in the signed TV response.
+    const CHANNEL: &str = "UCabcdefghijklmnopqrstuv";
+    /// Another valid channel cannot confirm a write.
+    const OTHER: &str = "UCabcdefghijklmnopqrstuw";
+
+    /// A picker containing both Watch later and a user playlist.
+    fn picker(state: &str) -> Value {
+        json!({"contents":[{"addToPlaylistRenderer":{"playlists":[
+            {"playlistAddToOptionRenderer":{"playlistId":"WL","title":{"simpleText":"Later"},"containsSelectedVideos":"ALL"}},
+            {"playlistAddToOptionRenderer":{"playlistId":"PL_work","title":{"runs":[{"text":"Work"}]},"containsSelectedVideos":state,
+              "addToPlaylistServiceEndpoint":{"playlistEditEndpoint":{"playlistId":"PL_work","actions":[{"addedVideoId":"video","action":"ACTION_ADD_VIDEO"}]}}}}
+        ]}}]})
+    }
+
+    /// Watch-next metadata plus an unrelated suggestion.
+    fn next(owner: &str, subscribed: bool) -> Value {
+        json!({
+            "currentVideoEndpoint":{"watchEndpoint":{"videoId":"video"}},
+            "contents":{"singleColumnWatchNextResults":{"results":{"results":{"contents":[
+                {"itemSectionRenderer":{"contents":[{"videoMetadataRenderer":{
+                    "videoId":"video",
+                    "owner":{"videoOwnerRenderer":{
+                        "title":{"simpleText":"Author"},
+                        "navigationEndpoint":{"browseEndpoint":{"browseId":owner}},
+                        "subscribeButton":{"subscribeButtonRenderer":{
+                            "channelId":owner,"subscribed":subscribed,"enabled":true,
+                            "serviceEndpoints":[{"subscribeEndpoint":{"channelIds":[owner],"params":"opaque"}}]
+                        }}
+                    }},
+                    "publishedTimeText":{"simpleText":"Yesterday"},
+                    "viewCount":{"videoViewCountRenderer":{"viewCount":{"simpleText":"90 views"}}}
+                }}]}}
+            ]}},"pivot":{"videoOwnerRenderer":{"subscribeButton":{"subscribeButtonRenderer":{"channelId":OTHER,"subscribed":true}}}}}}
+        })
+    }
+
+    /// Surface fixture failures with the adapter error.
+    fn valid<T>(result: Result<T, SourceError>) -> T {
+        result.unwrap_or_else(|error| panic!("invalid TV fixture: {error}"))
+    }
+
+    /// A fake endpoint with one known read and no writes.
+    fn read(
+        path: &'static str,
+        value: Value,
+    ) -> Actions<impl FnMut(&str, Value) -> Result<Value, SourceError>> {
+        Actions(move |actual: &str, _| {
+            assert_eq!(actual, path);
+            Ok(value.clone())
+        })
+    }
+
+    /// Both edits must use the selected playlist and confirm the new state independently of WL.
+    // spec: docs/specs/youtube-source.spec.md#playlist-and-channel-controls
+    #[test]
+    fn edits_selected_playlist_and_requires_matching_readback() {
+        let video = valid(VideoId::try_from("video"));
+        let path = "playlist/get_add_to_playlist";
+        for (before, after, saved, action) in [
+            (
+                "NONE",
+                "ALL",
+                true,
+                json!({"action":"ACTION_ADD_VIDEO","addedVideoId":"video"}),
+            ),
+            (
+                "ALL",
+                "NONE",
+                false,
+                json!({"action":"ACTION_REMOVE_VIDEO_BY_VIDEO_ID","removedVideoId":"video"}),
+            ),
+        ] {
+            let options = valid(read(path, picker(before)).playlists(&video));
+            let [later, option] = options.as_slice() else {
+                panic!("expected two playlists")
+            };
+            assert_eq!(later.id(), "WL");
+            assert_eq!(option.title, "Work");
+            assert_ne!(option.saved, saved);
+            for state in [before, after] {
+                let mut written = false;
+                let mut actions = Actions(|endpoint: &str, body: Value| {
+                    if written {
+                        assert_eq!(endpoint, path);
+                        assert_eq!(body, json!({"videoIds":["video"]}));
+                        return Ok(picker(state));
+                    }
+                    assert_eq!(endpoint, "browse/edit_playlist");
+                    assert_eq!(body, json!({"playlistId":"PL_work","actions":[action]}));
+                    written = true;
+                    Ok(json!({"status":"STATUS_SUCCEEDED"}))
+                });
+                let result = actions.set_playlist(option, saved);
+                assert!(written);
+                if state == after {
+                    assert_eq!(valid(result).last().map(|entry| entry.saved), Some(saved));
+                } else {
+                    assert_eq!(result, Err(SourceError::InvalidResponse));
+                }
+            }
+        }
+    }
+
+    /// No partial membership, ambiguous identity, error or foreign target is actionable.
+    // spec: docs/specs/youtube-source.spec.md#playlist-and-channel-controls
+    #[test]
+    fn rejects_ambiguous_picker() {
+        let video = valid(VideoId::try_from("video"));
+        let mut duplicate = picker("NONE");
+        duplicate["contents"][0]["addToPlaylistRenderer"]["playlists"][1]["playlistAddToOptionRenderer"]
+            ["playlistId"] = json!("WL");
+        let mut foreign = picker("ALL");
+        foreign["contents"][0]["addToPlaylistRenderer"]["playlists"][1]["playlistAddToOptionRenderer"]
+            ["addToPlaylistServiceEndpoint"]["playlistEditEndpoint"]["actions"][0]["addedVideoId"] =
+            json!("other");
+        let mut conflicting = picker("NONE");
+        conflicting["contents"][0]["addToPlaylistRenderer"]["playlists"][1]["playlistAddToOptionRenderer"]
+            ["addToPlaylistServiceEndpoint"]["playlistEditEndpoint"]["actions"][0]["removedVideoId"] =
+            json!("other");
+        for response in [
+            picker("SOME"),
+            picker(""),
+            duplicate,
+            foreign,
+            conflicting,
+            json!({"error":{}}),
+            json!({}),
+        ] {
+            assert_eq!(
+                read("playlist/get_add_to_playlist", response).playlists(&video),
+                Err(SourceError::InvalidResponse)
+            );
+        }
+    }
+
+    /// Read the exact owner, ignore suggestions and verify both directions of subscription changes.
+    // spec: docs/specs/youtube-source.spec.md#playlist-and-channel-controls
+    #[test]
+    fn verifies_subscription_against_original_video_and_owner() {
+        let video = valid(VideoId::try_from("video"));
+        for (subscribe, path) in [
+            (true, "subscription/subscribe"),
+            (false, "subscription/unsubscribe"),
+        ] {
+            let channel = valid(read("next", next(CHANNEL, !subscribe)).channel(&video));
+            assert_eq!(channel.name, "Author");
+            assert_eq!(channel.id(), CHANNEL);
+            assert_eq!(channel.published.as_deref(), Some("Yesterday"));
+            assert_eq!(channel.views.as_deref(), Some("90 views"));
+            assert!(!format!("{channel:?}").contains("opaque"));
+            for target in [CHANNEL, OTHER] {
+                let mut written = false;
+                let mut actions = Actions(|endpoint: &str, body: Value| {
+                    if written {
+                        assert_eq!(endpoint, "next");
+                        assert_eq!(body, json!({"videoId":"video"}));
+                        return Ok(next(target, subscribe));
+                    }
+                    assert_eq!(endpoint, path);
+                    assert_eq!(body, json!({"channelIds":[CHANNEL],"params":""}));
+                    written = true;
+                    Ok(json!({}))
+                });
+                let result = actions.set_subscription(&channel, subscribe);
+                assert!(written);
+                if target == CHANNEL {
+                    assert_eq!(valid(result).subscribed, subscribe);
+                } else {
+                    assert_eq!(result, Err(SourceError::InvalidResponse));
+                }
+            }
+            assert_eq!(
+                Actions(|_: &str, _| Err(SourceError::Unauthorized))
+                    .set_subscription(&channel, subscribe),
+                Err(SourceError::Unauthorized)
+            );
+            assert_eq!(
+                read(path, json!({"status":"STATUS_FAILED"})).set_subscription(&channel, subscribe),
+                Err(SourceError::InvalidResponse)
+            );
+        }
+    }
+
+    /// Neither missing state nor a conflicting ID can be repaired from another owner's button.
+    // spec: docs/specs/youtube-source.spec.md#playlist-and-channel-controls
+    #[test]
+    fn rejects_wrong_video_or_unconfirmed_owner() {
+        let video = valid(VideoId::try_from("video"));
+        let mut wrong = next(CHANNEL, true);
+        wrong["currentVideoEndpoint"]["watchEndpoint"]["videoId"] = json!("foreign");
+        assert_eq!(
+            read("next", wrong).channel(&video),
+            Err(SourceError::InvalidResponse)
+        );
+        for (key, value) in [
+            ("subscribed", Value::Null),
+            ("channelId", json!(OTHER)),
+            ("enabled", json!(false)),
+            (
+                "serviceEndpoints",
+                json!([{"subscribeEndpoint":{"channelIds":[OTHER]}}]),
+            ),
+        ] {
+            let mut response = next(CHANNEL, false);
+            let metadata = &mut response["contents"]["singleColumnWatchNextResults"]["results"]["results"]
+                ["contents"][0]["itemSectionRenderer"]["contents"][0]["videoMetadataRenderer"];
+            metadata["owner"]["videoOwnerRenderer"]["subscribeButton"]["subscribeButtonRenderer"]
+                [key] = value;
+            assert_eq!(
+                read("next", response).channel(&video),
+                Err(SourceError::InvalidResponse)
+            );
+        }
+    }
+}

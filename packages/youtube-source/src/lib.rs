@@ -20,8 +20,8 @@ pub mod streams;
 mod tv;
 
 pub use tv::{
-    Collection, Comment, CommentId, CommentPage, Comments, PlaybackNonce, PlaybackSession, Rating,
-    VideoId,
+    Collection, Comment, CommentId, CommentPage, Comments, PlaybackNonce, PlaybackSession,
+    PlaylistOption, Rating, VideoChannel, VideoId,
 };
 
 /// Official Google OAuth device code endpoint.

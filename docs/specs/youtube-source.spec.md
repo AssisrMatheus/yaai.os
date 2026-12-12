@@ -51,6 +51,14 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - Read membership from the account's add-to-playlist options for the video: the Watch later option's selected state.
 - Add with `ACTION_ADD_VIDEO` and remove with `ACTION_REMOVE_VIDEO_BY_VIDEO_ID` on playlist `WL`. Report success only for a successful provider response; the caller keeps the previous confirmed state on failure.
 
+### Playlist and channel controls
+
+- Read the signed account's playlist picker for one video from `playlist/get_add_to_playlist`. Preserve provider order, including Watch later. Require unique playlist IDs, nonblank names and explicit `ALL` or `NONE` membership. Reject conflicting video or playlist targets in the edit endpoints. Ignore unrelated controls.
+- Send the selected playlist and video to `browse/edit_playlist` with the same add and remove actions as Watch later.
+- Read the active video's channel from the signed `next` response. Match the current video and any metadata video ID. Use only the primary watch metadata and its owner, including a separate owner section. Require a channel name, a single consistent channel ID and explicit subscription state. Return available publication and view labels from that metadata. Ignore autoplay, suggestions and other owners outside the primary results.
+- Subscribe or unsubscribe through `subscription/subscribe` or `subscription/unsubscribe` with that channel ID and empty notification parameters. Never forward opaque commands or expose them in diagnostics.
+- Each operation targets the video and playlist or channel from the original read. Reject provider errors. After a write, read again with the same account and video. Return fresh results only when the same target confirms the requested state. Treat missing, ambiguous and unchanged results after a requested change as failures.
+
 ### Ratings
 
 - Read the rating from the video's watch-next `likeStatus`: `LIKE`, `DISLIKE` or `INDIFFERENT`; an absent or unknown status is none.
@@ -71,6 +79,8 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - Never resolve or return stream URLs from the player response.
 
 ### Accepted couplings
+
+- The playlist picker follows MediaServiceCore's `addToPlaylistRenderer`. Channel controls follow its TV `singleColumnWatchNextResults`, `videoMetadataRenderer`, `videoOwnerRenderer` and `subscribeButtonRenderer` layout and SmartTube's channel-ID subscription actions.
 
 - The TV client name `TVHTML5`, version and user agent are pinned from SmartTube's MediaServiceCore at `04c8dff`. A provider rejection of that client breaks every TV endpoint until the pin is updated.
 - Search relies on the first results shelf identified by SmartTube's `SearchResultHelper`. Subscription upload rows follow `BrowseHelper` and the TV fixtures from August 2025 and February 2026, with a shorter final row allowed.

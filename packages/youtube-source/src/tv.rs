@@ -10,9 +10,11 @@ use super::{
 use serde_json::{Map, Value, json};
 use std::{fmt, time::Duration};
 
+mod actions;
 mod comments;
 mod feeds;
 
+pub use actions::{PlaylistOption, VideoChannel};
 pub use comments::{Comment, CommentId, CommentPage, Comments};
 
 /// Base of the TV client endpoints.
@@ -244,7 +246,7 @@ impl super::YouTubeClient {
         innertube(
             token,
             "browse/edit_playlist",
-            watch_later_edit(video, saved),
+            playlist_edit(WATCH_LATER_PLAYLIST, video, saved),
         )
         .map(drop)
     }
@@ -395,14 +397,20 @@ fn request_body(payload: Value) -> Value {
     Value::Object(body)
 }
 
-/// Playlist edit that adds or removes the video from Watch later.
-fn watch_later_edit(video: &VideoId, saved: bool) -> Value {
-    let action = if saved {
+/// Add or remove one video by ID, including on Watch later.
+// spec: docs/specs/youtube-source.spec.md#playlist-and-channel-controls
+fn playlist_edit(playlist: &str, video: &VideoId, saved: bool) -> Value {
+    json!({ "playlistId": playlist, "actions": [playlist_action(video, saved)] })
+}
+
+/// Action fields shared by playlist requests and picker target checks.
+// spec: docs/specs/youtube-source.spec.md#playlist-and-channel-controls
+fn playlist_action(video: &VideoId, saved: bool) -> Value {
+    if saved {
         json!({ "addedVideoId": video.as_str(), "action": "ACTION_ADD_VIDEO" })
     } else {
         json!({ "removedVideoId": video.as_str(), "action": "ACTION_REMOVE_VIDEO_BY_VIDEO_ID" })
-    };
-    json!({ "playlistId": WATCH_LATER_PLAYLIST, "actions": [action] })
+    }
 }
 
 /// Endpoint that moves the rating from `previous` to `rating`, if any request is needed.
@@ -641,6 +649,12 @@ fn watch_later_state(response: &Value) -> Result<bool, SourceError> {
             option.get("playlistId").and_then(Value::as_str) == Some(WATCH_LATER_PLAYLIST)
         })
         .ok_or(SourceError::InvalidResponse)?;
+    membership(option)
+}
+
+/// A single video has no partial membership.
+// spec: docs/specs/youtube-source.spec.md#playlist-and-channel-controls
+fn membership(option: &Value) -> Result<bool, SourceError> {
     match option.get("containsSelectedVideos").and_then(Value::as_str) {
         Some("ALL") => Ok(true),
         Some("NONE") => Ok(false),
@@ -835,8 +849,9 @@ mod tests {
     //! Provider fixtures follow the shapes `SmartTube` parses at `MediaServiceCore` 04c8dff.
     use super::{
         Collection, CommentPage, Comments, PlaybackNonce, PlaybackSession, Rating, VIDEO_TILE,
-        VideoId, collection_page, comments, home_page, like_status, progress_reports,
-        rating_endpoint, request_body, tracking_urls, watch_later_edit, watch_later_state,
+        VideoId, WATCH_LATER_PLAYLIST, collection_page, comments, home_page, like_status,
+        playlist_edit, progress_reports, rating_endpoint, request_body, tracking_urls,
+        watch_later_state,
     };
     use crate::{SourceError, bearer_host};
     use serde_json::{Value, json};
@@ -1012,11 +1027,11 @@ mod tests {
         );
         let id = VideoId::try_from("abc").unwrap_or_else(|_| panic!("valid id"));
         assert_eq!(
-            watch_later_edit(&id, true),
+            playlist_edit(WATCH_LATER_PLAYLIST, &id, true),
             json!({ "playlistId": "WL", "actions": [{ "addedVideoId": "abc", "action": "ACTION_ADD_VIDEO" }] })
         );
         assert_eq!(
-            watch_later_edit(&id, false)["actions"][0]["action"],
+            playlist_edit(WATCH_LATER_PLAYLIST, &id, false)["actions"][0]["action"],
             "ACTION_REMOVE_VIDEO_BY_VIDEO_ID"
         );
     }

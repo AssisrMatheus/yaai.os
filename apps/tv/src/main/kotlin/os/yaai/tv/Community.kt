@@ -78,7 +78,7 @@ internal class Community {
             if (!current() || result.isNull("frame") || token != grid) return@execute
             val bytes = frame(token, result.getString("frame"))
             if (!current() || token != grid || bytes.isEmpty()) return@execute
-            val picture = cardBitmap(bytes, 640) ?: return@execute
+            val picture = cardBitmap(bytes, 640)?.let(::framedVideo) ?: return@execute
             main.post { if (current() && token == grid) render(null, picture) }
         }
     }

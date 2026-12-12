@@ -140,3 +140,7 @@ For a 4:3 YouTube container test both outer eighths for letterboxing on the artw
 ### Library preview
 
 A compact 128 dp reading area above posters follows the Plex landscape reference. Use 94 dp at large poster size, dropping the synopsis before reducing controls. When focus changes, set the title immediately and request only the settled selection’s secondary artwork after 160 ms. Keep one backdrop and reuse its downsample for navigation. A later result cannot cross a row, viewer or page. Stretch a low-pass sample of the current poster across the image area immediately. Keep the actual poster intact in its grid slot. Fade the sharp still over that sample for 220 ms with ease-out cubic. Cancel on new focus, release the old still and switch directly for reduced motion. Missing backdrops retain the blurred artwork. Decode only a settled feature to the native application viewport, without enlarging smaller sources. Use the original image endpoint, not an intermediate thumbnail rendition. Keep credentials, limits and validation identical to ordinary covers.
+
+### Home thumbnail selection
+
+All Home media slots are 16:9. First try the current provider’s landscape still, then other verified matches on the same query. If none is wide, use a landscape detail of the cover for media, never a small portrait inside a wide slot. Original cover proportions remain available in Library. Never recrop authored YouTube thumbnails. Extend their edges with a soft sample when required. Prepare derived frames on the artwork worker and retain the current nearby-row limit.

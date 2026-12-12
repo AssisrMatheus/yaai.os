@@ -2608,8 +2608,7 @@ class HomeActivity : Activity() {
                 runOnUiThread enqueue@{
                     if (!current() || isDestroyed || active != 0) return@enqueue
                     artwork.execute full@{
-                        val plan = plans.firstOrNull() ?: return@full
-                        val still = loadCardImage(plan, displayWidth, current = ::current) ?: return@full
+                        val still = homeStill(plans, displayWidth, ::current) ?: return@full
                         if (!current() || still.width < still.height * 1.45f) return@full
                         runOnUiThread {
                             if (current() && !isDestroyed && active == 0) {
@@ -2816,7 +2815,7 @@ class HomeActivity : Activity() {
             if (!current()) return@execute
             val bytes = thumbnail(url) ?: return@execute
             if (!current()) return@execute
-            val image = videoBitmap(bytes, 640) ?: return@execute
+            val image = videoBitmap(bytes, 640)?.let(::framedVideo) ?: return@execute
             runOnUiThread {
                 if (current() && ownsCard(grid, button) && button.getTag(R.id.community_frame) == null) {
                     bind(image)
@@ -2859,7 +2858,9 @@ class HomeActivity : Activity() {
             }
             val choice = if (combined) rendered.getOrNull(index)?.firstOrNull() ?: continue
                 else SearchChoice(provider, index)
-            val single = active == 2 || (active == 0 && rendered.getOrNull(index)?.size == 1)
+            val home = active == 0
+            val matches = if (home) rendered[index] else listOf(choice)
+            val single = active == 2 || (home && matches.size == 1)
             pictured.add(card)
             card.setTag(R.id.feature_art, mark)
             val payload = JSONObject().put("action", "artwork").put("owner", owner).put("term", "")
@@ -2867,7 +2868,12 @@ class HomeActivity : Activity() {
             if (combined) payload.put("query", page?.ticket)
             libraryThread.execute {
                 if (mark.cancelled || ticket != request) return@execute
-                val plan = JSONObject(library(filesDir.absolutePath, "", payload.toString()))
+                val plans = matches.map { source ->
+                    if (mark.cancelled || ticket != request) return@execute
+                    payload.put("provider", source.provider).put("index", source.index)
+                    JSONObject(library(filesDir.absolutePath, "", payload.toString()))
+                }
+                val plan = plans.first()
                 if (mark.cancelled || ticket != request) return@execute
                 runOnUiThread enqueue@{
                     if (ticket != request || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@enqueue
@@ -2883,7 +2889,7 @@ class HomeActivity : Activity() {
                         card.setTag(R.id.byline, if (progress > 0) getString(R.string.time_left, elapsed) else elapsed)
                         if (active == 0 && card === featuredCard()) feature()
                     }
-                    if (!plan.has("cover")) return@enqueue
+                    if (plans.none { it.has("cover") }) return@enqueue
                     val sleeve = findViewById<android.widget.ImageView>(R.id.album_sleeve)
                     if (width == 1 && (index != anchor.coerceAtLeast(0) || sleeve.drawable != null)) return@enqueue
                     val sampleGlass = active == 0 && glass
@@ -2892,7 +2898,11 @@ class HomeActivity : Activity() {
                         card.getTag(R.id.library_media) == "title"
                     artwork.execute image@{
                         if (mark.cancelled || ticket != request) return@image
-                        val bitmap = loadCardImage(plan, landscape = landscape) { !mark.cancelled && ticket == request } ?: return@image
+                        fun current() = !mark.cancelled && ticket == request
+                        val bitmap = if (home) {
+                            homeStill(plans, null, ::current)?.let(::homeThumbnail)
+                        } else loadCardImage(plan, landscape = landscape, current = ::current)
+                        if (bitmap == null || !current()) return@image
                         val sample = when {
                             poster -> diffuse(bitmap, 16)
                             sampleGlass && bitmap.width >= bitmap.height * 1.45f -> diffuse(bitmap)

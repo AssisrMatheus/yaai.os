@@ -45,4 +45,11 @@ class ThumbnailTest {
         assertEquals(LibraryArt.STILL, LibraryArt.collection(emptyList()))
         assertEquals(LibraryArt.STILL, LibraryArt.collection(listOf("title", "other")))
     }
+
+    @Test fun homePrefersStillOverPortraitAlbumAndLegacyContainer() {
+        assertFalse(wideStill(400, 600))
+        assertFalse(wideStill(500, 500))
+        assertFalse(wideStill(480, 360))
+        assertTrue(wideStill(1920, 1080))
+    }
 }

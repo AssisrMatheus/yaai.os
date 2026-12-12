@@ -79,9 +79,11 @@ class HomeActivity : Activity() {
         grid.columnCount = columns
         controls.drop(tabs).forEach { addCard(grid, it, !grouped) }
         if (grouped) mountShelves()
-        grid.animate().cancel()
-        grid.translationX = if (motion) (before - sidebar.width).toFloat() else 0f
-        if (motion) grid.animate().translationX(0f)
+        // Row alignment can cancel the grid animator while the sidebar is sliding.
+        val viewport = grid.parent as View
+        viewport.animate().cancel()
+        viewport.translationX = if (motion) viewport.translationX + before - sidebar.width else 0f
+        if (motion) viewport.animate().translationX(0f)
             .setDuration(resources.getInteger(R.integer.collection_slide).toLong()).setInterpolator(browseEase).start()
     }
 

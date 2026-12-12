@@ -61,3 +61,19 @@ internal fun failedServices(states: List<String>, youtube: String): List<Int> = 
     } else if ("failed" in states) return emptyList()
     if (youtube == "failed") add(R.string.youtube)
 }
+
+// screen: docs/screens/tv-home.screen.md#for-you
+// Keep the first visible title through a late arrival, even when two sources merge.
+// A null index represents the next YouTube tile in provider order.
+internal fun homeOrder(rows: List<List<SearchChoice>>, videos: Int, first: SearchChoice?): List<Int?> {
+    val lead = rows.indexOfFirst { first in it }
+    val local = rows.indices.toMutableList()
+    if (lead > 0) local.add(0, local.removeAt(lead))
+    return buildList {
+        for (i in 0 until maxOf(local.size, videos)) {
+            if (lead < 0 && i < videos) add(null)
+            local.getOrNull(i)?.let { add(it) }
+            if (lead >= 0 && i < videos) add(null)
+        }
+    }
+}

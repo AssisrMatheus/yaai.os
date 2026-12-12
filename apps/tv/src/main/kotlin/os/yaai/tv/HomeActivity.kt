@@ -447,6 +447,8 @@ class HomeActivity : Activity() {
         findViewById<NavigationBar>(R.id.navigation).sample(null)
         findViewById<TextView>(R.id.headline).text = ""
         pictured.clear()
+        boundPage = null
+        boundVideos = null
         emptyLibrary = false
         controls = controls.take(tabs)
         findViewById<GridLayout>(R.id.grid).removeAllViews()
@@ -1925,15 +1927,16 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun arrangeHome(grid: GridLayout) {
+    private var boundPage: SearchPage? = null
+    private var boundVideos: JSONObject? = null
+
+    private fun arrangeHome(grid: GridLayout, first: SearchChoice?) {
         val local = controls.drop(tabs).take(rendered.size)
         val videos = controls.drop(tabs + local.size)
-        val ordered = mutableListOf<Button>()
-        val sources = mutableListOf<List<SearchChoice>>()
-        for (i in 0 until maxOf(local.size, videos.size)) {
-            videos.getOrNull(i)?.let { ordered.add(it); sources.add(emptyList()) }
-            local.getOrNull(i)?.let { ordered.add(it); sources.add(rendered[i]) }
-        }
+        val order = homeOrder(rendered, videos.size, first)
+        val stream = videos.iterator()
+        val ordered = order.map { if (it == null) stream.next() else local[it] }
+        val sources = order.map { if (it == null) emptyList() else rendered[it] }
         grid.removeAllViews()
         ordered.forEachIndexed { i, card ->
             card.setOnClickListener { send(-1, tabs + i) }
@@ -2000,6 +2003,11 @@ class HomeActivity : Activity() {
 
     private fun renderSearch(search: SearchPage) {
         if (videoLayer != null || libraryBusy || search.ticket != request || !combined) return
+        val previous = if (boundPage === search) controls.drop(tabs) else emptyList()
+        val reusable = previous.mapIndexedNotNull { index, card ->
+            rendered.getOrNull(index)?.takeIf { it.isNotEmpty() }?.let { it to card }
+        }.toMap()
+        val first = if (previous.isEmpty()) null else rendered.firstOrNull()?.firstOrNull()
         val old = rendered.getOrNull(selected - tabs)?.firstOrNull()
         val video = controls.getOrNull(selected)?.tag as? String
         val grid = findViewById<GridLayout>(R.id.grid)
@@ -2007,6 +2015,11 @@ class HomeActivity : Activity() {
         grid.removeAllViews()
         rendered = search.rows.indices.map { search.choices(it) }
         controls = controls.take(tabs) + search.rows.mapIndexed { i, row ->
+            reusable[rendered[i]]?.let { card ->
+                card.setOnClickListener { send(-1, i + tabs) }
+                grid.addView(card)
+                return@mapIndexed card
+            }
             val card = layoutInflater.inflate(R.layout.video, grid, false) as Button
             card.maxLines = 3
             card.setTag(R.id.detail_summary, JSONObject().put("playable", row.getBoolean("playable")))
@@ -2017,9 +2030,21 @@ class HomeActivity : Activity() {
             addCard(grid, card)
             card
         }
-        search.videos?.let { bindVideos(it, search.ticket, false) }
+        search.videos?.let { result ->
+            if (boundPage === search && boundVideos === result) {
+                val offset = controls.size
+                val videos = previous.filter { it.tag is String }
+                videos.forEachIndexed { index, button ->
+                    button.setOnClickListener { send(-1, offset + index) }
+                    grid.addView(button)
+                }
+                controls = controls + videos
+            } else bindVideos(result, search.ticket, false)
+        }
+        boundPage = search
+        boundVideos = search.videos
         if (active == 0) {
-            arrangeHome(grid)
+            arrangeHome(grid, first)
             if (controls.size == tabs) showHomeActions(grid, search.feedback())
         } else if (controls.size == tabs && search.feedback() == R.string.find_failed) {
             showHomeActions(grid, R.string.find_failed)

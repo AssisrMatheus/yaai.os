@@ -12,4 +12,15 @@ class SearchPageTest {
         assertEquals(emptyList<Int>(), failedServices(listOf("offline", "pending"), "disabled"))
         assertEquals(emptyList<Int>(), failedServices(listOf("failed"), "ready"))
     }
+
+    // screen: docs/screens/tv-home.screen.md#for-you
+    @Test fun firstPublishedTitleSurvivesLateSources() {
+        val first = SearchChoice("jellyfin", 0)
+        val merged = listOf(listOf(SearchChoice("plex", 0)), listOf(SearchChoice("plex", 1), first))
+        assertEquals(listOf(1, null, 0, null, null), homeOrder(merged, 3, first))
+        assertEquals(listOf(null, 0, null, 1), homeOrder(merged, 2, null))
+        assertEquals(listOf(1, 0), homeOrder(merged, 0, first))
+        assertEquals(listOf(null, null), homeOrder(emptyList(), 2, first))
+        assertEquals(emptyList<Int?>(), homeOrder(emptyList(), 0, null))
+    }
 }

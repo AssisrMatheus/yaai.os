@@ -44,3 +44,4 @@ Use the contracts indexed below.
 | Theme entry and return | [[specs/hearth-flow.spec]], [[specs/orbit-flow.spec]] |
 
 | Device store | [[specs/device-store.spec]] |
+| Profile queue | [[specs/queue.spec]] |

@@ -11,6 +11,9 @@
 //!
 //! spec: docs/specs/example-service.spec.md
 
+// spec: docs/specs/queue.spec.md
+pub mod queue;
+
 use core::fmt;
 use yaai_repositories::{
     RepositoryError, SelectionRepository, SourceError, Title, TitleId, TitleSource,

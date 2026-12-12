@@ -136,6 +136,9 @@ pub(super) fn label(value: &Value) -> Option<String> {
 /// Convert a record without trusting any server-supplied URL.
 /// spec: docs/specs/jellyfin-source.spec.md#library-pages
 fn item(server: &Server, row: &Value) -> Option<Item> {
+    if row["Type"] == "Folder" && row["ChildCount"].as_u64() == Some(0) {
+        return None;
+    }
     let id: ItemId = row["Id"].as_str()?.parse().ok()?;
     let title = label(&row["Name"])?;
     let artwork = row
@@ -266,7 +269,7 @@ impl Jellyfin {
         let _ = url
             .query_pairs_mut()
             .extend_pairs(params)
-            .append_pair("Fields", "Overview")
+            .append_pair("Fields", "Overview,ChildCount")
             .append_pair("EnableUserData", "true")
             .append_pair("StartIndex", &start.to_string())
             .append_pair("Limit", &PAGE_SIZE.to_string());

@@ -496,6 +496,34 @@ mod tests {
         );
     }
 
+    /// Skip empty directory aliases without hiding albums or unscanned folders.
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    #[test]
+    fn only_known_empty_folders_are_hidden() {
+        let client = session(|request| {
+            assert!(
+                request
+                    .url()
+                    .query_pairs()
+                    .any(|(name, value)| name == "Fields" && value.contains("ChildCount"))
+            );
+            success(&json!({"Items":[
+                {"Id":"alias","Type":"Folder","Name":"Disc","ChildCount":0},
+                {"Id":"album","Type":"MusicAlbum","Name":"Disc","ChildCount":0},
+                {"Id":"unknown","Type":"Folder","Name":"Other"},
+                {"Id":"full","Type":"Folder","Name":"More","ChildCount":1}
+            ],"TotalRecordCount":5}))
+        });
+        let page = client.children(&"music".parse().unwrap(), None).unwrap();
+        assert!(
+            page.items
+                .iter()
+                .map(|i| i.id.as_ref())
+                .eq(["album", "unknown", "full"])
+        );
+        assert!(page.next.is_some());
+    }
+
     /// spec: docs/specs/jellyfin-source.spec.md#library-pages
     #[test]
     fn search_escapes_delimiters_and_stops_on_empty_pages() {

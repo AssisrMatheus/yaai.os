@@ -23,6 +23,8 @@ The adapter reads the configured household server on a blocking worker. The comp
 
 ### Library pages
 
+- Ask for child counts. Skip only ordinary folders explicitly reporting zero children, without changing raw cursor advancement. Keep albums, user views, collection folders and unknown counts.
+
 - List `UserViews`, browse immediate children through `Items`, search recursively with a nonblank encoded term, and request recent playable items in descending creation order. Use `UserItems/Resume` for the user's resume list.
 - Request one page of up to 50 items per call. Advance by the raw number of records received, including dropped rows. Stop on an empty page or reaching the reported total. Reject mismatched offsets.
 - Preserve source order, identity, title, kind, available detail and resume position. Drop rows missing a valid identifier or title. Normalise positive ticks to durations and zero to absence. Construct primary artwork URLs on the configured server only.

@@ -228,7 +228,10 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
                     active = None;
                     active = Some(Viewer::open(&directory,owner)?);
                 }
-                active.as_mut().ok_or(SourceError::InvalidResponse)?.run(action,index,&query,&mut handoff)
+                active.as_mut().ok_or(SourceError::InvalidResponse)?.run(action,index,&query,&mut handoff, || {
+                    env.call_method(&host, jni_str!("itemCurrent"), jni_sig!("()Z"), &[])
+                        .and_then(jni::objects::JValueOwned::z).unwrap_or(false)
+                })
             })().unwrap_or_else(|error| json!({"error":true,"signIn":matches!(error, SourceError::Revoked | SourceError::NoRefreshToken | SourceError::InsufficientScope),"unpaired":error==SourceError::MissingConfiguration}));
             env.with_local_frame(4, |frame| -> jni::errors::Result<()> {
                 let payload = JString::from_str(frame, reply.to_string())?;

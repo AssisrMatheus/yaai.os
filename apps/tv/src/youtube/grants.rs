@@ -115,7 +115,11 @@ impl Viewer {
     }
 
     /// One explicit pairing operation. The platform schedules polls and cancellation.
-    fn pairing(&mut self, action: i32) -> Result<Value, SourceError> {
+    fn pairing(
+        &mut self,
+        action: i32,
+        current: impl FnOnce() -> bool,
+    ) -> Result<Value, SourceError> {
         if action == 13 {
             self.forget()?;
             return Ok(json!({"disconnected":true}));
@@ -129,6 +133,9 @@ impl Viewer {
         }
         if action == 10 {
             let code = self.client.start_sign_in()?;
+            if !current() {
+                return Ok(json!({"cancelled":true}));
+            }
             let reply = json!({"code":code.user_code,"url":code.verification_url,"delay":code.interval.as_secs()});
             self.challenge = Some((code, worker_time()));
             return Ok(reply);
@@ -142,6 +149,10 @@ impl Viewer {
         } else {
             self.client.poll_sign_in(code)?
         };
+        if !current() {
+            self.challenge = None;
+            return Ok(json!({"cancelled":true}));
+        }
         match outcome {
             PollOutcome::Authorized(token) => {
                 self.challenge = None;
@@ -171,9 +182,6 @@ impl Viewer {
         term: &str,
         handoff: &mut Option<String>,
     ) -> Result<Value, SourceError> {
-        if matches!(action, 10..=13) {
-            return self.pairing(action);
-        }
         if self.pending.is_some() {
             self.commit()?;
         }
@@ -213,7 +221,11 @@ impl Viewer {
         index: i32,
         term: &str,
         handoff: &mut Option<String>,
+        current: impl FnOnce() -> bool,
     ) -> Result<Value, SourceError> {
+        if matches!(action, 10..=13) {
+            return self.pairing(action, current);
+        }
         let result = self.request(action, index, term, handoff);
         if matches!(result, Err(SourceError::Revoked)) {
             self.forget()?;

@@ -300,6 +300,7 @@ class HomeActivity : Activity() {
         return current.kind
     }
 
+    private fun itemCurrent() = current.generation == request
     private fun itemOwner() = current.viewerId
     private fun itemIndex() = current.index
     private fun itemQuery() = current.term

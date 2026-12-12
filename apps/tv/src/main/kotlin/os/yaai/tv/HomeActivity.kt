@@ -57,7 +57,7 @@ class HomeActivity : Activity() {
         val grid = findViewById<GridLayout>(R.id.grid)
         val scroll = grid.parent as android.widget.ScrollView
         scroll.setOnScrollChangeListener { _, _, y, _, old ->
-            if (!scroll.isInTouchMode || grid.childCount == 0 || active == 5) return@setOnScrollChangeListener
+            if (grid.childCount == 0 || active == 5) return@setOnScrollChangeListener
             val row = grid.getChildAt(0).layoutParams as GridLayout.LayoutParams
             val pitch = row.height + row.topMargin + row.bottomMargin
             if (pitch <= 0) return@setOnScrollChangeListener
@@ -2127,14 +2127,15 @@ class HomeActivity : Activity() {
             card.maxLines = 3
             card.setTag(R.id.detail_summary, JSONObject().put("playable", row.getBoolean("playable")))
             card.setTag(R.id.kicker, row.getString("detail"))
-            val labels = listOf(row.getString("detail"), rendered[i].joinToString(" · ") { sourceName(it) })
-                .filter { it.isNotBlank() }.joinToString("\n")
+            val sources = rendered[i].joinToString(" · ") { sourceName(it) }
+            val detail = row.getString("detail")
             val title = row.getString("title")
+            card.setTag(R.id.detail_title, title)
+            card.setTag(R.id.detail_context_labels, "$detail\n$sources")
             if (active == 0) {
                 card.maxLines = 2
-                card.setTag(R.id.detail_context_labels, labels)
                 card.text = title
-            } else card.text = "$title\n$labels"
+            } else card.text = "$sources\n$title\n$detail"
             card.setOnClickListener { send(-1, i + tabs) }
             addCard(grid, card)
             card

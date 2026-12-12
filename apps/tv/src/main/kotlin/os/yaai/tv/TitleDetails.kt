@@ -13,7 +13,7 @@ import org.json.JSONObject
 // spec: docs/specs/tv-library.spec.md#browse
 internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: Boolean, act: (Boolean) -> Unit): AlertDialog {
     val header = layoutInflater.inflate(R.layout.title_details, null)
-    val title = card.text.lineSequence().first()
+    val title = card.getTag(R.id.detail_title) as? String ?: card.text.lineSequence().first()
     header.findViewById<TextView>(R.id.detail_title).text = title
     val duration = fields.optLong("seconds")
     val labels = card.getTag(R.id.detail_context_labels) as? String

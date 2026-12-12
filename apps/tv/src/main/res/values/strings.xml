@@ -66,6 +66,7 @@
     <string name="track_audio">Audio</string>
     <string name="track_text">Subtitles</string>
     <string name="track_off">Off</string>
+    <string name="track_file">%1$s · External</string>
     <string name="track_number">Track {0,number,integer}</string>
     <string name="track_failed">This track is no longer available.</string>
     <string name="rate_label">{0,number,0.##}×</string>

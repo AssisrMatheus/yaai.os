@@ -1133,7 +1133,8 @@ class HomeActivity : Activity() {
                 val headers = if (local == null) emptyMap() else mapOf(result.getString("header") to result.getString("value"))
                 if ((reportingProvider == "jellyfin" || reportingProvider == "plex") && local != null && musicView == null) {
                     delivery = LibraryDelivery(player, local.getString("video"), headers, local.getBoolean("expectsAudio"),
-                        local.optLong("position"), local.optBoolean("autoplay", true), local.optInt("speed", 100))
+                        local.optLong("position"), local.optBoolean("autoplay", true), local.optInt("speed", 100),
+                        local.optJSONArray("files") ?: org.json.JSONArray())
                 }
                 player.open(result.getString("video"), if (result.isNull("audio")) null else result.getString("audio"),
                     headers, startPosition, if (local == null) result.getString("agent") else null, result.optBoolean("live"))
@@ -1151,7 +1152,8 @@ class HomeActivity : Activity() {
     /** Lives only as long as this player. Never publish transport values to views or saved state. */
     private inner class LibraryDelivery(
         private val player: VideoSurface, private val original: String, private val headers: Map<String, String>, private val expectsAudio: Boolean,
-        private var position: Long, private var autoplay: Boolean, private var speed: Int
+        private var position: Long, private var autoplay: Boolean, private var speed: Int,
+        private val files: org.json.JSONArray
     ) {
         var mode = VideoDelivery.ORIGINAL
             private set
@@ -1162,11 +1164,16 @@ class HomeActivity : Activity() {
         private var audio: Pair<Int, Int>? = null
         private var remux = true
         private var captions = org.json.JSONArray()
+        private var selectedFile: Int? = null
         private var textSelection: Pair<Int, List<String?>>? = null
 
         private fun rememberText() {
             val sidecar = recordingCaptions
-            if (sidecar != null) {
+            val chosen = (sidecar?.selected ?: 0) - 1
+            selectedFile = (chosen - captions.length()).takeIf { it in 0 until files.length() }
+            textSelection = null
+            if (selectedFile != null) return
+            if (sidecar != null && mode != VideoDelivery.ORIGINAL) {
                 textSelection = sidecar.selected - 1 to List(captions.length()) { captions.getJSONObject(it).optString("language") }
             } else if (mode == VideoDelivery.ORIGINAL) {
                 val choices = player.choices(C.TRACK_TYPE_TEXT)
@@ -1177,25 +1184,42 @@ class HomeActivity : Activity() {
         private fun restoreText() {
             val view = videoLayer?.findViewById<androidx.media3.ui.SubtitleView>(R.id.captions) ?: return
             val selection = textSelection
-            if (mode == VideoDelivery.ORIGINAL) {
-                if (selection != null) {
-                    val choices = player.choices(C.TRACK_TYPE_TEXT)
-                    val index = matchTextOrdinal(selection, choices.map { it.format.language })
-                    if (index != null) player.choose(C.TRACK_TYPE_TEXT, choices[index])
-                }
-                return
+            val embedded = mode == VideoDelivery.ORIGINAL
+            if (embedded && selection != null) {
+                val choices = player.choices(C.TRACK_TYPE_TEXT)
+                val index = matchTextOrdinal(selection, choices.map { it.format.language })
+                if (index != null) player.choose(C.TRACK_TYPE_TEXT, choices[index])
             }
             val fetch = player.textFetcher() ?: return
-            val rows = captions
+            val rows = org.json.JSONArray()
+            for (source in listOf(captions, files)) {
+                for (i in 0 until source.length()) rows.put(source.getJSONObject(i))
+            }
             if (rows.length() == 0) return
-            val separate = RecordingCaptions(view, textWorker, rows,
-                { index -> fetch(rows.getJSONObject(index).getString("url")) }, ::notifyViewer, player::cancelText)
+            val separate = RecordingCaptions(view, textWorker, rows, { index ->
+                val row = rows.getJSONObject(index)
+                fetch(row.getString("url"), row.optString("format", "vtt"))
+            }, ::notifyViewer, player::cancelText) {
+                if (embedded) {
+                    player.bindSubtitles(null)
+                    player.choose(C.TRACK_TYPE_TEXT, null)
+                }
+            }
             recordingCaptions = separate
-            if (selection != null) {
-                val languages = List(rows.length()) { rows.getJSONObject(it).optString("language") }
+            val file = selectedFile
+            if (file != null) separate.choose(captions.length() + file + 1)
+            else if (!embedded && selection != null) {
+                val languages = List(captions.length()) { captions.getJSONObject(it).optString("language") }
                 matchTextOrdinal(selection, languages)?.let { separate.choose(it + 1) }
             }
         }
+
+        fun chooseNative(track: VideoSurface.Choice?): Boolean {
+            recordingCaptions?.choose(0)
+            player.bindSubtitles(videoLayer?.findViewById(R.id.captions))
+            return player.choose(C.TRACK_TYPE_TEXT, track)
+        }
+
         fun label(value: VideoDelivery) = when {
             reportingProvider != "plex" -> value.label
             value == VideoDelivery.AUDIO -> R.string.plex_convert_audio
@@ -1350,11 +1374,12 @@ class HomeActivity : Activity() {
         val captions = recordingCaptions
         val language = prefs.getString("subtitle_language")
         val device = resources.configuration.locales[0]
-        if (captions != null) captions.chooseDefault(language, device)
+        if (captions != null && delivery?.mode != VideoDelivery.ORIGINAL) captions.chooseDefault(language, device)
         else {
             val tracks = player.choices(C.TRACK_TYPE_TEXT)
-            val selected = preferredSubtitle(tracks.map { SubtitleLanguage(it.format.language) }, language, device)
-            if (selected != null) player.choose(C.TRACK_TYPE_TEXT, tracks[selected])
+            val selected = preferredSubtitle(tracks.map { SubtitleLanguage(it.format.language) } + captions?.languages.orEmpty(), language, device) ?: return
+            if (selected < tracks.size) player.choose(C.TRACK_TYPE_TEXT, tracks[selected])
+            else captions?.choose(selected - tracks.size + 1)
         }
     }
 
@@ -1582,9 +1607,9 @@ class HomeActivity : Activity() {
                 }
                 dialog.dismiss()
             })
-        } else if (title == R.string.track_text && captions != null) {
+        } else if (title == R.string.track_text && captions != null && libraryVideo?.mode != VideoDelivery.ORIGINAL) {
             optionSheet(picker.checkedChoices(captions.labels.toTypedArray(), captions.selected) { d, index ->
-                if (surface === player) captions.choose(index)
+                if (surface === player && recordingCaptions === captions) captions.choose(index)
                 d.dismiss()
             })
         } else if (title == R.string.find_source) {
@@ -1647,10 +1672,19 @@ class HomeActivity : Activity() {
                 }
             }
             val offset = if (text) 1 else 0
-            val labels = if (text) listOf(message(R.string.track_off)) + names else names
-            val selected = tracks.indexOfFirst { it.selected } + offset
+            val files = if (text) captions?.labels?.drop(1).orEmpty().map { getString(R.string.track_file, it) } else emptyList()
+            val labels = if (text) listOf(message(R.string.track_off)) + names + files else names
+            val selected = if (text && captions != null && captions.selected > 0) tracks.size + captions.selected
+                else tracks.indexOfFirst { it.selected } + offset
             optionSheet(picker.checkedChoices(labels.toTypedArray(), selected) { d, index ->
-                if (surface === player && !player.choose(type, tracks.getOrNull(index - offset))) {
+                val choice = tracks.getOrNull(index - offset)
+                val accepted = when {
+                    surface !== player || (text && recordingCaptions !== captions) -> false
+                    text && index > tracks.size && captions != null -> { captions.choose(index - tracks.size); true }
+                    text && libraryVideo != null -> libraryVideo.chooseNative(choice)
+                    else -> player.choose(type, choice)
+                }
+                if (!accepted) {
                     android.widget.Toast.makeText(this, R.string.track_failed, android.widget.Toast.LENGTH_SHORT).show()
                 }
                 d.dismiss()

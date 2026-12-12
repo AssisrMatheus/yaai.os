@@ -1,7 +1,8 @@
 package os.yaai.tv
 
 import androidx.media3.extractor.text.Subtitle
-import androidx.media3.extractor.text.webvtt.WebvttParser
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
 import androidx.media3.ui.SubtitleView
 import java.util.concurrent.Executor
 import org.json.JSONArray
@@ -14,7 +15,8 @@ internal class RecordingCaptions(
     tracks: JSONArray,
     private val fetch: (Int) -> ByteArray,
     private val feedback: (Int) -> Unit,
-    private val cancel: () -> Unit = {}
+    private val cancel: () -> Unit = {},
+    private val onLoaded: () -> Unit = {}
 ) {
     private var current: Subtitle? = null
     private var event = Int.MIN_VALUE
@@ -27,7 +29,8 @@ internal class RecordingCaptions(
         val auto = view.context.getString(R.string.track_auto)
         if (row.getBoolean("automatic") && !name.contains(auto, ignoreCase = true) && !name.contains("auto-", ignoreCase = true)) "$name · $auto" else name
     }
-    private val languages = List(tracks.length()) { i ->
+    private val formats = List(tracks.length()) { i -> tracks.getJSONObject(i).optString("format", "vtt") }
+    val languages = List(tracks.length()) { i ->
         val row = tracks.getJSONObject(i)
         SubtitleLanguage(row.getString("language"), row.getBoolean("automatic"))
     }
@@ -66,7 +69,10 @@ internal class RecordingCaptions(
             val data = fetch(index - 1)
             if (ticket != generation) return@execute
             val result = try {
-                if (data.isEmpty()) null else WebvttParser().parseToLegacySubtitle(data, 0, data.size)
+                val mime = fileMime(formats[index - 1])
+                if (data.isEmpty() || mime == null) null else StyledParsers()
+                    .create(Format.Builder().setSampleMimeType(mime).build())
+                    .parseToLegacySubtitle(data, 0, data.size)
                     .takeIf { it.eventTimeCount > 0 }
             } catch (_: RuntimeException) {
                 null
@@ -76,6 +82,7 @@ internal class RecordingCaptions(
                 finishLoading()
                 if (result == null) feedback(R.string.track_failed)
                 else {
+                    onLoaded()
                     selected = index
                     current = result
                     event = Int.MIN_VALUE
@@ -94,12 +101,29 @@ internal class RecordingCaptions(
     }
 }
 
+// spec: docs/specs/android-video.spec.md#transport
+internal fun fileMime(format: String): String? = when (format) {
+    "vtt" -> MimeTypes.TEXT_VTT
+    "srt" -> MimeTypes.APPLICATION_SUBRIP
+    "ass" -> MimeTypes.TEXT_SSA
+    "ttml" -> MimeTypes.APPLICATION_TTML
+    else -> null
+}
+
 private const val TEXT_LIMIT = 8 * 1024 * 1024
 private const val VTT_HEADER = "WEBVTT"
 
 /** Limit decompressed text even when the response has no declared size. */
 // spec: docs/specs/android-video.spec.md#transport
 internal fun readVtt(input: java.io.InputStream, limit: Int = TEXT_LIMIT): ByteArray {
+    val data = readTextBytes(input, limit)
+    val header = String(data, 0, minOf(10, data.size), Charsets.UTF_8).removePrefix("\uFEFF")
+    if (!header.startsWith(VTT_HEADER) || header.getOrNull(VTT_HEADER.length) !in listOf(' ', '\t', '\r', '\n')) return byteArrayOf()
+    return data
+}
+
+// spec: docs/specs/android-video.spec.md#transport
+internal fun readTextBytes(input: java.io.InputStream, limit: Int = TEXT_LIMIT): ByteArray {
     val bytes = java.io.ByteArrayOutputStream()
     val block = ByteArray(DEFAULT_BUFFER_SIZE)
     while (true) {
@@ -109,8 +133,6 @@ internal fun readVtt(input: java.io.InputStream, limit: Int = TEXT_LIMIT): ByteA
         bytes.write(block, 0, count)
     }
     val data = bytes.toByteArray()
-    val header = String(data, 0, minOf(10, data.size), Charsets.UTF_8).removePrefix("\uFEFF")
-    if (!header.startsWith(VTT_HEADER) || header.getOrNull(VTT_HEADER.length) !in listOf(' ', '\t', '\r', '\n')) return byteArrayOf()
     return if (data.contains(0)) byteArrayOf() else data
 }
 

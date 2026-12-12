@@ -9,6 +9,16 @@ import org.junit.Test
 
 // spec: docs/specs/android-video.spec.md#transport
 class VideoDeliveryTest {
+    @Test fun onlyRecognizedStandaloneTextFilesReachAParser() {
+        val subRip = "1\n00:00:01,000 --> 00:00:03,000\nHello".toByteArray()
+        assertTrue(readTextBytes(subRip.inputStream(), subRip.size).contentEquals(subRip))
+        assertTrue(readTextBytes(subRip.inputStream(), subRip.size - 1).isEmpty())
+        assertTrue(readTextBytes((subRip + 0.toByte()).inputStream()).isEmpty())
+        assertTrue(readVtt(subRip.inputStream()).isEmpty())
+        for (format in listOf("ass", "srt", "ttml", "vtt")) assertTrue(fileMime(format) != null)
+        for (format in listOf("pgs", "vobsub", "dvbsub", "unknown", "")) assertNull(fileMime(format))
+    }
+
     @Test fun textRequiresABoundedWebVttFile() {
         val data = "\uFEFFWEBVTT\n\n00:00:00.000 --> 00:00:01.000\nYes".toByteArray()
         assertTrue(readVtt(data.inputStream(), data.size).contentEquals(data))

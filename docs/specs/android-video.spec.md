@@ -12,6 +12,8 @@ Rust owns selection, focus and controls as in [[architecture/platforms]] and [[s
 
 ### Transport
 
+List [[specs/tv-library.spec#External subtitles]] after embedded tracks in the same picker. Fetch only the chosen file on the text worker, with the original authenticated transport. Cap standalone files at 8 MiB and reject NUL bytes. Decode only the declared text formats. Wait until successful parsing before replacing the active track. Keep video playing on failure. Cancel on replacement, Off or close. Restore the same external file across a delivery change for this title.
+
 During Jellyfin HLS playback, request only the selected separate text track through the same restricted transport. Stream ASS through [[specs/player.spec#Styled dialogue]]. Limit the resulting WebVTT to 8 MiB, require a WebVTT header and ignore obsolete results. Preserve an unambiguous text selection when changing delivery. Original streams retain native embedded styling.
 
 If a public recording URL returns HTTP 403 before the first ready state, stop retrying that address. Request one fresh public plan for the same video within the same playback operation. Keep the resume point, pause intent, queue entry and history session. Discard late results after cancellation. Never refresh again on a second failure, after readiness, on a quality change, on live playback or on authenticated library streams. Keep existing failure controls and queue handling when recovery is exhausted.

@@ -418,7 +418,7 @@ class VideoSurface(
     // spec: docs/specs/android-video.spec.md#transport
     fun cancelText() { current?.textCalls?.cancelAll() }
 
-    fun textFetcher(): ((String) -> ByteArray)? = current?.textFetcher
+    fun textFetcher(): ((String, String) -> ByteArray)? = current?.textFetcher
 
     fun bindSubtitles(view: SubtitleView?) {
         if (released) return
@@ -568,7 +568,7 @@ class VideoSurface(
 
         val textCalls = okhttp3.Dispatcher()
         @Volatile private var textClosed = false
-        var textFetcher: ((String) -> ByteArray)? = null
+        var textFetcher: ((String, String) -> ByteArray)? = null
             private set
 
         fun start(inputs: List<HttpUrl>, headers: Map<String, String>, storage: PlaybackCache?, agent: String?) {
@@ -577,11 +577,16 @@ class VideoSurface(
             if (headers.isNotEmpty()) {
                 val bounded = client.newBuilder().dispatcher(textCalls).readTimeout(35, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
                 val text = transport(bounded, inputs.first(), headers, null)
-                textFetcher = { address ->
+                textFetcher = { address, format ->
                     if (textClosed) byteArrayOf() else try {
                         val spec = DataSpec(Uri.parse(address))
                         androidx.media3.datasource.DataSourceInputStream(text.createDataSource(), spec).use {
-                            if (address.endsWith("/Stream.ass")) AssReader(it).dialogue() else readVtt(it)
+                            when {
+                                format == "vtt" && address.endsWith("/Stream.ass") -> AssReader(it).dialogue()
+                                format == "vtt" -> readVtt(it)
+                                fileMime(format) != null -> readTextBytes(it)
+                                else -> byteArrayOf()
+                            }
                         }
                     } catch (_: IOException) {
                         byteArrayOf()

@@ -45,3 +45,11 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
         canvas.drawLine(left, y, left + (right - left) * progress, y, line)
     }
 }
+
+// screen: docs/screens/tv-home.screen.md#featured-artwork
+/** Keep up to two rows on either side for vertical navigation. */
+internal fun nearbyRows(count: Int, selected: Int, columns: Int): IntRange {
+    if (count <= 0) return 0 until 0
+    val row = selected.coerceIn(0, count - 1) / columns
+    return maxOf(0, row - 2) * columns until minOf(count, (row + 3) * columns)
+}

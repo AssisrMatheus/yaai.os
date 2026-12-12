@@ -54,6 +54,16 @@ class HomeActivity : Activity() {
             button.setOnClickListener { send(-1, index) }
         }
         status = findViewById(R.id.status)
+        val grid = findViewById<GridLayout>(R.id.grid)
+        val scroll = grid.parent as android.widget.ScrollView
+        scroll.setOnScrollChangeListener { _, _, y, _, old ->
+            if (!scroll.isInTouchMode || grid.childCount == 0 || active == 5) return@setOnScrollChangeListener
+            val row = grid.getChildAt(0).layoutParams as GridLayout.LayoutParams
+            val pitch = row.height + row.topMargin + row.bottomMargin
+            if (pitch <= 0) return@setOnScrollChangeListener
+            val center = scroll.height / 2
+            if ((old + center) / pitch != (y + center) / pitch) loadNearby((y + center) / pitch * grid.columnCount)
+        }
         send(-3)
         discover(recoveryOnly = true)
         enterHome()
@@ -247,7 +257,10 @@ class HomeActivity : Activity() {
             requestFocus()
         }
         if (active == 0) feature()
-        if (selected >= tabs && active != 5) loadNearby()
+        if (selected < tabs && key == KeyEvent.KEYCODE_BACK) {
+            (findViewById<GridLayout>(R.id.grid).parent as android.widget.ScrollView).scrollTo(0, 0)
+        }
+        if (active != 5 && (selected >= tabs || key == KeyEvent.KEYCODE_BACK)) loadNearby()
         val command = (result ushr 32).toInt()
         if (command != 0 && active != 0) setupReturn = null
         when (command) {
@@ -464,6 +477,7 @@ class HomeActivity : Activity() {
         findViewById<HomeBackdrop>(R.id.backdrop).show(null, false, false)
         findViewById<NavigationBar>(R.id.navigation).sample(null)
         findViewById<TextView>(R.id.headline).text = ""
+        pictured.forEach { (it.getTag(R.id.feature_art) as? ArtworkRequest)?.cancelled = true }
         pictured.clear()
         boundPage = null
         boundVideos = null
@@ -619,7 +633,7 @@ class HomeActivity : Activity() {
                 action.kind in 7..9 || action.kind in 29..33 -> accountResult(action, result)
                 result.optBoolean("error") && action.kind == 5 -> status.text = message(R.string.yt_more_failed)
                 result.optBoolean("error") -> status.text = message(if (action.kind == 0) R.string.yt_failed else R.string.yt_error)
-                action.kind == 0 || action.kind == 5 -> bindVideos(result, action.generation, action.kind == 5)
+                action.kind == 0 || action.kind == 5 -> bindVideos(result, action.kind == 5)
                 action.kind == 1 && selected == action.index + tabs -> showActions(action.index, result)
                 action.kind > 1 -> status.text = message(R.string.yt_saved)
             }
@@ -772,7 +786,7 @@ class HomeActivity : Activity() {
             })
     }
 
-    private fun bindVideos(result: JSONObject, generation: Long, append: Boolean) {
+    private fun bindVideos(result: JSONObject, append: Boolean) {
         val videos = result.getJSONArray("videos")
         val grid = findViewById<GridLayout>(R.id.grid)
         val restore = append && controls.getOrNull(selected)?.id == R.id.more
@@ -782,8 +796,6 @@ class HomeActivity : Activity() {
         }
         if (!append) community.clear()
         val offset = controls.size
-        val width = thumbnailWidth(grid)
-        val height = width * 9 / 16
         val buttons = List(videos.length()) { index ->
             val video = videos.getJSONObject(index)
             val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
@@ -797,34 +809,7 @@ class HomeActivity : Activity() {
                 .mapNotNull { video.opt(it) as? String }.joinToString(getString(R.string.metadata_separator)))
             button.setOnClickListener { send(-1, index + offset) }
             addCard(grid, button)
-            if (preferences?.optBoolean("dearrow") == true) {
-                community.replace(video.getString("id")) { title, image ->
-                    if (generation == request && button.parent === grid) {
-                        if (title != null) button.text = if (active == 3) message(R.string.youtube) + "\n" + title else title
-                        if (image != null) {
-                            val frame = TileArt(resources, image)
-                            frame.setBounds(0, 0, width, height)
-                            button.setTag(R.id.community_frame, true)
-                            button.setCompoundDrawables(null, frame, null, null)
-                        }
-                        if (active == 0 && button === featuredCard()) feature()
-                    }
-                }
-            }
-            val url = video.optString("image", "")
-            if (url.isNotEmpty()) artwork.execute {
-                if (generation != request) return@execute
-                val bytes = thumbnail(url) ?: return@execute
-                val image = cardBitmap(bytes, 640) ?: return@execute
-                val drawable = TileArt(resources, image)
-                drawable.setBounds(0, 0, width, height)
-                runOnUiThread {
-                    if (generation == request && button.parent === grid && button.getTag(R.id.community_frame) == null) {
-                        button.setCompoundDrawables(null, drawable, null, null)
-                        if (active == 0 && button === featuredCard()) feature()
-                    }
-                }
-            }
+            button.setTag(R.id.thumbnail_address, video.optString("image", ""))
             button
         }
         controls = controls + buttons
@@ -842,6 +827,7 @@ class HomeActivity : Activity() {
             controls[selected].isSelected = true
             controls[selected].requestFocus()
         }
+        if (active == 1) loadNearby()
         status.text = when {
             controls.size == tabs -> message(R.string.yt_empty)
             term.isNotEmpty() -> term
@@ -2000,39 +1986,89 @@ class HomeActivity : Activity() {
         controls = controls.take(tabs) + ordered
     }
 
+    // screen: docs/screens/youtube-home.screen.md
+    private class ArtworkRequest(val ticket: Long) {
+        @Volatile var cancelled = false
+    }
+
+    private fun loadVideoArt(grid: GridLayout, button: Button, id: String, mark: ArtworkRequest) {
+        val width = thumbnailWidth(grid)
+        val height = width * 9 / 16
+        fun current() = !mark.cancelled && mark.ticket == request
+        if (preferences?.optBoolean("dearrow") == true) {
+            community.replace(id, ::current) { title, image ->
+                if (current() && button.parent === grid) {
+                    if (title != null) button.text = if (active == 3) message(R.string.youtube) + "\n" + title else title
+                    if (image != null) {
+                        val frame = TileArt(resources, image)
+                        frame.setBounds(0, 0, width, height)
+                        button.setTag(R.id.community_frame, true)
+                        button.setCompoundDrawables(null, frame, null, null)
+                    }
+                    if (active == 0 && button === featuredCard()) feature()
+                }
+            }
+        }
+        val url = button.getTag(R.id.thumbnail_address) as? String ?: return
+        if (url.isNotEmpty()) artwork.execute {
+            if (!current()) return@execute
+            val bytes = thumbnail(url) ?: return@execute
+            if (!current()) return@execute
+            val image = cardBitmap(bytes, 640) ?: return@execute
+            val drawable = TileArt(resources, image)
+            drawable.setBounds(0, 0, width, height)
+            runOnUiThread {
+                if (current() && button.parent === grid && button.getTag(R.id.community_frame) == null) {
+                    button.setCompoundDrawables(null, drawable, null, null)
+                    if (active == 0 && button === featuredCard()) feature()
+                }
+            }
+        }
+    }
+
     // spec: docs/specs/tv-library.spec.md#browse
     private val pictured = mutableSetOf<Button>()
 
-    private fun loadNearby() {
-        if (!combined && active != 2) return
+    private fun loadNearby(anchor: Int = selected - tabs) {
+        if (!combined && active != 2 && active != 1) return
         val grid = findViewById<GridLayout>(R.id.grid)
         val width = grid.columnCount
-        val first = (selected - tabs).coerceAtLeast(0) / width * width
         val ticket = request
-        val visible = controls.subList(tabs + maxOf(0, first - width), minOf(tabs + first + 3 * width, controls.size))
+        val range = nearbyRows(controls.size - tabs, anchor, width)
+        val visible = controls.subList(tabs + range.first, tabs + range.last + 1)
         pictured.removeIf { card ->
-            if (card in visible) false else {
+            val mark = card.getTag(R.id.feature_art) as? ArtworkRequest
+            if (card in visible && (mark?.ticket == ticket || card.compoundDrawables[1] is TileArt)) false else {
+                mark?.cancelled = true
                 reserveArtwork(grid, card)
                 card.setTag(R.id.feature_art, null)
+                card.setTag(R.id.community_frame, null)
                 true
             }
         }
-        for (index in first until minOf(first + 3 * width, controls.size - tabs)) {
+        for (index in range.sortedBy { kotlin.math.abs(it / width - maxOf(0, anchor) / width) }) {
             val card = controls[index + tabs]
-            if (card.tag != null || card.id == R.id.more || card.getTag(R.id.library_section) != null || card.getTag(R.id.feature_art) != null) continue
+            if (card.tag is HomeAction || card.id == R.id.more || card.getTag(R.id.library_section) != null || card.getTag(R.id.feature_art) != null) continue
+            val video = card.tag as? String
+            val mark = ArtworkRequest(ticket)
+            if (video != null) {
+                pictured.add(card)
+                card.setTag(R.id.feature_art, mark)
+                loadVideoArt(grid, card, video, mark)
+                continue
+            }
             val choice = if (combined) rendered.getOrNull(index)?.firstOrNull() ?: continue
                 else SearchChoice(provider, index)
             val single = active == 0 && rendered.getOrNull(index)?.size == 1
             pictured.add(card)
-            val mark = Any()
             card.setTag(R.id.feature_art, mark)
             val payload = JSONObject().put("action", "artwork").put("owner", owner).put("term", "")
                 .put("provider", choice.provider).put("index", choice.index)
             if (combined) payload.put("query", page?.ticket)
             libraryThread.execute {
-                if (ticket != request) return@execute
+                if (mark.cancelled || ticket != request) return@execute
                 val plan = JSONObject(library(filesDir.absolutePath, "", payload.toString()))
-                if (ticket != request) return@execute
+                if (mark.cancelled || ticket != request) return@execute
                 runOnUiThread enqueue@{
                     if (ticket != request || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@enqueue
                     val fields = plan.optJSONObject("details")
@@ -2049,7 +2085,7 @@ class HomeActivity : Activity() {
                     if (!plan.has("cover")) return@enqueue
                     val sampleGlass = active == 0 && glass
                     artwork.execute image@{
-                        if (ticket != request) return@image
+                        if (mark.cancelled || ticket != request) return@image
                         val bitmap = loadCardImage(plan) ?: return@image
                         val sample = if (sampleGlass && bitmap.width >= bitmap.height * 1.45f) diffuse(bitmap) else null
                         runOnUiThread {
@@ -2112,7 +2148,7 @@ class HomeActivity : Activity() {
                     grid.addView(button)
                 }
                 controls = controls + videos
-            } else bindVideos(result, search.ticket, false)
+            } else bindVideos(result, false)
         }
         boundPage = search
         boundVideos = search.videos

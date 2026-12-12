@@ -52,25 +52,25 @@ internal class Community {
         grid = 0L
     }
 
-    fun replace(video: String, render: (String?, Bitmap?) -> Unit) {
+    fun replace(video: String, current: () -> Boolean, render: (String?, Bitmap?) -> Unit) {
         if (grid == 0L) {
             grid = ids.incrementAndGet()
             job(false, grid, true)
         }
         val token = grid
         artwork.execute {
-            if (token != grid) return@execute
+            if (!current() || token != grid) return@execute
             val data = branding(token, video)
             if (data.isEmpty() || token != grid) return@execute
             val result = JSONObject(data)
             if (!result.isNull("title")) main.post {
-                if (token == grid) render(result.getString("title"), null)
+                if (current() && token == grid) render(result.getString("title"), null)
             }
-            if (result.isNull("frame") || token != grid) return@execute
+            if (!current() || result.isNull("frame") || token != grid) return@execute
             val bytes = frame(token, result.getString("frame"))
-            if (token != grid || bytes.isEmpty()) return@execute
+            if (!current() || token != grid || bytes.isEmpty()) return@execute
             val picture = cardBitmap(bytes, 640) ?: return@execute
-            main.post { if (token == grid) render(null, picture) }
+            main.post { if (current() && token == grid) render(null, picture) }
         }
     }
 

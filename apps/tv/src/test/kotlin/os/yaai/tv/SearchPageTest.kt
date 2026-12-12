@@ -34,4 +34,13 @@ class SearchPageTest {
         assertEquals(false, continuesPress(5, 5, episode, null))
         assertEquals(false, continuesPress(5, 5, null, merged))
     }
+
+    // screen: docs/screens/tv-home.screen.md#featured-artwork
+    @Test fun artworkWindowTracksFocusAcrossPartialRowsAndScaleChanges() {
+        assertEquals(0 until 0, nearbyRows(0, -1, 5))
+        assertEquals(0 until 15, nearbyRows(100, -8, 5))
+        assertEquals(0 until 4, nearbyRows(4, 2, 6))
+        assertEquals(8 until 28, nearbyRows(400, 19, 4))
+        assertEquals(12 until 25, nearbyRows(25, 24, 6))
+    }
 }

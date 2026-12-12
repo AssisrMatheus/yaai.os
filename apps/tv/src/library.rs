@@ -5,6 +5,8 @@ use yaai_services::queue::ProfileId;
 
 /// Jellyfin server session.
 pub mod jellyfin;
+/// Profile-bound queue references.
+pub mod lineup;
 /// Plex server session.
 pub mod plex;
 /// Cross-library search and source selection.

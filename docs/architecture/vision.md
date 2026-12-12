@@ -1,0 +1,62 @@
+---
+description: Vision theme presentation on television and desktop, including focus, materials and typography.
+tags: [architecture, tv, theme]
+---
+
+# Vision
+
+The theme name is `vision`. Use [[research/vision]] for landscape observations and copy limits.
+The desktop and Android hosts map the same purposes onto their own renderers.
+Keep provider data, the queue and preference identity outside the theme.
+
+## Reading order
+
+On [[screens/tv-home.screen]] keep navigation fixed, a shared left edge and enough space
+for a complete first row. A feature begins with its title. Group credit and timing below it.
+Omit a repeated category. Reserve the picture column even while loading. A wide film still
+reaches the right edge. Video uses the whole 16:9 frame, with title outside. Music uses a
+square sleeve and the right column for credits or lyrics. Never repeat a generic help line.
+Use the named app and its own artwork in Apps. Keep device settings and Original Home reachable offline.
+
+Keep the wordmark distinct from the destination group. A warm light fill with dark text means
+the remote would act here. A saved choice keeps its indicator as focus moves. The active route
+can use a shorter baseline mark while focus is in the grid. Back restores the calling target.
+Use menus for finite choices, a stack for collections and a confirmation for destructive actions.
+Keep current values aligned opposite setting labels. Compress distant metadata before primary text.
+Allow long translated labels to wrap. A row is at least 48 dp high. The viewer's 90, 100 and
+110 percent options remain separate from the four to six column choice and caption size.
+
+## Native roles
+
+Use ink for the canvas, deep blue for panels, warm paper for text and focus, mist for credits
+and sea glass for played progress. Use Allo with system fallback. Keep numeric clocks tabular.
+Display titles use tight tracking and a three-line ceiling. Use a quieter, one-line credit.
+Keep the same weight on focus. Use existing licensed Nucleo shapes with monochrome tint.
+Group transport by purpose as in [Apple Music on TV](https://support.apple.com/en-gb/guide/tv/atvbef12564e/tvos).
+Keep queue, credits and lyrics accessible from the player.
+
+Use circular corners in native outlines. Artwork has an 8 dp radius to protect the image.
+The tile adds 4 dp of inset, so its outer radius is 12 dp. A 24 dp panel with 12 dp of
+padding contains 12 dp rows. Keep capsules for the continuous navigation group and
+circles for standalone transport icons. Focus never resizes its owner.
+
+## Motion and material
+
+Directional focus and selection change on input. Fade a replacement still from partial
+opacity to full in 160 ms using ease-out cubic (0.215, 0.61, 0.355, 1). Cancel the old
+transition on a new identity. Reduced motion presents the final value immediately.
+Do not animate the layout or the player clock. Seek owns its preview until OK or Back.
+
+Use the retained, worker-downsampled artwork under navigation. The light edge follows
+the silhouette. Sheets and media controls use tinted surfaces without video sampling.
+In opaque mode use a solid panel with the same foreground pair and dimensions.
+The independently composited decoder surface never feeds the UI shader.
+Use [[screens/vision-gallery.screen]] for local control checks.
+
+## Covers
+
+- `apps/tv/src/main/res/`
+- `apps/tv/src/main/AndroidManifest.xml`
+- `apps/tv/src/main/kotlin/os/yaai/tv/HomeBackdrop.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/NavigationBar.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/TileArt.kt`

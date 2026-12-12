@@ -24,3 +24,4 @@ Find the product boundaries and the contracts each implementation reproduces.
 | Requested media and app launching                         | [[architecture/sources]]               |
 | Add a contribution or a rendering capability              | [[architecture/extend]]                |
 | Scaffold handoff, invariants, evidence and archived pages | [[architecture/scaffold-verification]] |
+| Vision presentation and native roles                      | [[architecture/vision]]                |

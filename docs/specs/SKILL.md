@@ -49,3 +49,5 @@ Use the contracts indexed below.
 | Plex source | [[specs/plex-source.spec]] |
 | Profile store | [[specs/profile-store.spec]] |
 | Media identity | [[specs/identity.spec]] |
+| TV stream selection | [[specs/tv-streams.spec]] |
+| Android video surface | [[specs/android-video.spec]] |

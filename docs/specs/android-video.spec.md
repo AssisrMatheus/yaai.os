@@ -1,0 +1,35 @@
+---
+description: How Android TV hosts native video, consumes selected streams and reports playback facts to Rust.
+tags: [specs, playback, android]
+---
+
+# Android video surface
+
+The Android host connects Media3 to a supplied SurfaceView and optional native SubtitleView.
+Rust owns selection, focus and controls as in [[architecture/platforms]] and [[specs/player.spec]].
+
+## Rules
+
+### Transport
+
+- Accept only a validated plan. Rust rejects burn-in before open. Use the original video or combined stream and optionally merge a separate audio stream on the same timeline. Recognize HLS and DASH including YouTube manifest paths.
+- Validate HTTPS requests before transmission, including nested requests and up to five redirects. Permit the original origin or another HTTPS Google Video subdomain on port 443 for a Google Video source. Reject embedded credentials. Apply source headers only to their original origin. Never expose an endpoint, request header or exception to the controls.
+- Bind the supplied native subtitle view separately. Start with subtitles off. Only select supported text tracks on request. Pass text cues without bitmaps and clear stale cues on disable, replacement or release.
+- Fit the native surface to its host frame using the video and pixel aspect ratios. Preserve the full picture.
+
+### Lifetime and playback
+
+- The activity calls on the main thread. Replacing or releasing playback cancels read-ahead and network requests and detaches the old player. Ignore callbacks from old sessions. Release is terminal and repeatable.
+- Start at the supplied nonnegative millisecond position, support pause and resume, absolute seek and finite positive speed through 1.75×. Report ready, buffering, ended or failed for the current player.
+- Report playing, position, duration and contiguous buffered end in milliseconds. Unknown times read as zero. Never infer playback time from a byte percentage. A fully cached recording can report its full known duration.
+
+### Disk read-ahead
+
+- Use one app-private disk cache per open. Reuse it for both playback and background downloads. Discard it on replacement or release. Never share entries with another profile. Cache identifiers are opaque and redirect metadata excludes signed endpoints.
+- Keep at least 512 MiB or 10 percent of the initial available space, whichever is larger, for the system. Bound fragments and recheck remaining space before writes. If no capacity remains, continue playback using the network.
+- Read recordings from the beginning through the end, including paired audio, independent of the initial seek. Keep prior bytes while they fit. On a live stream cache arriving segments and keep refreshing manifests. A read-ahead miss must not terminate viable playback.
+- Verify on device using [[specs/player.spec#Hardware verification plan]]. Check a single recording, split audio and video, live manifest refresh, seek, replacement, release during startup, malformed URLs and low space. Compare the displayed buffer with stored ranges and engine events.
+
+## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/VideoSurface.kt`

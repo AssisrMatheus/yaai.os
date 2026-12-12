@@ -1077,7 +1077,7 @@ class HomeActivity : Activity() {
                         resolver, tracks, { index -> caption(id, index) }, ::notifyViewer)
                 } else player.bindSubtitles(layer.findViewById(R.id.captions))
                 val headers = if (local == null) emptyMap() else mapOf(result.getString("header") to result.getString("value"))
-                if (reportingProvider == "jellyfin" && local != null && musicView == null) {
+                if ((reportingProvider == "jellyfin" || reportingProvider == "plex") && local != null && musicView == null) {
                     delivery = LibraryDelivery(player, local.getString("video"), headers, local.getBoolean("expectsAudio"),
                         local.optLong("position"), local.optBoolean("autoplay", true), local.optInt("speed", 100))
                 }
@@ -1090,6 +1090,7 @@ class HomeActivity : Activity() {
     }
 
     // spec: docs/specs/tv-library.spec.md#jellyfin-video-compatibility
+    // spec: docs/specs/tv-library.spec.md#plex-video-compatibility
     private var delivery: LibraryDelivery? = null
 
     /** Lives only as long as this player. Never publish transport values to views or saved state. */
@@ -1140,6 +1141,13 @@ class HomeActivity : Activity() {
                 matchTextOrdinal(selection, languages)?.let { separate.choose(it + 1) }
             }
         }
+        fun label(value: VideoDelivery) = when {
+            reportingProvider != "plex" -> value.label
+            value == VideoDelivery.AUDIO -> R.string.plex_convert_audio
+            value == VideoDelivery.VIDEO -> R.string.plex_convert_video
+            else -> value.label
+        }
+
         val modes get() = VideoDelivery.entries.filter {
             it != VideoDelivery.REPACK || (if (mode == VideoDelivery.ORIGINAL) player.remuxSupported() else remux)
         }
@@ -1196,13 +1204,14 @@ class HomeActivity : Activity() {
             mode = next
             playbackState = "opening"
             reveal()
-            notifyViewer(if (rollback) R.string.original_retry else next.label)
+            notifyViewer(if (rollback) R.string.original_retry else label(next))
             libraryThread.execute {
                 val plan = JSONObject(library(filesDir.absolutePath, "", payload.toString()))
                 runOnUiThread {
                     if (delivery !== this || timeline != session || videoLayer !== layer) return@runOnUiThread
                     if (plan.optString("kind") != "delivery") {
-                        if (manual && next != VideoDelivery.ORIGINAL) change(VideoDelivery.ORIGINAL, rollback = true)
+                        val fallback = next.recovery(plan.optString("kind") == "incompatible", manual, false)
+                        if (fallback != null) change(fallback, rollback = manual)
                         else playerEvent(layer, "failed")
                         return@runOnUiThread
                     }
@@ -1496,7 +1505,7 @@ class HomeActivity : Activity() {
         val libraryVideo = delivery
         if (title == R.string.quality && libraryVideo != null) {
             val modes = libraryVideo.modes
-            optionSheet(picker.checkedChoices(modes.map { getString(it.label) }.toTypedArray(), modes.indexOf(libraryVideo.mode)) { menu, index ->
+            optionSheet(picker.checkedChoices(modes.map { getString(libraryVideo.label(it)) }.toTypedArray(), modes.indexOf(libraryVideo.mode)) { menu, index ->
                 menu.dismiss()
                 if (libraryVideo === delivery) libraryVideo.select(modes[index])
             })

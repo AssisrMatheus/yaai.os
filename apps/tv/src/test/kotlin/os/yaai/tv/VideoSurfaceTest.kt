@@ -134,6 +134,9 @@ class VideoSurfaceTest {
         assertFalse(permitted(video, "https://b.googlevideo.com/a".toHttpUrl(), authenticated = true))
         assertTrue(permitted(server, "https://video.example.org:9443/part".toHttpUrl(), authenticated = true))
         assertTrue(permitted(server, "https://video.example.org:9443/part".toHttpUrl()))
+        for (query in listOf("x-PLEX-token", "X-Plex-%54oken", "Api_Key", "access_token")) {
+            assertFalse(permitted(server, "https://video.example.org:9443/part?$query=refused".toHttpUrl(), authenticated = true))
+        }
         assertFalse(permitted(server, video))
         assertFalse(permitted(server, "https://video.example.org/v".toHttpUrl()))
         for (url in listOf(

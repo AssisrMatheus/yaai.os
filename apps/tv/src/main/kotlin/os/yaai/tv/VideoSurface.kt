@@ -75,6 +75,9 @@ private fun HttpUrl.googleVideo() = port == 443 && host.endsWith(".googlevideo.c
 /** Check both the initial request and every redirected or manifest-supplied target. */
 internal fun permitted(origin: HttpUrl, target: HttpUrl, authenticated: Boolean = false): Boolean =
     origin.secure() && target.secure() &&
+        (!authenticated || target.queryParameterNames.none {
+            it.equals("X-Plex-Token", true) || it.equals("api_key", true) || it.equals("access_token", true)
+        }) &&
         ((target.host == origin.host && target.port == origin.port) ||
             (!authenticated && origin.googleVideo() && target.googleVideo()))
 

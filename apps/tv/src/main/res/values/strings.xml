@@ -145,6 +145,8 @@
     <string name="quality_loading">Switching quality…</string>
     <string name="original_stream">Original file</string>
     <string name="remux_stream">Repackage original video and audio</string>
+    <string name="plex_convert_audio">Original video with AAC</string>
+    <string name="plex_convert_video">Convert video and audio</string>
     <string name="convert_audio">Original video with stereo AAC</string>
     <string name="convert_video">Convert video up to 1080p</string>
     <string name="original_retry">Trying the original file again…</string>

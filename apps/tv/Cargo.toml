@@ -29,4 +29,5 @@ serde_json = "1"
 yaai-youtube-source = { version = "0.1.0", path = "../../packages/youtube-source" }
 
 [dev-dependencies]
+serde_json = "1"
 tempfile = "3"

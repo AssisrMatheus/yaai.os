@@ -41,10 +41,18 @@ impl Plex {
         let Entry::Media(item) = browser.pages.last()?.entries.get(index)? else {
             return None;
         };
-        let image = item.art.as_ref().or(item.thumb.as_ref())?;
+        let details = super::description(
+            item.summary.as_deref(),
+            item.duration,
+            item.resume,
+            playable(item.kind),
+        );
+        let Some(image) = item.art.as_ref().or(item.thumb.as_ref()) else {
+            return Some(serde_json::json!({"details":details}));
+        };
         let (header, value) = browser.client.token().header();
         Some(
-            serde_json::json!({"origin":browser.client.connection().as_str(),
+            serde_json::json!({"details":details,"origin":browser.client.connection().as_str(),
             "cover":image.as_str(),"header":header,"value":value}),
         )
     }

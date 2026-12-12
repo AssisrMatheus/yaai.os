@@ -915,8 +915,19 @@ impl Jellyfin {
             return None;
         };
         let item = connection.browse.current.as_ref()?.items.get(index)?;
-        Some(serde_json::json!({"origin":connection.client.server_root(),
-            "cover":item.artwork.as_ref()?,"header":AUTH_HEADER,"value":connection.client.authorization()}))
+        let details = super::description(
+            item.overview.as_deref(),
+            item.duration,
+            item.position,
+            is_playable(item.kind),
+        );
+        let Some(image) = item.artwork.as_ref() else {
+            return Some(serde_json::json!({"details":details}));
+        };
+        Some(
+            serde_json::json!({"details":details,"origin":connection.client.server_root(),
+            "cover":image,"header":AUTH_HEADER,"value":connection.client.authorization()}),
+        )
     }
 
     /// Retain only playable keys in the queue.

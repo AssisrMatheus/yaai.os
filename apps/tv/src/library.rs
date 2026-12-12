@@ -56,6 +56,41 @@ pub enum Request<'a> {
     Back,
 }
 
+/// Project a visible item's descriptive fields separately from its private transport.
+/// spec: docs/specs/tv-library.spec.md#browse
+#[cfg(any(target_os = "android", test))]
+fn description(
+    summary: Option<&str>,
+    duration: Option<std::time::Duration>,
+    position: Option<std::time::Duration>,
+    playable: bool,
+) -> serde_json::Value {
+    const LIMIT: usize = 2048;
+    let text = summary
+        .unwrap_or_default()
+        .chars()
+        .take(LIMIT)
+        .map(|ch| if ch.is_control() { ' ' } else { ch })
+        .collect::<String>();
+    let seconds = duration.unwrap_or_default().as_secs();
+    let resume = position.unwrap_or_default().as_secs();
+    serde_json::json!({"summary":text.trim(),"seconds":seconds,"playable":playable,
+        "resume":if resume < seconds {resume} else {0}})
+}
+
+#[test]
+fn details_bound_unicode_and_drop_finished_resume_positions() {
+    use std::time::Duration;
+    let length = Some(Duration::from_secs(125));
+    let fields = description(Some(&"🎬".repeat(2049)), length, length, true);
+    assert_eq!(fields["summary"], "🎬".repeat(2048));
+    assert_eq!(fields["resume"], 0);
+    assert_eq!(
+        description(Some(" A\nB "), length, Some(Duration::from_secs(4)), true),
+        serde_json::json!({"summary":"A B","seconds":125,"resume":4,"playable":true})
+    );
+}
+
 /// Renderable row without network capabilities.
 pub struct Row {
     /// Private matching evidence, never serialized to a display row.

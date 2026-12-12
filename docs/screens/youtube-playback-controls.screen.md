@@ -64,6 +64,8 @@ OK or Enter toggles playback, Left and Right seek five seconds, and Up and Down 
 
 ### Android TV
 
+Show Live for a broadcast. Show a jump to live action when behind. Hide recording speed, elapsed time and the fixed-duration seek bar on live timelines. Offer Auto and the available video qualities for adaptive playback. On recordings show elapsed time and duration together only once duration is known.
+
 On Android TV keep text inside the TV safe area and above the transport when visible. Use hardware volume keys for output. Up or Menu opens playback options. Down reveals the transport. Show an Up hint beside the clock. Offer speed for recordings, available audio tracks and supported text subtitles with an explicit Off. Identify the current choice, return to playback on selection and let Back close the chooser before leaving playback.
 
 Use the Allo family from [[screens/tv-home.screen]] with tabular digits for elapsed and total time. Show the selected title and opening status immediately, then reveal transport on the first frame and each input. While playing, hide the transport after three seconds without input. Pause keeps the overlay visible. Back cancels startup or stops playback and restores focus. Show a retry action for failure. The resolution worker receives only a validated public video ID. It must never receive account tokens, browser cookies or user configuration.

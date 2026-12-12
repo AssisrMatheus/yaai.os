@@ -23,6 +23,8 @@ Read direct Google Video recordings using finite ranges of at most 2 MiB. Preser
 - Fit the native surface to its host frame using the video and pixel aspect ratios. Preserve the full picture.
 - Refit when either the video or host frame changes size. Defer sizing until both have positive dimensions. Remove the frame listener when the session ends.
 
+For public live TV playback, validate master variants with the native HLS parser before selection. Require an audio and video master, reject encrypted or advertising playlists, and constrain nested network requests as above. Start at the native live edge. Refresh the moving window without background downloading. Allow a supported resolution override and returning to automatic selection.
+
 ### Lifetime and playback
 
 - Target at most a quarter of the managed heap or 48 MiB for Media3 sample queues, whichever is smaller. Give the size target priority over time on high bitrate recordings. Keep the independent disk budget and lower download thread priority. The 192 MiB Shield heap reached 168 MiB with default buffering during 79 Mbps playback.

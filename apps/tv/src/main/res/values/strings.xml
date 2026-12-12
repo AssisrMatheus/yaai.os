@@ -131,4 +131,8 @@
     <string name="dearrow">DeArrow</string>
     <string name="sponsor_skipped">Skipped a sponsor segment</string>
     <item type="id" name="community_frame"/>
+    <string name="live">Live</string>
+    <string name="jump_live">Jump to live</string>
+    <string name="quality">Video quality</string>
+    <string name="resolution">%1$dp</string>
 </resources>

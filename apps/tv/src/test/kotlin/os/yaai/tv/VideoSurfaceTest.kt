@@ -13,6 +13,16 @@ import org.junit.Test
 @androidx.media3.common.util.UnstableApi
 class VideoSurfaceTest {
     // spec: docs/specs/android-video.spec.md#transport
+    @Test fun broadcastCodecsAndLimits() {
+        val pair = "avc1.640028,mp4a.40.2"
+        assertTrue(broadcastVariant(pair, 1920, 1080, 60f))
+        assertTrue(broadcastVariant("avc1.4D4015, mp4a.40.5", 426, 240, -1f))
+        assertFalse(broadcastVariant(pair, 3840, 2160, 30f))
+        assertFalse(broadcastVariant(pair, 1280, 720, 120f))
+        assertFalse(broadcastVariant("avc1.640028", 1280, 720, 30f))
+        assertFalse(broadcastVariant(null, 1280, 720, 30f))
+    }
+    // spec: docs/specs/android-video.spec.md#transport
     @Test fun finiteWindowsRespectSeeksAndTheLastShortRead() {
         assertEquals(100L, recordingSize("bytes 0-31/100", 0, 32, null))
         assertEquals(100L, recordingSize("bytes 75-99/100", 75, 32, 100))

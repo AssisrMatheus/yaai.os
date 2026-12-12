@@ -10,6 +10,7 @@ import android.view.SurfaceView
 import android.view.View
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
@@ -291,7 +292,7 @@ class VideoSurface(
     val playing get() = current?.player?.isPlaying == true
 
     // spec: docs/specs/android-video.spec.md#transport
-    fun open(videoUrl: String, audioUrl: String?, headers: Map<String, String>, startMs: Long, agent: String? = null) {
+    fun open(videoUrl: String, audioUrl: String?, headers: Map<String, String>, startMs: Long, agent: String? = null, broadcast: Boolean = false) {
         if (released) return
         stop()
         val video = videoUrl.toHttpUrlOrNull()
@@ -307,7 +308,7 @@ class VideoSurface(
             onState("failed")
             return
         }
-        val session = Session(startMs.coerceAtLeast(0))
+        val session = Session(startMs.coerceAtLeast(0), broadcast)
         current = session
         val inputs = listOfNotNull(video, audio)
         disk.execute {
@@ -357,7 +358,14 @@ class VideoSurface(
         view?.setCues(current?.player?.currentCues?.cues.orEmpty().filter { it.text != null && it.bitmap == null })
     }
 
-    val live get() = current?.player?.isCurrentMediaItemLive == true
+    val live get() = current?.let { it.broadcast || it.player.isCurrentMediaItemLive } == true
+    val behind get() = live && (current?.player?.currentLiveOffset ?: 0L) > 30000L
+    fun jumpLive() {
+        if (live) current?.player?.let { it.seekToDefaultPosition(); it.play() }
+    }
+
+    val manualVideo get() = current?.player?.trackSelectionParameters?.overrides?.values
+        ?.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }
     val ratePercent get() = ((current?.player?.playbackParameters?.speed ?: 1f) * 100).roundToInt()
 
     /** Keep the actual group so an adaptive refresh cannot retarget an old index. */
@@ -366,7 +374,7 @@ class VideoSurface(
 
     fun choices(type: Int): List<Choice> {
         val player = current?.player ?: return emptyList()
-        if (type != C.TRACK_TYPE_AUDIO && type != C.TRACK_TYPE_TEXT) return emptyList()
+        if (type != C.TRACK_TYPE_AUDIO && type != C.TRACK_TYPE_TEXT && type != C.TRACK_TYPE_VIDEO) return emptyList()
         return player.currentTracks.groups.filter { it.type == type }.flatMap { group ->
             (0 until group.length).mapNotNull { index ->
                 val format = group.getTrackFormat(index)
@@ -379,10 +387,10 @@ class VideoSurface(
 
     fun choose(type: Int, choice: Choice?): Boolean {
         val player = current?.player ?: return false
-        if (choice == null && type != C.TRACK_TYPE_TEXT) return false
+        if (choice == null && type != C.TRACK_TYPE_TEXT && type != C.TRACK_TYPE_VIDEO) return false
         if (choice != null && choices(type).none { it.override == choice.override }) return false
         val selection = player.trackSelectionParameters.buildUpon()
-            .clearOverridesOfType(type).setTrackTypeDisabled(type, choice == null)
+            .clearOverridesOfType(type).setTrackTypeDisabled(type, type == C.TRACK_TYPE_TEXT && choice == null)
         if (choice != null) selection.setOverrideForType(choice.override)
         if (type == C.TRACK_TYPE_TEXT) subtitles?.setCues(emptyList())
         player.trackSelectionParameters = selection.build()
@@ -403,7 +411,7 @@ class VideoSurface(
     }
 
     // spec: docs/specs/android-video.spec.md#lifetime-and-playback
-    private inner class Session(var startPosition: Long) : Player.Listener {
+    private inner class Session(var startPosition: Long, val broadcast: Boolean) : Player.Listener {
         val player = ExoPlayer.Builder(context)
             .setLoadControl(DefaultLoadControl.Builder()
                 .setTargetBufferBytes(sampleTarget(Runtime.getRuntime().maxMemory()))
@@ -468,11 +476,12 @@ class VideoSurface(
             }
             val sources = streams.map {
                 val direct = it.item.localConfiguration?.mimeType == null
-                DefaultMediaSourceFactory(storage?.source(it.upstream, downloading = false, readOnly = direct) ?: it.upstream)
-                    .createMediaSource(it.item)
+                val data = storage?.source(it.upstream, downloading = false, readOnly = direct) ?: it.upstream
+                if (broadcast) HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists()).createMediaSource(it.item)
+                else DefaultMediaSourceFactory(data).createMediaSource(it.item)
             }
             val source = if (sources.size == 1) sources.first() else MergingMediaSource(true, *sources.toTypedArray())
-            player.setMediaSource(source, startPosition)
+            if (broadcast) player.setMediaSource(source) else player.setMediaSource(source, startPosition)
             player.prepare()
         }
 

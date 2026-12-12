@@ -844,7 +844,7 @@ class HomeActivity : Activity() {
             } catch (_: org.json.JSONException) {
                 null
             }
-            if (result != null && ticket == playbackGeneration && resume != null) {
+            if (result != null && !result.optBoolean("live") && ticket == playbackGeneration && resume != null) {
                 val start = try {
                     resume.get(250, java.util.concurrent.TimeUnit.MILLISECONDS)
                 } catch (_: java.util.concurrent.TimeoutException) {
@@ -879,7 +879,7 @@ class HomeActivity : Activity() {
                 } else player.bindSubtitles(layer.findViewById(R.id.captions))
                 val headers = if (local == null) emptyMap() else mapOf(result.getString("header") to result.getString("value"))
                 player.open(result.getString("video"), if (result.isNull("audio")) null else result.getString("audio"),
-                    headers, result.optLong("position"), if (local == null) result.getString("agent") else null)
+                    headers, result.optLong("position"), if (local == null) result.getString("agent") else null, result.optBoolean("live"))
                 if (local != null && !local.optBoolean("autoplay", true)) player.toggle()
                 if (local != null && local.has("speed")) player.speed(local.getInt("speed") / 100f)
             }
@@ -937,6 +937,11 @@ class HomeActivity : Activity() {
             updateLyrics()
             return
         }
+        if (player?.live == true && key in 21..22) {
+            if (key == KeyEvent.KEYCODE_DPAD_RIGHT && player.behind) player.jumpLive()
+            reveal()
+            return
+        }
         when (val command = transport(key, player?.positionMs ?: 0, player?.durationMs ?: 0, playbackState == "failed")) {
             -1L -> { closeVideo(); if (combined) page?.let { renderSearch(it) } }
             -2L -> if (active == 2) { closeVideo(); libraryRequest("open", playbackIndex) }
@@ -971,6 +976,8 @@ class HomeActivity : Activity() {
         val rates = if (fixedRate) emptyList() else generateSequence(0) { it + 1 }.map { rate(player.live, it) }.takeWhile { it > 0 }.toList()
         val items = buildList {
             if (occurrence == 0L && combined && (rendered.getOrNull(playbackIndex)?.size ?: 0) > 1) add(R.string.find_source)
+            if (player.behind) add(R.string.jump_live)
+            if (player.choices(C.TRACK_TYPE_VIDEO).size > 1) add(R.string.quality)
             if (rates.isNotEmpty()) add(R.string.speed)
             if (player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
             if (recordingCaptions != null || player.choices(C.TRACK_TYPE_TEXT).isNotEmpty()) add(R.string.track_text)
@@ -990,6 +997,7 @@ class HomeActivity : Activity() {
             if (surface !== player) return@choices
             val title = items[item]
             when (title) {
+                R.string.jump_live -> { player.jumpLive(); return@choices }
                 R.string.comments -> { youtubePlaying?.let { discussion.open(it) }; return@choices }
                 R.string.youtube -> { accountAction(1, -1); return@choices }
                 R.string.queue_add -> { addToQueue(playbackIndex); return@choices }
@@ -1000,7 +1008,18 @@ class HomeActivity : Activity() {
             val picker = AlertDialog.Builder(this).setTitle(title)
             val locale = resources.configuration.locales[0]
             val captions = recordingCaptions
-            if (title == R.string.track_text && captions != null) {
+            if (title == R.string.quality) {
+                val tracks = player.choices(C.TRACK_TYPE_VIDEO)
+                    .sortedByDescending { it.format.bitrate }.distinctBy { it.format.height }
+                val labels = listOf(message(R.string.track_auto)) + tracks.map { getString(R.string.resolution, it.format.height) }
+                val selected = tracks.indexOfFirst { it.override == player.manualVideo } + 1
+                optionSheet(picker.checkedChoices(labels.toTypedArray(), selected) { dialog, index ->
+                    if (surface === player && !player.choose(C.TRACK_TYPE_VIDEO, tracks.getOrNull(index - 1))) {
+                        notifyViewer(R.string.track_failed)
+                    }
+                    dialog.dismiss()
+                })
+            } else if (title == R.string.track_text && captions != null) {
                 optionSheet(picker.checkedChoices(captions.labels.toTypedArray(), captions.selected) { d, index ->
                     if (surface === player) captions.choose(index)
                     d.dismiss()
@@ -1119,7 +1138,7 @@ class HomeActivity : Activity() {
     private fun reportClock(stopped: Boolean) {
         val session = timeline ?: return
         val player = surface ?: return
-        if (player.durationMs <= 0 || (lastTransport.isEmpty() && !player.playing)) return
+        if (player.live || player.durationMs <= 0 || (lastTransport.isEmpty() && !player.playing)) return
         if (!stopped && playbackState != "ready") return
         val state = if (stopped) "stopped" else if (player.playing) "playing" else "paused"
         val now = SystemClock.uptimeMillis()
@@ -1180,6 +1199,13 @@ class HomeActivity : Activity() {
         toggle.visibility = if (playbackState == "opening") View.GONE else View.VISIBLE
         if (player == null || dragging) return
         val bar = layer.findViewById<SeekBar>(R.id.timeline)
+        bar.visibility = if (player.live) View.INVISIBLE else View.VISIBLE
+        if (player.live || player.durationMs <= 0) {
+            bar.isEnabled = false
+            layer.findViewById<TextView>(R.id.clock).text = if (player.live) message(R.string.live) else ""
+            return
+        }
+        bar.isEnabled = true
         bar.max = player.durationMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         bar.progress = player.positionMs.coerceAtMost(bar.max.toLong()).toInt()
         bar.secondaryProgress = player.bufferedMs.coerceAtMost(bar.max.toLong()).toInt()

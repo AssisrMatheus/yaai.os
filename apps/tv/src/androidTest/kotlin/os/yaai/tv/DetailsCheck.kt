@@ -1,6 +1,5 @@
 package os.yaai.tv
 
-import android.app.AlertDialog
 import android.app.Instrumentation
 import android.content.Intent
 import android.os.SystemClock
@@ -18,7 +17,7 @@ internal fun Instrumentation.checkDetails() {
     for (longTitle in listOf(false, true)) {
         val title = "Long title ".repeat(if (longTitle) 260 else 1).trim()
         val credits = "Artist and album ".repeat(if (longTitle) 1 else 180).trim()
-        lateinit var panel: AlertDialog
+        lateinit var panel: TitlePage
         runOnMainSync {
             val card = Button(host).apply {
                 setTag(R.id.detail_title, title)

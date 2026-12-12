@@ -27,7 +27,7 @@ internal fun ListView.restoreRow(row: Int) {
 }
 
 // Android restores touch mode across activities. Give the remote a target on first layout.
-private class ChoiceRows(context: Context, layout: Int, labels: Array<out CharSequence>) :
+internal class ChoiceRows(context: Context, layout: Int, labels: Array<out CharSequence>) :
     ArrayAdapter<CharSequence>(context, layout, 0, labels.toMutableList()) {
     var restore: Int? = null
     private var opened = false

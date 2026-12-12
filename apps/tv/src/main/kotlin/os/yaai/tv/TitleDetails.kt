@@ -9,9 +9,13 @@ import android.widget.ImageView
 import android.widget.TextView
 import org.json.JSONObject
 
+internal class TitlePage(host: Activity) : android.app.Dialog(host, R.style.vision) {
+    val listView get() = findViewById<android.widget.ListView>(R.id.detail_actions)
+}
+
 // screen: docs/screens/tv-home.screen.md#queue
 // spec: docs/specs/tv-library.spec.md#browse
-internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: Boolean, act: (Boolean) -> Unit): AlertDialog {
+internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: Boolean, scale: Float = 1f, act: (Boolean) -> Unit): TitlePage {
     val header = layoutInflater.inflate(R.layout.title_details, null)
     val title = card.getTag(R.id.detail_title) as? String ?: card.text.lineSequence().first()
     val heading = header.findViewById<TextView>(R.id.detail_title).apply { text = title }
@@ -24,12 +28,12 @@ internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: B
         if (text.isEmpty()) visibility = View.GONE
     }
     val picture = (card.compoundDrawables[1] as? TileArt)?.bitmap
+    val wide = picture != null && picture.width >= picture.height * 1.45f
+    header.findViewById<HomeBackdrop>(R.id.backdrop).show(picture, wide, false)
     header.findViewById<ImageView>(R.id.detail_image).apply {
-        if (picture == null) visibility = View.GONE
+        if (picture == null || wide) visibility = View.GONE
         else {
             setImageBitmap(picture)
-            background = getDrawable(R.drawable.control)
-            clipToOutline = true
         }
     }
     val summary = fields.optString("summary")
@@ -48,8 +52,19 @@ internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: B
         })
         if (playable) add(getString(R.string.queue_add))
     }
-    val panel = AlertDialog.Builder(this).setCustomTitle(header)
-        .choices(actions.toTypedArray()) { _, index -> act(index != 0) }.show()
+    for (label in listOf(heading, credits, preview)) {
+        label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, label.textSize * scale)
+    }
+    val panel = TitlePage(this)
+    panel.setContentView(header)
+    panel.setTitle(title)
+    panel.listView.adapter = ChoiceRows(this, R.layout.choice, actions.toTypedArray())
+    panel.listView.setOnItemClickListener { _, _, index, _ ->
+        panel.dismiss()
+        act(index != 0)
+    }
+    panel.show()
+    panel.listView.requestFocus()
     header.post {
         if (!panel.isShowing) return@post
         val clipped = heading.clipped() || credits.clipped()

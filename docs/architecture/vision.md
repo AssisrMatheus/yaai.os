@@ -81,3 +81,7 @@ Use [[screens/vision-gallery.screen]] for local control checks.
 The landscape Netflix Wednesday sequence changes the allocation of space once a viewer begins to browse. Adopt the change of emphasis while preserving the stable mixed order of TV Home. At entry reserve 212 logical units for a two-line title, credit, timing and two 44-unit actions. A wide still reaches behind the controls. A video keeps its authored frame alongside the text. Only the current focus receives paper fill. The secondary action gives a short path to details or queue without long press. The first tile remains one Down from navigation.
 
 From the second row onward remove the feature from layout and stop requesting its logos. Keep the category heading, navigation and artwork grid. Align the current row after reflow so rapid changes in direction cannot leave the target outside the viewport. Reflow once at the boundary without animating layout or delaying input. Return to the lead title on Back.
+
+## Title page
+
+Use the selected still at the right edge of a full-screen ink canvas. Keep the original ratio of posters and sleeves. Reserve the left reading column for the title, source and timing, a short synopsis and a narrow stack of actions. Focus Resume, Play, Open or source selection first. Use the same rows as other TV choices for queue and extended text. Back from the reader restores the selected row, Back from the page restores its calling card or feature action.

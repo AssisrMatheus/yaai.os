@@ -286,7 +286,7 @@ class HomeActivity : Activity() {
             return
         }
         val multiple = choice != null && rendered[selected - tabs].size > 1
-        dialog = titleDetails(card, fields, multiple) { queue ->
+        dialog = titleDetails(card, fields, multiple, scale) { queue ->
             if (ticket != request || libraryBusy) return@titleDetails
             val index = selected - tabs
             if (choice != null && choice !in rendered.getOrNull(index).orEmpty()) return@titleDetails
@@ -529,7 +529,7 @@ class HomeActivity : Activity() {
     private var started = false
     private var signedIn = false
     private var busy = false
-    private var dialog: AlertDialog? = null
+    private var dialog: android.app.Dialog? = null
 
     private fun nextAction(): Int {
         current = actions.take()

@@ -235,6 +235,91 @@ fn library_page_stops_on_empty_page_and_rejects_offset_mismatch() {
     ));
 }
 
+/// Mixed rows exercise each filter even if the server ignores it.
+// spec: docs/specs/plex-source.spec.md#recent-watched-and-music
+#[test]
+fn discovery_preserves_raw_paging_and_item_identity_across_library_filters() {
+    let rows = r#"{"MediaContainer":{"offset":5,"totalSize":20,"Metadata":[
+        {"ratingKey":"11","title":"Pilot","type":"episode","viewCount":2,
+         "Guid":[{"id":"tvdb://123"}],"grandparentGuid":"imdb://tt9999999"},
+        {"ratingKey":"12","title":"Series","type":"show","viewCount":2},
+        {"ratingKey":"../13","title":"Broken","type":"movie","viewCount":1},
+        {"ratingKey":"14","title":"Song","type":"track","viewCount":1,
+         "Guid":[{"id":"tvdb://123"}],"thumb":"/library/metadata/14/thumb"},
+        null,
+        {"ratingKey":"15","title":"Film","type":"movie","viewCount":0}
+    ]}}"#;
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, rows)
+        .reply(200, rows)
+        .reply(200, rows);
+    let client = connected(&fake);
+    let Ok(recent) = client.recent(5) else {
+        panic!("recent listing failed")
+    };
+    let Ok(watched) = client.watched(5) else {
+        panic!("watched listing failed")
+    };
+    let Ok(music) = client.music(5) else {
+        panic!("music listing failed")
+    };
+    let [episode, movie] = recent.items.as_slice() else {
+        panic!("expected only the episode and movie")
+    };
+    assert_eq!(episode.key, key("11"));
+    assert_eq!(episode.tvdb.as_deref(), Some("123"));
+    assert_eq!(episode.imdb, None);
+    assert_eq!(movie.key, key("15"));
+    assert_eq!(watched.items, std::slice::from_ref(episode));
+    let [track] = music.items.as_slice() else {
+        panic!("expected only the track")
+    };
+    assert_eq!(track.key, key("14"));
+    assert_eq!(track.tvdb, None);
+    assert_eq!(
+        track.thumb,
+        Some(url(&format!("{LOCAL}/library/metadata/14/thumb")))
+    );
+    for (index, page, query) in [
+        (1, recent, "type=1,4&sort=addedAt:desc"),
+        (2, watched, "type=1,4&sort=lastViewedAt:desc&unwatched=0"),
+        (3, music, "type=10&sort=addedAt:desc"),
+    ] {
+        assert_eq!((page.next_offset, page.total), (Some(11), Some(20)));
+        assert_eq!(
+            fake.request(index).url.as_str(),
+            format!("{LOCAL}/library/all?{query}&includeGuids=1")
+        );
+        assert_eq!(
+            fake.header(index, "X-Plex-Container-Start").as_deref(),
+            Some("5")
+        );
+        assert_eq!(
+            fake.header(index, "X-Plex-Container-Size").as_deref(),
+            Some("50")
+        );
+    }
+}
+
+/// A failed request must stay distinguishable from an empty list.
+// spec: docs/specs/plex-source.spec.md#recent-watched-and-music
+#[test]
+fn discovery_propagates_rejection_transport_failure_and_malformed_pages() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(403, "")
+        .fail(TransportError::new(TransportFailure::Connect))
+        .reply(200, r#"{"MediaContainer":{"offset":1}}"#);
+    let client = connected(&fake);
+    assert!(matches!(client.recent(0), Err(PlexError::Unauthorized)));
+    assert!(matches!(client.watched(0), Err(PlexError::Transport(_))));
+    assert!(matches!(
+        client.music(0),
+        Err(PlexError::Malformed("page offset"))
+    ));
+}
+
 #[test]
 fn children_page_a_show_hierarchy() {
     let fake = FakeTransport::default()

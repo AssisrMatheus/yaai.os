@@ -400,6 +400,48 @@ impl<T: Transport> PlexServerClient<T> {
         )
     }
 
+    /// Movies and episodes across libraries, newest additions first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError`] on request failure or a malformed page.
+    // spec: docs/specs/plex-source.spec.md#recent-watched-and-music
+    pub fn recent(&self, offset: u32) -> Result<Page, PlexError> {
+        let mut page = self.page("/library/all?type=1,4&sort=addedAt:desc", offset)?;
+        page.items
+            .retain(|item| matches!(item.kind, ItemKind::Movie | ItemKind::Episode));
+        Ok(page)
+    }
+
+    /// Watched movies and episodes across libraries, most recently viewed first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError`] on request failure or a malformed page.
+    // spec: docs/specs/plex-source.spec.md#recent-watched-and-music
+    pub fn watched(&self, offset: u32) -> Result<Page, PlexError> {
+        let mut page = self.page(
+            "/library/all?type=1,4&sort=lastViewedAt:desc&unwatched=0",
+            offset,
+        )?;
+        page.items.retain(|item| {
+            item.watched && matches!(item.kind, ItemKind::Movie | ItemKind::Episode)
+        });
+        Ok(page)
+    }
+
+    /// Music tracks across libraries, newest additions first.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError`] on request failure or a malformed page.
+    // spec: docs/specs/plex-source.spec.md#recent-watched-and-music
+    pub fn music(&self, offset: u32) -> Result<Page, PlexError> {
+        let mut page = self.page("/library/all?type=10&sort=addedAt:desc", offset)?;
+        page.items.retain(|item| item.kind == ItemKind::Track);
+        Ok(page)
+    }
+
     /// Searches every library for `query`, up to `limit` rows per hub.
     ///
     /// # Errors

@@ -36,6 +36,12 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 - Preserve `editionTitle` including blanks and the optional inclusive episode `indexEnd` when supplied. A malformed edition or end prevents matching. Leave version absent because Plex media IDs and technical formats identify local playback options.
 - Preserve source order, rating key, title, kind and available detail: year, summary, duration, resume position, watched state, parent and grandparent titles, indexes and artwork. Keep a rating key or library key only when it is decimal digits. Drop rows missing a valid key or nonblank title. Normalise zero or absent durations and offsets to absence. Keep artwork only as a `/library/` path on the chosen server.
 
+### Recent, watched and music
+
+- Read one page from the chosen server's `/library/all` with `includeGuids=1` and the same paging headers, item mapping and error handling as [[specs/plex-source.spec#Library pages]]. Preserve the server's total and advance by raw rows even when every row is dropped.
+- Recent requests movies and episodes (`type=1,4`) sorted by `addedAt:desc`. Watched requests the same types with `unwatched=0` sorted by `lastViewedAt:desc`. Keep only movies and episodes, requiring a positive view count for Watched.
+- Music requests tracks (`type=10`) sorted by `addedAt:desc`. Keep only tracks and leave external IDs absent. All three lists use the rating key to open a selection and check direct playback then.
+
 ### Resume points
 
 - At open, use the fresh metadata response’s positive `viewOffset` in milliseconds. An omitted or zero offset starts from the beginning, even when the earlier listing had a resume point. Do not issue a second request.
@@ -55,6 +61,8 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 - Distinguish rejected tokens, missing items, other HTTP failures, transport failures, malformed responses, invalid inputs, unreachable servers and unavailable direct playback. Keep tokens, URLs and response bodies out of error text.
 
 ### Accepted couplings
+
+- Cross-library listings depend on Plex's comma-separated type filter, watched filter and descending sort fields as used by Moonfin's Plex items API. The server orders rows before paging.
 
 - The PIN, resources, sections, hub search, continue watching, timeline and part routes, the `MediaContainer` JSON shape, millisecond times and `X-Plex-Container-*` paging follow the Plex Media Server API and the Moonfin and Rivulet clients in the local checkouts described by [[research/media-sources]]. Use the platform trust roots via native-tls. Android builds bundle OpenSSL and load the device certificate directory. Keep hostname and chain verification enabled.
 

@@ -1,21 +1,28 @@
 <!-- screen: docs/screens/tv-settings.screen.md -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:orientation="horizontal" android:gravity="center_vertical"
-    android:background="@drawable/settings_canvas" android:paddingHorizontal="52dp"
-    android:paddingVertical="36dp" android:clickable="true">
-    <LinearLayout android:layout_width="0dp" android:layout_weight="42"
-        android:layout_height="wrap_content" android:orientation="vertical"
-        android:gravity="center" android:paddingStart="0dp" android:paddingEnd="32dp">
-        <ImageView android:id="@+id/setting_art" android:layout_width="108dp" android:layout_height="108dp"
-            android:importantForAccessibility="no" android:tint="@color/played"/>
-        <TextView android:id="@+id/setting_heading" style="@style/VisionDisplay"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:gravity="center" android:layout_marginTop="24dp" android:accessibilityHeading="true"
-            android:textColor="@color/foreground" android:textSize="34sp"/>
+    android:orientation="vertical" android:background="@drawable/settings_canvas"
+    android:paddingHorizontal="68dp" android:paddingTop="34dp" android:paddingBottom="36dp" android:clickable="true">
+    <TextView android:id="@+id/setting_heading" style="@style/VisionDisplay"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center" android:maxLines="2" android:ellipsize="end" android:accessibilityHeading="true"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:gravity="center_vertical" android:layout_marginTop="14dp">
+        <LinearLayout android:layout_width="0dp" android:layout_weight="46" android:layout_height="wrap_content"
+            android:paddingStart="0dp" android:paddingEnd="34dp" android:orientation="vertical" android:gravity="center">
+            <ImageView android:id="@+id/setting_art" android:layout_width="176dp" android:layout_height="176dp"
+                android:importantForAccessibility="no" android:tint="@color/played"/>
+            <TextView android:id="@+id/setting_brand" style="@style/VisionDisplay"
+                android:layout_height="wrap_content" android:layout_width="wrap_content" android:textSize="66sp"
+                android:letterSpacing="-0.055" android:fontVariationSettings="'wght' 820, 'ROND' 50, 'opsz' 60"
+                android:text="@string/brand" android:importantForAccessibility="no"/>
+            <TextView android:id="@+id/setting_viewer" android:textColor="@color/played"
+                android:fontFamily="@font/allo" android:textSize="22sp" android:maxLines="1" android:ellipsize="end"
+                android:layout_height="wrap_content" android:layout_width="wrap_content"/>
+        </LinearLayout>
+        <ListView android:id="@+id/setting_rows" android:layout_width="0dp" android:layout_weight="54"
+            android:layout_height="wrap_content" android:divider="@android:color/transparent"
+            android:dividerHeight="6dp" android:listSelector="@android:color/transparent"
+            android:scrollbars="none" android:overScrollMode="never"/>
     </LinearLayout>
-    <ListView android:id="@+id/setting_rows" android:layout_width="0dp" android:layout_weight="58"
-        android:layout_height="wrap_content" android:divider="@android:color/transparent"
-        android:dividerHeight="4dp" android:listSelector="@android:color/transparent"
-        android:scrollbars="none" android:overScrollMode="never"/>
 </LinearLayout>

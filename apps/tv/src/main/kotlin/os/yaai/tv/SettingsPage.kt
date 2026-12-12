@@ -9,7 +9,7 @@ import android.widget.ListView
 import android.widget.TextView
 
 // screen: docs/screens/tv-settings.screen.md
-internal data class SettingRow(val title: String, val value: String? = null, val icon: Int = R.drawable.player_equalizer)
+internal data class SettingRow(val title: String, val value: String? = null, val icon: Int = R.drawable.player_equalizer, val opens: Boolean = false)
 
 // A single full-screen destination. Child lists replace the reading column in place.
 internal class SettingsPage(private val host: Activity) {
@@ -42,10 +42,10 @@ internal class SettingsPage(private val host: Activity) {
     }
 
     fun display(title: String, rows: List<SettingRow>, position: Int, scale: Float,
-                onBack: () -> Unit, checked: Int? = null, activate: (Int) -> Unit) {
+                onBack: () -> Unit, viewer: String?, checked: Int? = null, activate: (Int) -> Unit) {
         back = onBack
         heading.text = title
-        heading.textSize = 34f * scale
+        heading.textSize = 30f * scale
         root.accessibilityPaneTitle = title
         list.clearChoices()
         list.choiceMode = if (checked == null) ListView.CHOICE_MODE_NONE else ListView.CHOICE_MODE_SINGLE
@@ -63,6 +63,7 @@ internal class SettingsPage(private val host: Activity) {
                 label.text = row.title
                 label.textSize = 18f * scale
                 if (checked == null) {
+                    view.findViewById<View>(R.id.disclosure).visibility = if (row.opens) View.VISIBLE else View.GONE
                     view.findViewById<TextView>(R.id.setting_value).apply {
                         text = row.value
                         textSize = 17f * scale
@@ -75,12 +76,12 @@ internal class SettingsPage(private val host: Activity) {
             }
         }
         val target = position.coerceIn(0, rows.lastIndex)
-        fun preview(index: Int) = art.setImageResource(rows[index].icon)
-        preview(target)
-        list.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(parent: android.widget.AdapterView<*>, view: View?, position: Int, id: Long) =
-                preview(position)
-            override fun onNothingSelected(parent: android.widget.AdapterView<*>) = Unit
+        art.visibility = if (viewer == null) View.VISIBLE else View.GONE
+        art.setImageResource(rows.first().icon)
+        root.findViewById<View>(R.id.setting_brand).visibility = if (viewer != null) View.VISIBLE else View.GONE
+        root.findViewById<TextView>(R.id.setting_viewer).apply {
+            text = viewer
+            visibility = if (viewer.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
         list.setOnItemClickListener { _, _, index, _ -> activate(index) }
         if (checked != null) list.setItemChecked(checked, true)

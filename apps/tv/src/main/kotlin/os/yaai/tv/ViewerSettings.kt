@@ -91,22 +91,22 @@ internal class ViewerSettings(
     }
 
     private fun display(title: String, rows: List<SettingRow>, focus: Int, back: () -> Unit,
-                        checked: Int? = null, activate: (Int) -> Unit) {
+                        checked: Int? = null, viewer: String? = null, activate: (Int) -> Unit) {
         generation++
         saving = false
         sheet?.dismiss()
         sheet = null
         val screen = page ?: SettingsPage(host).also { page = it }
-        screen.display(title, rows, focus, scale, back, checked) { if (!saving) activate(it) }
+        screen.display(title, rows, focus, scale, back, viewer, checked) { if (!saving) activate(it) }
     }
 
     fun show(viewer: String, prefs: JSONObject?, focus: Int = 0) {
         scale = (prefs?.optInt("scale", 100) ?: 100) / 100f
         val groups = if (prefs == null) listOf(Group.DEVICE) else Group.entries
         val rows = groups.map { group ->
-            SettingRow(labelsContext.getString(group.title), viewer.takeIf { group == Group.PROFILE }, group.icon)
+            SettingRow(labelsContext.getString(group.title), icon = group.icon, opens = group != Group.DEVICE)
         }
-        display(labelsContext.getString(R.string.settings), rows, focus, ::close) { index ->
+        display(labelsContext.getString(R.string.settings), rows, focus, ::close, viewer = viewer) { index ->
             when (val group = groups[index]) {
                 Group.DEVICE -> device()
                 Group.PROFILE -> { close(); profile() }
@@ -150,13 +150,8 @@ internal class ViewerSettings(
         }
         fun current(item: Option) = item.values.indexOf(prefs.get(item.key))
         val rows = items.map { item ->
-            val icon = when (item.key) {
-                "speed" -> R.drawable.player_speedometer
-                "captions", "subtitle_language", "subtitle_scale" -> R.drawable.player_subtitles
-                "columns" -> R.drawable.player_playlist_4
-                else -> group.icon
-            }
-            SettingRow(labelsContext.getString(item.title), item.labels[current(item)], icon)
+            SettingRow(labelsContext.getString(item.title), item.labels[current(item)], group.icon,
+                opens = item.values.first() !is Boolean)
         }
         display(labelsContext.getString(group.title), rows, focus, { show(viewer, prefs, group.ordinal) }) { index ->
             fun back() = options(viewer, prefs, group, index)
@@ -251,7 +246,7 @@ internal class ViewerSettings(
         val items = categories(labelsContext, prefs)
         val categoryRows = items.map { item ->
             val value = if (item.visible) null else labelsContext.getString(R.string.hidden_category)
-            SettingRow(item.title, value, R.drawable.player_playlist_4)
+            SettingRow(item.title, value, R.drawable.player_playlist_4, opens = true)
         }
         display(labelsContext.getString(R.string.categories), categoryRows,
             focus, { show(viewer, prefs, parent) }) { index ->

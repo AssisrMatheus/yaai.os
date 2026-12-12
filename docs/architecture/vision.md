@@ -31,8 +31,8 @@ Use the selected occurrence for a queue choice. Never match artwork just by titl
 For a page containing only audio tracks, use a single vertical list with one title per row.
 Keep the album heading and artist credit. Omit repeated sleeve downloads. Restore the viewer’s grid on exit.
 
-Settings occupies the canvas. Keep the section name and a Nucleo illustration on the left,
-with a single reading column on the right. Align names and trailing values. One warm row marks
+Settings occupies the canvas. Center the section name above a stable illustration on the left and the preference list on the right,
+as in the [Apple TV photo](https://www.tomsguide.com/tvs/how-to-download-tvos-26-public-beta-on-your-apple-tv-4k). The root uses the wordmark and viewer name. Inside a section keep its Nucleo symbol stable. Align names and trailing values. Use the [Nucleo UI 18 chevron](https://nucleoapp.com/icon/chevron-right) only for disclosures. One warm row marks
 focus. Use the same frame for value selection, category actions and return. Reserve dialogs for
 text entry and failures. See [[screens/tv-settings.screen]].
 

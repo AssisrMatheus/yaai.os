@@ -1,0 +1,6 @@
+<!-- Nucleo UI Outline 18, https://nucleoapp.com/icon/chevron-right -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="18dp" android:height="18dp"
+    android:viewportWidth="18" android:viewportHeight="18" android:autoMirrored="true">
+    <path android:pathData="M6.5 2.75L12.75 9L6.5 15.25" android:strokeWidth="1.5"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:strokeColor="@color/foreground"/>
+</vector>

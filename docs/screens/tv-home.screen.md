@@ -59,6 +59,8 @@ Open [[screens/tv-queue.screen]] for the current viewer. Hold OK on a YouTube ti
 
 ### Library
 
+Keep the left collection list visible beside YouTube and library content. Keep Home full width. Left at the leading card enters the list. Right returns to the remembered content, or the first card if none was selected. Move within the list without loading. OK selects a collection. Back or Up at its start returns to main navigation. Distinguish the current collection from the remote focus. Let content reflow from four to six full-width columns to three to five beside the list. Calculate image bounds from the remaining width after margins, gutters and padding. Keep missing and loaded images in the same slot.
+
 When the page contains only tracks, Up and Down move by one title. Use source order. Keep the heading visible and restore the track on return. Other collections use the viewer’s grid density.
 
 Library opens the active viewer’s service list with Switch profile. If no viewer is selected, open a dedicated full-screen profile page with a centered horizontal row, current viewer marker and a separate add target. Back returns to device navigation. Offer an option to create a named profile. Represent Plex sections with centered labeled media icons instead of empty image wells. Selecting a viewer drops all previous media sessions and clears the old grid before loading that profile. Before the first personal feed, require a viewer choice when several profiles exist. The development YouTube handoff belongs only to the original profile. Never silently carry it to another viewer. See [[specs/tv-library.spec]].

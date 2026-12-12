@@ -39,6 +39,47 @@ class HomeActivity : Activity() {
     private lateinit var controls: List<Button>
     private lateinit var status: TextView
     private val tabs = 8
+    private val sidebar by lazy { CollectionSidebar(findViewById(R.id.collection_pane)) }
+    private val columns get() = (preferences?.optInt("columns", 5) ?: 5) - if (sidebar.visible) 1 else 0
+    private val motion get() = preferences?.optBoolean("reduced_motion") != true
+
+    private fun enterSidebar() {
+        cancelPress()
+        if (sidebar.enter()) controls.getOrNull(selected)?.isSelected = false
+    }
+
+    private fun leaveSidebar(content: Boolean) {
+        val target = if (content && controls.size > tabs) selected.coerceIn(tabs, controls.lastIndex) else active
+        if (target >= tabs) send(-4, target)
+        if (target < tabs) {
+            controls.getOrNull(selected)?.isSelected = false
+            selected = active
+        }
+        controls[selected].isSelected = true
+        controls[selected].requestFocusFromTouch()
+    }
+
+    private fun sidebarKey(event: KeyEvent): Boolean {
+        if (!sidebar.visible) return false
+        val key = event.keyCode
+        if (!sidebar.focused) {
+            if (event.action != KeyEvent.ACTION_DOWN || key != KeyEvent.KEYCODE_DPAD_LEFT ||
+                selected < tabs || (selected - tabs) % findViewById<GridLayout>(R.id.grid).columnCount != 0) return false
+            enterSidebar()
+            return true
+        }
+        if (event.action != KeyEvent.ACTION_DOWN) return true
+        when (key) {
+            KeyEvent.KEYCODE_DPAD_UP -> if (!sidebar.move(-1)) leaveSidebar(false)
+            KeyEvent.KEYCODE_DPAD_DOWN -> sidebar.move(1)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> leaveSidebar(true)
+            KeyEvent.KEYCODE_BACK -> if (event.repeatCount == 0) leaveSidebar(false)
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (event.repeatCount == 0) sidebar.activate()
+            KeyEvent.KEYCODE_DPAD_LEFT -> Unit
+            else -> return false
+        }
+        return true
+    }
     private val combined get() = active == 0 || active == 3
     private var selected = 0
 
@@ -153,7 +194,7 @@ class HomeActivity : Activity() {
     private fun restoreRemote() {
         if (settings.visible) settings.focus()
         else if (videoLayer != null) playerStrip?.resumeRemote()
-        else controls.getOrNull(selected)?.takeIf { it.isShown && it.isInTouchMode }?.requestFocusFromTouch()
+        else if (!sidebar.focused) controls.getOrNull(selected)?.takeIf { it.isShown && it.isInTouchMode }?.requestFocusFromTouch()
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
@@ -195,6 +236,7 @@ class HomeActivity : Activity() {
             }
             return true
         }
+        if (sidebarKey(event)) return true
         if (active == 0 && featureActions.isShown && handleFeatureKey(event)) return true
         if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
             val held = pressedCard
@@ -385,7 +427,7 @@ class HomeActivity : Activity() {
             3 -> launch(original?.let { Intent.makeMainActivity(it) })
             5 -> when {
                 owner == 0L -> profilePicker(forYouTube = true)
-                active == 1 && signedIn -> collections()
+                active == 1 && signedIn && sidebar.visible -> enterSidebar()
                 else -> openFeed()
             }
             6 -> if (owner != 0L) libraryMenu() else profilePicker()
@@ -446,7 +488,7 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-home.screen.md
     private fun thumbnailWidth(grid: GridLayout): Int {
         val root = findViewById<View>(R.id.home_content)
-        val inner = resources.displayMetrics.widthPixels - root.paddingLeft - root.paddingRight
+        val inner = resources.displayMetrics.widthPixels - root.paddingLeft - root.paddingRight - sidebar.width
         val inset = if (active == 0 || active == 1) 18 else 22
         return (inner / grid.columnCount - (inset * resources.displayMetrics.density).toInt()).coerceAtLeast(1)
     }
@@ -516,7 +558,7 @@ class HomeActivity : Activity() {
             val space = (resources.displayMetrics.density * (if (compact) 54 else 68) * scale).toInt()
             params.height = thumbnailWidth(grid) * 9 / 16 + space
         }
-        val available = resources.displayMetrics.widthPixels -
+        val available = resources.displayMetrics.widthPixels - sidebar.width -
             (findViewById<View>(R.id.home_content)).let { it.paddingLeft + it.paddingRight }
         params.width = (available / grid.columnCount - params.leftMargin - params.rightMargin).coerceAtLeast(1)
         params.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, GridLayout.FILL)
@@ -580,14 +622,14 @@ class HomeActivity : Activity() {
         R.string.yt_history, R.string.yt_liked, R.string.yt_search)
 
     private fun collections() {
-        dialog = AlertDialog.Builder(this).setTitle(R.string.yt_collections)
-            .choices((sections + R.string.yt_disconnect).map { message(it) }.toTypedArray()) { _, index ->
-                when (index) {
-                    sections.size -> disconnectYouTube()
-                    sections.lastIndex -> search()
-                    else -> openFeed(index)
-                }
-            }.show().anchorTo(Anchor.COLLECTION, scale)
+        sidebar.show((sections + R.string.yt_disconnect).map { message(it) }, section, scale, motion) { index ->
+            when (index) {
+                sections.size -> disconnectYouTube()
+                sections.lastIndex -> search()
+                else -> openFeed(index)
+            }
+        }
+        findViewById<GridLayout>(R.id.grid).columnCount = columns
     }
 
     private fun search() {
@@ -626,6 +668,7 @@ class HomeActivity : Activity() {
     }
 
     private fun resetGrid() {
+        sidebar.hide()
         rail.clear()
         endChange()
         cancelPress()
@@ -647,7 +690,7 @@ class HomeActivity : Activity() {
         controls = controls.take(tabs)
         findViewById<GridLayout>(R.id.grid).apply {
             removeAllViews()
-            if (columnCount == 1) columnCount = preferences?.optInt("columns", 5) ?: 5
+            columnCount = columns
         }
         findViewById<android.widget.ImageView>(R.id.album_sleeve).apply {
             visibility = View.GONE
@@ -970,6 +1013,7 @@ class HomeActivity : Activity() {
             grid.removeView(controls.last())
             controls = controls.dropLast(1)
         }
+        if (!append && active == 1) collections()
         if (!append) community.clear()
         val offset = controls.size
         val buttons = List(videos.length()) { index ->
@@ -1012,7 +1056,7 @@ class HomeActivity : Activity() {
         status.text = when {
             controls.size == tabs -> message(R.string.yt_empty)
             term.isNotEmpty() -> term
-            section == 0 -> message(R.string.yt_collections)
+            section == 0 -> message(R.string.for_you)
             else -> message(sections[section])
         }
     }
@@ -2549,14 +2593,15 @@ class HomeActivity : Activity() {
             val recent = List(terms.length()) { terms.getString(it) }
             if (recent.isEmpty()) { newQuery(); return@searchRequest }
             val names = listOf(message(R.string.find_new)) + recent + message(R.string.find_clear)
-            dialog = AlertDialog.Builder(this).setTitle(R.string.find)
-                .choices(names.toTypedArray()) { _, index ->
+            sidebar.show(names, -1, scale, motion) { index ->
                     when (index) {
                         0 -> newQuery()
                         names.lastIndex -> enterSearch(true)
                         else -> findMedia(recent[index - 1])
                     }
-                }.show()
+            }
+            findViewById<GridLayout>(R.id.grid).columnCount = columns
+            enterSidebar()
         }
     }
 
@@ -2575,6 +2620,20 @@ class HomeActivity : Activity() {
     }
 
     private fun findMedia(query: String) {
+        if (sidebar.visible) {
+            controls.getOrNull(selected)?.isSelected = false
+            selected = active
+            controls[active].isSelected = true
+            controls[active].requestFocusFromTouch()
+            pictured.forEach { (it.getTag(R.id.feature_art) as? ArtworkRequest)?.cancelled = true }
+            pictured.clear()
+            boundPage = null
+            boundVideos = null
+            findViewById<GridLayout>(R.id.grid).removeAllViews()
+            controls = controls.take(tabs)
+            rendered = emptyList()
+            busy = false
+        }
         val search = SearchPage(++request, query)
         page = search
         term = query
@@ -2868,8 +2927,8 @@ class HomeActivity : Activity() {
             layOutHome(grid)
             grid.post { if (active == 0 && selected >= tabs) alignHomeRow(grid) }
         }
-        if (active != 0 || !featureActions.hasFocus() || selected < tabs ||
-            selected - tabs >= grid.columnCount) {
+        if (!sidebar.focused && (active != 0 || !featureActions.hasFocus() || selected < tabs ||
+            selected - tabs >= grid.columnCount)) {
             controls[selected].isSelected = true
             controls[selected].requestFocus()
         }
@@ -3022,7 +3081,8 @@ class HomeActivity : Activity() {
         findViewById<NavigationBar>(R.id.navigation).glass = glass
         visibleCategories = categories(this, value).filter { it.visible }
         val grid = findViewById<GridLayout>(R.id.grid)
-        if (grid.columnCount != 1) grid.columnCount = value.getInt("columns")
+        sidebar.refresh(scale)
+        if (grid.columnCount != 1) grid.columnCount = columns
         (grid.parent as android.widget.ScrollView).isSmoothScrollingEnabled = !value.getBoolean("reduced_motion")
         for (view in controls.take(tabs) + listOf(status, findViewById<TextView>(R.id.rail_title), findViewById<TextView>(R.id.rail_meta), findViewById<TextView>(R.id.byline), findViewById<TextView>(R.id.feature_start), findViewById<TextView>(R.id.feature_more), findViewById<TextView>(R.id.kicker))) {
             view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizes.getOrPut(view) { view.textSize } * scale)
@@ -3070,11 +3130,30 @@ class HomeActivity : Activity() {
         if (shortcut == null) libraryRequest("restore") else libraryRequest("shortcut", term = shortcut)
     }
 
+    private var libraryCategory = R.string.libraries
+
     private fun libraryMenu() {
+        if (active == 2 && sidebar.visible) {
+            enterSidebar()
+            return
+        }
+        if (active != 2) {
+            request++
+            libraryBusy = false
+            resetGrid()
+            focusLibrary()
+            provider = ""
+        }
+        status.text = viewer
+        librarySidebar()
+        enterSidebar()
+    }
+
+    private fun librarySidebar() {
         val choices = mutableListOf(R.string.plex, R.string.jellyfin, R.string.switch_profile)
         if (active == 2 && provider.isNotEmpty()) choices.addAll(listOf(R.string.libraries, R.string.resume, R.string.recent, R.string.watched, R.string.music, R.string.search, R.string.disconnect))
-        dialog = AlertDialog.Builder(this).setTitle(viewer)
-            .choices(choices.map { message(it) }.toTypedArray()) { _, index ->
+        sidebar.show(choices.map { message(it) }, choices.indexOf(libraryCategory), scale, motion) { index ->
+                if (libraryBusy) return@show
                 when (choices[index]) {
                     R.string.plex, R.string.jellyfin -> openLibrary(index == 0)
                     R.string.switch_profile -> profilePicker()
@@ -3088,7 +3167,8 @@ class HomeActivity : Activity() {
                         .setNegativeButton(R.string.cancel, null)
                         .setPositiveButton(R.string.disconnect) { _, _ -> libraryRequest("forget") }.show()
                 }
-            }.show().anchorTo(Anchor.COLLECTION, scale)
+        }
+        findViewById<GridLayout>(R.id.grid).columnCount = columns
     }
 
     private fun prompt(label: Int, submit: Int, accept: (String) -> Unit) {
@@ -3228,7 +3308,19 @@ class HomeActivity : Activity() {
                         else dialog = AlertDialog.Builder(this).setTitle(R.string.server)
                             .choices(Array(names.length()) { names.getString(it) }) { _, choice -> libraryRequest("server", choice) }.show()
                     }
-                    "page" -> { setupReturn = null; bindLibrary(reply) }
+                    "page" -> {
+                        libraryCategory = when (action) {
+                            "resume" -> R.string.resume
+                            "added" -> R.string.recent
+                            "watched" -> R.string.watched
+                            "music" -> R.string.music
+                            "search" -> R.string.search
+                            "open", "more", "back" -> libraryCategory
+                            else -> R.string.libraries
+                        }
+                        setupReturn = null
+                        bindLibrary(reply)
+                    }
                     "exit" -> { emptyLibrary = false; focusLibrary(); libraryMenu() }
                     "play" -> if (starts.accepts(playbackRequest) && selected == index + tabs) playVideo(index, reply)
                     else -> {
@@ -3268,6 +3360,7 @@ class HomeActivity : Activity() {
     private fun bindLibrary(reply: JSONObject) {
         focusLibrary()
         resetGrid()
+        librarySidebar()
         libraryHeading = reply.optString("heading").replace(" · ", getString(R.string.metadata_separator)).takeIf { it.isNotBlank() }
         status.text = libraryHeading ?: providerTitle()
         val grid = findViewById<GridLayout>(R.id.grid)

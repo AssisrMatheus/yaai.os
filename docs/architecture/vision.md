@@ -123,3 +123,7 @@ Use the same ink, heading face, two-line titles and paper focus as discovery. On
 ## Viewer color
 
 Sea is the original accent. Sky, lilac, rose and amber are equal alternatives for the active route, settings artwork and played media. Pair each with the dark canvas and always name a swatch in the viewer’s language. Keep paper for focus, dark ink for focused content, red for live, green for skipped sponsors and the YouTube history line independent. Preview by tinting the Settings artwork locally. Only saved values affect the rest of the theme.
+
+## Collection navigation
+
+Outside Home, reserve a leading column for available collections or recent searches. It stays in the layout alongside the results. Keep the current route in the viewer color, remote focus in paper and inactive labels in the foreground color. Use control corners, a minimum 48-unit target and up to two lines. Fit whole 16:9 thumbnail slots to the available content width after sidebar and outer padding. Reduce grid columns by one when the sidebar is present. Never impose this on a single-column track list. Artwork uses contain scaling, including posters and square sleeves. Do not crop authored text.

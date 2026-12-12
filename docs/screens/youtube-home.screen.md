@@ -71,6 +71,8 @@ The TV launcher restores the selected viewer’s grant on Home or explicit YouTu
 
 ### TV collections
 
+Keep collections visible to the left of the results. Mark the active collection independently from focus. Right returns to the results without replacing the current selection.
+
 Use the remote Search key within YouTube, or select the active YouTube tab again to pick Home, Subscriptions, Watch later, History, Liked videos or Search. Open the system keyboard for an explicit term. Back cancels the picker or keyboard. Back from a grid focuses its tab, then returns from a collection to YouTube Home. Keep video artwork and optional community thumbnail work within the same nearby rows as the household grid. Release distant images without losing titles or paging state. When the worker has another page, a final Show more tile appends results in place. Keep the cursor private to this account and collection. Failed pagination leaves earlier titles available. Clear stale content on collection changes and ignore obsolete results.
 
 ### TV discussion

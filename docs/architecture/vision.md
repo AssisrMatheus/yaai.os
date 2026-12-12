@@ -115,3 +115,7 @@ For YouTube use the supplied lower-edge history treatment. The bright leading se
 ## Focus on imagery
 
 In the first Home and YouTube rows, trace the thumbnail perimeter in paper with a narrow inset of dark space. Align the caption to the picture and keep it outside the outline. This keeps the art as prominent as the deep row while giving the feature room. Use the same focus boundary around a profile portrait. A check beside the name identifies the current viewer independently of focus. Reserve one grapheme for an initial and a larger monochrome identity glyph for profile creation.
+
+## Playback shelves
+
+Use the same ink, heading face, two-line titles and paper focus as discovery. One bottom material holds both horizontal rows. Each queue item pairs its title with a source. Channel and library cards add the available thumbnail. Keep the small art radius inside the larger control corner. The outer surface uses the panel radius to group both rows. Window each row independently to keep offscreen work bounded. Loading, missing results and failures occupy the row slot. Bind imagery without changing geometry. Preserve direct access to the separate queue management drawer.

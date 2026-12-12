@@ -61,7 +61,7 @@ The lyrics icon toggles lyrics while listening. Keep the sleeve and transport fi
 
 **Choose what plays next**
 
-Down from the icons opens the shared playback choices in [[screens/youtube-playback-controls.screen#Android TV]]. Keep music and any active lyrics running. Back restores the icon, leaving lyrics open. Elapsed time and buffer follow the player independently of credits, lyrics and actions.
+Down from the icons opens the shared playback choices in [[screens/youtube-playback-controls.screen#Android TV]]. Place the queue above related tracks and keep music and any active lyrics running. Back restores the icon, leaving lyrics open. Elapsed time and buffer follow the player independently of credits, lyrics and actions.
 
 ## Navigation
 

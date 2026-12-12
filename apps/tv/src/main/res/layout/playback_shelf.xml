@@ -1,0 +1,25 @@
+<!-- screen: docs/screens/youtube-playback-controls.screen.md#android-tv -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:paddingHorizontal="12dp" android:paddingBottom="8dp">
+    <TextView style="@style/Heading" android:id="@+id/queueHeading" android:text="@string/queue"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:accessibilityHeading="true"
+        android:layout_marginStart="6dp" android:textColor="@color/foreground"/>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="82dp">
+        <TextView android:id="@+id/queueStatus" android:text="@string/playback_loading"
+            android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical"
+            android:layout_marginStart="6dp" android:textColor="@color/credit"/>
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/queueShelf"
+            android:layout_width="match_parent" android:layout_height="match_parent"/>
+    </FrameLayout>
+    <TextView style="@style/Heading" android:id="@+id/relatedHeading"
+        android:layout_width="match_parent" android:layout_height="wrap_content" android:accessibilityHeading="true"
+        android:layout_marginTop="8dp" android:layout_marginStart="6dp" android:textColor="@color/foreground"/>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="96dp">
+        <TextView android:id="@+id/relatedStatus" android:text="@string/channel_loading"
+            android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center_vertical"
+            android:layout_marginStart="6dp" android:textColor="@color/credit"/>
+        <androidx.recyclerview.widget.RecyclerView android:id="@+id/relatedShelf"
+            android:layout_width="match_parent" android:layout_height="match_parent"/>
+    </FrameLayout>
+</LinearLayout>

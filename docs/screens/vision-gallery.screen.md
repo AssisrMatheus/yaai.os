@@ -15,11 +15,12 @@ Inspect the real TV controls without starting a provider session or saving viewe
 
 ## View
 
-A specimen uses the available screen. Direct entry chooses navigation, choices, settings, music or playback. Settings uses the production stack with in-memory preferences and a requested locale.
+A specimen uses the available screen. Direct entry chooses navigation, choices, settings, music, playback or lens. Settings uses the production stack with in-memory preferences and a requested locale.
 
 ## Data
 
 Use local labels, fixed progress with past and future sponsor bands in the video specimen and a long mixed-script title. Never open household data.
+The lens specimen uses the production navigation over a fixed local contrast chart. Compare glass, flat diffusion and opaque material at 90, 100 and 110 percent. Moving repeats a horizontal pass over 180 frames. Reduced motion holds the image still.
 
 ## States
 

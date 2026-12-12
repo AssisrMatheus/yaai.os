@@ -45,6 +45,8 @@ class DialogueCheck : Instrumentation() {
             System.loadLibrary("yaai_tv")
             stage = "attachments"
             checkAttachments()
+            stage = "separate"
+            checkSeparate()
             stage = "parse"
             val groups = parse()
             check(groups.size >= 4)
@@ -128,6 +130,22 @@ class DialogueCheck : Instrumentation() {
         } finally {
             extractor.release()
         }
+    }
+
+    // spec: docs/specs/android-video.spec.md#device-dialogue-check
+    private fun checkSeparate() {
+        val source = "[Events]\nFormat: Start, End, Text\n" +
+            "Dialogue: 0:00:01.00,0:00:02.00,🌕{\\c&H332211&\\i1}字 <b>{\\r}!"
+        val bytes = AssReader(source.byteInputStream()).dialogue()
+        val parser = StyledParsers().create(Format.Builder().setSampleMimeType(MimeTypes.TEXT_VTT).build())
+        val track = parser.parseToLegacySubtitle(bytes, 0, bytes.size)
+        val text = track.getCues(1_500_000).single().text as Spanned
+        check(text.toString() == "🌕字 <b>!")
+        val color = text.getSpans(2, 3, android.text.style.ForegroundColorSpan::class.java).single()
+        check(color.foregroundColor == Color.rgb(17, 34, 51))
+        check(text.getSpanStart(color) == 2 && text.getSpanEnd(color) == 7)
+        check(text.getSpans(2, 3, android.text.style.StyleSpan::class.java).single().style == android.graphics.Typeface.ITALIC)
+        check(track.getCues(2_000_000).isEmpty())
     }
 
     private fun parse(): List<CuesWithTiming> {

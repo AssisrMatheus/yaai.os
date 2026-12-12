@@ -83,7 +83,7 @@ Write direct files through a session-owned cache writer. Check retirement before
 
 Exercise the actual extractor with two consecutive large attachment headers and no payload bytes available. Require exact byte jumps and end of input after the second jump.
 
-Use an instrumentation-only ASS sample with adjacent four-second lines, an overlapping one-second phrase, duplicate drawing commands and mixed drawing and speech. Check the actual native parser and cue serialization before presenting text. Verify half-second highlights through overlap and after simulated forward and backward seeks. Keep all fixtures and test controls outside the app APK.
+Use an instrumentation-only ASS sample with adjacent four-second lines, an overlapping one-second phrase, duplicate drawing commands and mixed drawing and speech. Check the actual native parser and cue serialization before presenting text. Also pass styled separate dialogue through the streaming reader and native WebVTT decoder. Assert the exact foreground color, emphasis and escaped text. Verify half-second highlights through overlap and after simulated forward and backward seeks. Keep all fixtures and test controls outside the app APK.
 
 ## Covers
 

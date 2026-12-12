@@ -2,6 +2,8 @@ package os.yaai.tv
 
 import android.net.Uri
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
 import androidx.media3.extractor.DefaultExtractorsFactory
 import androidx.media3.extractor.Extractor
 import androidx.media3.extractor.ExtractorInput
@@ -80,5 +82,44 @@ private class RangeReader(extractor: LibraryMatroska) : ForwardingExtractor(extr
             seekPosition.position = jump.offset
             Extractor.RESULT_SEEK
         }
+    }
+}
+
+// spec: docs/specs/android-video.spec.md#matroska-attachments
+/** Keep single-byte EBML reads out of CacheDataSource and OkHttp. One instance per loader. */
+@UnstableApi
+internal class LibraryWindow(private val source: DataSource) : DataSource by source {
+    private val block = ByteArray(64 * 1024)
+    private var offset = 0
+    private var end = 0
+
+    override fun open(dataSpec: DataSpec): Long {
+        clear()
+        return source.open(dataSpec)
+    }
+
+    override fun read(buffer: ByteArray, position: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (offset == end) {
+            if (length >= block.size) return source.read(buffer, position, length)
+            val count = source.read(block, 0, block.size)
+            if (count <= 0) return count
+            offset = 0
+            end = count
+        }
+        val count = minOf(length, end - offset)
+        block.copyInto(buffer, position, offset, offset + count)
+        offset += count
+        return count
+    }
+
+    override fun close() {
+        clear()
+        source.close()
+    }
+
+    private fun clear() {
+        offset = 0
+        end = 0
     }
 }

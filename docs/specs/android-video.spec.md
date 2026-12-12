@@ -29,6 +29,8 @@ For public live TV playback, validate master variants with the native HLS parser
 
 ### Matroska attachments
 
+For progressive library playback only, coalesce small extractor reads in a 64 KiB window inside the approved data source. Discard unread bytes on every open and close. Forward large reads directly when the window is empty. The cache, preview decoder and downloader keep their own read limits.
+
 For direct household recordings, skip an unused Matroska Attachments element of at least 1 MiB by requesting an extractor seek to its exact end. Require a known file size and an in-bounds target. Otherwise let Media3 consume the element normally. Keep byte offsets, cue and track handling, styled dialogue and background downloads unchanged. Never apply this to sample data, manifests or YouTube.
 
 ### Seek previews

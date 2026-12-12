@@ -88,7 +88,7 @@ On resume in Apps request discovery. Accept only results for the current request
 ## Behaviours
 
 **Browse**  
-Left and Right move within the row. Up and Down move between rows, clamping the column in a short final row. Down enters the grid. Up from the first row returns to the active tab.
+Left and Right move within the row. Up and Down move between rows, clamping the column in a short final row. Down enters the grid. Up from the first row returns to the active tab. On Home, align the focused row with the top of the grid on directional input and after late results. Keep the previous row’s captions out of the space beneath the heading, including on the final row. Leave free scrolling available for touch.
 
 **Return**  
 Back in the grid or navigation focuses the active tab.

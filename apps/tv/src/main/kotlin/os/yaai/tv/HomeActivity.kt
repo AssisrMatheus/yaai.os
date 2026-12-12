@@ -56,6 +56,17 @@ class HomeActivity : Activity() {
         status = findViewById(R.id.status)
         val grid = findViewById<GridLayout>(R.id.grid)
         val scroll = grid.parent as android.widget.ScrollView
+        val bottom = grid.paddingBottom
+        scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            val first = grid.getChildAt(0)
+            val reserve = if (active == 0 && first != null && first.height > 0) {
+                val margins = first.layoutParams as GridLayout.LayoutParams
+                scroll.height - first.height - margins.topMargin - margins.bottomMargin
+            } else 0
+            val padding = maxOf(bottom, reserve)
+            if (padding != grid.paddingBottom) grid.setPadding(0, 0, 0, padding)
+            if (active == 0 && !scroll.isInTouchMode) alignHomeRow(grid)
+        }
         scroll.setOnScrollChangeListener { _, _, y, _, old ->
             if (grid.childCount == 0 || active == 5) return@setOnScrollChangeListener
             val row = grid.getChildAt(0).layoutParams as GridLayout.LayoutParams
@@ -224,6 +235,14 @@ class HomeActivity : Activity() {
         pressedCard = null
     }
 
+    // screen: docs/screens/tv-home.screen.md#behaviours
+    private fun alignHomeRow(grid: GridLayout) {
+        val card = controls.getOrNull(selected) ?: return
+        if (card.parent !== grid || !card.isLaidOut) return
+        val margins = card.layoutParams as GridLayout.LayoutParams
+        (grid.parent as android.widget.ScrollView).scrollTo(0, (card.top - margins.topMargin).coerceAtLeast(0))
+    }
+
     private fun send(key: Int, index: Int = -1, restored: Int = -1) {
         cancelPress()
         if (combined && libraryBusy) {
@@ -256,7 +275,10 @@ class HomeActivity : Activity() {
             isSelected = true
             requestFocus()
         }
-        if (active == 0) feature()
+        if (active == 0) {
+            if (key in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) alignHomeRow(findViewById(R.id.grid))
+            feature()
+        }
         if (selected < tabs && key == KeyEvent.KEYCODE_BACK) {
             (findViewById<GridLayout>(R.id.grid).parent as android.widget.ScrollView).scrollTo(0, 0)
         }

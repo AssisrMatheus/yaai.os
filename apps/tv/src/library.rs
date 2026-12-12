@@ -60,6 +60,12 @@ pub struct Stream {
     pub value: String,
     /// Resume point in milliseconds.
     pub position: u64,
+    /// Credited performers for the music view.
+    pub artist: Option<String>,
+    /// Album title for the music view.
+    pub album: Option<String>,
+    /// Validated server image for the cover loader only.
+    pub cover: Option<String>,
     /// Music transport.
     pub music: bool,
 }

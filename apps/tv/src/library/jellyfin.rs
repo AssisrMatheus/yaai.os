@@ -732,6 +732,9 @@ impl<B: Backend> Core<B> {
                                     header: AUTH_HEADER,
                                     value: client.authorization().to_owned(),
                                     position: resume_ms(item.position),
+                                    artist: music.then(|| item.artists.join(", ")),
+                                    album: item.album.clone(),
+                                    cover: item.artwork.clone(),
                                     music,
                                 };
                                 browse.active = Some(ActiveMedia {

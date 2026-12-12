@@ -141,17 +141,25 @@ fn item(server: &Server, row: &Value) -> Option<Item> {
     }
     let id: ItemId = row["Id"].as_str()?.parse().ok()?;
     let title = label(&row["Name"])?;
-    let artwork = row
+    let cover = row
         .pointer("/ImageTags/Primary")
         .and_then(label)
-        .and_then(|tag| {
-            let mut url = server
-                .endpoint(&format!("Items/{}/Images/Primary", id.as_ref()))
-                .ok()?;
-            // * Only the URL mutation is needed.
-            let _ = url.query_pairs_mut().append_pair("tag", &tag);
-            Some(url.into())
+        .map(|tag| (id.clone(), tag))
+        .or_else(|| {
+            if row["Type"] != "Audio" {
+                return None;
+            }
+            let album: ItemId = row["AlbumId"].as_str()?.parse().ok()?;
+            Some((album, label(&row["AlbumPrimaryImageTag"])?))
         });
+    let artwork = cover.and_then(|(image_id, tag)| {
+        let mut url = server
+            .endpoint(&format!("Items/{}/Images/Primary", image_id.as_ref()))
+            .ok()?;
+        // * Only the URL mutation is needed.
+        let _ = url.query_pairs_mut().append_pair("tag", &tag);
+        Some(url.into())
+    });
     let kind = Kind::deserialize(&row["Type"]).unwrap_or(Kind::Other);
     let kind = if kind == Kind::Other && row["IsFolder"] == true {
         Kind::Folder
@@ -286,5 +294,23 @@ impl Jellyfin {
             .filter_map(|row| item(&self.server, row))
             .collect();
         Ok(Page { items, next })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Album artwork uses only the trusted base and a validated album ID.
+    #[test]
+    fn cover_from_parent_album() {
+        let server = Server::new("https://example.invalid/media", "tv").unwrap();
+        let mut row = serde_json::json!({"Name":"Song","Id":"track","Type":"Audio","AlbumId":"album","AlbumPrimaryImageTag":"a&b"});
+        assert_eq!(
+            item(&server, &row).unwrap().artwork.as_deref(),
+            Some("https://example.invalid/media/Items/album/Images/Primary?tag=a%26b")
+        );
+        row["AlbumId"] = Value::String("../private".into());
+        assert!(item(&server, &row).unwrap().artwork.is_none());
     }
 }

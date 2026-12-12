@@ -535,6 +535,9 @@ impl<T: Transport> Browser<T> {
                     value: value.to_owned(),
                     position,
                     music: item.kind == ItemKind::Track,
+                    artist: item.grandparent_title.clone(),
+                    album: item.parent_title.clone(),
+                    cover: item.thumb.as_ref().map(ToString::to_string),
                 }));
             }
             Entry::Media(item) => Folder::Children(item.key.clone()),

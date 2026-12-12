@@ -25,7 +25,7 @@ More
 
 ## Data
 
-Home lists playable videos from the signed-in account’s YouTube TV Home shelves in provider order. Skip promotional shelves and non-video entries. History and Watch later show the account's collections in provider order. Trending loads on explicit selection. Comments belong to the selected video. Ratings and saved state come from the active account.
+Home lists playable videos from the signed-in account’s YouTube TV Home shelves in provider order. Skip promotional shelves, non-video entries and repeated Home video IDs. Keep two videos with the same title when their IDs differ. History and Watch later show the account's collections in provider order. Trending loads on explicit selection. Comments belong to the selected video. Ratings and saved state come from the active account.
 
 ## States
 

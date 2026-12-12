@@ -526,6 +526,15 @@ fn renderers<'a>(value: &'a Value, key: &str) -> Vec<&'a Value> {
     found
 }
 
+impl VideoPage {
+    /// Remove previously displayed Home tiles while retaining the upstream cursor.
+    // spec: docs/specs/youtube-source.spec.md#collections
+    pub fn exclude_displayed(&mut self, displayed: &[Video]) {
+        let ids: std::collections::HashSet<_> = displayed.iter().map(|video| &video.id).collect();
+        self.videos.retain(|video| !ids.contains(&video.id));
+    }
+}
+
 /// Read only the TV Home surface and its top-level continuation. Shelf menus, promotions
 /// and horizontal pagination may also contain valid video IDs and browse tokens.
 fn home_page(response: &Value) -> VideoPage {
@@ -539,6 +548,7 @@ fn home_page(response: &Value) -> VideoPage {
         .and_then(|value| value.get("gridRenderer"))
         .or_else(|| response.pointer("/continuationContents/gridContinuation"));
     let mut videos = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let mut append = |items: Option<&Value>| {
         videos.extend(
             items
@@ -546,7 +556,8 @@ fn home_page(response: &Value) -> VideoPage {
                 .into_iter()
                 .flatten()
                 .filter_map(|item| item.get("tileRenderer"))
-                .filter_map(tile_video),
+                .filter_map(tile_video)
+                .filter(|video| seen.insert(video.id.clone())),
         );
     };
     if let Some(sections) = sections {
@@ -1140,6 +1151,7 @@ mod tests {
         let rows = json!({"contents": [
             {"shelfRenderer": shelf("first")},
             {"promoShelfRenderer": shelf("sponsored")},
+            {"shelfRenderer": shelf("first")},
             {"shelfRenderer": shelf("second")}
         ]});
         let page = home_page(&json!({"contents": {"tvBrowseRenderer": {"content": {
@@ -1153,13 +1165,19 @@ mod tests {
             ["first", "second"]
         );
         assert_eq!(page.next_page_token, None);
-        let page = home_page(
+        let previous = page.videos;
+        let mut page = home_page(
             &json!({"continuationContents": {"sectionListContinuation": {
-                "contents": [{"shelfRenderer": shelf("third")}],
+                "contents": [{"shelfRenderer": shelf("second")}, {"shelfRenderer": shelf("third")}],
                 "continuations": [{"nextContinuationData": {"continuation": "more-rows"}}]
             }}}),
         );
+        page.videos[1].title.clone_from(&previous[0].title);
+        page.exclude_displayed(&previous);
+        assert_eq!(page.videos.len(), 1);
         assert_eq!(page.videos[0].id.as_str(), "third");
+        page.exclude_displayed(&page.videos.clone());
+        assert_eq!(page.videos.len(), 0);
         assert_eq!(page.next_page_token.as_deref(), Some("more-rows"));
     }
 

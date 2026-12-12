@@ -71,7 +71,7 @@ impl Account {
             self.next = None;
             None
         };
-        let page = match index {
+        let mut page = match index {
             0 => self
                 .client
                 .collection(&self.token, Collection::Home, cursor),
@@ -88,6 +88,9 @@ impl Account {
             }
             _ => return Err(SourceError::InvalidQuery),
         }?;
+        if append && index == 0 {
+            page.exclude_displayed(&self.videos);
+        }
         self.next = page
             .next_page_token
             .filter(|next| Some(next.as_str()) != cursor);

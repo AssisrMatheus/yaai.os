@@ -7,8 +7,9 @@
 
 mod public;
 pub use public::{
-    AGENT as RECORDING_AGENT, CaptionTrack, Storyboard, caption_tracks, recording,
-    recording_choices, recording_with_captions, recording_with_previews,
+    AGENT as RECORDING_AGENT, CaptionTrack, RecordingAudio, RecordingInventory, Storyboard,
+    caption_tracks, recording, recording_choices, recording_inventory, recording_with_captions,
+    recording_with_previews,
 };
 
 use core::fmt;
@@ -892,5 +893,27 @@ mod tests {
         let _: fn(&super::Storyboard, u32) -> Result<Vec<u8>, ResolveError> =
             super::Storyboard::sheet;
         assert_eq!(resolve_fn("short").unwrap_err(), ResolveError::Invalid);
+    }
+
+    /// Pin the public `streams` recording inventory API, field names and offline ID validation.
+    /// spec: docs/specs/tv-streams.spec.md#recording-audio-choices
+    #[test]
+    fn streams_exports_recording_inventory_and_recording_audio() {
+        let inventory_fn: fn(&str) -> Result<super::RecordingInventory, ResolveError> =
+            super::recording_inventory;
+        assert_eq!(inventory_fn("short").unwrap_err(), ResolveError::Invalid);
+
+        let track = super::RecordingAudio {
+            name: "English".into(),
+            url: "https://a.googlevideo.com/videoplayback?sig=secret".into(),
+        };
+        assert_eq!(track.name, "English");
+        assert_eq!(
+            track.url,
+            "https://a.googlevideo.com/videoplayback?sig=secret"
+        );
+        let debug = format!("{track:?}");
+        assert!(!debug.contains("secret"));
+        assert!(!debug.contains("googlevideo"));
     }
 }

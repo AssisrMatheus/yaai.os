@@ -40,6 +40,14 @@ Validate each pipe-separated level's eight `#`-delimited fields using checked in
 
 Perform `$L`, `$N` and `$M` interpolation strictly on validated path segments and append `sigh=<signature>` only to the query string so signature tokens can never alter path segments, inject parameters or undergo placeholder replacement. Map any playback position in milliseconds with checked arithmetic to `(sheet, cell, columns, rows)` using zero-based sheet and row-major cell indices, returning `None` past the storyboard's frame count or on arithmetic overflow. Fetch one sheet by zero-based sheet number through the anonymous verified HTTPS transport with the public player user agent, no redirects, a five-second timeout and a 2 MiB body cap. Reject out-of-range sheet numbers before I/O, require HTTP 200, an `image/jpeg` media type and JPEG SOI magic bytes, and never log or expose storyboard endpoints or signatures in errors or debug output.
 
+### Recording audio choices
+
+When resolving a public recording inventory, reuse the same matched public player response with no additional network requests. Return the default presentation, optional recording captions, descending recording quality choices, optional seek storyboard and recording audio choices while keeping existing stream resolution interfaces unchanged. Omit audio choices on live broadcasts and whenever the default presentation has no separate direct audio stream.
+
+Discover recording audio choices from `streamingData.adaptiveFormats` using the same eligibility, exclusion, host/path, codec and native-locator checks as default recording audio selection. Require each candidate row to carry a validated `audioTrack.id` consisting of a bounded BCP-47-like language tag with an optional numeric variant suffix (for example `en.4` or `en-US.10`). Group eligible audio rows by distinct validated `audioTrack.id`—including original, default, descriptive and dubbed alternatives—and retain the highest-ranked eligible audio format per track using the same audio ranking rules, preserving the first row on exact ties. Derive each track's label from a trimmed, bounded, safe `audioTrack.displayName` containing no control characters or `://`, falling back to the validated language tag when absent or unsafe. Skip rows with missing, malformed or unsupported metadata, withhold tracks whose winning endpoint is ambiguous across distinct track identifiers, and reject inventories exceeding 256 distinct tracks.
+
+Expose audio choices only when at least two distinct validated audio tracks remain and exactly one track's winning endpoint matches the default presentation's audio endpoint. Place that matching default track first, followed by the remaining distinct tracks in their provider first-seen order. Never expose signed audio endpoints in errors or debug output.
+
 ### Input
 
 - Parse up to 8 MiB of normalized format JSON. Request the identity, collection markers, live status, exclusion flags and formats only. Omit unrelated metadata, including storyboard and caption inventories outside the formats array. Inspect only a single video's `formats` array. Ignore top-level download choices, related results, embedded players, headers and cookies.
@@ -60,6 +68,7 @@ Perform `$L`, `$N` and `$M` interpolation strictly on validated path segments an
 
 - The public player's `playerCaptionsTracklistRenderer.captionTracks` supplies `vssId`, language, optional `asr` kind and a signed timed-text endpoint. The worker requests `fmt=vtt` as supported by the provider's caption model.
 - The public player's `storyboards.playerStoryboardSpecRenderer.spec` encodes pipe-separated resolution tiers with `#`-delimited geometry, `$L`/`$N`/`$M` path templates and per-level `sigh` query signatures; zero-interval overview levels fall back to `videoDetails.lengthSeconds`.
+- The public player's `streamingData.adaptiveFormats[*].audioTrack` supplies `id` (`<language>` or `<language>.<variant>`, where `.4` marks original audio), optional `displayName`, `audioIsDefault` and `isAutoDubbed`.
 - SmartTube checks decoder capabilities and distinguishes live manifests from direct tracks. The TV adapter uses yt-dlp format fields, including `language_preference` 10 for the original track and 5 for the default. The codec and resolution ceilings are conservative selection policy for the Shield. Actual output requires device verification.
 
 ## Covers

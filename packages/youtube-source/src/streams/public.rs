@@ -1,14 +1,17 @@
 //! Public playback has no access to the account worker or its credentials.
 //! spec: docs/specs/tv-streams.spec.md#public-recording-request
 
+mod audio;
 mod captions;
 mod storyboard;
+pub use audio::RecordingAudio;
 pub use captions::{CaptionTrack, caption_tracks};
 pub use storyboard::Storyboard;
 
 use super::{MAX_BYTES, ResolveError, Resolved, allowed, select, select_choices};
 use crate::{Body, Request, VideoId, perform};
 use serde_json::{Value, json};
+use std::fmt;
 use std::time::Duration;
 
 /// Identity paired with the provider's public player protocol.
@@ -96,6 +99,44 @@ pub fn recording_with_previews(
     ResolveError,
 > {
     resolve_public_previews(&player_response(id)?, id)
+}
+
+/// Single-response public playback inventory for a recording or live broadcast.
+///
+/// Signed endpoints inside fields are redacted from [`fmt::Debug`].
+/// spec: docs/specs/tv-streams.spec.md#recording-audio-choices
+pub struct RecordingInventory {
+    /// Default compatible stream presentation.
+    pub presentation: Resolved,
+    /// Optional separate recording caption tracks.
+    pub captions: Vec<CaptionTrack>,
+    /// Descending distinct recording quality choices, empty for live broadcasts.
+    pub choices: Vec<(u32, Resolved)>,
+    /// Optional seek preview storyboard for recordings, `None` for live broadcasts.
+    pub storyboard: Option<Storyboard>,
+    /// Safe direct recording audio alternatives with the default track first, empty when
+    /// fewer than two distinct validated tracks exist or for live broadcasts.
+    pub audio: Vec<RecordingAudio>,
+}
+
+impl fmt::Debug for RecordingInventory {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RecordingInventory").finish_non_exhaustive()
+    }
+}
+
+/// Resolve the default presentation, captions, quality choices, optional seek storyboard
+/// and safe direct recording audio choices from a single matched public player response.
+///
+/// Missing or malformed optional metadata degrades to empty or `None` without affecting
+/// playback. Live broadcasts return empty captions, quality choices, audio choices and
+/// `None` for previews.
+///
+/// # Errors
+/// Returns a redacted failure when the recording cannot be played.
+/// spec: docs/specs/tv-streams.spec.md#recording-audio-choices
+pub fn recording_inventory(id: &str) -> Result<RecordingInventory, ResolveError> {
+    resolve_public_inventory(&player_response(id)?, id)
 }
 
 /// Fetch a matched public player response without using an account credential.
@@ -248,6 +289,24 @@ fn resolve_public_previews(player: &Value, id: &str) -> Result<PublicPreviews, R
         storyboard::discover(player, id)
     };
     Ok((media, tracks, choices, previews))
+}
+
+/// Resolve default playback, captions, choices, storyboard and audio alternatives from one response.
+/// spec: docs/specs/tv-streams.spec.md#recording-audio-choices
+fn resolve_public_inventory(player: &Value, id: &str) -> Result<RecordingInventory, ResolveError> {
+    let (presentation, captions, choices, storyboard) = resolve_public_previews(player, id)?;
+    let audio = if presentation.live {
+        Vec::new()
+    } else {
+        audio::discover(player, id, presentation.audio.as_deref())
+    };
+    Ok(RecordingInventory {
+        presentation,
+        captions,
+        choices,
+        storyboard,
+        audio,
+    })
 }
 
 /// Keep separate audio groups together with their video variants in the native HLS parser.
@@ -618,5 +677,147 @@ mod tests {
         assert!(live_captions.is_empty());
         assert_eq!(live_choices, Vec::new());
         assert!(live_previews.is_none());
+    }
+
+    /// Invalid video identifiers fail locally before any network request.
+    /// spec: docs/specs/tv-streams.spec.md#recording-audio-choices
+    #[test]
+    fn recording_inventory_rejects_invalid_video_id_offline() {
+        assert_eq!(
+            recording_inventory("short").unwrap_err(),
+            ResolveError::Invalid
+        );
+        assert_eq!(
+            recording_inventory("bad/videoId").unwrap_err(),
+            ResolveError::Invalid
+        );
+    }
+
+    /// Single-response inventory exposes safe direct audio choices with the default track first,
+    /// preserves existing stream/caption/preview selection and keeps live broadcasts empty.
+    /// spec: docs/specs/tv-streams.spec.md#recording-audio-choices
+    #[test]
+    fn public_recording_inventory_exposes_audio_choices_and_keeps_live_empty() {
+        let id = "ABCDEFGHIJK";
+        let video = "https://a.googlevideo.com/videoplayback?sig=secret-v&itag=248";
+        let english_dub = "https://b.googlevideo.com/videoplayback?sig=secret-en&itag=251";
+        let orig_ru = "https://b.googlevideo.com/videoplayback?sig=secret-ru&itag=251";
+        let orig_ru_drc = "https://b.googlevideo.com/videoplayback?itag=251-drc";
+        let spanish_dub = "https://b.googlevideo.com/videoplayback?sig=secret-es&itag=140";
+        let spec = format!(
+            "https://i.ytimg.com/sb/{id}/storyboard3_L$L/$N.jpg?sqp=secret-sqp\
+             |160#90#50#5#5#2000#M$M#rs$secret2"
+        );
+        let player = json!({
+            "playabilityStatus": {"status": "OK"},
+            "videoDetails": {"videoId": id, "lengthSeconds": "100"},
+            "storyboards": {"playerStoryboardSpecRenderer": {"spec": spec}},
+            "captions": {
+                "playerCaptionsTracklistRenderer": {
+                    "captionTracks": [
+                        {"vssId": ".en", "languageCode": "en", "baseUrl": "https://www.youtube.com/api/timedtext?v=ABCDEFGHIJK&lang=en"}
+                    ]
+                }
+            },
+            "streamingData": {
+                "adaptiveFormats": [
+                    {"url": video, "width": 1920, "height": 1080, "fps": 60, "bitrate": 2500, "mimeType": "video/webm; codecs=\"vp9\""},
+                    {"url": english_dub, "bitrate": 160, "mimeType": "audio/webm; codecs=\"opus\"",
+                     "audioTrack": {"id": "en-US.10", "displayName": "English (US)", "audioIsDefault": true, "isAutoDubbed": true}},
+                    {"url": orig_ru_drc, "bitrate": 260, "isDrc": true, "mimeType": "audio/webm; codecs=\"opus\"",
+                     "audioTrack": {"id": "ru.4", "displayName": "Russian original", "audioIsDefault": false}},
+                    {"url": orig_ru, "bitrate": 128, "mimeType": "audio/webm; codecs=\"opus\"",
+                     "audioTrack": {"id": "ru.4", "displayName": "Russian original", "audioIsDefault": false}},
+                    {"url": spanish_dub, "bitrate": 128, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+                     "audioTrack": {"id": "es.10", "audioIsDefault": false}}
+                ]
+            }
+        });
+
+        let inv = resolve_public_inventory(&player, id).expect("recording inventory");
+        let (prev_media, prev_captions, prev_choices, prev_sb) =
+            resolve_public_previews(&player, id).expect("existing preview contract unchanged");
+        assert_eq!(inv.presentation, prev_media);
+        assert_eq!(inv.captions.len(), prev_captions.len());
+        assert_eq!(inv.choices, prev_choices);
+        assert_eq!(inv.storyboard.is_some(), prev_sb.is_some());
+        assert_eq!(inv.presentation.audio.as_deref(), Some(orig_ru));
+        assert_eq!(
+            inv.audio,
+            vec![
+                RecordingAudio {
+                    name: "Russian original".into(),
+                    url: orig_ru.into(),
+                },
+                RecordingAudio {
+                    name: "English (US)".into(),
+                    url: english_dub.into(),
+                },
+                RecordingAudio {
+                    name: "es".into(),
+                    url: spanish_dub.into(),
+                },
+            ]
+        );
+        assert_eq!(
+            inv.audio.first().map(|track| track.url.as_str()),
+            inv.presentation.audio.as_deref()
+        );
+        let debug = format!("{inv:?}");
+        assert!(!debug.contains("secret"));
+        assert!(!debug.contains("googlevideo"));
+        assert!(!debug.contains("timedtext"));
+        assert!(!debug.contains("ytimg"));
+
+        // Live broadcasts keep audio choices empty without altering live playback.
+        let live_path = "https://manifest.googlevideo.com/api/manifest/hls_variant/a/index.m3u8";
+        let live = json!({
+            "playabilityStatus": {"status": "OK"},
+            "videoDetails": {"videoId": id, "isLive": true},
+            "streamingData": {
+                "hlsManifestUrl": live_path,
+                "adaptiveFormats": [
+                    {"url": orig_ru, "bitrate": 128, "mimeType": "audio/webm; codecs=\"opus\"",
+                     "audioTrack": {"id": "ru.4", "displayName": "Russian original"}},
+                    {"url": english_dub, "bitrate": 160, "mimeType": "audio/webm; codecs=\"opus\"",
+                     "audioTrack": {"id": "en-US.10", "displayName": "English (US)"}}
+                ]
+            }
+        });
+        let live_inv = resolve_public_inventory(&live, id).expect("live inventory");
+        assert!(live_inv.presentation.live);
+        assert_eq!(live_inv.presentation.video, live_path);
+        assert!(live_inv.captions.is_empty());
+        assert_eq!(live_inv.choices, Vec::new());
+        assert!(live_inv.storyboard.is_none());
+        assert_eq!(live_inv.audio, Vec::new());
+    }
+
+    /// Withholds audio choices when the winning default audio has no validated `audioTrack.id`.
+    /// spec: docs/specs/tv-streams.spec.md#recording-audio-choices
+    #[test]
+    fn public_recording_inventory_withholds_audio_when_default_is_unlabeled() {
+        let id = "ABCDEFGHIJK";
+        let video = "https://a.googlevideo.com/videoplayback?itag=248";
+        let unlabeled_win = "https://b.googlevideo.com/videoplayback?itag=251&unlabeled=1";
+        let english_dub = "https://b.googlevideo.com/videoplayback?itag=251&lang=en";
+        let spanish_dub = "https://b.googlevideo.com/videoplayback?itag=140&lang=es";
+        let player = json!({
+            "playabilityStatus": {"status": "OK"},
+            "videoDetails": {"videoId": id},
+            "streamingData": {
+                "adaptiveFormats": [
+                    {"url": video, "width": 1920, "height": 1080, "fps": 60, "bitrate": 2500, "mimeType": "video/webm; codecs=\"vp9\""},
+                    {"url": unlabeled_win, "bitrate": 320, "mimeType": "audio/webm; codecs=\"opus\""},
+                    {"url": english_dub, "bitrate": 160, "mimeType": "audio/webm; codecs=\"opus\"",
+                     "audioTrack": {"id": "en-US.10", "displayName": "English (US)"}},
+                    {"url": spanish_dub, "bitrate": 128, "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+                     "audioTrack": {"id": "es.10", "displayName": "Spanish"}}
+                ]
+            }
+        });
+        let inv = resolve_public_inventory(&player, id).expect("unlabeled default plays");
+        assert_eq!(inv.presentation.audio.as_deref(), Some(unlabeled_win));
+        assert_eq!(inv.audio, Vec::new());
     }
 }

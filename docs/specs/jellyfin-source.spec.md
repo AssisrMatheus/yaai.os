@@ -44,7 +44,7 @@ For queued playback reload the single item through the authenticated recursive I
 
 ### Direct playback
 
-- Read `Items/{id}/PlaybackInfo` for audio or video. Use the first eligible direct source, with container, video codec and dynamic range when present, audio tracks and embedded text tracks in provider order. Exclude bitmap and unrecognised subtitle formats (INV-PLAYBACK-001).
+- Read `Items/{id}/PlaybackInfo` for audio or video. Use the first eligible direct source, with container, video codec and dynamic range when present, audio tracks and embedded text tracks in provider order. Exclude bitmap and unrecognised subtitle formats (INV-PLAYBACK-001). Return external text tracks separately for video. Build their addresses like the video alternatives from the same item, source and numeric stream index. Ignore supplied file paths and delivery URLs. Never mix sidecars into the embedded stream ordering.
 - Build a static `Audio` or `Videos` stream URL on the configured server with its media source identifier. Ignore server-provided paths, transcode URLs and redirects. Pass authorization separately to a trusted player worker that disables redirects. Playback acceptance and buffering belong to the service and player.
 
 ### Video alternatives

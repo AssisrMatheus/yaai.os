@@ -593,7 +593,10 @@ mod tests {
                     {"Type":"Audio","Index":1,"Codec":"ac3","Language":"eng"},
                     {"Type":"Subtitle","Index":2,"Codec":"pgssub"},
                     {"Type":"Subtitle","Index":3,"Codec":"ass"},
-                    {"Type":"Subtitle","Index":4,"Codec":"srt","IsExternal":true},
+                    {"Type":"Subtitle","Index":4,"Codec":"srt","IsExternal":true,"DeliveryUrl":"https://other.invalid"},
+                    {"Type":"Subtitle","Index":6,"Codec":"pgssub","IsExternal":true},
+                    {"Type":"Subtitle","Index":7,"Codec":"ass","IsExternal":true,"Language":"ja"},
+                    {"Type":"Subtitle","Index":8,"Codec":"srt","IsExternal":true,"IsTextSubtitleStream":false},
                     {"Type":"Subtitle","Index":5,"Codec":"srt","IsTextSubtitleStream":false}
                 ]}
             ]})),
@@ -611,6 +614,16 @@ mod tests {
         assert_eq!(direct.audio[0].language.as_deref(), Some("eng"));
         assert_eq!(direct.subtitles.len(), 1);
         assert_eq!(direct.subtitles[0].codec, "ass");
+        assert_eq!(direct.external.len(), 2);
+        assert_eq!(
+            direct.external[0].1,
+            "https://media.invalid/jellyfin/Videos/film/original/Subtitles/4/Stream.vtt"
+        );
+        assert_eq!(direct.external[1].0.language.as_deref(), Some("ja"));
+        assert_eq!(
+            direct.external[1].1,
+            "https://media.invalid/jellyfin/Videos/film/original/Subtitles/7/Stream.ass"
+        );
     }
 
     /// spec: docs/specs/jellyfin-source.spec.md#direct-playback

@@ -1622,6 +1622,7 @@ mod tests {
             dolby_vision_profile: None,
             audio: Vec::new(),
             subtitles: Vec::new(),
+            external: Vec::new(),
         }
     }
 

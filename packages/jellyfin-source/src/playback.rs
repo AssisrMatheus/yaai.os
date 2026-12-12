@@ -69,6 +69,8 @@ pub struct Direct {
     pub audio: Vec<Track>,
     /// Embedded text subtitle options.
     pub subtitles: Vec<Track>,
+    /// External text tracks with generated token-free server addresses.
+    pub external: Vec<(Track, String)>,
 }
 
 /// Source stream categories understood by the adapter.
@@ -94,11 +96,13 @@ pub(super) fn text_codec(codec: &str) -> bool {
     )
 }
 
-/// Select only supported embedded tracks. INV-PLAYBACK-001
+/// Keep file-backed subtitles out of embedded track order. INV-PLAYBACK-001
 /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
-fn tracks(direct: &mut Direct, streams: &[Value]) {
+fn tracks(direct: &mut Direct, streams: &[Value]) -> Vec<Track> {
+    let mut files = Vec::new();
     for stream in streams {
-        if stream["IsExternal"] == true {
+        let external = stream["IsExternal"] == true;
+        if external && stream["Type"] != "Subtitle" {
             continue;
         }
         let Some(codec) = label(&stream["Codec"]) else {
@@ -128,11 +132,16 @@ fn tracks(direct: &mut Direct, streams: &[Value]) {
             Stream::Subtitle
                 if stream["IsTextSubtitleStream"] != false && text_codec(&track.codec) =>
             {
-                direct.subtitles.push(track);
+                if external {
+                    files.push(track);
+                } else {
+                    direct.subtitles.push(track);
+                }
             }
             Stream::Subtitle | Stream::Video | Stream::Other => {}
         }
     }
+    files
 }
 
 impl Jellyfin {
@@ -189,9 +198,21 @@ impl Jellyfin {
                 dolby_vision_profile: None,
                 audio: Vec::new(),
                 subtitles: Vec::new(),
+                external: Vec::new(),
             };
             if let Some(streams) = source["MediaStreams"].as_array() {
-                tracks(&mut direct, streams);
+                let files = tracks(&mut direct, streams);
+                if item.kind != Kind::Audio && !files.is_empty() {
+                    let timeline =
+                        super::timeline::Timeline::new(item.id.clone(), direct.source.clone());
+                    direct.external = files
+                        .into_iter()
+                        .filter_map(|track| {
+                            let url = self.subtitle_address(&timeline, &track).ok()?;
+                            Some((track, url))
+                        })
+                        .collect();
+                }
             }
             return Ok(direct);
         }

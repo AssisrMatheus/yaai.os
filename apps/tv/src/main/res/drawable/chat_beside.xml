@@ -1,0 +1,7 @@
+<!-- screen: docs/screens/youtube-playback-controls.screen.md#android-tv -->
+<!-- © Nucleo Core 32, Sidebar Right fill, https://nucleoapp.com/icon/sidebar-right -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
+    android:viewportWidth="32" android:viewportHeight="32">
+    <path android:fillColor="@color/foreground" android:fillType="evenOdd"
+        android:pathData="m27,3H5c-2.206,0-4,1.794-4,4v18c0,2.206,1.794,4,4,4h22c2.206,0,4-1.794,4-4V7c0-2.206-1.794-4-4-4Zm-10,24H5c-1.103,0-2-.897-2-2V7c0-1.103.897-2,2-2h12v22Zm10-5h-6v-2h6v2Zm0-5h-6v-2h6v2Zm0-5h-6v-2h6v2Z"/>
+</vector>

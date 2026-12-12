@@ -1,7 +1,11 @@
 //! Signed-in TV chat. Keep identifiers and continuation tokens out of diagnostics.
 //! spec: docs/specs/youtube-source.spec.md#live-chat
 
-use super::{AccessToken, SourceError, VideoId, innertube, renderers, text};
+use super::{
+    AccessToken, Body, INNERTUBE_LIMIT, INNERTUBE_URL, REQUEST_TIMEOUT, Request, SourceError,
+    TV_CLIENT_NAME, TV_CLIENT_VERSION, TV_USER_AGENT, VideoId, decode_success, innertube, perform,
+    renderers, text,
+};
 use crate::YouTubeClient;
 use serde_json::{Value, json};
 
@@ -24,14 +28,55 @@ impl std::fmt::Debug for LiveChatPage {
     }
 }
 
+/// Match the TV legacy browse layout that exposes the live chat key.
+// spec: docs/specs/youtube-source.spec.md#live-chat
+fn watch_body(video: &VideoId) -> Value {
+    json!({
+        "videoId":video.as_str(),
+        "context":{"client":{
+            "clientName":TV_CLIENT_NAME, "clientVersion":TV_CLIENT_VERSION,
+            "clientScreen":"WATCH", "userAgent":TV_USER_AGENT,
+            "tvAppInfo":{"appQuality":"TV_APP_QUALITY_LIMITED_ANIMATION","zylonLeftNav":true}
+        }}
+    })
+}
+
+/// Request the conversation bar without changing the browse layout of other TV calls.
+// spec: docs/specs/youtube-source.spec.md#live-chat
+fn watch_next(token: &AccessToken, video: &VideoId) -> Result<Value, SourceError> {
+    let body = serde_json::to_vec(&watch_body(video)).map_err(|_| SourceError::InvalidResponse)?;
+    let response = perform(&Request {
+        endpoint: &format!("{INNERTUBE_URL}next?prettyPrint=false"),
+        body: Some(Body::Json(&body)),
+        bearer: Some(&token.bearer),
+        user_agent: Some(TV_USER_AGENT),
+        timeout: REQUEST_TIMEOUT,
+        limit: INNERTUBE_LIMIT,
+    })?;
+    decode_success(&response)
+}
+
+/// Keep the provider's delay paired with its first nonblank live cursor.
+fn continuation<'a>(chat: &'a Value, kinds: &[&str]) -> Option<(&'a str, &'a Value)> {
+    chat.get("continuations")?
+        .as_array()?
+        .iter()
+        .find_map(|entry| {
+            kinds.iter().find_map(|kind| {
+                let data = entry.get(*kind)?;
+                let cursor = data.get("continuation")?.as_str()?;
+                (!cursor.trim().is_empty()).then_some((cursor, data))
+            })
+        })
+}
+
 /// Read an initial capability from the selected video's conversation bar.
 fn initial_cursor(next: &Value) -> Option<&str> {
-    renderers(next, "liveChatRenderer")
+    renderers(next, "conversationBar")
         .into_iter()
-        .find_map(|chat| {
-            chat.pointer("/continuations/0/reloadContinuationData/continuation")
-                .and_then(Value::as_str)
-                .filter(|value| !value.is_empty())
+        .find_map(|bar| {
+            continuation(bar.get("liveChatRenderer")?, &["reloadContinuationData"])
+                .map(|(cursor, _)| cursor)
         })
 }
 
@@ -75,19 +120,15 @@ fn page(result: &Value) -> Result<LiveChatPage, SourceError> {
         .take(100)
         .collect();
     rows.reverse();
-    let next = chat.pointer("/continuations/0").and_then(|item| {
-        item.get("timedContinuationData")
-            .or_else(|| item.get("invalidationContinuationData"))
-    });
+    let next = continuation(
+        chat,
+        &["timedContinuationData", "invalidationContinuationData"],
+    );
     Ok(LiveChatPage {
         rows,
-        cursor: next
-            .and_then(|data| data.get("continuation"))
-            .and_then(Value::as_str)
-            .filter(|value| !value.is_empty())
-            .map(str::to_owned),
+        cursor: next.map(|(cursor, _)| cursor.to_owned()),
         delay_ms: next
-            .and_then(|data| data.get("timeoutMs"))
+            .and_then(|(_, data)| data.get("timeoutMs"))
             .and_then(Value::as_u64)
             .unwrap_or(5000)
             .max(1000),
@@ -110,7 +151,7 @@ impl YouTubeClient {
         let continuation = if let Some(cursor) = cursor {
             cursor
         } else {
-            next = innertube(token, "next", json!({"videoId":video.as_str()}))?;
+            next = watch_next(token, video)?;
             let Some(initial) = initial_cursor(&next) else {
                 return Ok(LiveChatPage {
                     rows: Vec::new(),
@@ -131,8 +172,36 @@ impl YouTubeClient {
 #[cfg(test)]
 mod tests {
     //! Offline TV envelopes for cursor and chat projection.
-    use super::{initial_cursor, page};
+    use super::{VideoId, initial_cursor, page, watch_body};
     use serde_json::json;
+
+    /// A chat open requests the TV conversation bar for the selected video only.
+    #[test]
+    fn requests_tv_watch_layout() {
+        let body = watch_body(&VideoId::try_from("broadcast").expect("video"));
+        assert_eq!(body["videoId"], "broadcast");
+        let client = &body["context"]["client"];
+        assert_eq!(client["clientName"], "TVHTML5");
+        assert_eq!(client["clientScreen"], "WATCH");
+        assert_eq!(
+            client["tvAppInfo"]["appQuality"],
+            "TV_APP_QUALITY_LIMITED_ANIMATION"
+        );
+    }
+
+    /// Unknown entries and empty cursors cannot hide the next live page.
+    #[test]
+    fn skips_unusable_continuations() {
+        let next = json!({"conversationBar":{"liveChatRenderer":{"continuations":[
+            {}, {"reloadContinuationData":{"continuation":"first"}}]}}});
+        assert_eq!(initial_cursor(&next), Some("first"));
+        let result = json!({"continuationContents":{"liveChatContinuation":{"continuations":[
+            {"timedContinuationData":{"continuation":" "}},
+            {"invalidationContinuationData":{"continuation":"second","timeoutMs":2600}}]}}});
+        let parsed = page(&result).expect("chat");
+        assert_eq!(parsed.cursor.as_deref(), Some("second"));
+        assert_eq!(parsed.delay_ms, 2600);
+    }
 
     #[test]
     fn reads_live_messages_and_respects_provider_delay() {

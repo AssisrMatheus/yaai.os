@@ -1,0 +1,7 @@
+<!-- screen: docs/screens/youtube-playback-controls.screen.md#android-tv -->
+<!-- © Nucleo Core 32, Layers fill, https://nucleoapp.com/icon/layers -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
+    android:viewportWidth="32" android:viewportHeight="32">
+    <path android:fillColor="@color/foreground"
+        android:pathData="M16,24.136L1.646,16.406 2.594,14.646 16,21.864 29.406,14.646 30.354,16.406Z M16,30.136L1.646,22.406 2.594,20.646 16,27.864 29.406,20.646 30.354,22.406Z M16,1.864L0.891,10 16,18.136 31.109,10Z"/>
+</vector>

@@ -91,6 +91,8 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 
 ### Live chat
 
+Identify the TV watch screen and its app capabilities when requesting the conversation bar. Use the limited-animation TV layout for discovery, as documented for the live chat key in MediaServiceCore's PostDataHelper. Read the first usable reload continuation from that bar and the first usable timed or invalidation continuation from each chat page. Ignore blank and unrelated entries.
+
 On explicit request resolve the selected video's live chat continuation from TV watch next. Read the live chat endpoint with the supplied continuation only. Return bounded text, author, message identity and provider polling interval. Keep the opaque continuation on the account, bound to this video. End when the continuation disappears. Never log chat or continuations.
 
 ### Playback history

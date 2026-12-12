@@ -65,7 +65,7 @@ OK or Enter toggles playback, Left and Right seek five seconds, and Up and Down 
 
 ### Android TV
 
-Open Comments beside a recording as described by [[screens/youtube-home.screen#TV discussion]]. For signed-in broadcasts, Live chat in More opens a trailing panel beside the video. Select the placement control to switch directly between overlay and side by side. Left or Right from any message returns to placement. Back or outside click closes chat and restores the picture. Read only the selected broadcast while the panel is open. Follow the latest messages, preserving the reader’s position while browsing older messages. Keep the last 100 messages. Resolve BetterTTV global emote codes to static images through its public catalogue and CDN without sending video, credentials or chat content. Keep the original text for unavailable emotes and accessible reading. Show disabled, waiting or failed states without disturbing playback.
+Open Comments beside a recording as described by [[screens/youtube-home.screen#TV discussion]]. For signed-in broadcasts, Live chat in More opens a trailing panel beside the video. Place a circular icon button at the top left of the chat panel beside the heading. Use layers to offer overlay and a divided screen to offer side by side. After 700 ms of hover or remote focus show the next action as a tooltip for two seconds. Name it immediately for accessibility. Activation switches placement in one step without moving the reader. Left or Right from any message returns to placement. Back or outside click closes chat and restores the picture. Read only the selected broadcast while the panel is open. Follow the latest messages, preserving the reader’s position while browsing older messages. Keep the last 100 messages. Resolve BetterTTV global emote codes to static images through its public catalogue and CDN without sending video, credentials or chat content. Keep the original text for unavailable emotes and accessible reading. Show disabled, waiting or failed states without disturbing playback.
 
 Anchor playback option lists above the trailing controls. Contain focus in the list, distinguish the saved choice from the focused row and restore the invoking control on dismissal.
 
@@ -126,3 +126,5 @@ On TV open a bottom sheet in place of the strip. Show Queue first. Below it show
 
 - `packages/ui-gpui/src/youtube/overlay.rs`
 - `apps/tv/src/main/res/drawable/playback_heading.xml`
+- `apps/tv/src/main/res/drawable/chat_overlay.xml`
+- `apps/tv/src/main/res/drawable/chat_beside.xml`

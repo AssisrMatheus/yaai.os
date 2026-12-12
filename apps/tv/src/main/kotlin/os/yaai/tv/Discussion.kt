@@ -10,6 +10,7 @@ import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.PointerIcon
 import android.view.View
 import android.view.ViewGroup
@@ -17,7 +18,7 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.AbsListView
 import android.widget.BaseAdapter
-import android.widget.Button
+import android.widget.ImageButton
 import android.widget.ListView
 import android.widget.TextView
 import org.json.JSONObject
@@ -122,7 +123,22 @@ internal class Discussion(
         originalWidth = layer?.layoutParams?.width ?: 0
         panelWidth = (host.resources.displayMetrics.widthPixels * 0.36f * scale.coerceIn(0.9f, 1.1f)).toInt()
         val panel = host.layoutInflater.inflate(R.layout.discussion, null)
-        val placement = panel.findViewById<Button>(R.id.chatPlacement)
+        val placement = panel.findViewById<ImageButton>(R.id.chatPlacement)
+        val tip = panel.findViewById<TextView>(R.id.chatTip)
+        val hideTip = Runnable { tip.visibility = View.INVISIBLE }
+        val showTip = Runnable {
+            if (placement.isShown && placement.hasWindowFocus() && (placement.hasFocus() || placement.isHovered)) {
+                tip.text = placement.contentDescription
+                tip.visibility = View.VISIBLE
+                tip.postDelayed(hideTip, 2000)
+            }
+        }
+        fun hint(show: Boolean) {
+            tip.removeCallbacks(showTip)
+            tip.removeCallbacks(hideTip)
+            hideTip.run()
+            if (show) tip.postDelayed(showTip, 700)
+        }
         panel.findViewById<TextView>(R.id.discussionTitle).setText(if (live) R.string.chat else R.string.comments)
         status = panel.findViewById(R.id.discussionStatus)
         list = panel.findViewById(R.id.discussionList)
@@ -130,7 +146,18 @@ internal class Discussion(
         list.adapter = adapter
         if (live) {
             placement.visibility = View.VISIBLE
-            placement.setOnFocusChangeListener { view, focused -> view.isSelected = focused }
+            if (!glass) tip.setBackgroundResource(R.drawable.player_label_solid)
+            placement.setOnFocusChangeListener { view, focused ->
+                view.isSelected = focused
+                hint(focused)
+            }
+            placement.setOnHoverListener { _, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_HOVER_ENTER -> hint(true)
+                    MotionEvent.ACTION_HOVER_EXIT -> hint(false)
+                }
+                false
+            }
             list.setOnFocusChangeListener { view, focused ->
                 if (view === list && !list.isInTouchMode) {
                     if (!focused) readingPosition = list.selectedItemPosition
@@ -161,7 +188,10 @@ internal class Discussion(
         dialog.setContentView(panel)
         dialog.setCanceledOnTouchOutside(true)
         dialog.setOnCancelListener { if (sheet === dialog) close() }
-        dialog.setOnDismissListener { if (sheet == null) dismissed() }
+        dialog.setOnDismissListener {
+            hint(false)
+            if (sheet == null) dismissed()
+        }
         dialog.setOnKeyListener { _, key, event ->
             if (key != KeyEvent.KEYCODE_BACK) false else {
                 if (event.action == KeyEvent.ACTION_UP) {
@@ -181,10 +211,11 @@ internal class Discussion(
             val over = live && overlay
             panel.setBackgroundColor(if (over && glass) host.getColor(R.color.track_shadow)
                 else host.getColor(R.color.background))
-            placement.setText(if (over) R.string.chat_side else R.string.chat_overlay)
+            placement.contentDescription = host.getString(if (over) R.string.chat_side else R.string.chat_overlay)
+            placement.setImageResource(if (over) R.drawable.chat_beside else R.drawable.chat_overlay)
             fit(!over)
         }
-        placement.setOnClickListener { overlay = !overlay; place() }
+        placement.setOnClickListener { hint(false); overlay = !overlay; place() }
         place()
         dialog.show()
         if (live) placement.requestFocusFromTouch()

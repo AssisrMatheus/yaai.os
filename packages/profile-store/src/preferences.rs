@@ -21,6 +21,8 @@ pub const CATEGORY_KEYS: [&str; 7] = [
     "music",
     "watched",
 ];
+/// Maximum number of named root library shortcuts in one profile.
+pub const LIBRARY_LIMIT: usize = 8;
 /// Number of categories in the original preference format.
 const LEGACY_CATEGORY_COUNT: usize = 6;
 /// Maximum custom label length in Unicode scalar values.
@@ -104,12 +106,25 @@ impl Default for Preferences {
 #[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Category {
-    /// Stable category key from [`CATEGORY_KEYS`].
+    /// Built-in category or provider-prefixed library digest.
     pub key: String,
     /// Custom name, or `None` for the app's default name.
     pub label: Option<String>,
     /// Whether home shows the category.
     pub visible: bool,
+}
+
+/// Only named library fingerprints can extend the fixed set of feeds.
+/// spec: docs/specs/profile-store.spec.md#preferences
+fn shortcut(category: &Category) -> bool {
+    let Some(("plex" | "jellyfin", digest)) = category.key.split_once(':') else {
+        return false;
+    };
+    category.label.is_some()
+        && digest.len() == 64
+        && digest
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
 /// Check every rule against already trimmed labels.
@@ -125,19 +140,20 @@ fn valid(preferences: &Preferences) -> bool {
                     .subtitle_language
                     .bytes()
                     .all(|b| b.is_ascii_lowercase())))
-        && preferences.categories.len() == CATEGORY_KEYS.len()
+        && preferences.categories.len() <= CATEGORY_KEYS.len().saturating_add(LIBRARY_LIMIT)
         && preferences.categories.iter().all(|category| {
-            CATEGORY_KEYS.contains(&category.key.as_str())
+            (CATEGORY_KEYS.contains(&category.key.as_str()) || shortcut(category))
                 && seen.insert(category.key.as_str())
                 && category
                     .label
                     .as_deref()
                     .is_none_or(|label| valid_text(label, LABEL_LIMIT))
         })
+        && CATEGORY_KEYS.iter().all(|key| seen.contains(key))
         && preferences
             .categories
             .iter()
-            .any(|category| category.visible)
+            .any(|category| category.visible && CATEGORY_KEYS.contains(&category.key.as_str()))
 }
 
 /// Trim custom labels, validate the whole value and encode it for one update.
@@ -243,6 +259,59 @@ mod tests {
             first.label = Some("Songs".to_owned());
         }
         preferences
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#preferences
+    #[test]
+    fn named_library_shortcuts_cannot_replace_or_hide_every_feed() {
+        let mut prefs = Preferences::default();
+        let pin = super::Category {
+            key: format!("plex:{}", "a".repeat(64)),
+            label: Some("TV".to_owned()),
+            visible: true,
+        };
+        prefs.categories.insert(0, pin.clone());
+        assert_eq!(
+            super::decode(&super::encode(&prefs).expect("shortcut")).expect("read"),
+            prefs
+        );
+        let reject = |key: &str, label: Option<String>| {
+            let mut next = prefs.clone();
+            next.categories.push(super::Category {
+                key: key.to_owned(),
+                label,
+                visible: true,
+            });
+            assert!(super::encode(&next).is_err());
+        };
+        for key in [
+            &pin.key,
+            "plex:abc",
+            &format!("jellyfin:{}", "A".repeat(64)),
+            "https://invalid",
+        ] {
+            reject(key, pin.label.clone());
+        }
+        reject(&format!("jellyfin:{}", "1".repeat(64)), None);
+        for feed in prefs.categories.iter_mut().skip(1) {
+            feed.visible = false;
+        }
+        assert!(super::encode(&prefs).is_err());
+        for feed in &mut prefs.categories {
+            feed.visible = true;
+        }
+        for index in 1..super::LIBRARY_LIMIT {
+            prefs.categories.push(super::Category {
+                key: format!("jellyfin:{index:064x}"),
+                ..pin.clone()
+            });
+        }
+        assert!(super::encode(&prefs).is_ok());
+        prefs.categories.push(super::Category {
+            key: format!("plex:{}", "b".repeat(64)),
+            ..pin
+        });
+        assert!(super::encode(&prefs).is_err());
     }
 
     /// spec: docs/specs/profile-store.spec.md#preferences

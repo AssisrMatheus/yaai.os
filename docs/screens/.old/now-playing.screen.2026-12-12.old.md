@@ -2,7 +2,7 @@
 description: Listen to a library track, read its credits and control playback from the remote.
 tags: [screens, music, tv, old]
 superseded_by: '[[screens/now-playing.screen#Behaviours]]'
-commit: pending
+commit: ef6c17b
 ---
 
 # Now Playing: Behaviours

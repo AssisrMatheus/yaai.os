@@ -3,11 +3,16 @@
 //! No credentials or tokens are exposed by diagnostics.
 
 // spec: docs/specs/youtube-source.spec.md
+#[cfg(not(target_os = "android"))]
 use curl::easy::{Easy, List};
 use serde::Deserialize;
 use std::{fmt, time::Duration};
 use thiserror::Error;
 
+#[cfg(any(target_os = "android", test))]
+mod android;
+#[cfg(target_os = "android")]
+use android::transfer;
 mod tv;
 
 pub use tv::{
@@ -402,6 +407,7 @@ fn post_form(endpoint: &str, fields: &[(&str, &str)]) -> Result<Response, Source
 }
 
 /// Perform one HTTPS transfer with certificate verification, no redirects and a body cap.
+/// spec: docs/specs/youtube-source.spec.md#transport
 fn perform(request: &Request<'_>) -> Result<Response, SourceError> {
     if !is_https(request.endpoint) {
         return Err(SourceError::InvalidResponse);
@@ -409,6 +415,12 @@ fn perform(request: &Request<'_>) -> Result<Response, SourceError> {
     if request.bearer.is_some() && !bearer_host(request.endpoint) {
         return Err(SourceError::InvalidResponse);
     }
+    transfer(request)
+}
+
+/// Desktop transport. spec: docs/specs/youtube-source.spec.md#transport
+#[cfg(not(target_os = "android"))]
+fn transfer(request: &Request<'_>) -> Result<Response, SourceError> {
     let mut easy = Easy::new();
     easy.url(request.endpoint).map_err(redact_transport)?;
     easy.timeout(request.timeout).map_err(redact_transport)?;
@@ -486,6 +498,7 @@ fn bearer_host(endpoint: &str) -> bool {
 }
 
 /// Curl failures may include request details; expose only a redacted classification.
+#[cfg(not(target_os = "android"))]
 fn redact_transport(_: curl::Error) -> SourceError {
     SourceError::Transport
 }

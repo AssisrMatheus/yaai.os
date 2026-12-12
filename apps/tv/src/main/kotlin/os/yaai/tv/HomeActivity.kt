@@ -1180,7 +1180,7 @@ class HomeActivity : Activity() {
                 if ((reportingProvider == "jellyfin" || reportingProvider == "plex") && local != null && musicView == null) {
                     delivery = LibraryDelivery(player, local.getString("video"), headers, local.getBoolean("expectsAudio"),
                         local.optLong("position"), local.optBoolean("autoplay", true), local.optInt("speed", 100),
-                        local.optJSONArray("files") ?: org.json.JSONArray(), prior?.file)
+                        local.optJSONArray("files") ?: org.json.JSONArray(), prior?.file, local.optJSONArray("versions"))
                 }
                 player.open(result.getString("video"), if (result.isNull("audio")) null else result.getString("audio"),
                     headers, startPosition, if (local == null) result.getString("agent") else null, result.optBoolean("live"))
@@ -1197,10 +1197,15 @@ class HomeActivity : Activity() {
 
     /** Lives only as long as this player. Never publish transport values to views or saved state. */
     private inner class LibraryDelivery(
-        private val player: VideoSurface, private val original: String, private val headers: Map<String, String>, private val expectsAudio: Boolean,
+        private val player: VideoSurface, private val original: String, private val headers: Map<String, String>, private var expectsAudio: Boolean,
         private var position: Long, private var autoplay: Boolean, private var speed: Int,
-        private val files: org.json.JSONArray, priorFile: TrackIdentity?
+        private var files: org.json.JSONArray, priorFile: TrackIdentity?, descriptions: org.json.JSONArray?
     ) {
+        val versions = DirectVersions(List(descriptions?.length() ?: 0) { index ->
+            val name = getString(R.string.file_version, index + 1)
+            val detail = descriptions?.optString(index).orEmpty()
+            if (detail.isBlank()) name else getString(R.string.setting_summary, name, detail)
+        })
         var mode = VideoDelivery.ORIGINAL
             private set
         var ready = false
@@ -1288,8 +1293,20 @@ class HomeActivity : Activity() {
             it != VideoDelivery.REPACK || remux.available(if (mode == VideoDelivery.ORIGINAL) player.remuxSupported() else null)
         }
 
+        fun selectFile(index: Int) {
+            if (!ready || mode != VideoDelivery.ORIGINAL || !versions.begin(index)) return
+            position = player.positionMs
+            autoplay = player.autoplay
+            speed = player.ratePercent
+            tracks = SourceTracks(player, currentFile())
+            textSelection = null
+            audio = null
+            previous = null
+            change(VideoDelivery.ORIGINAL)
+        }
+
         fun select(next: VideoDelivery) {
-            if (!ready || next == mode) return
+            if (!ready || next == mode || versions.selected != 0) return
             position = player.positionMs
             autoplay = player.autoplay
             speed = player.ratePercent
@@ -1306,9 +1323,25 @@ class HomeActivity : Activity() {
         private fun recover(incompatible: Boolean): VideoDelivery? =
             remux.recover(mode, incompatible, ready, previous)
 
+        private fun fileFailure() {
+            if (versions.rollback()) change(VideoDelivery.ORIGINAL, rollback = true)
+            else {
+                player.suspendSource()
+                videoLayer?.let { playerEvent(it, "failed") }
+            }
+        }
+
         fun handle(event: String): Boolean {
+            if (versions.pending != null && (event == "failed" || event == "unsupported")) {
+                fileFailure()
+                return true
+            }
             if (event == "ready" && !ready) {
                 if (!player.hasSelected(C.TRACK_TYPE_VIDEO) || (expectsAudio && !player.hasSelected(C.TRACK_TYPE_AUDIO))) {
+                    if (versions.pending != null) {
+                        fileFailure()
+                        return true
+                    }
                     val retry = recover(true)
                     if (retry != null) change(retry, rollback = previous != null)
                     else {
@@ -1318,7 +1351,8 @@ class HomeActivity : Activity() {
                     return true
                 }
                 ready = true
-                if (mode == VideoDelivery.ORIGINAL) tracks?.restore(player, includeText = false)
+                if (mode == VideoDelivery.ORIGINAL) tracks?.restore(player, includeText = versions.pending != null)
+                versions.commit()
                 restoreText()
             }
             if (event != "failed" && event != "unsupported") return false
@@ -1337,25 +1371,36 @@ class HomeActivity : Activity() {
             player.suspendSource()
             val payload = JSONObject().put("action", "delivery").put("owner", owner).put("term", "")
                 .put("session", session).put("mode", next.wire).put("job", java.util.UUID.randomUUID().toString())
+            val file = versions.pending
+            if (file != null) payload.put("mode", "version").put("version", file)
             audio?.let { (index, count) -> payload.put("audio", org.json.JSONArray().put(index).put(count)) }
             if (lastTransport.isNotEmpty()) payload.put("position", position)
             lastTransport = ""
             mode = next
             playbackState = "opening"
             reveal()
-            notifyViewer(if (rollback) R.string.delivery_retry else label(next))
+            notifyViewer(if (rollback) R.string.delivery_retry else if (file != null) R.string.quality_loading else label(next))
             libraryThread.execute {
                 val plan = JSONObject(library(filesDir.absolutePath, "", payload.toString()))
                 runOnUiThread {
                     if (delivery !== this || timeline != session || videoLayer !== layer) return@runOnUiThread
                     if (plan.optString("kind") != "delivery") {
+                        if (file != null) {
+                            fileFailure()
+                            return@runOnUiThread
+                        }
                         val fallback = recover(plan.optString("kind") == "incompatible")
                         if (fallback != null) change(fallback, rollback = previous != null)
                         else playerEvent(layer, "failed")
                         return@runOnUiThread
                     }
                     captions = plan.optJSONArray("captions") ?: org.json.JSONArray()
-                    val url = if (next == VideoDelivery.ORIGINAL) original else plan.getString("video")
+                    if (file != null) {
+                        files = plan.getJSONArray("files")
+                        expectsAudio = plan.getBoolean("expectsAudio")
+                        selectedFile = tracks?.file?.match(List(files.length(), ::identityAt))
+                    }
+                    val url = if (file == null && next == VideoDelivery.ORIGINAL) original else plan.getString("video")
                     player.open(url, null, headers, position)
                     if (!autoplay) player.toggle()
                     player.speed(speed / 100f)
@@ -1655,10 +1700,17 @@ class HomeActivity : Activity() {
                 if (recording === renditions) recording.select(audio = index)
             })
         } else if (title == R.string.quality && libraryVideo != null) {
-            val modes = libraryVideo.modes
-            optionSheet(picker.checkedChoices(modes.map { getString(libraryVideo.label(it)) }.toTypedArray(), modes.indexOf(libraryVideo.mode)) { menu, index ->
+            val versions = libraryVideo.versions
+            val files = if (libraryVideo.mode == VideoDelivery.ORIGINAL) versions.labels else emptyList()
+            val modes = libraryVideo.modes.filter { versions.selected == 0 && (files.isEmpty() || it != VideoDelivery.ORIGINAL) }
+            val labels = files + modes.map { getString(libraryVideo.label(it)) }
+            val checked = if (files.isEmpty()) modes.indexOf(libraryVideo.mode) else versions.selected
+            optionSheet(picker.checkedChoices(labels.toTypedArray(), checked) { menu, index ->
                 menu.dismiss()
-                if (libraryVideo === delivery) libraryVideo.select(modes[index])
+                if (libraryVideo === delivery) {
+                    if (index < files.size) libraryVideo.selectFile(index)
+                    else libraryVideo.select(modes[index - files.size])
+                }
             })
         } else if (title == R.string.quality && recording != null) {
             val labels = recording.heights.map { getString(R.string.resolution, it) }

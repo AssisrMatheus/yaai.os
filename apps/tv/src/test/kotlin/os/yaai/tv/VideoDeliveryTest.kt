@@ -9,6 +9,25 @@ import org.junit.Test
 
 // spec: docs/specs/android-video.spec.md#transport
 class VideoDeliveryTest {
+    @Test fun directFilesCommitOnlyWhenReadyAndRevertOnce() {
+        val files = DirectVersions(listOf("1080p", "2160p"))
+        assertFalse(files.begin(0))
+        assertFalse(files.begin(2))
+        assertTrue(files.begin(1))
+        assertFalse(files.begin(1))
+        assertEquals(0, files.selected)
+        files.commit()
+        assertEquals(1, files.selected)
+        assertFalse(files.rollback())
+        assertTrue(files.begin(0))
+        assertTrue(files.rollback())
+        assertEquals(1, files.pending)
+        assertFalse(files.rollback())
+        files.commit()
+        assertNull(files.pending)
+        assertEquals(1, files.selected)
+    }
+
     @Test fun recordingAudioAndQualityAreIndependent() {
         val heights = listOf(1080, 480)
         val current = RecordingSelection(1080)

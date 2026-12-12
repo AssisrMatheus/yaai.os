@@ -52,3 +52,29 @@ internal class RemuxAvailability {
 internal data class RecordingSelection(val height: Int, val audio: Int = 0) {
     fun valid(heights: List<Int>, trackCount: Int) = height in heights && audio in 0 until maxOf(1, trackCount)
 }
+
+// spec: docs/specs/android-video.spec.md#transport
+/** Commit only on decoder readiness. A rejected replacement can open its predecessor once. */
+internal class DirectVersions(val labels: List<String>) {
+    var selected = 0
+        private set
+    var pending: Int? = null
+        private set
+
+    fun begin(index: Int): Boolean {
+        if (pending != null || index !in labels.indices || index == selected) return false
+        pending = index
+        return true
+    }
+
+    fun rollback(): Boolean {
+        if (pending == null || pending == selected) return false
+        pending = selected
+        return true
+    }
+
+    fun commit() {
+        selected = pending ?: return
+        pending = null
+    }
+}

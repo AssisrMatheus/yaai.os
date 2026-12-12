@@ -145,6 +145,7 @@
     <item type="id" name="community_frame"/>
     <string name="live">Live</string>
     <string name="jump_live">Jump to live</string>
+    <string name="file_version">Version %1$d</string>
     <string name="quality">Video quality</string>
     <string name="quality_loading">Switching quality…</string>
     <string name="audio_loading">Switching audio…</string>

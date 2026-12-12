@@ -23,7 +23,13 @@ Read direct Google Video recordings using finite ranges of at most 2 MiB. Preser
 - Fit the native surface to its host frame using the video and pixel aspect ratios. Preserve the full picture.
 - Refit when either the video or host frame changes size. Defer sizing until both have positive dimensions. Remove the frame listener when the session ends.
 
+For YouTube recordings, keep approved alternative video and audio pairs on the serial resolver for this video only. Expose the height list and selected height. Resolve a change by video ID and height without another player request. Replace the native session at its current position and preserve the playback intent, speed, signed history session and separate captions. On startup failure try the previous pair once. Ignore late changes after cancellation or replacement.
+
 For public live TV playback, validate master variants with the native HLS parser before selection. Require an audio and video master, reject encrypted or advertising playlists, and constrain nested network requests as above. Start at the native live edge. Refresh the moving window without background downloading. Allow a supported resolution override and returning to automatic selection.
+
+### Styled dialogue
+
+Use the native subtitle parser for sample timing, alignment and position. For SSA and ASS, decorate text only, on the extraction thread. The shared Rust player reads bounded header and dialogue data. Apply runs using UTF-16 offsets only to matching text. Preserve native placement, overlapping dialogue and line breaks. Allow installed font families, foreground colors, emphasis, underlining, strikethrough and relative size. Keep one group per native event. Use the playback clock for karaoke highlights without enqueueing future events ahead of overlapping dialogue. Retain the first 128 KiB of complete header lines before the events section, excluding trailing editor data. Keep the original background and measure relative font size from the named line style. Debug diagnostics may count delivered spans without logging dialogue or font names. Match each original dialogue field after native override stripping and newline expansion. Suppress drawing-only cues individually and keep speech alongside drawings. Fall back to native text for oversized fields. Start the highlight clock as soon as timed spans arrive. Preserve the event start across overlap boundaries using sample-relative timestamps and stable event identifiers. Drop prior anchors on seek or track change. After seeking into overlapping Matroska packets, the earliest available group boundary may be later than the original karaoke start. Beyond 64 KiB per sample or 512 events and runs combined, use native parsing alone. Suppress repeated drawing-only fields even when they have the same text. Use ordinary native text on malformed or ambiguous styling, never a bitmap or video conversion. Do not load fonts from a remote path. Ignore unsupported transforms, blur and clipping.
 
 ### Lifetime and playback
 
@@ -47,6 +53,10 @@ Cancellation, interruption and network failure leave a download incomplete. None
 - Verify on device using [[specs/player.spec#Hardware verification plan]]. Check a single recording, split audio and video, live manifest refresh, seek, replacement, release during startup, malformed URLs and low space. Compare the displayed buffer with stored ranges and engine events.
 
 ## Covers
+
+- `apps/tv/src/styled.rs`
+- `apps/tv/src/main/kotlin/os/yaai/tv/StyledDialogue.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/StyledDialogueTest.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/RecordingRanges.kt`
 

@@ -280,6 +280,15 @@ class VideoSurface(
     private var current: Session? = null
     private var released = false
     private var subtitles: SubtitleView? = null
+    private val dialogue = DialogueClock()
+
+    private val highlight = object : Runnable {
+        override fun run() {
+            if (!dialogue.active) return
+            dialogue.frame(positionMs)?.let { subtitles?.setCues(it) }
+            main.postDelayed(this, 40)
+        }
+    }
 
     val positionMs get() = current?.player?.currentPosition?.coerceAtLeast(0) ?: 0L
     val durationMs get() = current?.player?.duration?.coerceAtLeast(0) ?: 0L
@@ -393,7 +402,11 @@ class VideoSurface(
         val selection = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(type).setTrackTypeDisabled(type, type == C.TRACK_TYPE_TEXT && choice == null)
         if (choice != null) selection.setOverrideForType(choice.override)
-        if (type == C.TRACK_TYPE_TEXT) subtitles?.setCues(emptyList())
+        if (type == C.TRACK_TYPE_TEXT) {
+            main.removeCallbacks(highlight)
+            dialogue.clear()
+            subtitles?.setCues(emptyList())
+        }
         player.trackSelectionParameters = selection.build()
         return true
     }
@@ -408,6 +421,8 @@ class VideoSurface(
         val session = current
         current = null
         session?.dispose()
+        main.removeCallbacks(highlight)
+        dialogue.clear()
         subtitles?.setCues(emptyList())
     }
 
@@ -479,7 +494,7 @@ class VideoSurface(
                 val direct = it.item.localConfiguration?.mimeType == null
                 val data = storage?.source(it.upstream, downloading = false, readOnly = direct) ?: it.upstream
                 if (broadcast) HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists()).createMediaSource(it.item)
-                else DefaultMediaSourceFactory(data).createMediaSource(it.item)
+                else DefaultMediaSourceFactory(data).setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)
             }
             val source = if (sources.size == 1) sources.first() else MergingMediaSource(true, *sources.toTypedArray())
             if (broadcast) player.setMediaSource(source) else player.setMediaSource(source, startPosition)
@@ -510,9 +525,29 @@ class VideoSurface(
             onState("failed")
         }
 
+        override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {
+            if (current !== this || reason != Player.DISCONTINUITY_REASON_SEEK) return
+            main.removeCallbacks(highlight)
+            dialogue.clear()
+            subtitles?.setCues(emptyList())
+        }
+
+        private var observedCues = 0
+
         override fun onCues(cueGroup: CueGroup) {
-            if (current === this) {
-                subtitles?.setCues(cueGroup.cues.filter { it.text != null && it.bitmap == null })
+            if (current !== this) return
+            val text = cueGroup.cues.filter { it.text != null && it.bitmap == null }
+            dialogue.receive(text, if (cueGroup.presentationTimeUs >= 0) cueGroup.presentationTimeUs / 1000 else positionMs)
+            main.removeCallbacks(highlight)
+            if (dialogue.active) highlight.run() else subtitles?.setCues(text)
+            if (observedCues < 4 && text.isNotEmpty() &&
+                context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                observedCues++
+                val spans = text.mapNotNull { it.text as? android.text.Spanned }
+                    .flatMap { it.getSpans(0, it.length, android.text.style.CharacterStyle::class.java).toList() }
+                val fonts = spans.count { it is android.text.style.TypefaceSpan }
+                val colors = spans.count { it is android.text.style.ForegroundColorSpan }
+                android.util.Log.d("YaaiPlayback", "Text cues=${text.size} fonts=$fonts colors=$colors")
             }
         }
 

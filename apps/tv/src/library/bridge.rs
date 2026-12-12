@@ -313,12 +313,13 @@ fn lyric_frame(viewer: &mut Viewer, input: &Value, load: bool) -> Option<Value> 
     if input.get("session")? != session || input.get("provider")? != provider {
         return None;
     }
-    if load && viewer.lyrics.is_none() && provider == "jellyfin" {
-        viewer.lyrics = viewer
-            .jellyfin
-            .transport()?
-            .timed_lyrics()
-            .filter(|l| !l.is_empty());
+    if load && viewer.lyrics.is_none() {
+        viewer.lyrics = match provider.as_str() {
+            "jellyfin" => viewer.jellyfin.transport()?.timed_lyrics(),
+            "plex" => viewer.plex.transport()?.timed_lyrics(),
+            _ => None,
+        }
+        .filter(|lyrics| !lyrics.is_empty());
     }
     let Some(lyrics) = &viewer.lyrics else {
         return Some(json!({"kind":"unavailable"}));

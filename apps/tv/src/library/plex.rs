@@ -67,6 +67,24 @@ impl Plex {
         )
     }
 
+    /// Resolve timed lines only on the current music session and its verified server.
+    /// spec: docs/specs/tv-library.spec.md#lyrics
+    #[cfg(target_os = "android")]
+    pub(super) fn timed_lyrics(&self) -> Option<yaai_player::lyrics::Lyrics> {
+        use yaai_player::lyrics::{Lyrics, TimedLine};
+        let browser = self.worker.as_ref().ok()?.browser()?;
+        if browser.video {
+            return None;
+        }
+        let lines = browser.client.timed_lyrics(browser.active.as_ref()?).ok()?;
+        Lyrics::from_timed(lines.into_iter().map(|(ms, text)| TimedLine {
+            start: std::time::Duration::from_millis(ms),
+            text,
+            words: Vec::new(),
+        }))
+        .ok()
+    }
+
     /// The opaque title key, display title and music flag of a playable row in the current collection.
     // spec: docs/specs/tv-library.spec.md#queue
     #[must_use]

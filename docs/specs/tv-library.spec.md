@@ -61,7 +61,7 @@ Keep direct playback first. If video or an expected audio track is missing at st
 
 ### Lyrics
 
-Only the current music session can request lyrics. Resolve its identity on the worker. Fetch on explicit request and keep the parsed timeline on that worker until stop or replacement. Use the clock and word spans from [[specs/player.spec#Timed lyrics]]. Convert byte ranges to UTF-16 only at the Android boundary. Never store text or endpoint data in logs. A missing or failed lyric request leaves playback untouched.
+Only the current music session can request lyrics. Read timed lines from the selected Plex track or lines and available word spans from Jellyfin. Never borrow lyrics from another source or guess missing word times. Resolve its identity on the worker. Fetch on explicit request and keep the parsed timeline on that worker until stop or replacement. Use the clock and word spans from [[specs/player.spec#Timed lyrics]]. Convert byte ranges to UTF-16 only at the Android boundary. Never store text or endpoint data in logs. A missing or failed lyric request leaves playback untouched.
 
 ## Covers
 

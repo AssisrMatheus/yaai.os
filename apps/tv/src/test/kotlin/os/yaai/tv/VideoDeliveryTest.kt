@@ -56,6 +56,16 @@ class VideoDeliveryTest {
         }
     }
 
+    @Test fun failedReturnToIncompatibleOriginalRestoresAudioConversionOnce() {
+        val working = VideoDelivery.AUDIO
+        for (mode in listOf(VideoDelivery.ORIGINAL, VideoDelivery.REPACK, VideoDelivery.VIDEO)) {
+            assertEquals(working, mode.recovery(true, true, false, working))
+            assertEquals(working, mode.recovery(false, true, false, working))
+        }
+        assertNull(working.recovery(true, true, false, working))
+        assertNull(working.recovery(false, true, false, working))
+    }
+
     @Test fun failedManualSwitchRestoresOriginalOnceAndNeverRestartsAfterReady() {
         assertEquals(VideoDelivery.ORIGINAL, VideoDelivery.AUDIO.recovery(false, true, false))
         assertNull(VideoDelivery.ORIGINAL.recovery(true, true, false))

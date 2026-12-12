@@ -10,10 +10,10 @@ internal enum class VideoDelivery(val wire: String, val label: Int) {
     AUDIO("audio", R.string.convert_audio),
     VIDEO("video", R.string.convert_video);
 
-    /** Escalate a startup format failure only. A failed manual choice returns to the original once. */
-    fun recovery(unsupported: Boolean, manual: Boolean, ready: Boolean): VideoDelivery? = when {
+    /** Escalate a startup format failure only. A failed manual choice returns to the last working mode once. */
+    fun recovery(unsupported: Boolean, manual: Boolean, ready: Boolean, previous: VideoDelivery = ORIGINAL): VideoDelivery? = when {
         ready -> null
-        manual -> if (this == ORIGINAL) null else ORIGINAL
+        manual -> previous.takeUnless { it == this }
         !unsupported -> null
         else -> entries.getOrNull(ordinal + 1)
     }

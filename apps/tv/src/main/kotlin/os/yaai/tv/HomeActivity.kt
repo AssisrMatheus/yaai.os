@@ -1159,7 +1159,7 @@ class HomeActivity : Activity() {
             private set
         var ready = false
             private set
-        private var manual = false
+        private var previous: VideoDelivery? = null
         private var tracks: SourceTracks? = null
         private var audio: Pair<Int, Int>? = null
         private var remux = true
@@ -1242,15 +1242,19 @@ class HomeActivity : Activity() {
                 remux = player.remuxSupported()
             }
             rememberText()
-            manual = true
+            previous = mode
             change(next)
         }
+
+        private fun recover(incompatible: Boolean): VideoDelivery? =
+            mode.recovery(incompatible, previous != null, ready, previous ?: VideoDelivery.ORIGINAL)
 
         fun handle(event: String): Boolean {
             if (event == "ready" && !ready) {
                 if (!player.hasSelected(C.TRACK_TYPE_VIDEO) || (expectsAudio && !player.hasSelected(C.TRACK_TYPE_AUDIO))) {
-                    val retry = mode.recovery(true, manual, ready)
-                    if (retry != null) change(retry, rollback = manual)
+                    if (mode == VideoDelivery.REPACK) remux = false
+                    val retry = recover(true)
+                    if (retry != null) change(retry, rollback = previous != null)
                     else {
                         player.suspendSource()
                         videoLayer?.let { playerEvent(it, "failed") }
@@ -1262,8 +1266,8 @@ class HomeActivity : Activity() {
                 restoreText()
             }
             if (event != "failed" && event != "unsupported") return false
-            val next = mode.recovery(event == "unsupported", manual, ready) ?: return false
-            change(next, rollback = manual)
+            val next = recover(event == "unsupported") ?: return false
+            change(next, rollback = previous != null)
             return true
         }
 
@@ -1283,14 +1287,14 @@ class HomeActivity : Activity() {
             mode = next
             playbackState = "opening"
             reveal()
-            notifyViewer(if (rollback) R.string.original_retry else label(next))
+            notifyViewer(if (rollback) R.string.delivery_retry else label(next))
             libraryThread.execute {
                 val plan = JSONObject(library(filesDir.absolutePath, "", payload.toString()))
                 runOnUiThread {
                     if (delivery !== this || timeline != session || videoLayer !== layer) return@runOnUiThread
                     if (plan.optString("kind") != "delivery") {
-                        val fallback = next.recovery(plan.optString("kind") == "incompatible", manual, false)
-                        if (fallback != null) change(fallback, rollback = manual)
+                        val fallback = recover(plan.optString("kind") == "incompatible")
+                        if (fallback != null) change(fallback, rollback = previous != null)
                         else playerEvent(layer, "failed")
                         return@runOnUiThread
                     }

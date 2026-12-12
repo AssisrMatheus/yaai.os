@@ -153,7 +153,7 @@
     <string name="plex_convert_video">Convert video and audio</string>
     <string name="convert_audio">Original video with stereo AAC</string>
     <string name="convert_video">Convert video up to 1080p</string>
-    <string name="original_retry">Trying the original file again…</string>
+    <string name="delivery_retry">Restoring previous quality…</string>
     <string name="resolution">%1$dp</string>
     <string name="live_offset">%1$s behind live</string>
     <string name="mono">Mono</string>

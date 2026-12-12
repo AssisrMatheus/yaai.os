@@ -15,6 +15,8 @@ The Android TV emulator result and Linux native overlay evidence are in [[resear
 
 ## TV Home surface
 
+Android TV takes its interface text from the host-owned `tv` bundle in [[specs/message-catalogue.spec]]. Generate platform resources for the catalogue locales during the build. Negotiate the device language at activity entry, including language-only matches and the catalogue default. Preserve provider titles and names. Keep playback times and rate digits locale-aware.
+
 The Shield host starts Rust and forwards lifecycle and input. Rust controls focus and projects [[screens/tv-home.screen]] onto Android system controls through the platform boundary. Keep the original Home handler enabled. Opening another app always requires an explicit selection. Discover installed TV activities off the interaction thread.
 
 For an already provisioned development Shield, make a non-debuggable household build with the same local installation key so it can update in place without clearing data. Keep that build private to the test household. Distribution builds use a separate release signing process. Omit the development pipe reader at compile time outside debug and verify this in the packaged DEX.

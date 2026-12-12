@@ -5,6 +5,10 @@
 
 use std::collections::BTreeMap;
 
+/// Streamed dialogue for a player without access to the original text track.
+/// spec: docs/specs/player.spec.md#styled-dialogue
+pub mod sidecar;
+
 /// Maximum accepted byte length for the header input (1 MiB).
 const MAX_HEADER_BYTES: usize = 1_048_576;
 /// Maximum accepted byte length for the sample input (1 MiB).

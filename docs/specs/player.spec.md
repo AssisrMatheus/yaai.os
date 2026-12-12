@@ -58,6 +58,8 @@ Look up any playback position by binary search without allocating or tracking ea
 
 ### Styled dialogue
 
+When a converted video needs a separate ASS or SSA track, stream the original through the portable parser and produce a plain WebVTT fallback. Preserve overlapping dialogue and line breaks, escape markup, omit drawings, and collapse adjacent or overlapping repetitions of the same text. Bound input to 64 MiB, a single record to 64 KiB, retained dialogue to 4 MiB and 65,536 events, and output to 8 MiB. Drop oversized individual records, reject malformed encoding or an exhausted document budget. Direct playback retains embedded styling.
+
 Native players keep ownership of subtitle timing, placement and text rendering. Portable Rust styling parses ASS and SSA header styles and inline override blocks into UTF-16 half-open runs for Android and Swift text spans without bitmap output or vector drawings. See [[invariants/playback.invariants]].
 
 Accept an optional header and a sample containing either a complete ASS/SSA file or one or more `Dialogue:` lines with an optional `Format:` line, including Matroska's eleven-column layout (`Start, End, ReadOrder, Layer, Style, Name, MarginL, MarginR, MarginV, Effect, Text`). Strip leading UTF-8 BOMs, accept LF and CRLF, match section headers, prefixes, column names and style names ASCII case-insensitively (ignoring one optional leading `*` on style names), and preserve commas inside the trailing `Text` column. Only `Dialogue:` lines in the sample emit output; `Comment:` lines and header dialogue lines emit nothing.

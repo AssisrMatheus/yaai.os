@@ -12,14 +12,17 @@ pub const COLUMNS: [u8; 3] = [4, 5, 6];
 /// Supported playback speeds in percent.
 pub const SPEEDS: [u16; 5] = [75, 100, 125, 150, 175];
 /// Home categories in their default order. Each appears exactly once in a saved list.
-pub const CATEGORY_KEYS: [&str; 6] = [
+pub const CATEGORY_KEYS: [&str; 7] = [
     "resume",
     "youtube",
     "subscriptions",
     "later",
     "recent",
     "music",
+    "watched",
 ];
+/// Number of categories in the original preference format.
+const LEGACY_CATEGORY_COUNT: usize = 6;
 /// Maximum custom label length in Unicode scalar values.
 pub const LABEL_LIMIT: usize = 32;
 /// Maximum stored JSON length in bytes, checked before parsing and by SQLite.
@@ -163,8 +166,21 @@ pub(super) fn decode(json: &str) -> Result<Preferences, StoreError> {
     if json.len() > STORED_LIMIT {
         return Err(StoreError::InvalidData);
     }
-    let preferences: Preferences =
+    let mut preferences: Preferences =
         serde_json::from_str(json).map_err(|_| StoreError::InvalidData)?;
+    // The legacy list must be independently usable before adding a visible row.
+    if preferences.categories.len() == LEGACY_CATEGORY_COUNT
+        && preferences
+            .categories
+            .iter()
+            .any(|category| category.visible)
+    {
+        preferences.categories.push(Category {
+            key: "watched".to_owned(),
+            visible: true,
+            label: None,
+        });
+    }
     if valid(&preferences) {
         Ok(preferences)
     } else {
@@ -227,6 +243,37 @@ mod tests {
             first.label = Some("Songs".to_owned());
         }
         preferences
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#preferences
+    #[test]
+    fn upgrade_only_complete_legacy_categories_in_memory() {
+        let mut old = Preferences::default();
+        let watched = old.categories.pop().expect("new last category");
+        assert_eq!(watched.key, "watched");
+        old.categories.reverse();
+        let first = old.categories.first_mut().expect("old first category");
+        first.label = Some("Albums".to_owned());
+        first.visible = false;
+        assert!(matches!(
+            super::encode(&old),
+            Err(StoreError::InvalidPreferences)
+        ));
+        let read = |value: &Preferences| {
+            super::decode(&serde_json::to_string(value).expect("valid fixture"))
+        };
+        let restored = read(&old).expect("legacy categories");
+        let mut expected = old.clone();
+        expected.categories.push(watched.clone());
+        assert_eq!(restored, expected);
+        assert_eq!(read(&restored).expect("already current"), restored);
+        let mut missing = old.clone();
+        missing.categories[0] = watched;
+        assert!(read(&missing).is_err());
+        for category in &mut old.categories {
+            category.visible = false;
+        }
+        assert!(read(&old).is_err());
     }
 
     /// spec: docs/specs/profile-store.spec.md#preferences

@@ -33,7 +33,11 @@ adb install -r -t apps/tv/build/outputs/apk/androidTest/debug/yaai-tv-debug-andr
 adb shell am instrument -w os.yaai.tv.test/os.yaai.tv.DialogueCheck
 ```
 
-Look for `dialogue=passed` and result code `-1`. Remove only the test APK with
+To verify remote scrolling and focus restoration for long credits or titles, use
+`adb shell am instrument -w -e check details os.yaai.tv.test/os.yaai.tv.DialogueCheck`
+and check for `details=passed` with result code `-1`.
+
+For the default run look for `dialogue=passed` and result code `-1`. Remove only the test APK with
 `adb uninstall os.yaai.tv.test` and press Home to return to the launcher.
 
 ## Player artwork

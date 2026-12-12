@@ -44,12 +44,20 @@ pub struct Preferences {
     pub dearrow: bool,
     /// Reduce interface motion.
     pub reduced_motion: bool,
+    /// Allow translucent controls. Before this setting existed, viewers used the default.
+    #[serde(default = "glass_default")]
+    pub liquid_glass: bool,
     /// Show captions when available.
     pub captions: bool,
     /// Playback speed in percent, one of [`SPEEDS`].
     pub speed: u16,
     /// Home categories in display order, each key from [`CATEGORY_KEYS`] once.
     pub categories: Vec<Category>,
+}
+
+/// Preserve the default appearance of profiles saved before the glass switch.
+const fn glass_default() -> bool {
+    true
 }
 
 impl Default for Preferences {
@@ -60,6 +68,7 @@ impl Default for Preferences {
             sponsorblock: false,
             dearrow: false,
             reduced_motion: false,
+            liquid_glass: glass_default(),
             captions: false,
             speed: 100,
             categories: CATEGORY_KEYS
@@ -176,6 +185,7 @@ mod tests {
             sponsorblock: true,
             dearrow: true,
             reduced_motion: true,
+            liquid_glass: false,
             captions: true,
             speed: 175,
             ..Preferences::default()
@@ -233,6 +243,23 @@ mod tests {
         let a = store.create("A").expect("first profile").id;
         let b = store.create("B").expect("second profile").id;
         assert_eq!(store.preferences(a).expect("unsaved A"), defaults);
+        assert!(defaults.liquid_glass);
+        let mut legacy = serde_json::to_value(stored()).expect("encode");
+        let _ = legacy
+            .as_object_mut()
+            .expect("object")
+            .remove("liquid_glass");
+        assert!(write_raw(dir.path(), a, &legacy.to_string()));
+        assert_eq!(
+            store.preferences(a).expect("legacy"),
+            Preferences {
+                liquid_glass: true,
+                ..stored()
+            }
+        );
+        legacy["liquid_glass"] = serde_json::json!("false");
+        assert!(write_raw(dir.path(), a, &legacy.to_string()));
+        assert!(matches!(store.preferences(a), Err(StoreError::InvalidData)));
         store.save_preferences(a, &custom()).expect("save A");
         drop(store);
         let mut store = ProfileStore::open(dir.path()).expect("reopen");

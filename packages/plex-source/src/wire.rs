@@ -245,6 +245,9 @@ pub(crate) struct Media {
     /// Duration in milliseconds.
     #[serde(default)]
     pub(crate) duration: Option<u64>,
+    /// Unvalidated picture height in pixels; a malformed value is unknown, never a rejected row.
+    #[serde(default)]
+    pub(crate) height: Option<Value>,
     /// File parts.
     #[serde(default, rename = "Part")]
     pub(crate) parts: Vec<Part>,

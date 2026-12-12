@@ -8,11 +8,14 @@ use url::Url;
 
 use crate::account::{Connection, PlexServer};
 use crate::transport::{Method, REQUEST_TIMEOUT, Request, Transport, TransportFailure};
-use crate::wire::{self, Container, Envelope, Hub, IdentityEnvelope, Metadata, Section, Stream};
+use crate::wire::{
+    self, Container, Envelope, Hub, IdentityEnvelope, Media, Metadata, Section, Stream,
+};
 use crate::{ClientIdentity, ItemKey, LibraryKey, PlexError, ServerToken};
 
 mod alternative;
 mod lyrics;
+mod versions;
 
 pub use alternative::Delivery;
 
@@ -312,6 +315,9 @@ fn select_shared<'a>(
     None
 }
 
+/// One metadata answer: the row when valid, its resume point and its media versions in provider order.
+type Fetched = (Option<Item>, Option<Duration>, Vec<Media>);
+
 /// A client for one chosen server connection.
 #[derive(Debug)]
 pub struct PlexServerClient<T> {
@@ -579,6 +585,16 @@ impl<T: Transport> PlexServerClient<T> {
 
     /// The item's metadata row, when valid, and its direct playback, from one request.
     fn resolve(&self, item: &ItemKey) -> Result<(Option<Item>, DirectPlay), PlexError> {
+        let (fresh, resume, media) = self.fetch(item)?;
+        let play = media
+            .into_iter()
+            .find_map(|media| self.plan(media, resume))
+            .ok_or(PlexError::NoDirectPlay)?;
+        Ok((fresh, play))
+    }
+
+    /// One fresh metadata request: the row when valid, its resume point and its media versions in provider order.
+    fn fetch(&self, item: &ItemKey) -> Result<Fetched, PlexError> {
         let container =
             self.container(&self.request(&format!("/library/metadata/{}", item.as_str()))?)?;
         let Some(row) = container.metadata.into_iter().next() else {
@@ -588,21 +604,14 @@ impl<T: Transport> PlexServerClient<T> {
             serde_json::from_value(row).map_err(|_| PlexError::Malformed("metadata"))?;
         let resume = positive(row.view_offset);
         let media = std::mem::take(&mut row.media);
-        let fresh = self.item(row);
-        let playable = media.into_iter().find_map(|media| {
-            let part = media.parts.into_iter().next()?;
-            let url = self.on_server(part.key.as_deref()?, "/library/parts/")?;
-            Some((
-                media.container,
-                media.video_codec,
-                media.duration,
-                part,
-                url,
-            ))
-        });
-        let Some((container, video_codec, media_duration, part, url)) = playable else {
-            return Err(PlexError::NoDirectPlay);
-        };
+        Ok((self.item(row), resume, media))
+    }
+
+    /// The direct plan for one media version's first part, or `None` when that part has no safe path.
+    // spec: docs/specs/plex-source.spec.md#direct-playback
+    fn plan(&self, media: Media, resume: Option<Duration>) -> Option<DirectPlay> {
+        let part = media.parts.into_iter().next()?;
+        let url = self.on_server(part.key.as_deref()?, "/library/parts/")?;
         let streams: Vec<Stream> = wire::rows(part.streams).collect();
         let dynamic_range = streams
             .iter()
@@ -635,18 +644,17 @@ impl<T: Transport> PlexServerClient<T> {
             .filter(|s| s.kind == SUBTITLE_STREAM && s.embedded_in_video.is_none())
             .filter_map(|s| self.subtitle(s))
             .collect();
-        let play = DirectPlay {
+        Some(DirectPlay {
             resume,
             url,
-            container: part.container.or(container),
+            container: part.container.or(media.container),
             size: part.size,
-            duration: positive(part.duration.or(media_duration)),
-            video_codec,
+            duration: positive(part.duration.or(media.duration)),
+            video_codec: media.video_codec,
             dynamic_range,
             audio,
             subtitles,
-        };
-        Ok((fresh, play))
+        })
     }
 
     /// A text subtitle, or `None` for bitmap, unknown or unsafe external tracks.

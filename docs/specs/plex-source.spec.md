@@ -1,5 +1,5 @@
 ---
-description: Plex PIN sign-in, server choice, library pages, search, resume points, direct playback metadata, timed lyrics and server video alternatives.
+description: Plex PIN sign-in, server choice, library pages, search, resume points, direct playback metadata and versions, timed lyrics and server video alternatives.
 tags: [specs, sources]
 ---
 
@@ -54,6 +54,13 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 - When opening by key alone, return the same response's row with the playback. Reject a response whose row lacks a valid key or nonblank title, or answers for another rating key.
 - Build the stream URL on the chosen connection from the part key, accepting only a `/library/parts/` path without traversal, query or fragment. External text subtitles use a `/library/streams/` path the same way. Direct playback requests no decision, transcode or burn-in. Playback acceptance and buffering belong to the service and player (INV-PLAYBACK-002).
 
+### Direct versions
+
+- `PlexServerClient::play_versions(item)` returns the fresh row and every distinct direct version of the item from the one `/library/metadata/{key}` request that `play_item` makes, with the same row verification and errors. `direct_play` and `play_item` keep choosing the first playable version.
+- A version is a media row whose first part passes the part checks of [[specs/plex-source.spec#Direct playback]]. Omit rows without one. Keep provider order, so the first entry is the plan `play_item` returns, and keep only the first row for each stream URL. Stop after 32 versions.
+- Each entry pairs the media row's `height` in pixels with the complete direct plan built from that row and its first part alone: resume point, URL, container, size, duration, video codec, dynamic range, audio and text subtitle tracks. A missing, zero, negative, non-integer or oversized height is unknown and never rejects the row.
+- Versions are direct only: no decision, transcode or other server's address. The caller chooses among them for the screen.
+
 ### Timed lyrics
 
 - `PlexServerClient::timed_lyrics(item)` returns a track's lyric lines as millisecond offsets with plain text, in server order. An empty list means the track has no timed lyrics. Never fabricate or estimate a timing.
@@ -87,7 +94,7 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 
 - Timed lyrics depend on Plex listing a track's lyrics as stream type 4 under `/library/streams/` and answering that route with JSON `Lyrics`, `timed`, `Line`, `startOffset` and `Span` text when JSON is accepted, as used by Moonfin's Plex items API and Rivulet's music network manager.
 
-- The PIN, resources, sections, hub search, continue watching, timeline and part routes, the `MediaContainer` JSON shape, millisecond times and `X-Plex-Container-*` paging follow the Plex Media Server API and the Moonfin and Rivulet clients in the local checkouts described by [[research/media-sources]]. Use the platform trust roots via native-tls. Android builds bundle OpenSSL and load the device certificate directory. Keep hostname and chain verification enabled.
+- The PIN, resources, sections, hub search, continue watching, timeline and part routes, the `MediaContainer` JSON shape with each media version's `height`, millisecond times and `X-Plex-Container-*` paging follow the Plex Media Server API and the Moonfin and Rivulet clients in the local checkouts described by [[research/media-sources]]. Use the platform trust roots via native-tls. Android builds bundle OpenSSL and load the device certificate directory. Keep hostname and chain verification enabled.
 
 ### Product boundary
 

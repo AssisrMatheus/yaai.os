@@ -102,4 +102,6 @@
     <string name="home_pending">Loading your Home…</string>
     <string name="home_empty">Nothing to continue yet</string>
     <string name="home_connect">Open Library to connect a service</string>
+    <string name="track_auto">Automatic</string>
+    <string name="track_loading">Loading subtitles…</string>
 </resources>

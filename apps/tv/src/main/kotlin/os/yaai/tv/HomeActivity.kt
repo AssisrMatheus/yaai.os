@@ -515,6 +515,8 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/youtube-playback-controls.screen.md
     private external fun streams(requested: String): String
+    private external fun caption(requested: String, index: Int): ByteArray
+    private var recordingCaptions: RecordingCaptions? = null
     private external fun rate(live: Boolean, index: Int): Int
     private external fun transport(key: Int, position: Long, duration: Long, failed: Boolean): Long
     private val resolver = Executors.newSingleThreadExecutor()
@@ -692,7 +694,11 @@ class HomeActivity : Activity() {
                     }
                 }
                 surface = player
-                player.bindSubtitles(layer.findViewById(R.id.captions))
+                val tracks = result.optJSONArray("captions")
+                if (tracks != null && tracks.length() > 0) {
+                    recordingCaptions = RecordingCaptions(layer.findViewById(R.id.captions),
+                        resolver, tracks, { index -> caption(id, index) }, ::notifyViewer)
+                } else player.bindSubtitles(layer.findViewById(R.id.captions))
                 val headers = if (local == null) emptyMap() else mapOf(result.getString("header") to result.getString("value"))
                 player.open(result.getString("video"), if (result.isNull("audio")) null else result.getString("audio"),
                     headers, result.optLong("position"), if (local == null) result.getString("agent") else null)
@@ -707,6 +713,9 @@ class HomeActivity : Activity() {
         optionsDialog?.dismiss()
         optionsDialog = null
         reportClock(true)
+        recordingCaptions?.choose(0)
+        recordingCaptions = null
+        if (reportingProvider == "youtube") resolver.execute { caption("", -1) }
         musicView?.close()
         musicView = null
         timeline = null
@@ -768,7 +777,7 @@ class HomeActivity : Activity() {
             if (occurrence == 0L && combined && (rendered.getOrNull(playbackIndex)?.size ?: 0) > 1) add(R.string.find_source)
             if (rates.isNotEmpty()) add(R.string.speed)
             if (player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
-            if (player.choices(C.TRACK_TYPE_TEXT).isNotEmpty()) add(R.string.track_text)
+            if (recordingCaptions != null || player.choices(C.TRACK_TYPE_TEXT).isNotEmpty()) add(R.string.track_text)
             if (occurrence == 0L) add(R.string.queue_add) else {
                 add(R.string.queue_next)
                 add(R.string.queue_previous)
@@ -791,7 +800,13 @@ class HomeActivity : Activity() {
             }
             val picker = AlertDialog.Builder(this).setTitle(title)
             val locale = resources.configuration.locales[0]
-            if (title == R.string.find_source) {
+            val captions = recordingCaptions
+            if (title == R.string.track_text && captions != null) {
+                optionSheet(picker.setSingleChoiceItems(captions.labels.toTypedArray(), captions.selected) { d, index ->
+                    if (surface === player) captions.choose(index)
+                    d.dismiss()
+                })
+            } else if (title == R.string.find_source) {
                 val choices = rendered[playbackIndex]
                 optionSheet(picker.setSingleChoiceItems(choices.map { sourceName(it) }.toTypedArray(),
                     choices.indexOfFirst { it.provider == provider }) { d, index ->
@@ -867,13 +882,24 @@ class HomeActivity : Activity() {
         }
     }
 
+    private var nextChrome = 0L
     private val tick = object : Runnable {
         override fun run() {
             val layer = videoLayer ?: return
-            reportClock(false)
-            renderPlayback(layer)
+            val now = SystemClock.uptimeMillis()
+            if (now >= nextChrome) {
+                reportClock(false)
+                renderPlayback(layer)
+                nextChrome = now + 300
+            }
             if (musicView?.reading == true) updateLyrics()
-            layer.postDelayed(this, if (musicView?.reading == true) 120 else 350)
+            val captions = recordingCaptions
+            if (captions?.enabled == true) captions.update(surface?.positionMs ?: 0)
+            layer.postDelayed(this, when {
+                captions?.enabled == true -> 40L
+                musicView?.reading == true -> 120L
+                else -> 350L
+            })
         }
     }
 
@@ -923,6 +949,13 @@ class HomeActivity : Activity() {
         val strip = layer.findViewById<View>(R.id.strip)
         val hide = musicView == null && optionsDialog?.isShowing != true && !dragging && player?.playing == true && SystemClock.uptimeMillis() > revealUntil
         strip.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+        val captions = layer.findViewById<View>(R.id.captions)
+        val bounds = captions.layoutParams as android.widget.FrameLayout.LayoutParams
+        val safeBottom = maxOf(bounds.topMargin, if (hide) 0 else strip.height)
+        if (bounds.bottomMargin != safeBottom) {
+            bounds.bottomMargin = safeBottom
+            captions.layoutParams = bounds
+        }
         if (hide) return
         val feedback = layer.findViewById<TextView>(R.id.feedback)
         val toggle = layer.findViewById<Button>(R.id.toggle)

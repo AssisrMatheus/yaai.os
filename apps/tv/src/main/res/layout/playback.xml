@@ -5,6 +5,7 @@
     <ViewStub android:id="@+id/musicStub" android:layout="@layout/recording"
         android:layout_width="match_parent" android:layout_height="match_parent"/>
     <androidx.media3.ui.SubtitleView android:id="@+id/captions"
+        android:layout_marginVertical="24dp" android:layout_marginHorizontal="42dp"
         android:layout_width="match_parent" android:layout_height="match_parent"/>
     <LinearLayout android:id="@+id/strip" android:layout_gravity="bottom"
         android:layout_width="match_parent" android:layout_height="wrap_content"

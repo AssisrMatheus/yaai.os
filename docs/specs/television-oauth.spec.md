@@ -15,7 +15,7 @@ Follow [[adr/0022-television-oauth.adr]]. Provision a dedicated private certific
 
 Run a private, stateless HTTPS listener on the configured LAN address with mutual TLS and a dedicated client trust root. Load a single private JSON configuration file named by the first argument, with string fields `host`, `cert`, `key`, `ca`, `clientId`, `clientSecret` and numeric `port`. Certificate and key fields contain PEM data. Reject unauthorized connections before processing requests. Bound sockets, request time and concurrent work.
 
-Accept only POST /token, application/json up to 16 KiB. Require exactly two string fields, `client_id` matching configuration and either `refresh_token` or `device_code`. Reject empty, padded or control-bearing values. Send a fixed HTTPS form to Google's token endpoint using the configured secret, identifier and the corresponding grant type from [[specs/youtube-source.spec]]. No redirects, no caller-controlled destination, headers or grants. Bound the upstream reply to 64 KiB and 12 seconds. Return only the successful OAuth token fields or a stable provider error code at the corresponding status. Use no-store. Unavailable or malformed exchanges return a generic failure. Never keep account data between requests.
+Accept only POST /token, application/json up to 16 KiB. Require exactly two string fields, `client_id` matching configuration and either `refresh_token` or `device_code`. Reject empty, padded or control-bearing values. Reject duplicate top-level keys in requests and upstream replies, including escaped aliases. An ambiguous error must never revoke a grant. Send a fixed HTTPS form to Google's token endpoint using the configured secret, identifier and the corresponding grant type from [[specs/youtube-source.spec]]. No redirects, no caller-controlled destination, headers or grants. Bound the upstream reply to 64 KiB and 12 seconds. Return only the successful OAuth token fields or a stable provider error code at the corresponding status. Use no-store. Unavailable or malformed exchanges return a generic failure. Never keep account data between requests.
 
 ### Device
 
@@ -23,4 +23,5 @@ The TV uses a dedicated client with only the paired trust root, verifies the ser
 
 ## Covers
 
+- `apps/exchange/`
 - `apps/tv/src/youtube.rs`

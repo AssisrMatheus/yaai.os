@@ -109,3 +109,9 @@ For a hypothetical partial renderer, propagate damage forward through every pass
 ## Thumbnail time
 
 Use tabular white digits on a compact ink backing, inset from the lower trailing edge of authored video artwork. Use four logical units of corner radius so the backing remains distinct from an interactive control. Counteract carousel enlargement to keep time subordinate to the title. Omit absent times. Keep controls and navigation monochrome. Reserve duotone for status or illustration where separate parts carry separate meanings.
+
+For YouTube use the supplied lower-edge history treatment. The bright leading segment shows the provider's watched fraction and a muted tail shows the remainder. Never calculate a playback position from it. A single live lozenge in vermilion takes precedence over the time and track. Other provenance stays next to the featured title so thumbnails have at most one badge. Do not turn an unknown history state into a first-watch claim.
+
+## Focus on imagery
+
+In the first Home and YouTube rows, trace the thumbnail perimeter in paper with a narrow inset of dark space. Align the caption to the picture and keep it outside the outline. This keeps the art as prominent as the deep row while giving the feature room. Use the same focus boundary around a profile portrait. A check beside the name identifies the current viewer independently of focus. Reserve one grapheme for an initial and a larger monochrome identity glyph for profile creation.

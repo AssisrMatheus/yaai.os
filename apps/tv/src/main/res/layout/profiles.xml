@@ -1,0 +1,13 @@
+<!-- screen: docs/screens/tv-home.screen.md#library -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical" android:gravity="center" android:background="@drawable/settings_canvas"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <TextView style="@style/VisionDisplay" android:id="@+id/profile_heading"
+        android:layout_width="wrap_content" android:layout_height="wrap_content" android:accessibilityHeading="true"
+        android:text="@string/profiles" android:layout_marginBottom="28dp" android:textSize="34sp"/>
+    <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:fillViewport="true" android:scrollbars="none" android:focusable="false">
+        <LinearLayout android:id="@+id/profile_row" android:orientation="horizontal" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:gravity="center" android:paddingHorizontal="42dp"/>
+    </HorizontalScrollView>
+</LinearLayout>

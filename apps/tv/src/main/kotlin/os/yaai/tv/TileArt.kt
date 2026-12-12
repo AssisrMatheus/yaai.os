@@ -12,8 +12,8 @@ import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 
 // screen: docs/screens/tv-home.screen.md#featured-artwork
-internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitmap? = null, private val progress: Float = 0f, duration: String? = null) : BitmapDrawable(resources, image) {
-    private val time = duration?.takeIf { it.isNotBlank() }?.let { TimeLabel(resources, it) }
+internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitmap? = null, private val progress: Float = 0f, duration: String? = null, live: Boolean = false, youtube: Boolean = false) : BitmapDrawable(resources, image) {
+    private val time = duration?.takeIf { it.isNotBlank() }?.let { TimeLabel(resources, it, live) }
     var magnification = 1f
         set(value) {
             if (value == field) return
@@ -21,8 +21,8 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
             if (time != null) invalidateSelf()
         }
     private val radius = resources.getDimension(R.dimen.radius_art)
-    private val played = resources.getColor(R.color.played, null)
-    private val shadow = resources.getColor(R.color.track_shadow, null)
+    private val played = resources.getColor(if (youtube) R.color.video_history else R.color.played, null)
+    private val shadow = resources.getColor(if (youtube) R.color.video_remaining else R.color.track_shadow, null)
     private val frame = RectF()
     private val pixels = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { shader = pixels }
@@ -43,7 +43,7 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
 
     override fun draw(canvas: Canvas) {
         canvas.drawRoundRect(frame, radius, radius, brush)
-        time?.draw(canvas, frame, magnification)
+        time?.draw(canvas, frame, magnification, rail != null)
         val line = rail ?: return
         val left = frame.left + radius
         val right = frame.right - radius
@@ -65,9 +65,9 @@ internal fun nearbyRows(count: Int, selected: Int, columns: Int): IntRange {
 }
 
 // spec: docs/architecture/vision.md#thumbnail-time
-private class TimeLabel(resources: Resources, private val value: String) {
+private class TimeLabel(resources: Resources, private val value: String, live: Boolean) {
     private val unit = resources.displayMetrics.density
-    private val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = resources.getColor(R.color.duration_ink, null) }
+    private val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = resources.getColor(if (live) R.color.live_plate else R.color.duration_ink, null) }
     private val digits = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = resources.getColor(R.color.foreground, null)
         textSize = resources.getDimension(R.dimen.duration_size)
@@ -78,10 +78,10 @@ private class TimeLabel(resources: Resources, private val value: String) {
     private val height = digits.descent() - digits.ascent() + 3 * unit
     private val baseline = -digits.descent() - 1.5f * unit
 
-    fun draw(canvas: Canvas, rect: RectF, factor: Float) {
+    fun draw(canvas: Canvas, rect: RectF, factor: Float, raised: Boolean) {
         if (width > rect.width() * factor || height > rect.height() * factor) return
         canvas.save()
-        canvas.translate(rect.right - 5 * unit, rect.bottom - 5 * unit)
+        canvas.translate(rect.right - 5 * unit, rect.bottom - (if (raised) 10 else 5) * unit)
         canvas.scale(1 / factor, 1 / factor)
         canvas.drawRoundRect(-width, -height, 0f, 0f, 4 * unit, 4 * unit, plate)
         canvas.drawText(value, -width + 5 * unit, baseline, digits)

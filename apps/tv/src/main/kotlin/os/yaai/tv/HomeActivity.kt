@@ -455,7 +455,7 @@ class HomeActivity : Activity() {
         params.rowSpec = GridLayout.spec(GridLayout.UNDEFINED)
         if (grid.columnCount == 1) {
             card.setBackgroundResource(R.drawable.tile)
-                card.setTextColor(getColorStateList(R.color.rail_label))
+            card.setTextColor(getColorStateList(R.color.rail_label))
             card.gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
             val inset = (resources.displayMetrics.density * 18).toInt()
             card.setPaddingRelative(inset, 0, inset, 0)
@@ -475,8 +475,9 @@ class HomeActivity : Activity() {
             val compact = (active == 0 || active == 1) && card.id != R.id.more
             if (compact) {
                 val pad = (resources.displayMetrics.density * 4).toInt()
-                card.setBackgroundResource(R.drawable.tile)
-                card.setTextColor(getColorStateList(R.color.rail_label))
+                val lower = (resources.displayMetrics.density * 54 * scale).toInt() - pad * 2
+                card.background = android.graphics.drawable.InsetDrawable(getDrawable(R.drawable.portrait_focus), 0, 0, 0, lower)
+                card.setTextColor(getColor(R.color.foreground))
                 card.setPadding(pad, pad, pad, pad)
                 card.textSize = 14f * scale
             }
@@ -949,7 +950,11 @@ class HomeActivity : Activity() {
             } else video.getString("title")
             button.tag = video.getString("id")
             button.setTag(R.id.kicker, video.opt("channel") as? String)
-            button.setTag(R.id.duration_label, video.opt("duration") as? String)
+            val live = video.optBoolean("live")
+            val clock = if (live) message(R.string.live) else video.opt("duration") as? String
+            val progress = if (live) 0 else video.optInt("watchedPercent").takeIf { it in 1..100 } ?: 0
+            button.setTag(R.id.duration_label, VideoOverlay(clock, live, progress))
+            button.contentDescription = listOfNotNull(button.text, clock).joinToString(getString(R.string.metadata_separator))
             button.setTag(R.id.byline, listOf("duration", "views", "published")
                 .mapNotNull { video.opt(it) as? String }.joinToString(getString(R.string.metadata_separator)))
             button.setOnClickListener { send(-1, index + offset) }
@@ -2340,7 +2345,14 @@ class HomeActivity : Activity() {
             visibility = if (text.isNullOrBlank()) View.GONE else View.VISIBLE
         }
         findViewById<TextView>(R.id.byline).apply {
-            text = card.getTag(R.id.byline) as? String
+            val provenance = when {
+                (card.getTag(R.id.duration_label) as? VideoOverlay)?.live == true -> message(R.string.live)
+                video && category == "subscriptions" -> message(R.string.yt_subscriptions)
+                !video && category == "recent" -> message(R.string.recent)
+                else -> null
+            }
+            text = listOfNotNull(provenance, card.getTag(R.id.byline) as? String)
+                .filter(String::isNotBlank).distinct().joinToString(getString(R.string.metadata_separator))
             visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
         findViewById<TextView>(R.id.headline).text = if (video) card.text else card.text.toString().substringBefore('\n')
@@ -2531,10 +2543,14 @@ class HomeActivity : Activity() {
     private fun ownsCard(grid: GridLayout, card: Button) =
         card.parent === grid || (active == 0 && card.parent == null && card in pictured && card in controls)
 
+    private data class VideoOverlay(val clock: String?, val live: Boolean, val watched: Int)
+
     private fun loadVideoArt(grid: GridLayout, button: Button, id: String, mark: ArtworkRequest) {
         fun bind(image: android.graphics.Bitmap) {
             val width = thumbnailWidth(grid)
-            val drawable = TileArt(resources, image, duration = button.getTag(R.id.duration_label) as? String)
+            val overlay = button.getTag(R.id.duration_label) as? VideoOverlay
+            val drawable = TileArt(resources, image, progress = (overlay?.watched ?: 0) / 100f,
+                duration = overlay?.clock, live = overlay?.live == true, youtube = true)
             drawable.magnification = button.scaleX.coerceAtLeast(1f)
             drawable.setBounds(0, 0, width, width * 9 / 16)
             button.setCompoundDrawables(null, drawable, null, null)
@@ -2638,7 +2654,10 @@ class HomeActivity : Activity() {
                                 return@runOnUiThread
                             }
                             val artWidth = thumbnailWidth(grid)
-                            val drawable = TileArt(resources, bitmap, sample, progress)
+                            val clock = if (timed && bitmap.width > bitmap.height)
+                                android.text.format.DateUtils.formatElapsedTime(duration) else null
+                            val drawable = TileArt(resources, bitmap, sample, progress, duration = clock)
+                            drawable.magnification = card.scaleX.coerceAtLeast(1f)
                             drawable.setBounds(0, 0, artWidth, artWidth * 9 / 16)
                             card.setCompoundDrawables(null, drawable, null, null)
                             if (active == 0 && card === featuredCard()) feature()
@@ -3018,12 +3037,12 @@ class HomeActivity : Activity() {
                             return@runOnUiThread
                         }
                         val names = List(rows.length()) { rows.getJSONObject(it).getString("name") } + message(R.string.add_profile)
-                        dialog = AlertDialog.Builder(this).setTitle(R.string.profiles)
-                            .choices(names.toTypedArray()) { _, choice ->
+                        val current = (0 until rows.length()).indexOfFirst { rows.getJSONObject(it).getLong("id") == owner }
+                        dialog = profilePage(names, current, scale) { choice ->
                                 if (choice == rows.length()) prompt(R.string.profile_name, R.string.save) {
                                     libraryRequest("create", term = it)
                                 } else libraryRequest("select", profile = rows.getJSONObject(choice).getLong("id"))
-                            }.show()
+                        }
                     }
                     "selected" -> {
                         owner = reply.getLong("id")

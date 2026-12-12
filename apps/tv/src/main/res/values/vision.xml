@@ -37,4 +37,11 @@
     <item name="duration_label" type="id"/>
     <color name="duration_ink">#E3090C11</color>
     <dimen name="duration_size">13sp</dimen>
+    <color name="live_plate">#BC173D</color>
+    <color name="video_history">#FF355A</color>
+    <color name="video_remaining">#BB777982</color>
+    <integer-array name="profile_colors">
+        <item>0xFF237067</item><item>0xFF854734</item><item>0xFF51457A</item>
+        <item>0xFF33517D</item><item>0xFF823E61</item>
+    </integer-array>
 </resources>

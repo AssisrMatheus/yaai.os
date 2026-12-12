@@ -1,0 +1,624 @@
+//! One chosen Plex Media Server: libraries, pages, search, resume points and direct playback metadata.
+
+use std::time::Duration;
+
+use url::Url;
+
+use crate::account::PlexServer;
+use crate::transport::{Method, REQUEST_TIMEOUT, Request, Transport};
+use crate::wire::{self, Container, Envelope, Hub, IdentityEnvelope, Metadata, Section, Stream};
+use crate::{ClientIdentity, ItemKey, LibraryKey, PlexError, ServerToken};
+
+/// Rows requested per page.
+// spec: docs/specs/plex-source.spec.md#library-pages
+const PAGE_SIZE: u32 = 50;
+/// Limit for one reachability probe.
+// spec: docs/specs/plex-source.spec.md#server-choice
+const PROBE_TIMEOUT: Duration = Duration::from_secs(4);
+/// Longest accepted search query, in characters.
+const MAX_QUERY_CHARS: usize = 200;
+/// Plex `streamType` of a video track.
+const VIDEO_STREAM: u8 = 1;
+/// Plex `streamType` of an audio track.
+const AUDIO_STREAM: u8 = 2;
+/// Plex `streamType` of a subtitle track.
+const SUBTITLE_STREAM: u8 = 3;
+/// Subtitle codecs the native player renders as text (INV-PLAYBACK-001).
+const TEXT_SUBTITLE_CODECS: [&str; 9] = [
+    "srt", "subrip", "ass", "ssa", "vtt", "webvtt", "mov_text", "tx3g", "ttml",
+];
+
+/// What a library holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LibraryKind {
+    /// Films.
+    Movie,
+    /// TV shows.
+    Show,
+    /// Music by artist.
+    Artist,
+    /// Photos.
+    Photo,
+    /// A type the adapter does not know.
+    Other,
+}
+
+/// One library section.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Library {
+    /// Section key.
+    pub key: LibraryKey,
+    /// Title.
+    pub title: String,
+    /// What it holds.
+    pub kind: LibraryKind,
+}
+
+/// What an item is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemKind {
+    /// A film.
+    Movie,
+    /// A TV show.
+    Show,
+    /// A season of a show.
+    Season,
+    /// An episode.
+    Episode,
+    /// A music artist.
+    Artist,
+    /// An album.
+    Album,
+    /// A music track.
+    Track,
+    /// A type the adapter does not know.
+    Other,
+}
+
+/// One catalogue row in provider order.
+// spec: docs/specs/plex-source.spec.md#library-pages
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    /// Rating key.
+    pub key: ItemKey,
+    /// Title.
+    pub title: String,
+    /// What it is.
+    pub kind: ItemKind,
+    /// Release year.
+    pub year: Option<u16>,
+    /// Summary.
+    pub summary: Option<String>,
+    /// Running time.
+    pub duration: Option<Duration>,
+    /// Resume position.
+    pub resume: Option<Duration>,
+    /// Watched at least once.
+    pub watched: bool,
+    /// Season or album title.
+    pub parent_title: Option<String>,
+    /// Show or artist title.
+    pub grandparent_title: Option<String>,
+    /// Episode, season or track number.
+    pub index: Option<u32>,
+    /// Season or disc number.
+    pub parent_index: Option<u32>,
+    /// Poster on the chosen server; fetch with the server token header.
+    pub thumb: Option<Url>,
+    /// Background on the chosen server; fetch with the server token header.
+    pub art: Option<Url>,
+}
+
+/// One page of rows.
+// spec: docs/specs/plex-source.spec.md#library-pages
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Page {
+    /// Valid rows in provider order.
+    pub items: Vec<Item>,
+    /// Offset of the next page, or `None` on the last page.
+    pub next_offset: Option<u32>,
+    /// Total rows the server reported.
+    pub total: Option<u32>,
+}
+
+/// Playback state for a resume report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PlaybackState {
+    /// Playing.
+    Playing,
+    /// Paused.
+    Paused,
+    /// Stopped; the last report of a session.
+    Stopped,
+}
+
+impl PlaybackState {
+    /// The timeline `state` value.
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Playing => "playing",
+            Self::Paused => "paused",
+            Self::Stopped => "stopped",
+        }
+    }
+}
+
+/// Dynamic range of the video track.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DynamicRange {
+    /// Standard dynamic range.
+    Sdr,
+    /// HDR10 (PQ transfer).
+    Hdr10,
+    /// Hybrid log-gamma.
+    Hlg,
+    /// Dolby Vision metadata present.
+    DolbyVision,
+}
+
+/// One audio track.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioTrack {
+    /// Stream identifier.
+    pub id: u64,
+    /// Codec.
+    pub codec: Option<String>,
+    /// ISO language code.
+    pub language: Option<String>,
+    /// Description.
+    pub title: Option<String>,
+    /// Channel count.
+    pub channels: Option<u8>,
+    /// Selected by default.
+    pub default: bool,
+}
+
+/// One text subtitle track.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubtitleTrack {
+    /// Stream identifier.
+    pub id: u64,
+    /// Text codec.
+    pub codec: String,
+    /// ISO language code.
+    pub language: Option<String>,
+    /// Description.
+    pub title: Option<String>,
+    /// Forced subtitle.
+    pub forced: bool,
+    /// Selected by default.
+    pub default: bool,
+    /// Sidecar file on the chosen server, or `None` when embedded.
+    pub external: Option<Url>,
+}
+
+/// What the player needs to play one item directly.
+// spec: docs/specs/plex-source.spec.md#direct-playback
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DirectPlay {
+    /// The file on the chosen server, without a token; send the server token header.
+    pub url: Url,
+    /// Container format.
+    pub container: Option<String>,
+    /// File size in bytes.
+    pub size: Option<u64>,
+    /// Running time.
+    pub duration: Option<Duration>,
+    /// Video codec, absent for audio.
+    pub video_codec: Option<String>,
+    /// Dynamic range, absent without a video track.
+    pub dynamic_range: Option<DynamicRange>,
+    /// Audio tracks in provider order.
+    pub audio: Vec<AudioTrack>,
+    /// Text subtitle tracks in provider order.
+    pub subtitles: Vec<SubtitleTrack>,
+}
+
+/// A client for one chosen server connection.
+#[derive(Debug)]
+pub struct PlexServerClient<T> {
+    /// This device's identity.
+    identity: ClientIdentity,
+    /// The HTTP port.
+    transport: T,
+    /// The chosen HTTPS origin.
+    base: Url,
+    /// The server's access token.
+    token: ServerToken,
+}
+
+impl<T: Transport> PlexServerClient<T> {
+    /// Probes `server`'s connections in order and keeps the first that answers as that server.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError::NoReachableConnection`] when none does.
+    // spec: docs/specs/plex-source.spec.md#server-choice
+    pub fn select(
+        identity: ClientIdentity,
+        transport: T,
+        server: &PlexServer,
+    ) -> Result<Self, PlexError> {
+        let reachable = server.connections.iter().find(|connection| {
+            let Ok(url) = connection.uri.join("/identity") else {
+                return false;
+            };
+            let request = Request {
+                method: Method::Get,
+                url,
+                headers: identity.headers(),
+                timeout: PROBE_TIMEOUT,
+            };
+            wire::send_json::<_, IdentityEnvelope>(&transport, &request)
+                .is_ok_and(|reply| reply.container.machine_identifier == server.machine_id)
+        });
+        let Some(connection) = reachable else {
+            return Err(PlexError::NoReachableConnection);
+        };
+        Ok(Self {
+            identity,
+            transport,
+            base: connection.uri.clone(),
+            token: server.token.clone(),
+        })
+    }
+
+    /// The chosen origin.
+    #[must_use]
+    pub fn connection(&self) -> &Url {
+        &self.base
+    }
+
+    /// The server token, for the player's and artwork loader's header.
+    #[must_use]
+    pub fn token(&self) -> &ServerToken {
+        &self.token
+    }
+
+    /// Lists the libraries.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError`] when the server fails or answers malformed.
+    // spec: docs/specs/plex-source.spec.md#library-pages
+    pub fn libraries(&self) -> Result<Vec<Library>, PlexError> {
+        let container = self.container(&self.request("/library/sections")?)?;
+        Ok(wire::rows::<Section>(container.directory)
+            .filter_map(|section| {
+                let key = LibraryKey::parse(&section.key)?;
+                let title = nonblank(Some(section.title))?;
+                let kind = match section.kind.as_str() {
+                    "movie" => LibraryKind::Movie,
+                    "show" => LibraryKind::Show,
+                    "artist" => LibraryKind::Artist,
+                    "photo" => LibraryKind::Photo,
+                    _ => LibraryKind::Other,
+                };
+                Some(Library { key, title, kind })
+            })
+            .collect())
+    }
+
+    /// One page of a library's top-level items starting at `offset`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError::Malformed`] when the server answers another offset, or another [`PlexError`].
+    // spec: docs/specs/plex-source.spec.md#library-pages
+    pub fn library_page(&self, library: &LibraryKey, offset: u32) -> Result<Page, PlexError> {
+        self.page(
+            &format!("/library/sections/{}/all", library.as_str()),
+            offset,
+        )
+    }
+
+    /// One page of an item's children, such as a show's seasons or a season's episodes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError::Malformed`] when the server answers another offset, or another [`PlexError`].
+    // spec: docs/specs/plex-source.spec.md#library-pages
+    pub fn children(&self, parent: &ItemKey, offset: u32) -> Result<Page, PlexError> {
+        self.page(
+            &format!("/library/metadata/{}/children", parent.as_str()),
+            offset,
+        )
+    }
+
+    /// Searches every library for `query`, up to `limit` rows per hub.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError::InvalidInput`] for a blank or overlong query or a limit outside 1 to 50.
+    // spec: docs/specs/plex-source.spec.md#library-pages
+    pub fn search(&self, query: &str, limit: u32) -> Result<Vec<Item>, PlexError> {
+        let query = query.trim();
+        if query.is_empty() || query.chars().count() > MAX_QUERY_CHARS {
+            return Err(PlexError::InvalidInput("search query"));
+        }
+        if !(1..=PAGE_SIZE).contains(&limit) {
+            return Err(PlexError::InvalidInput("search limit"));
+        }
+        let mut request = self.request("/hubs/search")?;
+        let _ = request
+            .url
+            .query_pairs_mut()
+            .append_pair("query", query)
+            .append_pair("limit", &limit.to_string());
+        let container = self.container(&request)?;
+        Ok(wire::rows::<Hub>(container.hub)
+            .flat_map(|hub| wire::rows::<Metadata>(hub.metadata))
+            .filter(|row| row.reason.is_none())
+            .filter_map(|row| self.item(row))
+            .collect())
+    }
+
+    /// The user's resume list.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError`] when the server fails or answers malformed.
+    // spec: docs/specs/plex-source.spec.md#library-pages
+    pub fn continue_watching(&self) -> Result<Vec<Item>, PlexError> {
+        let container = self.container(&self.request("/hubs/continueWatching/items")?)?;
+        Ok(wire::rows::<Metadata>(container.metadata)
+            .filter_map(|row| self.item(row))
+            .collect())
+    }
+
+    /// Reports the playback position of `item` so Plex keeps its resume point.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError::InvalidInput`] for a blank session or one that is not visible ASCII, or another
+    /// [`PlexError`] when the server rejects the report.
+    // spec: docs/specs/plex-source.spec.md#resume-points
+    pub fn report_progress(
+        &self,
+        item: &ItemKey,
+        state: PlaybackState,
+        position: Duration,
+        duration: Duration,
+        session: &str,
+    ) -> Result<(), PlexError> {
+        let session = crate::header_value(session, "session")?;
+        let duration = millis(duration);
+        let time = if duration > 0 {
+            millis(position).min(duration)
+        } else {
+            millis(position)
+        };
+        let mut request = self.request("/:/timeline")?;
+        let _ = request
+            .url
+            .query_pairs_mut()
+            .append_pair("ratingKey", item.as_str())
+            .append_pair("key", &format!("/library/metadata/{}", item.as_str()))
+            .append_pair("state", state.as_str())
+            .append_pair("time", &time.to_string())
+            .append_pair("duration", &duration.to_string());
+        request.headers.push(("X-Plex-Session-Identifier", session));
+        let _ = wire::send(&self.transport, &request)?;
+        Ok(())
+    }
+
+    /// Direct playback metadata for `item`'s first playable part.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError::NoDirectPlay`] when no media version has a valid part, or another [`PlexError`].
+    // spec: docs/specs/plex-source.spec.md#direct-playback
+    pub fn direct_play(&self, item: &ItemKey) -> Result<DirectPlay, PlexError> {
+        let container =
+            self.container(&self.request(&format!("/library/metadata/{}", item.as_str()))?)?;
+        let Some(row) = container.metadata.into_iter().next() else {
+            return Err(PlexError::NotFound);
+        };
+        let row: Metadata =
+            serde_json::from_value(row).map_err(|_| PlexError::Malformed("metadata"))?;
+        let playable = row.media.into_iter().find_map(|media| {
+            let part = media.parts.into_iter().next()?;
+            let url = self.on_server(part.key.as_deref()?, "/library/parts/")?;
+            Some((
+                media.container,
+                media.video_codec,
+                media.duration,
+                part,
+                url,
+            ))
+        });
+        let Some((container, video_codec, media_duration, part, url)) = playable else {
+            return Err(PlexError::NoDirectPlay);
+        };
+        let streams: Vec<Stream> = wire::rows(part.streams).collect();
+        let dynamic_range = streams
+            .iter()
+            .find(|s| s.kind == VIDEO_STREAM)
+            .map(|video| {
+                if video.dovi_present {
+                    DynamicRange::DolbyVision
+                } else {
+                    match video.color_trc.as_deref() {
+                        Some("smpte2084") => DynamicRange::Hdr10,
+                        Some("arib-std-b67") => DynamicRange::Hlg,
+                        _ => DynamicRange::Sdr,
+                    }
+                }
+            });
+        let audio = streams
+            .iter()
+            .filter(|s| s.kind == AUDIO_STREAM)
+            .map(|s| AudioTrack {
+                id: s.id,
+                codec: s.codec.clone(),
+                language: s.language_code.clone(),
+                title: s.display_title.clone().or_else(|| s.title.clone()),
+                channels: s.channels,
+                default: s.default,
+            })
+            .collect();
+        let subtitles = streams
+            .iter()
+            .filter(|s| s.kind == SUBTITLE_STREAM && s.embedded_in_video.is_none())
+            .filter_map(|s| self.subtitle(s))
+            .collect();
+        Ok(DirectPlay {
+            url,
+            container: part.container.or(container),
+            size: part.size,
+            duration: positive(part.duration.or(media_duration)),
+            video_codec,
+            dynamic_range,
+            audio,
+            subtitles,
+        })
+    }
+
+    /// A text subtitle, or `None` for bitmap, unknown or unsafe external tracks.
+    fn subtitle(&self, stream: &Stream) -> Option<SubtitleTrack> {
+        let codec = stream.codec.as_deref()?.to_ascii_lowercase();
+        if !TEXT_SUBTITLE_CODECS.contains(&codec.as_str()) {
+            return None;
+        }
+        let external = match stream.key.as_deref() {
+            Some(key) => Some(self.on_server(key, "/library/streams/")?),
+            None => None,
+        };
+        Some(SubtitleTrack {
+            id: stream.id,
+            codec,
+            language: stream.language_code.clone(),
+            title: stream
+                .display_title
+                .clone()
+                .or_else(|| stream.title.clone()),
+            forced: stream.forced,
+            default: stream.default,
+            external,
+        })
+    }
+
+    /// One page of `path` starting at `offset`.
+    fn page(&self, path: &str, offset: u32) -> Result<Page, PlexError> {
+        let mut request = self.request(path)?;
+        request
+            .headers
+            .push(("X-Plex-Container-Start", offset.to_string()));
+        request
+            .headers
+            .push(("X-Plex-Container-Size", PAGE_SIZE.to_string()));
+        let container = self.container(&request)?;
+        if container
+            .offset
+            .is_some_and(|reported| reported != u64::from(offset))
+        {
+            return Err(PlexError::Malformed("page offset"));
+        }
+        let total = container.total_size.and_then(|t| u32::try_from(t).ok());
+        let received = u32::try_from(container.metadata.len())
+            .map_err(|_| PlexError::Malformed("page size"))?;
+        let next = offset
+            .checked_add(received)
+            .ok_or(PlexError::Malformed("page offset"))?;
+        let last = received == 0 || total.is_some_and(|total| next >= total);
+        let items = wire::rows::<Metadata>(container.metadata)
+            .filter_map(|row| self.item(row))
+            .collect();
+        Ok(Page {
+            items,
+            next_offset: (!last).then_some(next),
+            total,
+        })
+    }
+
+    /// A domain item, or `None` when the row lacks a valid key or title.
+    fn item(&self, row: Metadata) -> Option<Item> {
+        let key = ItemKey::parse(&row.rating_key)?;
+        let title = nonblank(Some(row.title))?;
+        let kind = match row.kind.as_str() {
+            "movie" => ItemKind::Movie,
+            "show" => ItemKind::Show,
+            "season" => ItemKind::Season,
+            "episode" => ItemKind::Episode,
+            "artist" => ItemKind::Artist,
+            "album" => ItemKind::Album,
+            "track" => ItemKind::Track,
+            _ => ItemKind::Other,
+        };
+        Some(Item {
+            key,
+            title,
+            kind,
+            year: row.year.filter(|y| *y > 0),
+            summary: nonblank(row.summary),
+            duration: positive(row.duration),
+            resume: positive(row.view_offset),
+            watched: row.view_count.is_some_and(|n| n > 0),
+            parent_title: nonblank(row.parent_title),
+            grandparent_title: nonblank(row.grandparent_title),
+            index: row.index,
+            parent_index: row.parent_index,
+            thumb: row
+                .thumb
+                .as_deref()
+                .and_then(|p| self.on_server(p, "/library/")),
+            art: row
+                .art
+                .as_deref()
+                .and_then(|p| self.on_server(p, "/library/")),
+        })
+    }
+
+    /// `path` on the chosen origin when it starts with `prefix` and holds no traversal, query or fragment.
+    fn on_server(&self, path: &str, prefix: &str) -> Option<Url> {
+        let safe = path.starts_with(prefix)
+            && !path.contains(['?', '#', '\\', '%'])
+            && path
+                .split('/')
+                .all(|segment| segment != ".." && segment != ".");
+        let url = safe.then(|| self.base.join(path).ok()).flatten()?;
+        (url.origin() == self.base.origin()).then_some(url)
+    }
+
+    /// An authorized GET of `path` on the chosen origin.
+    fn request(&self, path: &str) -> Result<Request, PlexError> {
+        let url = self
+            .base
+            .join(path)
+            .map_err(|_| PlexError::InvalidInput("path"))?;
+        let mut headers = self.identity.headers();
+        let (name, value) = self.token.header();
+        headers.push((name, value.to_owned()));
+        Ok(Request {
+            method: Method::Get,
+            url,
+            headers,
+            timeout: REQUEST_TIMEOUT,
+        })
+    }
+
+    /// Sends `request` and unwraps its `MediaContainer`.
+    fn container(&self, request: &Request) -> Result<Container, PlexError> {
+        wire::send_json::<_, Envelope>(&self.transport, request).map(|e| e.container)
+    }
+}
+
+/// A trimmed nonblank string, or `None`.
+fn nonblank(value: Option<String>) -> Option<String> {
+    let value = value?;
+    let trimmed = value.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/// Positive milliseconds as a duration; zero and absent are absence.
+fn positive(millis: Option<u64>) -> Option<Duration> {
+    millis.filter(|m| *m > 0).map(Duration::from_millis)
+}
+
+/// A duration in whole milliseconds, saturating.
+fn millis(duration: Duration) -> u64 {
+    u64::try_from(duration.as_millis()).unwrap_or(u64::MAX)
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,465 @@
+//! Wire, paging, selection and error tests against a scripted transport.
+
+use std::time::Duration;
+
+use url::Url;
+
+use super::{DynamicRange, ItemKind, LibraryKind, PlaybackState, PlexServerClient};
+use crate::account::{Connection, PlexServer};
+use crate::transport::fake::FakeTransport;
+use crate::transport::{TransportError, TransportFailure};
+use crate::{ClientIdentity, ItemKey, LibraryKey, PlexError, ServerToken};
+
+/// The server's local origin.
+const LOCAL: &str = "https://10-0-0-2.abc123.plex.direct:32400";
+
+fn identity() -> ClientIdentity {
+    let Ok(identity) =
+        ClientIdentity::new("yaai.os", "0.1.0", "device-1", "Living room", "Android")
+    else {
+        panic!("identity rejected");
+    };
+    identity
+}
+
+fn url(raw: &str) -> Url {
+    let Ok(url) = Url::parse(raw) else {
+        panic!("bad url {raw}")
+    };
+    url
+}
+
+fn server(uris: &[&str]) -> PlexServer {
+    let Ok(token) = ServerToken::new("server-secret") else {
+        panic!("token rejected")
+    };
+    PlexServer {
+        machine_id: "abc123".to_owned(),
+        name: "Basement".to_owned(),
+        owned: true,
+        version: None,
+        token,
+        connections: uris
+            .iter()
+            .map(|uri| Connection {
+                uri: url(uri),
+                local: true,
+                relay: false,
+            })
+            .collect(),
+    }
+}
+
+fn identity_reply(machine: &str) -> String {
+    format!(r#"{{"MediaContainer":{{"machineIdentifier":"{machine}"}}}}"#)
+}
+
+/// A client already connected to [`LOCAL`]; the first scripted reply answers the probe.
+fn connected(fake: &FakeTransport) -> PlexServerClient<&FakeTransport> {
+    let Ok(client) = PlexServerClient::select(identity(), fake, &server(&[LOCAL])) else {
+        panic!("selection failed");
+    };
+    client
+}
+
+fn key(raw: &str) -> ItemKey {
+    let Ok(key) = ItemKey::new(raw) else {
+        panic!("bad key")
+    };
+    key
+}
+
+#[test]
+fn selection_skips_dead_and_foreign_connections_without_sending_the_token() {
+    let fake = FakeTransport::default()
+        .fail(TransportError::new(TransportFailure::Connect))
+        .reply(200, &identity_reply("someone-else"))
+        .reply(200, &identity_reply("abc123"));
+    let uris = [
+        "https://dead.plex.direct:32400",
+        "https://other.plex.direct:32400",
+        LOCAL,
+    ];
+    let Ok(client) = PlexServerClient::select(identity(), &fake, &server(&uris)) else {
+        panic!("selection failed");
+    };
+    assert_eq!(client.connection().as_str(), format!("{LOCAL}/"));
+    assert_eq!(fake.request(2).url.as_str(), format!("{LOCAL}/identity"));
+    assert_eq!(fake.request(0).timeout, Duration::from_secs(4));
+    for index in 0..3 {
+        assert_eq!(
+            fake.header(index, "X-Plex-Token"),
+            None,
+            "probe {index} carried the token"
+        );
+    }
+}
+
+#[test]
+fn selection_reports_no_reachable_connection() {
+    let fake = FakeTransport::default()
+        .reply(500, "")
+        .reply(200, "not json");
+    let uris = ["https://a.plex.direct:32400", "https://b.plex.direct:32400"];
+    assert!(matches!(
+        PlexServerClient::select(identity(), &fake, &server(&uris)),
+        Err(PlexError::NoReachableConnection)
+    ));
+}
+
+#[test]
+fn libraries_keep_valid_sections_and_map_unknown_types_to_other() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, include_str!("../../tests/fixtures/sections.json"));
+    let client = connected(&fake);
+    let Ok(libraries) = client.libraries() else {
+        panic!("libraries failed")
+    };
+    let summary: Vec<(&str, &str, LibraryKind)> = libraries
+        .iter()
+        .map(|l| (l.key.as_str(), l.title.as_str(), l.kind))
+        .collect();
+    assert_eq!(
+        summary,
+        [
+            ("1", "Films", LibraryKind::Movie),
+            ("2", "TV", LibraryKind::Show),
+            ("3", "Music", LibraryKind::Artist),
+            ("4", "Clips", LibraryKind::Other),
+        ]
+    );
+    let request = fake.request(1);
+    assert_eq!(request.url.as_str(), format!("{LOCAL}/library/sections"));
+    assert_eq!(
+        fake.header(1, "X-Plex-Token").as_deref(),
+        Some("server-secret")
+    );
+    assert!(!request.url.as_str().contains("secret"));
+}
+
+#[test]
+fn library_pages_advance_by_raw_rows_and_stop_at_total() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(
+            200,
+            include_str!("../../tests/fixtures/library-page-1.json"),
+        )
+        .reply(
+            200,
+            include_str!("../../tests/fixtures/library-page-2.json"),
+        );
+    let client = connected(&fake);
+    let Ok(library) = LibraryKey::new("1") else {
+        panic!("bad key")
+    };
+
+    let Ok(first) = client.library_page(&library, 0) else {
+        panic!("page 1 failed")
+    };
+    assert_eq!(first.next_offset, Some(3), "the dropped row still counts");
+    assert_eq!(first.total, Some(5));
+    let titles: Vec<&str> = first.items.iter().map(|i| i.title.as_str()).collect();
+    assert_eq!(titles, ["Arrival", "Heat"]);
+    assert_eq!(fake.request(1).url.path(), "/library/sections/1/all");
+    assert_eq!(
+        fake.header(1, "X-Plex-Container-Start").as_deref(),
+        Some("0")
+    );
+    assert_eq!(
+        fake.header(1, "X-Plex-Container-Size").as_deref(),
+        Some("50")
+    );
+
+    let Some(arrival) = first.items.first() else {
+        panic!("no item")
+    };
+    assert_eq!(arrival.key.as_str(), "101");
+    assert_eq!(arrival.kind, ItemKind::Movie);
+    assert_eq!(arrival.year, Some(2016));
+    assert_eq!(arrival.summary.as_deref(), Some("A linguist."));
+    assert_eq!(arrival.duration, Some(Duration::from_mins(116)));
+    assert_eq!(arrival.resume, Some(Duration::from_mins(20)));
+    assert!(!arrival.watched);
+    assert_eq!(
+        arrival.thumb.as_ref().map(Url::as_str),
+        Some(format!("{LOCAL}/library/metadata/101/thumb/1700000000").as_str())
+    );
+    assert_eq!(
+        arrival.art, None,
+        "artwork off the chosen server is dropped"
+    );
+
+    let Some(heat) = first.items.get(1) else {
+        panic!("no item")
+    };
+    assert_eq!(
+        (heat.year, heat.duration, heat.resume),
+        (None, None, None),
+        "zero is absence"
+    );
+    assert!(heat.watched);
+    assert_eq!(heat.thumb, None, "traversal is dropped");
+
+    let Ok(second) = client.library_page(&library, 3) else {
+        panic!("page 2 failed")
+    };
+    assert_eq!(second.next_offset, None);
+    assert_eq!(second.items.len(), 2);
+    assert_eq!(second.items.get(1).map(|i| i.kind), Some(ItemKind::Other));
+    assert_eq!(
+        fake.header(2, "X-Plex-Container-Start").as_deref(),
+        Some("3")
+    );
+}
+
+#[test]
+fn library_page_stops_on_empty_page_and_rejects_offset_mismatch() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, r#"{"MediaContainer":{"size":0,"offset":50}}"#)
+        .reply(200, r#"{"MediaContainer":{"size":1,"offset":0,"Metadata":[{"ratingKey":"1","title":"A"}]}}"#);
+    let client = connected(&fake);
+    let Ok(library) = LibraryKey::new("1") else {
+        panic!("bad key")
+    };
+    let Ok(empty) = client.library_page(&library, 50) else {
+        panic!("empty page failed")
+    };
+    assert_eq!((empty.items.len(), empty.next_offset), (0, None));
+    assert!(matches!(
+        client.library_page(&library, 50),
+        Err(PlexError::Malformed("page offset"))
+    ));
+}
+
+#[test]
+fn children_page_a_show_hierarchy() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, include_str!("../../tests/fixtures/children.json"));
+    let client = connected(&fake);
+    let Ok(page) = client.children(&key("300"), 0) else {
+        panic!("children failed")
+    };
+    assert_eq!(fake.request(1).url.path(), "/library/metadata/300/children");
+    assert_eq!(
+        page.next_offset, None,
+        "two raw rows reach the total of two"
+    );
+    let Some(pilot) = page.items.first() else {
+        panic!("no episode")
+    };
+    assert_eq!(
+        page.items.len(),
+        1,
+        "a row with a malformed field drops alone"
+    );
+    assert_eq!(pilot.kind, ItemKind::Episode);
+    assert_eq!((pilot.parent_index, pilot.index), (Some(1), Some(1)));
+    assert_eq!(pilot.grandparent_title.as_deref(), Some("The Wire"));
+    assert_eq!(pilot.parent_title.as_deref(), Some("Season 1"));
+}
+
+#[test]
+fn search_flattens_hubs_and_drops_related_matches() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, include_str!("../../tests/fixtures/search.json"));
+    let client = connected(&fake);
+    let Ok(items) = client.search("  arrival & co ", 10) else {
+        panic!("search failed")
+    };
+    let keys: Vec<&str> = items.iter().map(|i| i.key.as_str()).collect();
+    assert_eq!(keys, ["101", "301"]);
+    let request = fake.request(1);
+    assert_eq!(request.url.path(), "/hubs/search");
+    assert_eq!(request.url.query(), Some("query=arrival+%26+co&limit=10"));
+}
+
+#[test]
+fn search_rejects_bad_input_before_any_request() {
+    let fake = FakeTransport::default().reply(200, &identity_reply("abc123"));
+    let client = connected(&fake);
+    let long = "a".repeat(201);
+    for (query, limit) in [("   ", 10), (long.as_str(), 10), ("ok", 0), ("ok", 51)] {
+        assert!(matches!(
+            client.search(query, limit),
+            Err(PlexError::InvalidInput(_))
+        ));
+    }
+    assert_eq!(fake.sent.borrow().len(), 1, "only the probe was sent");
+}
+
+#[test]
+fn continue_watching_returns_resume_positions_in_order() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(
+            200,
+            include_str!("../../tests/fixtures/continue-watching.json"),
+        );
+    let client = connected(&fake);
+    let Ok(items) = client.continue_watching() else {
+        panic!("continue watching failed")
+    };
+    let resume: Vec<(&str, Option<Duration>)> =
+        items.iter().map(|i| (i.key.as_str(), i.resume)).collect();
+    assert_eq!(
+        resume,
+        [
+            ("301", Some(Duration::from_mins(10))),
+            ("101", Some(Duration::from_mins(20)))
+        ]
+    );
+    assert_eq!(fake.request(1).url.path(), "/hubs/continueWatching/items");
+}
+
+#[test]
+fn progress_report_clamps_to_duration_and_carries_session_in_a_header() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, "");
+    let client = connected(&fake);
+    let reported = client.report_progress(
+        &key("101"),
+        PlaybackState::Stopped,
+        Duration::from_millis(6_960_040),
+        Duration::from_mins(116),
+        "session-1",
+    );
+    assert!(reported.is_ok());
+    let request = fake.request(1);
+    assert_eq!(request.url.path(), "/:/timeline");
+    assert_eq!(
+        request.url.query(),
+        Some(
+            "ratingKey=101&key=%2Flibrary%2Fmetadata%2F101&state=stopped&time=6960000&duration=6960000"
+        )
+    );
+    assert_eq!(
+        fake.header(1, "X-Plex-Session-Identifier").as_deref(),
+        Some("session-1")
+    );
+    assert!(matches!(
+        client.report_progress(
+            &key("1"),
+            PlaybackState::Playing,
+            Duration::ZERO,
+            Duration::ZERO,
+            " "
+        ),
+        Err(PlexError::InvalidInput("session"))
+    ));
+}
+
+#[test]
+fn inv_playback_001_direct_play_returns_part_url_and_text_tracks_only() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, include_str!("../../tests/fixtures/metadata.json"));
+    let client = connected(&fake);
+    let Ok(play) = client.direct_play(&key("101")) else {
+        panic!("direct play failed")
+    };
+    assert_eq!(fake.request(1).url.path(), "/library/metadata/101");
+    assert_eq!(
+        play.url.as_str(),
+        format!("{LOCAL}/library/parts/555/1700000000/file.mkv")
+    );
+    assert!(play.url.query().is_none(), "no token in the stream URL");
+    assert_eq!(play.container.as_deref(), Some("mkv"));
+    assert_eq!(play.size, Some(40_000_000_000));
+    assert_eq!(play.duration, Some(Duration::from_secs(6959)));
+    assert_eq!(play.video_codec.as_deref(), Some("hevc"));
+    assert_eq!(play.dynamic_range, Some(DynamicRange::Hdr10));
+
+    let audio: Vec<(u64, Option<&str>, Option<u8>, bool)> = play
+        .audio
+        .iter()
+        .map(|a| (a.id, a.language.as_deref(), a.channels, a.default))
+        .collect();
+    assert_eq!(
+        audio,
+        [
+            (2, Some("eng"), Some(8), true),
+            (3, Some("fra"), Some(6), false)
+        ]
+    );
+    assert_eq!(
+        play.audio.get(1).and_then(|a| a.title.as_deref()),
+        Some("Français")
+    );
+
+    let subtitles: Vec<(u64, &str, bool, Option<&str>)> = play
+        .subtitles
+        .iter()
+        .map(|s| {
+            (
+                s.id,
+                s.codec.as_str(),
+                s.forced,
+                s.external.as_ref().map(Url::as_str),
+            )
+        })
+        .collect();
+    let sidecar = format!("{LOCAL}/library/streams/6");
+    assert_eq!(
+        subtitles,
+        [
+            (4, "srt", false, None),
+            (6, "ass", true, Some(sidecar.as_str()))
+        ]
+    );
+}
+
+#[test]
+fn direct_play_detects_dolby_vision_and_audio_only_media() {
+    let dovi = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":"A","Media":[{"Part":[{"key":"/library/parts/1/2/file.mp4","Stream":[{"id":1,"streamType":1,"colorTrc":"smpte2084","DOVIPresent":true}]}]}]}]}}"#;
+    let track = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"2","title":"B","type":"track","Media":[{"container":"flac","Part":[{"key":"/library/parts/2/3/file.flac","Stream":[{"id":1,"streamType":2,"codec":"flac"}]}]}]}]}}"#;
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, dovi)
+        .reply(200, track);
+    let client = connected(&fake);
+    let Ok(video) = client.direct_play(&key("1")) else {
+        panic!("video failed")
+    };
+    assert_eq!(video.dynamic_range, Some(DynamicRange::DolbyVision));
+    let Ok(audio) = client.direct_play(&key("2")) else {
+        panic!("audio failed")
+    };
+    assert_eq!(
+        (audio.dynamic_range, audio.container.as_deref()),
+        (None, Some("flac"))
+    );
+}
+
+#[test]
+fn direct_play_rejects_items_without_a_safe_part() {
+    let unsafe_part = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":"A","Media":[{"Part":[{"key":"https://evil.example/file.mkv"}]},{"Part":[{"key":"/library/parts/../../x"}]}]}]}}"#;
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, unsafe_part)
+        .reply(200, r#"{"MediaContainer":{"size":0}}"#)
+        .reply(404, "")
+        .reply(401, "");
+    let client = connected(&fake);
+    assert!(matches!(
+        client.direct_play(&key("1")),
+        Err(PlexError::NoDirectPlay)
+    ));
+    assert!(matches!(
+        client.direct_play(&key("1")),
+        Err(PlexError::NotFound)
+    ));
+    assert!(matches!(
+        client.direct_play(&key("1")),
+        Err(PlexError::NotFound)
+    ));
+    assert!(matches!(
+        client.direct_play(&key("1")),
+        Err(PlexError::Unauthorized)
+    ));
+}

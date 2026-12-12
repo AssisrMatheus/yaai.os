@@ -1,0 +1,275 @@
+//! The HTTP port and its reqwest implementation.
+
+use std::fmt;
+use std::io::Read as _;
+use std::time::Duration;
+
+use url::Url;
+
+/// Largest response body the adapter reads.
+// spec: docs/specs/plex-source.spec.md#transport
+pub(crate) const MAX_BODY_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Limit for one metadata request.
+// spec: docs/specs/plex-source.spec.md#transport
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// HTTP method the adapter uses.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    /// `GET`.
+    Get,
+    /// `POST` with an empty body.
+    Post,
+}
+
+/// One HTTPS request built by the adapter.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Request {
+    /// HTTP method.
+    pub method: Method,
+    /// Absolute HTTPS URL. Never carries a token.
+    pub url: Url,
+    /// Header names and values, tokens included.
+    pub headers: Vec<(&'static str, String)>,
+    /// Limit for the whole exchange.
+    pub timeout: Duration,
+}
+
+impl fmt::Debug for Request {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&str> = self.headers.iter().map(|(name, _)| *name).collect();
+        f.debug_struct("Request")
+            .field("method", &self.method)
+            .field("host", &self.url.host_str())
+            .field("headers", &names)
+            .field("timeout", &self.timeout)
+            .finish_non_exhaustive()
+    }
+}
+
+/// A received response: status and bounded body.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Response {
+    /// HTTP status code.
+    pub status: u16,
+    /// Body bytes, at most 4 MiB.
+    pub body: Vec<u8>,
+}
+
+impl fmt::Debug for Response {
+    // The body can hold tokens, so only its length is shown.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Response")
+            .field("status", &self.status)
+            .field("body_len", &self.body.len())
+            .finish()
+    }
+}
+
+/// Why an exchange produced no response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransportFailure {
+    /// The limit elapsed.
+    Timeout,
+    /// No connection or TLS session could be made.
+    Connect,
+    /// The body exceeded 4 MiB.
+    BodyTooLarge,
+    /// The server answered with a redirect, which the adapter never follows.
+    Redirect,
+    /// Any other failure.
+    Other,
+}
+
+/// A failed exchange, without URL, headers or body.
+#[derive(Debug, thiserror::Error)]
+#[error("plex transport failed: {kind:?}")]
+pub struct TransportError {
+    /// What failed.
+    pub kind: TransportFailure,
+    /// The underlying cause, URL removed.
+    #[source]
+    source: Option<Box<dyn std::error::Error + Send + Sync>>,
+}
+
+impl TransportError {
+    /// A failure of `kind` without an underlying cause, for fakes.
+    #[must_use]
+    pub fn new(kind: TransportFailure) -> Self {
+        Self { kind, source: None }
+    }
+}
+
+impl From<reqwest::Error> for TransportError {
+    fn from(error: reqwest::Error) -> Self {
+        let kind = if error.is_timeout() {
+            TransportFailure::Timeout
+        } else if error.is_connect() {
+            TransportFailure::Connect
+        } else if error.is_redirect() {
+            TransportFailure::Redirect
+        } else {
+            TransportFailure::Other
+        };
+        Self {
+            kind,
+            source: Some(Box::new(error.without_url())),
+        }
+    }
+}
+
+/// Sends one request and returns the status and bounded body.
+///
+/// The adapter's only route to the network. A fake implements it in tests.
+pub trait Transport {
+    /// Performs `request` once, without redirects.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportError`] when no complete response arrives within the request's limit or the body exceeds 4 MiB.
+    fn send(&self, request: &Request) -> Result<Response, TransportError>;
+}
+
+impl<T: Transport + ?Sized> Transport for &T {
+    fn send(&self, request: &Request) -> Result<Response, TransportError> {
+        (**self).send(request)
+    }
+}
+
+/// The blocking reqwest transport with verified device roots.
+// spec: docs/specs/plex-source.spec.md#transport
+#[derive(Debug, Clone)]
+pub struct HttpTransport {
+    /// Shared client: HTTPS only, verified TLS, no redirects.
+    client: reqwest::blocking::Client,
+}
+
+impl HttpTransport {
+    /// Builds the client. Call on a worker thread, outside any async runtime.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransportError`] when the TLS backend cannot initialise.
+    pub fn new() -> Result<Self, TransportError> {
+        let client = reqwest::blocking::Client::builder()
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(REQUEST_TIMEOUT)
+            .build()?;
+        Ok(Self { client })
+    }
+}
+
+impl Transport for HttpTransport {
+    fn send(&self, request: &Request) -> Result<Response, TransportError> {
+        let builder = match request.method {
+            Method::Get => self.client.get(request.url.clone()),
+            Method::Post => self.client.post(request.url.clone()),
+        };
+        let builder = request
+            .headers
+            .iter()
+            .fold(builder, |builder, (name, value)| {
+                builder.header(*name, value)
+            })
+            .timeout(request.timeout);
+        let response = builder.send()?;
+        let status = response.status();
+        if status.is_redirection() {
+            return Err(TransportError::new(TransportFailure::Redirect));
+        }
+        let mut body = Vec::new();
+        let read = response
+            .take(MAX_BODY_BYTES.saturating_add(1))
+            .read_to_end(&mut body)
+            .map_err(|error| TransportError {
+                kind: TransportFailure::Other,
+                source: Some(Box::new(error)),
+            })?;
+        if u64::try_from(read).map_or(true, |read| read > MAX_BODY_BYTES) {
+            return Err(TransportError::new(TransportFailure::BodyTooLarge));
+        }
+        Ok(Response {
+            status: status.as_u16(),
+            body,
+        })
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod fake {
+    //! A scripted transport that records every request.
+
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+
+    use super::{Request, Response, Transport, TransportError, TransportFailure};
+
+    /// Replies with queued outcomes in order and records requests.
+    #[derive(Debug, Default)]
+    pub(crate) struct FakeTransport {
+        /// Outcomes still to return.
+        replies: RefCell<VecDeque<Result<Response, TransportError>>>,
+        /// Requests received so far.
+        pub(crate) sent: RefCell<Vec<Request>>,
+        /// Requests that found no scripted reply.
+        unexpected: Cell<usize>,
+    }
+
+    impl FakeTransport {
+        /// Queues a response with `status` and `body`.
+        pub(crate) fn reply(self, status: u16, body: &str) -> Self {
+            self.replies.borrow_mut().push_back(Ok(Response {
+                status,
+                body: body.as_bytes().to_vec(),
+            }));
+            self
+        }
+
+        /// Queues a transport failure.
+        pub(crate) fn fail(self, error: TransportError) -> Self {
+            self.replies.borrow_mut().push_back(Err(error));
+            self
+        }
+
+        /// The request at `index`, failing the test loudly when absent.
+        pub(crate) fn request(&self, index: usize) -> Request {
+            let sent = self.sent.borrow();
+            let Some(request) = sent.get(index) else {
+                panic!("request {index} was not sent; {} sent", sent.len());
+            };
+            request.clone()
+        }
+
+        /// The value of header `name` on request `index`.
+        pub(crate) fn header(&self, index: usize, name: &str) -> Option<String> {
+            self.request(index)
+                .headers
+                .iter()
+                .find(|(key, _)| *key == name)
+                .map(|(_, value)| value.clone())
+        }
+    }
+
+    impl Transport for FakeTransport {
+        fn send(&self, request: &Request) -> Result<Response, TransportError> {
+            self.sent.borrow_mut().push(request.clone());
+            self.replies.borrow_mut().pop_front().unwrap_or_else(|| {
+                self.unexpected.set(self.unexpected.get().saturating_add(1));
+                Err(TransportError::new(TransportFailure::Other))
+            })
+        }
+    }
+
+    impl Drop for FakeTransport {
+        fn drop(&mut self) {
+            if !std::thread::panicking() {
+                assert!(
+                    self.replies.borrow().is_empty(),
+                    "scripted replies were not consumed"
+                );
+            }
+        }
+    }
+}

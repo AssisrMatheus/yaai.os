@@ -1,0 +1,43 @@
+[
+  {
+    "name": "Basement",
+    "product": "Plex Media Server",
+    "productVersion": "1.41.3.9314",
+    "provides": "server",
+    "clientIdentifier": "abc123",
+    "owned": true,
+    "accessToken": "server-secret",
+    "httpsRequired": false,
+    "connections": [
+      { "protocol": "https", "address": "203.0.113.9", "port": 32400, "uri": "https://203-0-113-9.abc123.plex.direct:32400", "local": false, "relay": false },
+      { "protocol": "https", "address": "relay", "port": 8443, "uri": "https://relay.abc123.plex.direct:8443", "local": false, "relay": true },
+      { "protocol": "https", "address": "10.0.0.2", "port": 32400, "uri": "https://10-0-0-2.abc123.plex.direct:32400", "local": true, "relay": false },
+      { "protocol": "http", "address": "10.0.0.2", "port": 32400, "uri": "http://10.0.0.2:32400", "local": true, "relay": false },
+      { "protocol": "https", "address": "10.0.0.3", "port": 32400, "uri": "https://10-0-0-3.abc123.plex.direct:32400", "local": true, "relay": false },
+      { "protocol": "https", "uri": "https://user:pw@10-0-0-4.abc123.plex.direct:32400", "local": true },
+      { "protocol": "https", "uri": "https://10-0-0-5.abc123.plex.direct:32400/prefix", "local": true },
+      { "uri": 17 }
+    ]
+  },
+  {
+    "name": "Shield",
+    "provides": "player,pubsub-player",
+    "clientIdentifier": "player1",
+    "accessToken": "player-secret",
+    "connections": [{ "uri": "https://10-0-0-9.player1.plex.direct:32500", "local": true }]
+  },
+  {
+    "name": "Shared without token",
+    "provides": "server",
+    "clientIdentifier": "shared1",
+    "connections": [{ "uri": "https://10-0-0-8.shared1.plex.direct:32400", "local": true }]
+  },
+  {
+    "name": "Plaintext only",
+    "provides": "server",
+    "clientIdentifier": "plain1",
+    "accessToken": "plain-secret",
+    "connections": [{ "uri": "http://10.0.0.7:32400", "local": true }]
+  },
+  "not an object"
+]

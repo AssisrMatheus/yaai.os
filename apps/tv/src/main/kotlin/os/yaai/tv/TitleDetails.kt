@@ -20,7 +20,7 @@ internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: B
     val context = (labels?.lineSequence() ?: card.text.lineSequence().drop(1)).filter { it.isNotBlank() }.toMutableList()
     if (duration > 0) context.add(DateUtils.formatElapsedTime(duration))
     val credits = header.findViewById<TextView>(R.id.detail_context).apply {
-        text = context.joinToString(" · ")
+        text = context.joinToString("\u2003")
         if (text.isEmpty()) visibility = View.GONE
     }
     val picture = (card.compoundDrawables[1] as? TileArt)?.bitmap

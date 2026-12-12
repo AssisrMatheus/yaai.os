@@ -34,7 +34,7 @@ internal class QueueMenu(
                 else -> R.string.queue_failed
             }
             listOfNotNull(item.getString("title"), host.getString(source),
-                host.getString(R.string.queue_failed).takeIf { item.getBoolean("failed") }).joinToString(" · ")
+                host.getString(R.string.queue_failed).takeIf { item.getBoolean("failed") }).joinToString(host.getString(R.string.metadata_separator))
         }
         val selected = items.indexOfFirst { it.getBoolean("selected") }
         val target = items.indexOfFirst { it.getLong("entry") == focus }.takeIf { it >= 0 } ?: selected

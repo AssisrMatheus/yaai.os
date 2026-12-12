@@ -27,7 +27,7 @@ internal class RecordingCaptions(
         val row = tracks.getJSONObject(i)
         val name = row.getString("name")
         val auto = view.context.getString(R.string.track_auto)
-        if (row.getBoolean("automatic") && !name.contains(auto, ignoreCase = true) && !name.contains("auto-", ignoreCase = true)) "$name · $auto" else name
+        if (row.getBoolean("automatic") && !name.contains(auto, ignoreCase = true) && !name.contains("auto-", ignoreCase = true)) "${name}\u2003$auto" else name
     }
     private val formats = List(tracks.length()) { i -> tracks.getJSONObject(i).optString("format", "vtt") }
     val languages = List(tracks.length()) { i ->

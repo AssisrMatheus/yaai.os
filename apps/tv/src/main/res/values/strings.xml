@@ -66,7 +66,7 @@
     <string name="track_audio">Audio</string>
     <string name="track_text">Subtitles</string>
     <string name="track_off">Off</string>
-    <string name="track_file">%1$s · External</string>
+    <string name="track_file">%1$s\u2003External</string>
     <string name="track_number">Track {0,number,integer}</string>
     <string name="track_failed">This track is no longer available.</string>
     <string name="rate_label">{0,number,0.##}×</string>
@@ -87,8 +87,8 @@
     <string name="find_offline">Connect a service to search</string>
     <string name="find_source">Choose source</string>
     <string name="queue">Queue</string>
-    <string name="hold_queue">Hold OK to add to queue</string>
-    <string name="hold_details">Hold OK for details and queue</string>
+    <string name="hold_queue">Hold OK to queue</string>
+    <string name="hold_details">Hold OK for options</string>
     <string name="open_item">Open</string>
     <string name="time_left">%1$s left</string>
     <string name="continue_item">Resume at %1$s</string>
@@ -137,7 +137,7 @@
     <string name="liquid_glass">Liquid Glass</string>
     <string name="reduce_motion">Reduce motion</string>
     <string name="setting_on">On</string>
-    <string name="setting_summary">%1$s   ·   %2$s</string>
+    <string name="setting_summary">%1$s  \u2003  %2$s</string>
     <string name="setting_saving">Saving changes…</string>
     <string name="sponsorblock">SponsorBlock</string>
     <string name="dearrow">DeArrow</string>
@@ -185,11 +185,11 @@
     <string name="yt_unsubscribed">Unsubscribed</string>
     <string name="yt_playlists">Playlists</string>
     <string name="yt_no_lists">No playlists available</string>
-    <string name="yt_list_saved">%1$s  ·  Saved</string>
+    <string name="yt_list_saved">%1$s \u2003 Saved</string>
     <string name="yt_add_list">Add to playlist</string>
     <string name="yt_remove_list">Remove from playlist</string>
     <string name="yt_in_list">Added to playlist</string>
     <string name="yt_out_list">Removed from playlist</string>
     <string name="yt_wait_list">Waiting for YouTube to update the playlist…</string>
-    <string name="metadata_separator">"  ·  "</string>
+    <string name="metadata_separator">" \u2003 "</string>
 </resources>

@@ -44,7 +44,7 @@ internal class Discussion(
     }
 
     private fun title(row: JSONObject) = listOf("author", "published")
-        .filterNot(row::isNull).map { row.getString(it) }.joinToString("  ·  ")
+        .filterNot(row::isNull).map { row.getString(it) }.joinToString("\u2003")
 
     private fun back(page: Page) {
         if (page === replies) list(top) else close()

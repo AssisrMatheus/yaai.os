@@ -20,7 +20,7 @@
             android:layout_height="wrap_content" android:textSize="16sp" android:textColor="@color/foreground"/>
         <SeekBar android:id="@+id/timeline" android:layout_width="match_parent"
             android:layout_height="40dp" android:contentDescription="@string/seek"
-            android:progressTint="@color/foreground" android:thumbTint="@color/foreground"
+            android:progressTint="@color/played" android:thumbTint="@color/foreground"
             android:paddingHorizontal="9dp" android:focusable="false" android:secondaryProgressTint="#AAFFFFFF"/>
         <LinearLayout android:id="@+id/playerActions" android:layout_width="match_parent"
             android:layout_height="54dp" android:gravity="center_vertical">

@@ -13,7 +13,9 @@ import android.graphics.drawable.BitmapDrawable
 
 // screen: docs/screens/tv-home.screen.md#featured-artwork
 internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitmap? = null, private val progress: Float = 0f) : BitmapDrawable(resources, image) {
-    private val radius = 10f * resources.displayMetrics.density
+    private val radius = resources.getDimension(R.dimen.radius_art)
+    private val played = resources.getColor(R.color.played, null)
+    private val shadow = resources.getColor(R.color.track_shadow, null)
     private val frame = RectF()
     private val pixels = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { shader = pixels }
@@ -39,9 +41,9 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
         val right = frame.right - radius
         val y = frame.bottom - radius * 0.76f
         if (left >= right || y <= frame.top) return
-        line.color = 0xC0000000.toInt()
+        line.color = shadow
         canvas.drawLine(left, y, right, y, line)
-        line.color = android.graphics.Color.WHITE
+        line.color = played
         canvas.drawLine(left, y, left + (right - left) * progress, y, line)
     }
 }

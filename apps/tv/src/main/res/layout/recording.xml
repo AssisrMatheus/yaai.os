@@ -4,20 +4,20 @@
     android:paddingHorizontal="62dp" android:paddingBottom="90dp"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@color/background">
-    <FrameLayout android:layout_width="292dp" android:layout_height="292dp"
+    <FrameLayout android:layout_width="270dp" android:layout_height="270dp"
         android:background="@drawable/sleeve" android:elevation="10dp">
         <TextView android:id="@+id/initial" android:gravity="center"
             android:importantForAccessibility="no" style="@style/Heading"
             android:textColor="@color/foreground" android:textSize="92sp"
             android:layout_width="match_parent" android:layout_height="match_parent"/>
         <ImageView android:id="@+id/cover" android:contentDescription="@null"
-            android:scaleType="centerCrop" android:background="@drawable/sleeve"
+            android:scaleType="fitCenter" android:background="@drawable/sleeve"
             android:visibility="invisible"
             android:layout_width="match_parent" android:layout_height="match_parent"/>
     </FrameLayout>
     <LinearLayout android:id="@+id/credits" android:layout_width="0dp" android:layout_weight="1"
         android:layout_height="wrap_content" android:orientation="vertical"
-        android:layout_marginStart="52dp">
+        android:layout_marginStart="66dp">
         <TextView android:id="@+id/artist" android:textSize="21sp" android:maxLines="2"
             android:ellipsize="end" android:fontFamily="@font/allo" android:textColor="@color/credit"
             android:layout_width="match_parent" android:layout_height="wrap_content"/>
@@ -31,13 +31,13 @@
     </LinearLayout>
     <LinearLayout android:id="@+id/verse" android:layout_width="0dp" android:layout_weight="1"
         android:visibility="gone" android:layout_height="wrap_content"
-        android:orientation="vertical" android:layout_marginStart="52dp">
+        android:orientation="vertical" android:layout_marginStart="66dp">
         <TextView android:id="@+id/lyric" style="@style/Heading" android:textSize="32sp"
             android:layout_width="match_parent" android:layout_height="wrap_content"
             android:maxLines="5" android:ellipsize="end" android:textColor="@color/foreground"/>
         <ProgressBar android:id="@+id/lineProgress" style="?android:attr/progressBarStyleHorizontal"
             android:importantForAccessibility="no" android:layout_marginTop="16dp"
             android:layout_width="100dp" android:layout_height="4dp"
-            android:max="1000" android:progressTint="@color/foreground"/>
+            android:max="1000" android:progressTint="@color/played"/>
     </LinearLayout>
 </LinearLayout>

@@ -11,7 +11,6 @@ import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
 import android.widget.LinearLayout
-import kotlin.math.roundToInt
 
 // screen: docs/screens/tv-home.screen.md#liquid-glass
 /** Downsample wide stills on the artwork worker. Retain only the coarsest level. */
@@ -75,7 +74,7 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
         photo.shader = if (bitmap == null || width == 0) null else {
             // Match HomeBackdrop's right-aligned, vertically centred artwork in window coordinates.
             val w = resources.displayMetrics.widthPixels.toFloat()
-            val h = (359 * density).roundToInt().toFloat()
+            val h = resources.getDimension(R.dimen.media_height)
             val scale = maxOf(h / bitmap.height, w * 0.68f / bitmap.width)
             BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
                 setLocalMatrix(Matrix().apply {
@@ -90,7 +89,7 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
         super.onDraw(canvas)
         val radius = bounds.height() / 2
         if (glass && photo.shader != null) canvas.drawRoundRect(bounds, radius, radius, photo)
-        tint.color = if (glass) 0xD01D2028.toInt() else context.getColor(R.color.surface)
+        tint.color = if (glass) context.getColor(R.color.glass_navigation) else context.getColor(R.color.surface)
         canvas.drawRoundRect(bounds, radius, radius, tint)
         if (glass) canvas.drawRoundRect(bounds, radius, radius, rim)
     }

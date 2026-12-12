@@ -13,6 +13,7 @@ import android.view.View
 
 // screen: docs/screens/tv-home.screen.md#featured-artwork
 internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(context, attributes) {
+    private val artEase = android.view.animation.PathInterpolator(0.215f, 0.61f, 0.355f, 1f)
     private val ink = context.getColor(R.color.background)
     private val transparent = ink and 0xFFFFFF
     private val photo = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -30,7 +31,7 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
         full = wide
         frameArtwork()
         alpha = if (motion && next != null) 0.34f else 1f
-        if (alpha < 1f) animate().alpha(1f).setDuration(160).start()
+        if (alpha < 1f) animate().alpha(1f).setInterpolator(artEase).setDuration(resources.getInteger(R.integer.art_arrival).toLong()).start()
         invalidate()
     }
 

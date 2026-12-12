@@ -773,7 +773,7 @@ class HomeActivity : Activity() {
         val name = state.getString("name")
         val subscribed = state.getBoolean("subscribed")
         val heading = listOfNotNull(name, state.opt("published") as? String, state.opt("views") as? String)
-            .joinToString("  ·  ")
+            .joinToString(getString(R.string.metadata_separator))
         val label = message(if (subscribed) R.string.yt_unsubscribe else R.string.yt_subscribe)
         accountSheet(index, AlertDialog.Builder(this).setTitle(heading)
             .choices(arrayOf(label)) { _, _ ->
@@ -1916,13 +1916,13 @@ class HomeActivity : Activity() {
                 }
                 val codec = if (text) null else audioName(format.codecs, format.sampleMimeType)
                 listOfNotNull(language, format.label, codec, channels?.let(::message))
-                    .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                    .filter { it.isNotBlank() }.distinct().joinToString(getString(R.string.metadata_separator))
             }
             val counts = descriptions.groupingBy { it }.eachCount()
             val names = descriptions.mapIndexed { i, label ->
                 if (label.isNotEmpty() && counts[label] == 1) label else {
                     val number = MessageFormat(getString(R.string.track_number), locale).format(arrayOf(i + 1))
-                    listOf(label, number).filter(String::isNotEmpty).joinToString(" · ")
+                    listOf(label, number).filter(String::isNotEmpty).joinToString(getString(R.string.metadata_separator))
                 }
             }
             val offset = if (text) 1 else 0
@@ -2080,7 +2080,6 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-home.screen.md#for-you
     private var category: String? = null
     private var visibleCategories = emptyList<HomeCategory>()
-    private var featuredCategory: String? = null
 
     private fun homeMenu() {
         val items = visibleCategories
@@ -2108,7 +2107,6 @@ class HomeActivity : Activity() {
         category = chosen
         val keys = visibleCategories.filterNot { it.library }.map { it.key }
         val target = chosen ?: keys.firstOrNull()?.takeIf { "resume" !in keys && "youtube" !in keys }
-        featuredCategory = target
         val local = if (target == null) "resume" in keys else target in listOf("resume", "recent", "music", "watched")
         val account = if (target == null) "youtube" in keys else !local || target == "watched"
         val home = SearchPage(++request, term, local, account)
@@ -2160,12 +2158,11 @@ class HomeActivity : Activity() {
             val target = (352f * resources.displayMetrics.density).toInt()
             if (art.layoutParams.width != target) art.layoutParams = art.layoutParams.apply { width = target }
         }
-        val label = visibleCategories
-            .firstOrNull { it.key == (featuredCategory ?: if (video) "youtube" else "resume") }?.title
-            ?: message(R.string.for_you)
         val detail = card.getTag(R.id.kicker) as? String
-        findViewById<TextView>(R.id.kicker).text = if (detail.isNullOrBlank()) label
-            else getString(R.string.setting_summary, label, detail)
+        findViewById<TextView>(R.id.kicker).apply {
+            text = detail?.replace(" · ", getString(R.string.metadata_separator))
+            visibility = if (text.isNullOrBlank()) View.GONE else View.VISIBLE
+        }
         findViewById<TextView>(R.id.byline).apply {
             text = card.getTag(R.id.byline) as? String
             visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
@@ -2494,7 +2491,7 @@ class HomeActivity : Activity() {
             card.maxLines = 3
             card.setTag(R.id.detail_summary, JSONObject().put("playable", row.getBoolean("playable")))
             card.setTag(R.id.kicker, row.getString("detail"))
-            val sources = rendered[i].joinToString(" · ") { sourceName(it) }
+            val sources = rendered[i].joinToString(getString(R.string.metadata_separator)) { sourceName(it) }
             val detail = row.getString("detail")
             val title = row.getString("title")
             card.setTag(R.id.detail_title, title)
@@ -2564,7 +2561,7 @@ class HomeActivity : Activity() {
             getString(R.string.find_unavailable, failed.joinToString(", ") { message(it) })
         } else null
         if (active == 3) {
-            status.text = listOfNotNull(search.text, label ?: search.feedback()?.let { message(it) }).joinToString("  ·  ")
+            status.text = listOfNotNull(search.text, label ?: search.feedback()?.let { message(it) }).joinToString(getString(R.string.metadata_separator))
         } else if (label != null) {
             status.text = if (rendered.isEmpty()) label else getString(R.string.setting_summary, status.text, label)
         }

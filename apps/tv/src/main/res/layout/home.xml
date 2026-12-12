@@ -1,9 +1,9 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:background="@color/background" android:layout_width="match_parent" android:layout_height="match_parent">
     <os.yaai.tv.HomeBackdrop android:id="@+id/backdrop" android:layout_width="match_parent"
-        android:layout_height="359dp" android:importantForAccessibility="no"/>
+        android:layout_height="@dimen/media_height" android:importantForAccessibility="no"/>
 <LinearLayout android:orientation="vertical"
-    android:paddingHorizontal="44dp" android:paddingTop="26dp"
+    android:paddingHorizontal="44dp" android:paddingTop="22dp"
     android:layout_width="match_parent" android:layout_height="match_parent">
     <os.yaai.tv.NavigationBar android:paddingVertical="4dp" android:paddingStart="0dp" android:paddingEnd="4dp" android:id="@+id/navigation" android:gravity="center_vertical"
         android:layout_width="match_parent" android:layout_height="wrap_content">
@@ -20,16 +20,17 @@
         <Button style="@style/Navigation" android:id="@+id/original" android:text="@string/original"/>
     </os.yaai.tv.NavigationBar>
     <LinearLayout android:id="@+id/feature" android:visibility="gone" android:gravity="center_vertical"
-        android:layout_marginTop="16dp" android:layout_width="match_parent" android:layout_height="198dp">
+        android:layout_marginTop="12dp" android:layout_width="match_parent" android:layout_height="212dp">
         <LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:paddingStart="0dp" android:paddingEnd="30dp">
-            <TextView android:id="@+id/kicker" style="@style/Heading" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:textColor="@color/credit" android:textSize="16sp" android:maxLines="1" android:ellipsize="end"/>
-            <os.yaai.tv.TitleHeadline android:id="@+id/headline" style="@style/Heading" android:layout_width="match_parent"
-                android:layout_height="wrap_content" android:layout_marginTop="8dp" android:maxLines="3"
-                android:ellipsize="end" android:textColor="@color/foreground" android:textSize="34sp" android:lineSpacingMultiplier="0.94"/>
+            android:layout_height="match_parent" android:gravity="center_vertical" android:paddingStart="0dp" android:paddingEnd="30dp">
+            <os.yaai.tv.TitleHeadline android:id="@+id/headline" style="@style/VisionDisplay" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:maxLines="3"
+                android:ellipsize="end" android:textColor="@color/foreground" android:lineSpacingMultiplier="0.90" android:includeFontPadding="false"/>
+            <TextView android:id="@+id/kicker" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="10dp" android:textColor="@color/foreground" android:textSize="@dimen/credit_size"
+                android:maxLines="1" android:ellipsize="end" android:fontFamily="@font/allo"/>
             <TextView android:id="@+id/byline" android:layout_width="match_parent" android:layout_height="wrap_content"
-                android:layout_marginTop="12dp" android:visibility="gone" android:maxLines="1" android:ellipsize="end"
+                android:layout_marginTop="4dp" android:visibility="gone" android:maxLines="1" android:ellipsize="end"
                 android:fontFamily="@font/allo" android:textSize="15sp" android:textColor="@color/credit"/>
         </LinearLayout>
         <FrameLayout android:layout_width="352dp" android:layout_height="match_parent">
@@ -38,7 +39,7 @@
         </FrameLayout>
     </LinearLayout>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="16dp" android:layout_marginBottom="12dp" android:gravity="center_vertical">
+        android:layout_marginTop="10dp" android:layout_marginBottom="8dp" android:gravity="center_vertical">
     <TextView android:id="@+id/status" android:layout_width="0dp" android:layout_weight="1"
         android:layout_height="wrap_content" android:accessibilityLiveRegion="polite" android:maxLines="2" android:ellipsize="end"
         style="@style/Heading" android:textColor="@color/foreground" android:textSize="24sp"

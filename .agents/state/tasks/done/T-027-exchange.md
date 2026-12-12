@@ -33,3 +33,7 @@ May write apps/exchange/*.ts, apps/exchange/README.md, docs/specs/television-oau
 ### Attempt 2, parent
 
 Compare structural member count against decoded top-level keys. Raw and escaped duplicate request and reply fields rejected. 61 tests pass, scoped lint and tsc clean. Device poll now checks volatile generation after network before saving. Real Node 20.19.4 verified for initial bundle.
+
+### Validation 2026-12-12 Claude Opus 5.5 attempt 2 PASS
+
+1697f18 and c3e2975. 61 tests, tsc, scoped lint, bundle, 26 TV tests passed. Duplicate fields rejected and late results checked before save. Remaining advisory: explicit timeout tests and narrow final save/cancellation race. Parent ran final bundle on server Node 20.19.4, verified client rejection and provider refresh, enabled user service. Debug outputs 3,921,996 KiB below threshold. Accepted.

@@ -7,7 +7,7 @@ use ui_behaviours::roving_focus::{
 use ui_kernel::Position;
 
 /// Navigation destinations preceding the application grid.
-pub const TABS: usize = 7;
+pub const TABS: usize = 8;
 /// Number of application tiles in a complete row.
 pub const COLUMNS: usize = 5;
 
@@ -27,6 +27,8 @@ pub enum Input {
 /// Requests for the host, never executed during update.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
+    /// Load the current viewer’s personal feed.
+    Feed,
     /// Refresh installed applications.
     Discover,
     /// Open the configured `YouTube` account.
@@ -69,7 +71,7 @@ impl Home {
         if self.focus >= TABS {
             self.focus = restored
                 .filter(|p| p.0 < self.count)
-                .map_or(0, |p| p.0.saturating_add(TABS));
+                .map_or(self.active, |p| p.0.saturating_add(TABS));
         }
     }
 
@@ -95,7 +97,7 @@ impl Home {
         match self.focus {
             0 => {
                 self.active = 0;
-                Command::Discover
+                Command::Feed
             }
             1 => {
                 self.active = 1;
@@ -110,8 +112,12 @@ impl Home {
                 Command::Search
             }
             4 => Command::Queue,
-            5 => Command::Settings,
-            6 => Command::Original,
+            5 => {
+                self.active = 5;
+                Command::Discover
+            }
+            6 => Command::Settings,
+            7 => Command::Original,
             index => Command::Launch(Position(index.saturating_sub(TABS))),
         }
     }
@@ -185,7 +191,7 @@ mod tests {
     fn return_and_activate() {
         let mut model = Home::default();
         assert_eq!(model.update(Input::Move(Direction::Down)), None);
-        assert_eq!(model.update(Input::Activate), Some(Command::Discover));
+        assert_eq!(model.update(Input::Activate), Some(Command::Feed));
         assert_eq!(model.update(Input::Move(Direction::Right)), None);
         assert_eq!(model.update(Input::Activate), Some(Command::YouTube));
         assert_eq!(model.update(Input::Move(Direction::Right)), None);
@@ -195,14 +201,16 @@ mod tests {
         assert_eq!(model.update(Input::Move(Direction::Right)), None);
         assert_eq!(model.update(Input::Activate), Some(Command::Queue));
         assert_eq!(model.update(Input::Move(Direction::Right)), None);
+        assert_eq!(model.update(Input::Activate), Some(Command::Discover));
+        assert_eq!(model.update(Input::Move(Direction::Right)), None);
         assert_eq!(model.update(Input::Activate), Some(Command::Settings));
         assert_eq!(
-            model.update(Input::Click(Position(6))),
+            model.update(Input::Click(Position(7))),
             Some(Command::Original)
         );
         assert_eq!(model.update(Input::Click(Position(TABS))), None);
         assert_eq!(model.update(Input::Back), None);
-        assert_eq!(model.focus(), Position(3));
+        assert_eq!(model.focus(), Position(5));
     }
 }
 

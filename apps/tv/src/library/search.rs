@@ -193,7 +193,12 @@ impl<S: Session + Send + 'static> Slot<S> {
                         return reply;
                     }
                 }
-                session.request(&mut store, Request::Search(&query))
+                let request = if query.is_empty() {
+                    Request::Resume
+                } else {
+                    Request::Search(&query)
+                };
+                session.request(&mut store, request)
             });
             (session, result)
         });

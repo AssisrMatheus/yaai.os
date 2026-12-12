@@ -11,17 +11,21 @@ TV Home, root screen.
 
 ## Description
 
-Start at the main navigation. Installed television applications and device controls stay available without a connection or profile.
+Start on Home. Combine the selected viewer’s Continue watching from Plex and Jellyfin with their signed-in YouTube Home feed. Installed television applications and device controls stay available without a connection or profile.
 
 ## View
 
 ```text
- yaai.os                 [Apps]    YouTube    Library    Search    Queue    Settings    Original Home
+ yaai.os                 [Home]    YouTube    Library    Search    Queue    Apps    Settings    Original Home
 
- Applications
- [icon and name] [icon and name] [icon and name] ...
- [icon and name] [icon and name] [icon and name] ...
+ Featured title                           [uncropped thumbnail]
+ For you
+ [resume] [resume] [video] [video] [video] ...
 ```
+
+### For you
+
+Select a sole viewer automatically. For multiple viewers, ask before showing personal results. Show connected services independently and reuse the source picker, switching, queue and focus rules from [[screens/tv-search.screen]]. Fetch resume lists without recording a search. Put playable resume items first and reconcile equivalent sources before display. Keep the focused title as other providers arrive. Home refreshes the feed. For a dense video thumbnail, keep the whole image beside the title. Keep navigation available if artwork or a provider fails.
 
 ### Typography
 
@@ -41,7 +45,7 @@ Keep card widths and row alignment stable even if fewer than five results load. 
 
 ## Data
 
-Read launchable TV activities from the system on entry. Omit this launcher, deduplicate activities by package and sort by display name. Resolve the original Home separately, excluding this app.
+Read launchable TV activities on entry to Apps. Omit this launcher, deduplicate activities by package and sort by display name. Resolve the original Home separately, excluding this app.
 
 ## States
 
@@ -49,7 +53,7 @@ Keep navigation operable while loading. Show a translated status when loading, e
 
 ## Lifecycle
 
-Refresh after returning from another application. Preserve the selected package if present. Return to Apps when it disappears or a new Home request arrives. Discard obsolete responses.
+Refresh after returning from another application. Preserve the selected package if present. Return to Apps when it disappears. A new Home request returns to Home. Discard obsolete responses.
 
 ## Props
 
@@ -61,15 +65,15 @@ Receive directions, activation, Back, Home and discovery results. Emit discovery
 
 ## Hooks and callbacks
 
-On resume request discovery. Accept only results for the current request. Leave selection unchanged on departure.
+On resume in Apps request discovery. Accept only results for the current request. Leave selection unchanged on departure.
 
 ## Behaviours
 
 **Browse**  
-Left and Right move within the row. Up and Down move between rows, clamping the column in a short final row. Down from Apps enters the grid. Up from the first row returns to Apps.
+Left and Right move within the row. Up and Down move between rows, clamping the column in a short final row. Down enters the grid. Up from the first row returns to the active tab.
 
 **Return**  
-Back in the grid focuses Apps. Back at the top focuses Apps and stays on Home.
+Back in the grid or navigation focuses the active tab.
 
 **Activate**  
 OK on an application opens it. Settings opens device settings. Original Home opens the system launcher without changing defaults. OK on Apps refreshes the list. YouTube opens the configured Home feed. Down enters the video grid, Back returns to the active tab.

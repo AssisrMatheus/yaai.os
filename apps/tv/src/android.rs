@@ -53,7 +53,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
         let mut home = Home {
             active: usize::try_from(active)
                 .ok()
-                .filter(|v| *v <= 3)
+                .filter(|v| *v <= 3 || *v == 5)
                 .unwrap_or_default(),
             ..Home::default()
         };
@@ -64,6 +64,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
             .unwrap_or_default();
         let effect = match dispatch(&mut home, key, index, restored) {
             None => 0,
+            Some(Command::Feed) => 9,
             Some(Command::Discover) => 1,
             Some(Command::YouTube) => 5,
             Some(Command::Library) => 6,

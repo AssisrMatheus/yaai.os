@@ -133,9 +133,11 @@ impl Worker {
                 }
                 return Some(json!({"kind":"recent","terms":self.store.searches(owner).ok()?}));
             }
-            "find" | "pollSearch" => {
+            "home" | "find" | "pollSearch" => {
                 let generation = input.get("query")?.as_u64()?;
-                if action == "find" {
+                if action == "home" {
+                    viewer.query = Some((generation, String::new()));
+                } else if action == "find" {
                     self.store.remember_search(owner, term).ok()?;
                     viewer.query = Some((generation, term.to_owned()));
                 }
@@ -209,7 +211,13 @@ fn results(viewer: &Viewer, generation: u64, term: &str) -> Value {
                     Choice::Plex(i) => plex.get(*i),
                     Choice::Jellyfin(i) => jellyfin.get(*i),
                 })
-                .find(|row| super::search::relevant(row, term))?;
+                .find(|row| {
+                    if term.is_empty() {
+                        row.playable
+                    } else {
+                        super::search::relevant(row, term)
+                    }
+                })?;
             let sources = choices
                 .iter()
                 .map(|choice| match choice {

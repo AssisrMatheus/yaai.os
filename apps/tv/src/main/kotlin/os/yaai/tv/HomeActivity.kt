@@ -42,19 +42,22 @@ class HomeActivity : Activity() {
     private var original: ComponentName? = null
     private lateinit var controls: List<Button>
     private lateinit var status: TextView
-    private val tabs = 7
+    private val tabs = 8
+    private val combined get() = active == 0 || active == 3
     private var selected = 0
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         System.loadLibrary("yaai_tv")
         setContentView(R.layout.home)
-        controls = listOf(R.id.apps, R.id.youtube, R.id.library, R.id.find, R.id.queue, R.id.settings, R.id.original).map { findViewById<Button>(it) }
+        controls = listOf(R.id.feed, R.id.youtube, R.id.library, R.id.find, R.id.queue, R.id.apps, R.id.settings, R.id.original).map { findViewById<Button>(it) }
         controls.forEachIndexed { index, button ->
             button.setOnClickListener { send(-1, index) }
         }
         status = findViewById(R.id.status)
         send(-3)
+        discover(recoveryOnly = true)
+        enterHome()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -67,13 +70,13 @@ class HomeActivity : Activity() {
         resetGrid()
         active = 0
         request++
-        discover()
         send(-3)
+        enterHome()
     }
 
     override fun onResume() {
         super.onResume()
-        if (active == 0) discover()
+        if (active == 5) discover()
     }
 
     override fun onStop() {
@@ -115,7 +118,7 @@ class HomeActivity : Activity() {
                 if (!event.isCanceled && held === controls.getOrNull(selected)) send(key)
                 return true
             }
-            if (active != 0 && selected >= tabs && event.action == KeyEvent.ACTION_DOWN) {
+            if (active != 5 && selected >= tabs && event.action == KeyEvent.ACTION_DOWN) {
                 if (event.repeatCount == 0) {
                     cancelPress()
                     pressedCard = controls[selected]
@@ -125,7 +128,7 @@ class HomeActivity : Activity() {
                 return true
             }
         }
-        if ((key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_INFO) && active != 0 && selected >= tabs) {
+        if ((key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_INFO) && active != 5 && selected >= tabs) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) addToQueue(selected - tabs)
             return true
         }
@@ -155,7 +158,7 @@ class HomeActivity : Activity() {
 
     private fun send(key: Int, index: Int = -1, restored: Int = -1) {
         cancelPress()
-        if (active == 3 && libraryBusy) {
+        if (combined && libraryBusy) {
             if (key == KeyEvent.KEYCODE_BACK) { opening++; libraryBusy = false; page?.let { renderSearch(it) } }
             return
         }
@@ -181,8 +184,9 @@ class HomeActivity : Activity() {
             isSelected = true
             requestFocus()
         }
+        if (active == 0) feature()
         when ((result ushr 32).toInt()) {
-            1 -> { if (active != 0) resetGrid(); active = 0; discover() }
+            1 -> { if (active != 5) resetGrid(); active = 5; discover() }
             2 -> launch(Intent(Settings.ACTION_SETTINGS))
             3 -> launch(original?.let { Intent.makeMainActivity(it) })
             5 -> when {
@@ -193,7 +197,8 @@ class HomeActivity : Activity() {
             6 -> if (active == 2 && owner != 0L) libraryMenu() else profilePicker()
             7 -> enterSearch()
             8 -> showQueue()
-            4 -> if (active == 3) activateSearch(selected - tabs) else if (active == 2) {
+            9 -> enterHome()
+            4 -> if (combined) activateSearch(selected - tabs) else if (active == 2) {
                 if (controls[selected].id == R.id.more) libraryRequest("more")
                 else libraryRequest("open", selected - tabs)
             } else if (active == 1) {
@@ -212,9 +217,9 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun discover() {
+    private fun discover(recoveryOnly: Boolean = false) {
         val ticket = ++request
-        if (tiles.isEmpty()) status.text = message(R.string.loading)
+        if (!recoveryOnly && tiles.isEmpty()) status.text = message(R.string.loading)
         worker.execute {
             val snapshot = runCatching {
                 val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -234,9 +239,9 @@ class HomeActivity : Activity() {
                 previous to entries
             }
             runOnUiThread {
-                if (ticket == request && !isDestroyed) {
-                    snapshot.onSuccess { (previous, entries) ->
-                        original = previous
+                if (!isDestroyed) original = snapshot.getOrNull()?.first ?: original
+                if (!recoveryOnly && ticket == request && !isDestroyed) {
+                    snapshot.onSuccess { (_, entries) ->
                         bind(entries)
                     }.onFailure { status.text = message(R.string.failed) }
                 }
@@ -340,6 +345,9 @@ class HomeActivity : Activity() {
     }
 
     private fun resetGrid() {
+        findViewById<View>(R.id.feature).visibility = View.GONE
+        findViewById<android.widget.ImageView>(R.id.feature_art).setImageDrawable(null)
+        findViewById<TextView>(R.id.headline).text = ""
         emptyLibrary = false
         controls = controls.take(tabs)
         findViewById<GridLayout>(R.id.grid).removeAllViews()
@@ -388,7 +396,7 @@ class HomeActivity : Activity() {
                         started = false
                         busy = false
                         actions.clear()
-                        if (active == 3) page?.let { it.account(null); renderSearch(it) }
+                        if (combined) page?.let { it.account(null); renderSearch(it) }
                         if (active == 1) status.text = message(R.string.yt_account)
                     }
                 }
@@ -410,7 +418,7 @@ class HomeActivity : Activity() {
                 return@runOnUiThread
             }
             if (action.generation != request || isDestroyed) return@runOnUiThread
-            if (active == 3) {
+            if (combined) {
                 busy = false
                 page?.let { it.account(result); renderSearch(it) }
                 return@runOnUiThread
@@ -472,7 +480,10 @@ class HomeActivity : Activity() {
                 val drawable = BitmapDrawable(resources, image)
                 drawable.setBounds(0, 0, width, height)
                 runOnUiThread {
-                    if (generation == request) button.setCompoundDrawables(null, drawable, null, null)
+                    if (generation == request && button.parent === grid) {
+                        button.setCompoundDrawables(null, drawable, null, null)
+                        if (active == 0 && button === featuredCard()) feature()
+                    }
                 }
             }
             button
@@ -539,12 +550,12 @@ class HomeActivity : Activity() {
 
     private fun addToQueue(index: Int) {
         val card = controls.getOrNull(index + tabs) ?: return
-        if (card.id == R.id.more || owner == 0L || active == 0 || libraryBusy) return
+        if (card.id == R.id.more || owner == 0L || active == 5 || libraryBusy) return
         val video = card.tag as? String
-        val choices = if (active == 3) rendered.getOrNull(index) else null
+        val choices = if (combined) rendered.getOrNull(index) else null
         fun append(source: SearchChoice) {
             val data = JSONObject().put("provider", source.provider)
-            if (active == 3) data.put("query", page?.ticket)
+            if (combined) data.put("query", page?.ticket)
             if (video != null) data.put("video", video).put("title", card.text.toString().removePrefix(message(R.string.youtube) + "\n"))
             queueAction("add", index = source.index, data = data)
         }
@@ -720,9 +731,9 @@ class HomeActivity : Activity() {
             return
         }
         when (val command = transport(key, player?.positionMs ?: 0, player?.durationMs ?: 0, playbackState == "failed")) {
-            -1L -> { closeVideo(); if (active == 3) page?.let { renderSearch(it) } }
+            -1L -> { closeVideo(); if (combined) page?.let { renderSearch(it) } }
             -2L -> if (active == 2) { closeVideo(); libraryRequest("open", playbackIndex) }
-                else if (active == 3) { closeVideo(); activateSearch(playbackIndex) } else playVideo(playbackIndex)
+                else if (combined) { closeVideo(); activateSearch(playbackIndex) } else playVideo(playbackIndex)
             -3L -> player?.toggle()
             -7L -> if (player != null && playbackState == "ready") playbackOptions(player)
             -4L, -5L -> getSystemService(AudioManager::class.java).adjustStreamVolume(
@@ -752,7 +763,7 @@ class HomeActivity : Activity() {
     private fun playbackOptions(player: VideoSurface) {
         val rates = if (fixedRate) emptyList() else generateSequence(0) { it + 1 }.map { rate(player.live, it) }.takeWhile { it > 0 }.toList()
         val items = buildList {
-            if (occurrence == 0L && active == 3 && (rendered.getOrNull(playbackIndex)?.size ?: 0) > 1) add(R.string.find_source)
+            if (occurrence == 0L && combined && (rendered.getOrNull(playbackIndex)?.size ?: 0) > 1) add(R.string.find_source)
             if (rates.isNotEmpty()) add(R.string.speed)
             if (player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
             if (player.choices(C.TRACK_TYPE_TEXT).isNotEmpty()) add(R.string.track_text)
@@ -941,6 +952,43 @@ class HomeActivity : Activity() {
     private var choosingForSearch = false
     private var opening = 0L
 
+    // screen: docs/screens/tv-home.screen.md#for-you
+    private fun enterHome() {
+        if (owner == 0L) { profilePicker(forHome = true); return }
+        controls.getOrNull(selected)?.isSelected = false
+        resetGrid()
+        active = 0
+        selected = 0
+        libraryBusy = false
+        controls.first().isSelected = true
+        controls.first().requestFocus()
+        rendered = emptyList()
+        term = ""
+        val home = SearchPage(++request, term)
+        page = home
+        status.text = message(R.string.home_pending)
+        if (owner == 1L) {
+            startAccount()
+            submit(0, 0)
+        } else home.account(null)
+        pollResults(home, "home")
+    }
+
+    private fun featuredCard(): Button? = if (selected >= tabs) controls.getOrNull(selected)
+        else controls.firstOrNull { it.tag is String } ?: controls.getOrNull(tabs)
+
+    private fun feature() {
+        val card = featuredCard() ?: return
+        val video = card.tag is String
+        val art = findViewById<android.widget.ImageView>(R.id.feature_art)
+        art.clipToOutline = true
+        art.visibility = if (video) View.VISIBLE else View.GONE
+        art.setImageBitmap((card.compoundDrawables[1] as? BitmapDrawable)?.bitmap)
+        findViewById<TextView>(R.id.kicker).text = message(if (video) R.string.youtube else R.string.resume)
+        findViewById<TextView>(R.id.headline).text = if (video) card.text else card.text.toString().substringBefore('\n')
+        findViewById<View>(R.id.feature).visibility = View.VISIBLE
+    }
+
     private fun enterSearch(clear: Boolean = false) {
         if (owner == 0L) { profilePicker(forSearch = true); return }
         val ticket = ++request
@@ -980,7 +1028,7 @@ class HomeActivity : Activity() {
             if (request != ticket) return@execute
             val result = JSONObject(library(filesDir.absolutePath, "", payload))
             runOnUiThread {
-                if (active == 3 && ticket == request && !isDestroyed) done(result)
+                if (combined && ticket == request && !isDestroyed) done(result)
             }
         }
     }
@@ -998,7 +1046,7 @@ class HomeActivity : Activity() {
     }
 
     private fun pollResults(search: SearchPage, action: String) {
-        if (search.ticket != request || active != 3) return
+        if (search.ticket != request || !combined) return
         searchRequest(action, search.ticket) { result ->
             if (search.library(result)) renderSearch(search)
             if (search.pending) status.postDelayed({ pollResults(search, "pollSearch") }, 200)
@@ -1009,7 +1057,7 @@ class HomeActivity : Activity() {
         message(if (choice.provider == "plex") R.string.plex else R.string.jellyfin)
 
     private fun renderSearch(search: SearchPage) {
-        if (videoLayer != null || libraryBusy || search.ticket != request || active != 3) return
+        if (videoLayer != null || libraryBusy || search.ticket != request || !combined) return
         val old = rendered.getOrNull(selected - tabs)?.firstOrNull()
         val video = controls.getOrNull(selected)?.tag as? String
         val grid = findViewById<GridLayout>(R.id.grid)
@@ -1034,7 +1082,16 @@ class HomeActivity : Activity() {
         }
         controls[selected].isSelected = true
         controls[selected].requestFocus()
-        status.text = listOfNotNull(search.text, search.feedback()?.let { message(it) }).joinToString("  ·  ")
+        if (active == 0) {
+            feature()
+            status.text = message(when (search.feedback()) {
+                R.string.find_empty -> R.string.home_empty
+                R.string.find_pending -> if (controls.size == tabs) R.string.home_pending else R.string.for_you
+                R.string.find_offline -> R.string.home_connect
+                R.string.find_failed -> R.string.find_failed
+                else -> R.string.for_you
+            })
+        } else status.text = listOfNotNull(search.text, search.feedback()?.let { message(it) }).joinToString("  ·  ")
     }
 
     private fun activateSearch(index: Int) {
@@ -1086,8 +1143,10 @@ class HomeActivity : Activity() {
     }
 
     private var choosingForYouTube = false
+    private var choosingForHome = false
 
-    private fun profilePicker(forYouTube: Boolean = false, forSearch: Boolean = false, forQueue: Boolean = false) {
+    private fun profilePicker(forYouTube: Boolean = false, forSearch: Boolean = false, forQueue: Boolean = false, forHome: Boolean = false) {
+        choosingForHome = forHome
         choosingForQueue = forQueue
         choosingForSearch = forSearch
         choosingForYouTube = forYouTube
@@ -1182,7 +1241,7 @@ class HomeActivity : Activity() {
                 when (kind) {
                     "profiles" -> {
                         val rows = reply.getJSONArray("rows")
-                        if ((choosingForQueue || choosingForSearch || choosingForYouTube) && rows.length() == 1) {
+                        if ((choosingForHome || choosingForQueue || choosingForSearch || choosingForYouTube) && rows.length() == 1) {
                             libraryRequest("select", profile = rows.getJSONObject(0).getLong("id"))
                             return@runOnUiThread
                         }
@@ -1205,7 +1264,8 @@ class HomeActivity : Activity() {
                             controls[selected].isSelected = true
                             controls[selected].requestFocus()
                             showQueue()
-                        } else if (choosingForSearch) enterSearch() else if (choosingForYouTube) openFeed() else libraryMenu()
+                        } else if (choosingForHome) enterHome() else if (choosingForSearch) enterSearch() else if (choosingForYouTube) openFeed() else libraryMenu()
+                        choosingForHome = false
                         choosingForQueue = false
                         choosingForSearch = false
                         choosingForYouTube = false

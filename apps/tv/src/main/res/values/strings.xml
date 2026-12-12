@@ -98,4 +98,8 @@
     <string name="queue_skipped">Couldn’t play this item</string>
     <string name="queue_boundary">No more items in this direction</string>
     <string name="queue_not_playable">Choose a video or track first</string>
+    <string name="for_you">For you</string>
+    <string name="home_pending">Loading your Home…</string>
+    <string name="home_empty">Nothing to continue yet</string>
+    <string name="home_connect">Open Library to connect a service</string>
 </resources>

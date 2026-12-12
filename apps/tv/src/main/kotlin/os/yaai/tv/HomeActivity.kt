@@ -2735,7 +2735,7 @@ class HomeActivity : Activity() {
                             val artWidth = thumbnailWidth(grid)
                             val clock = if (timed && bitmap.width > bitmap.height)
                                 android.text.format.DateUtils.formatElapsedTime(duration) else null
-                            val drawable = TileArt(resources, bitmap, sample, progress, duration = clock)
+                            val drawable = TileArt(resources, bitmap, sample, progress, duration = clock).apply { accent(getColor(ViewerColor.from(preferences).color)) }
                             drawable.magnification = card.scaleX.coerceAtLeast(1f)
                             drawable.setBounds(0, 0, artWidth, artWidth * 9 / 16)
                             card.setCompoundDrawables(null, drawable, null, null)
@@ -2969,6 +2969,12 @@ class HomeActivity : Activity() {
 
     private fun applyPreferences(value: JSONObject) {
         preferences = value
+        val accent = ViewerColor.from(value)
+        theme.applyStyle(accent.style, true)
+        for (tab in controls.take(tabs)) tab.background = getDrawable(R.drawable.navigation)
+        for (card in controls.drop(tabs)) {
+            (card.compoundDrawables[1] as? TileArt)?.accent(getColor(accent.color))
+        }
         theme.applyStyle(if (glass) R.style.GlassSheets else R.style.SolidSheets, true)
         findViewById<NavigationBar>(R.id.navigation).glass = glass
         visibleCategories = categories(this, value).filter { it.visible }

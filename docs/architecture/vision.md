@@ -119,3 +119,7 @@ In the first Home and YouTube rows, trace the thumbnail perimeter in paper with 
 ## Playback shelves
 
 Use the same ink, heading face, two-line titles and paper focus as discovery. One bottom material holds both horizontal rows. Each queue item pairs its title with a source. Channel and library cards add the available thumbnail. Keep the small art radius inside the larger control corner. The outer surface uses the panel radius to group both rows. Window each row independently to keep offscreen work bounded. Loading, missing results and failures occupy the row slot. Bind imagery without changing geometry. Preserve direct access to the separate queue management drawer.
+
+## Viewer color
+
+Sea is the original accent. Sky, lilac, rose and amber are equal alternatives for the active route, settings artwork and played media. Pair each with the dark canvas and always name a swatch in the viewer’s language. Keep paper for focus, dark ink for focused content, red for live, green for skipped sponsors and the YouTube history line independent. Preview by tinting the Settings artwork locally. Only saved values affect the rest of the theme.

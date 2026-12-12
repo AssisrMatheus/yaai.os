@@ -10,6 +10,7 @@
     <color name="credit">@color/mist</color>
     <color name="surface">@color/slate</color>
     <style name="vision" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="viewerPrimary">@color/sea_glass</item>
         <item name="android:alertDialogTheme">@style/Sheet</item>
         <item name="android:fontFamily">@font/allo</item>
     </style>

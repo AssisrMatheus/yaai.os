@@ -21,7 +21,8 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
             if (time != null) invalidateSelf()
         }
     private val radius = resources.getDimension(R.dimen.radius_art)
-    private val played = resources.getColor(if (youtube) R.color.video_history else R.color.played, null)
+    private val channel = youtube
+    private var played = resources.getColor(if (youtube) R.color.video_history else R.color.played, null)
     private val shadow = resources.getColor(if (youtube) R.color.video_remaining else R.color.track_shadow, null)
     private val frame = RectF()
     private val pixels = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
@@ -31,6 +32,13 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
         strokeCap = Paint.Cap.ROUND
         strokeWidth = radius * 0.48f
     } else null
+
+    fun accent(color: Int) {
+        if (!channel && rail != null && played != color) {
+            played = color
+            invalidateSelf()
+        }
+    }
 
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)

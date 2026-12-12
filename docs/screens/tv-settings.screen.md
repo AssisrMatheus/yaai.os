@@ -50,7 +50,7 @@ edited row focused. Cancelling a choice leaves the saved value intact.
 
 ## Behaviours
 
-Open Appearance for scale, density, material and motion. Open Playback for speed and subtitles.
+Open Appearance for scale, density, material, motion and primary color. Preview each color while browsing. Confirm to save for this viewer alone or go Back to discard the preview. Open Playback for speed and subtitles.
 YouTube has separate community choices. Home categories retains ordering, visibility and naming.
 Use the existing viewer and library flows to change profile or access connected services.
 Reach common switches in one activation within their group. Show a choice list for other values.

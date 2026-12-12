@@ -44,4 +44,14 @@
         <item>0xFF237067</item><item>0xFF854734</item><item>0xFF51457A</item>
         <item>0xFF33517D</item><item>0xFF823E61</item>
     </integer-array>
+    <attr name="viewerPrimary" format="color"/>
+    <color name="sky">#91CCFF</color>
+    <color name="lilac">#C9AEFF</color>
+    <color name="rose">#FFA8BD</color>
+    <color name="amber">#FFD183</color>
+    <style name="PrimarySea"><item name="viewerPrimary">@color/sea_glass</item></style>
+    <style name="PrimarySky"><item name="viewerPrimary">@color/sky</item></style>
+    <style name="PrimaryLilac"><item name="viewerPrimary">@color/lilac</item></style>
+    <style name="PrimaryRose"><item name="viewerPrimary">@color/rose</item></style>
+    <style name="PrimaryAmber"><item name="viewerPrimary">@color/amber</item></style>
 </resources>

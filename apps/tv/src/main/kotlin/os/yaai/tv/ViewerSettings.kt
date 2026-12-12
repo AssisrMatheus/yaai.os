@@ -32,6 +32,18 @@ internal fun categories(host: android.content.Context, prefs: JSONObject?): List
 }
 
 // screen: docs/screens/tv-settings.screen.md
+internal enum class ViewerColor(val key: String, val label: Int, val color: Int, val style: Int) {
+    SEA("sea", R.string.color_sea, R.color.sea_glass, R.style.PrimarySea),
+    SKY("sky", R.string.color_sky, R.color.sky, R.style.PrimarySky),
+    LILAC("lilac", R.string.color_lilac, R.color.lilac, R.style.PrimaryLilac),
+    ROSE("rose", R.string.color_rose, R.color.rose, R.style.PrimaryRose),
+    AMBER("amber", R.string.color_amber, R.color.amber, R.style.PrimaryAmber);
+
+    companion object {
+        fun from(prefs: JSONObject?) = entries.firstOrNull { it.key == prefs?.optString("primary_color") } ?: SEA
+    }
+}
+
 internal class ViewerSettings(
     private val host: Activity,
     private val device: () -> Unit,
@@ -46,6 +58,7 @@ internal class ViewerSettings(
     private var generation = 0L
     private var page: SettingsPage? = null
     private var scale = 1f
+    private var primary = ViewerColor.SEA
     var saving = false
         private set
     val visible get() = page != null
@@ -97,10 +110,12 @@ internal class ViewerSettings(
         sheet?.dismiss()
         sheet = null
         val screen = page ?: SettingsPage(host).also { page = it }
+        screen.primary = primary.color
         screen.display(title, rows, focus, scale, back, viewer, checked) { if (!saving) activate(it) }
     }
 
     fun show(viewer: String, prefs: JSONObject?, focus: Int = 0) {
+        primary = ViewerColor.from(prefs)
         scale = (prefs?.optInt("scale", 100) ?: 100) / 100f
         val groups = if (prefs == null) listOf(Group.DEVICE) else Group.entries
         val rows = groups.map { group ->
@@ -118,6 +133,7 @@ internal class ViewerSettings(
     }
 
     private fun options(viewer: String, prefs: JSONObject, group: Group, focus: Int) {
+        primary = ViewerColor.from(prefs)
         scale = prefs.getInt("scale") / 100f
         val locale = labelsContext.resources.configuration.locales[0]
         val percent = NumberFormat.getPercentInstance(locale)
@@ -131,7 +147,9 @@ internal class ViewerSettings(
                 numbers("scale", R.string.interface_size, listOf(90, 100, 110)) { percent.format(it / 100.0) },
                 numbers("columns", R.string.row_size, listOf(4, 5, 6)) { number.format(it) },
                 toggle("liquid_glass", R.string.liquid_glass),
-                toggle("reduced_motion", R.string.reduce_motion)
+                toggle("reduced_motion", R.string.reduce_motion),
+                Option("primary_color", R.string.primary_color, ViewerColor.entries.map { it.key },
+                    ViewerColor.entries.map { labelsContext.getString(it.label) })
             )
             Group.YOUTUBE -> listOf(toggle("sponsorblock", R.string.sponsorblock), toggle("dearrow", R.string.dearrow))
             Group.PLAYBACK -> listOf(
@@ -148,7 +166,7 @@ internal class ViewerSettings(
             )
             else -> return
         }
-        fun current(item: Option) = item.values.indexOf(prefs.get(item.key))
+        fun current(item: Option) = if (item.key == "primary_color") primary.ordinal else item.values.indexOf(prefs.get(item.key))
         val rows = items.map { item ->
             SettingRow(labelsContext.getString(item.title), item.labels[current(item)], group.icon,
                 opens = item.values.first() !is Boolean)
@@ -162,7 +180,10 @@ internal class ViewerSettings(
             }
             fun pick(item: Option) {
                 val selected = current(item)
-                val choices = item.labels.map { SettingRow(it, icon = rows[index].icon) }
+                val choices = item.labels.mapIndexed { i, label ->
+                    val color = if (item.key == "primary_color") ViewerColor.entries[i].color else null
+                    SettingRow(label, icon = rows[index].icon, swatch = color)
+                }
                 display(rows[index].title, choices, selected, ::back, selected) { change(item, it) }
             }
             val item = items[index]

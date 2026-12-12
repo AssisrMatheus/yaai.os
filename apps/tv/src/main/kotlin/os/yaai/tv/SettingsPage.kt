@@ -9,7 +9,7 @@ import android.widget.ListView
 import android.widget.TextView
 
 // screen: docs/screens/tv-settings.screen.md
-internal data class SettingRow(val title: String, val value: String? = null, val icon: Int = R.drawable.player_equalizer, val opens: Boolean = false)
+internal data class SettingRow(val title: String, val value: String? = null, val icon: Int = R.drawable.player_equalizer, val opens: Boolean = false, val swatch: Int? = null)
 
 // A single full-screen destination. Child lists replace the reading column in place.
 internal class SettingsPage(private val host: Activity) {
@@ -18,6 +18,7 @@ internal class SettingsPage(private val host: Activity) {
     private val art = root.findViewById<ImageView>(R.id.setting_art)
     private val list = root.findViewById<ListView>(R.id.setting_rows)
     private val home = host.findViewById<View>(R.id.home_root)
+    var primary = R.color.sea_glass
     private var back: () -> Unit = {}
 
     init {
@@ -61,6 +62,17 @@ internal class SettingsPage(private val host: Activity) {
                 val row = rows[position]
                 val label = if (view is TextView) view else view.findViewById<TextView>(android.R.id.text1)
                 label.text = row.title
+                row.swatch?.let { color ->
+                    val dot = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL
+                        setColor(host.getColor(color))
+                        val size = (20 * host.resources.displayMetrics.density * scale).toInt()
+                        setSize(size, size)
+                        setStroke((host.resources.displayMetrics.density).toInt(), host.getColor(R.color.on_selected))
+                    }
+                    label.compoundDrawablePadding = (12 * host.resources.displayMetrics.density).toInt()
+                    label.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null)
+                }
                 label.textSize = 18f * scale
                 if (checked == null) {
                     view.findViewById<View>(R.id.disclosure).visibility = if (row.opens) View.VISIBLE else View.GONE
@@ -78,8 +90,19 @@ internal class SettingsPage(private val host: Activity) {
         val target = position.coerceIn(0, rows.lastIndex)
         art.visibility = if (viewer == null) View.VISIBLE else View.GONE
         art.setImageResource(rows.first().icon)
+        fun preview(position: Int) {
+            art.imageTintList = host.getColorStateList(rows.getOrNull(position)?.swatch ?: primary)
+        }
+        preview(target)
+        if (rows.first().swatch != null) {
+            list.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: android.widget.AdapterView<*>, view: View?, position: Int, id: Long) = preview(position)
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>) = preview(target)
+            }
+        }
         root.findViewById<View>(R.id.setting_brand).visibility = if (viewer != null) View.VISIBLE else View.GONE
         root.findViewById<TextView>(R.id.setting_viewer).apply {
+            setTextColor(host.getColor(primary))
             text = viewer
             visibility = if (viewer.isNullOrEmpty()) View.GONE else View.VISIBLE
         }

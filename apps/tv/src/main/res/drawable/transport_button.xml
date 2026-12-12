@@ -1,7 +1,7 @@
 <!-- screen: docs/screens/youtube-playback-controls.screen.md#android-tv -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_pressed="true">
-        <shape android:shape="oval"><solid android:color="@color/played"/></shape>
+        <shape android:shape="oval"><solid android:color="?attr/viewerPrimary"/></shape>
     </item>
     <item android:state_selected="true">
         <shape android:shape="oval"><solid android:color="@color/selected"/></shape>

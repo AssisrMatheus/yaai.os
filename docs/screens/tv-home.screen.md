@@ -57,6 +57,8 @@ Open [[screens/tv-queue.screen]] for the current viewer. Hold OK on a YouTube ti
 
 ### Library
 
+When the page contains only tracks, Up and Down move by one title. Use source order. Keep the heading visible and restore the track on return. Other collections use the viewer’s grid density.
+
 Library opens the active viewer’s service list with Switch profile. If no viewer is selected, open the profile picker, including an option to create a named profile. Represent Plex sections with centered labeled media icons instead of empty image wells. Selecting a viewer drops all previous media sessions and clears the old grid before loading that profile. Before the first personal feed, require a viewer choice when several profiles exist. The development YouTube handoff belongs only to the original profile. Never silently carry it to another viewer. See [[specs/tv-library.spec]].
 
 Pick Plex or Jellyfin. If disconnected, pair through the provider's short-lived code screen. Never store a pairing code. Back cancels pairing. For a connected server browse libraries, open folders, use search or resume and return to the same selection. Show more extends the collection without replacing prior items. Keep server choices and sign-out in the library menu.

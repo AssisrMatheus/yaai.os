@@ -2,7 +2,7 @@
     android:background="@color/background" android:layout_width="match_parent" android:layout_height="match_parent">
     <os.yaai.tv.HomeBackdrop android:id="@+id/backdrop" android:layout_width="match_parent"
         android:layout_height="@dimen/media_height" android:importantForAccessibility="no"/>
-<LinearLayout android:orientation="vertical"
+<LinearLayout android:id="@+id/home_content" android:orientation="vertical"
     android:paddingHorizontal="44dp" android:paddingTop="22dp"
     android:layout_width="match_parent" android:layout_height="match_parent">
     <os.yaai.tv.NavigationBar android:paddingVertical="4dp" android:paddingStart="0dp" android:paddingEnd="4dp" android:id="@+id/navigation" android:gravity="center_vertical"
@@ -48,11 +48,16 @@
         android:visibility="gone" android:text="@string/hold_queue" android:textColor="@color/credit"
         android:fontFamily="@font/allo" android:textSize="15sp" android:layout_marginStart="16dp"/>
     </LinearLayout>
-    <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+    <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
+    <ImageView android:id="@+id/album_sleeve" android:layout_width="256dp" android:layout_height="256dp"
+        android:layout_marginEnd="32dp" android:layout_marginTop="5dp" android:visibility="gone"
+        android:importantForAccessibility="no" android:scaleType="fitCenter" android:background="@drawable/feature"/>
+    <ScrollView android:layout_width="0dp" android:layout_weight="1" android:layout_height="match_parent"
         android:scrollbars="none">
         <GridLayout android:id="@+id/grid" android:columnCount="5" android:alignmentMode="alignBounds"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingBottom="24dp"/>
     </ScrollView>
+    </LinearLayout>
 </LinearLayout>
     <LinearLayout android:id="@+id/changing" android:layout_width="match_parent"
         android:layout_height="match_parent" android:gravity="center" android:orientation="vertical"

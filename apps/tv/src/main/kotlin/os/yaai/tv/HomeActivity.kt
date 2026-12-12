@@ -376,7 +376,7 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/tv-home.screen.md
     private fun thumbnailWidth(grid: GridLayout): Int {
-        val root = grid.parent.parent as View
+        val root = findViewById<View>(R.id.home_content)
         val inner = resources.displayMetrics.widthPixels - root.paddingLeft - root.paddingRight
         val inset = if (active == 0 || active == 1) 18 else 22
         return (inner / grid.columnCount - (inset * resources.displayMetrics.density).toInt()).coerceAtLeast(1)
@@ -394,6 +394,17 @@ class HomeActivity : Activity() {
     private fun addCard(grid: GridLayout, card: Button, attach: Boolean = true) {
         val params = card.layoutParams as GridLayout.LayoutParams
         card.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, card.textSize * scale)
+        if (grid.columnCount == 1) {
+            card.setBackgroundResource(R.drawable.tile)
+            card.gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+            card.textSize = 18f * scale
+            card.maxLines = 2
+            params.height = (resources.displayMetrics.density * 54 * scale).toInt()
+            params.width = 0
+            params.columnSpec = GridLayout.spec(0, GridLayout.FILL, 1f)
+            grid.addView(card, params)
+            return
+        }
         if (card.getTag(R.id.library_section) != null) {
             params.height = (resources.displayMetrics.density * 104 * scale).toInt()
         } else if (card.tag is HomeAction) {
@@ -411,7 +422,7 @@ class HomeActivity : Activity() {
             params.height = thumbnailWidth(grid) * 9 / 16 + space
         }
         val available = resources.displayMetrics.widthPixels -
-            (grid.parent.parent as View).let { it.paddingLeft + it.paddingRight }
+            (findViewById<View>(R.id.home_content)).let { it.paddingLeft + it.paddingRight }
         params.width = (available / grid.columnCount - params.leftMargin - params.rightMargin).coerceAtLeast(1)
         params.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, GridLayout.FILL)
         if (attach) grid.addView(card, params)
@@ -538,7 +549,14 @@ class HomeActivity : Activity() {
         emptyLibrary = false
         libraryHeading = null
         controls = controls.take(tabs)
-        findViewById<GridLayout>(R.id.grid).removeAllViews()
+        findViewById<GridLayout>(R.id.grid).apply {
+            removeAllViews()
+            if (columnCount == 1) columnCount = preferences?.optInt("columns", 5) ?: 5
+        }
+        findViewById<android.widget.ImageView>(R.id.album_sleeve).apply {
+            visibility = View.GONE
+            setImageDrawable(null)
+        }
         cancelBrowsing()
         busy = false
     }
@@ -2450,7 +2468,7 @@ class HomeActivity : Activity() {
             val mark = card.getTag(R.id.feature_art) as? ArtworkRequest
             if (card in visible && (mark?.ticket == ticket || card.compoundDrawables[1] is TileArt)) false else {
                 mark?.cancelled = true
-                reserveArtwork(grid, card)
+                if (width != 1) reserveArtwork(grid, card)
                 card.setTag(R.id.feature_art, null)
                 card.setTag(R.id.community_frame, null)
                 true
@@ -2493,6 +2511,8 @@ class HomeActivity : Activity() {
                         if (card === featuredCard()) feature()
                     }
                     if (!plan.has("cover")) return@enqueue
+                    val sleeve = findViewById<android.widget.ImageView>(R.id.album_sleeve)
+                    if (width == 1 && (index != anchor.coerceAtLeast(0) || sleeve.drawable != null)) return@enqueue
                     val sampleGlass = active == 0 && glass
                     artwork.execute image@{
                         if (mark.cancelled || ticket != request) return@image
@@ -2500,6 +2520,10 @@ class HomeActivity : Activity() {
                         val sample = if (sampleGlass && bitmap.width >= bitmap.height * 1.45f) diffuse(bitmap) else null
                         runOnUiThread {
                             if (ticket != request || !ownsCard(grid, card) || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@runOnUiThread
+                            if (width == 1) {
+                                sleeve.setImageBitmap(bitmap)
+                                return@runOnUiThread
+                            }
                             val artWidth = thumbnailWidth(grid)
                             val drawable = TileArt(resources, bitmap, sample, progress)
                             drawable.setBounds(0, 0, artWidth, artWidth * 9 / 16)
@@ -2538,7 +2562,7 @@ class HomeActivity : Activity() {
             card.setTag(R.id.detail_summary, JSONObject().put("playable", row.getBoolean("playable")))
             card.setTag(R.id.kicker, row.getString("detail"))
             val sources = rendered[i].joinToString(getString(R.string.metadata_separator)) { sourceName(it) }
-            val detail = row.getString("detail")
+            val detail = row.getString("detail").replace(" · ", getString(R.string.metadata_separator))
             val title = row.getString("title")
             card.setTag(R.id.detail_title, title)
             card.setTag(R.id.detail_context_labels, "$detail\n$sources")
@@ -2721,7 +2745,7 @@ class HomeActivity : Activity() {
         findViewById<NavigationBar>(R.id.navigation).glass = glass
         visibleCategories = categories(this, value).filter { it.visible }
         val grid = findViewById<GridLayout>(R.id.grid)
-        grid.columnCount = value.getInt("columns")
+        if (grid.columnCount != 1) grid.columnCount = value.getInt("columns")
         (grid.parent as android.widget.ScrollView).isSmoothScrollingEnabled = !value.getBoolean("reduced_motion")
         for (view in controls.take(tabs) + listOf(status, findViewById<TextView>(R.id.byline), findViewById<TextView>(R.id.headline), findViewById<TextView>(R.id.kicker))) {
             view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizes.getOrPut(view) { view.textSize } * scale)
@@ -2967,10 +2991,18 @@ class HomeActivity : Activity() {
     private fun bindLibrary(reply: JSONObject) {
         focusLibrary()
         resetGrid()
-        libraryHeading = reply.optString("heading").takeIf { it.isNotBlank() }
+        libraryHeading = reply.optString("heading").replace(" · ", getString(R.string.metadata_separator)).takeIf { it.isNotBlank() }
         status.text = libraryHeading ?: providerTitle()
         val grid = findViewById<GridLayout>(R.id.grid)
         val rows = reply.getJSONArray("rows")
+        val tracks = rows.length() > 0 && (0 until rows.length()).all { rows.getJSONObject(it).optBoolean("track") }
+        if (tracks) {
+            grid.columnCount = 1
+            findViewById<android.widget.ImageView>(R.id.album_sleeve).apply {
+                clipToOutline = true
+                visibility = View.VISIBLE
+            }
+        }
         val shortcuts = reply.optJSONArray("shortcuts")
         if (shortcuts != null) findViewById<TextView>(R.id.queue_hint).apply {
             setText(R.string.pin_hint)
@@ -3005,8 +3037,11 @@ class HomeActivity : Activity() {
                     button.setCompoundDrawablesWithIntrinsicBounds(null, icon, null, null)
                 }
                 button.setTag(R.id.detail_summary, JSONObject().put("playable", row.getBoolean("playable")))
-                button.text = listOf(row.getString("title"), row.getString("detail"))
-                    .filter { it.isNotBlank() }.joinToString("\n")
+                val title = row.getString("title")
+                val detail = row.getString("detail").replace(" · ", getString(R.string.metadata_separator))
+                button.setTag(R.id.detail_title, title)
+                button.setTag(R.id.kicker, detail)
+                button.text = if (tracks) title else listOf(title, detail).filter { it.isNotBlank() }.joinToString("\n")
             }
             button.setOnClickListener { send(-1, index + tabs) }
             addCard(grid, button)

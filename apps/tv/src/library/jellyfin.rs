@@ -1344,6 +1344,7 @@ fn row(item: &Item) -> Row {
         title: item.title.clone(),
         detail: detail(item),
         playable: is_playable(item.kind),
+        track: item.kind == Kind::Audio,
     }
 }
 

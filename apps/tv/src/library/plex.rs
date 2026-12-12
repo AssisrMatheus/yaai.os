@@ -660,6 +660,7 @@ impl From<&Entry> for Row {
                 title: section.title.clone(),
                 detail: String::new(),
                 playable: false,
+                track: false,
             },
             Entry::Media(item) => Self {
                 section: None,
@@ -667,6 +668,7 @@ impl From<&Entry> for Row {
                 title: item.title.clone(),
                 detail: detail(item),
                 playable: playable(item.kind),
+                track: item.kind == ItemKind::Track,
             },
         }
     }

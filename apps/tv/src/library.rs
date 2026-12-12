@@ -212,6 +212,8 @@ pub struct Row {
     pub section: Option<&'static str>,
     /// Activating this row opens playback.
     pub playable: bool,
+    /// Audio track in a library collection.
+    pub track: bool,
 }
 
 /// An approved text file bound to the original authenticated playback transport.

@@ -63,7 +63,7 @@ pub struct Home {
 impl Home {
     /// Match navigation to the rendered grid, falling back for invalid input.
     pub fn set_columns(&mut self, columns: usize) {
-        self.columns = (4..=6).contains(&columns).then_some(columns);
+        self.columns = matches!(columns, 1 | 4..=6).then_some(columns);
     }
 
     /// Selected control in presentation order.
@@ -173,6 +173,22 @@ impl Home {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A track list advances by one and cannot move sideways.
+    #[test]
+    fn track_list() {
+        let mut model = Home::default();
+        model.set_columns(1);
+        model.installed(8, None);
+        assert_eq!(
+            model.update(Input::Click(Position(TABS))),
+            Some(Command::Launch(Position(0)))
+        );
+        for direction in [Direction::Down, Direction::Right, Direction::Left] {
+            assert_eq!(model.update(Input::Move(direction)), None);
+            assert_eq!(model.focus(), Position(TABS + 1));
+        }
+    }
 
     /// Changing density preserves vertical alignment and short-row clamping.
     #[test]

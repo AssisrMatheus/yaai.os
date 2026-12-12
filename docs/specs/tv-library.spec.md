@@ -10,6 +10,8 @@ The Android surface supplies immutable actions, never endpoints for playback.
 
 ## Rules
 
+Carry the audio track kind on library rows for both sources. Do not infer track identity from display copy or artwork.
+
 ### Sessions
 
 Return the active viewer’s validated preferences with selection. Save a whole replacement only for the current owner on the library worker. On storage failure keep the prior settings and let the viewer retry.

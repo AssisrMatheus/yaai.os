@@ -30,6 +30,32 @@ pub const LABEL_LIMIT: usize = 32;
 /// Maximum stored JSON length in bytes, checked before parsing and by SQLite.
 const STORED_LIMIT: usize = 4096;
 
+/// A profile's preferred primary color. Each theme supplies its own palette.
+/// spec: docs/specs/profile-store.spec.md#preferences
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum PrimaryColor {
+    /// Default for new and existing profiles.
+    #[default]
+    Sea,
+    /// Sky blue.
+    Sky,
+    /// Soft purple.
+    Lilac,
+    /// Rose pink.
+    Rose,
+    /// Warm amber.
+    Amber,
+}
+
+/// Require a string even though Serde also accepts externally tagged objects for unit variants.
+/// spec: docs/specs/profile-store.spec.md#preferences
+fn primary_color<'de, D: serde::Deserializer<'de>>(input: D) -> Result<PrimaryColor, D::Error> {
+    PrimaryColor::deserialize(serde::de::value::StringDeserializer::new(
+        String::deserialize(input)?,
+    ))
+}
+
 /// TV settings for one profile. A profile without saved settings reads the defaults.
 /// spec: docs/specs/profile-store.spec.md#preferences
 #[expect(
@@ -52,6 +78,9 @@ pub struct Preferences {
     /// Allow translucent controls. Before this setting existed, viewers used the default.
     #[serde(default = "glass_default")]
     pub liquid_glass: bool,
+    /// Primary color identifier, defaulting to sea for older profiles.
+    #[serde(default, deserialize_with = "primary_color")]
+    pub primary_color: PrimaryColor,
     /// Show captions when available.
     pub captions: bool,
     /// Preferred subtitle language, or empty to follow the device.
@@ -85,6 +114,7 @@ impl Default for Preferences {
             dearrow: false,
             reduced_motion: false,
             liquid_glass: glass_default(),
+            primary_color: PrimaryColor::default(),
             captions: false,
             subtitle_language: String::new(),
             subtitle_scale: subtitle_default(),
@@ -207,7 +237,7 @@ pub(super) fn decode(json: &str) -> Result<Preferences, StoreError> {
 #[cfg(test)]
 mod tests {
     //! Disposable SQLite stores verify defaults, isolation, restarts and corruption handling.
-    use super::{CATEGORY_KEYS, Preferences, STORED_LIMIT};
+    use super::{CATEGORY_KEYS, Preferences, PrimaryColor, STORED_LIMIT};
     use crate::{MIGRATIONS, ProfileStore, StoreError, profile};
     use diesel::{connection::SimpleConnection, prelude::*};
     use diesel_migrations::MigrationHarness;
@@ -238,6 +268,7 @@ mod tests {
             dearrow: true,
             reduced_motion: true,
             liquid_glass: false,
+            primary_color: PrimaryColor::Lilac,
             captions: true,
             subtitle_scale: 120,
             subtitle_language: "pt".to_owned(),
@@ -383,7 +414,12 @@ mod tests {
         assert_eq!(store.preferences(a).expect("unsaved A"), defaults);
         assert!(defaults.liquid_glass);
         let mut legacy = serde_json::to_value(stored()).expect("encode");
-        for key in ["liquid_glass", "subtitle_scale", "subtitle_language"] {
+        for key in [
+            "liquid_glass",
+            "primary_color",
+            "subtitle_scale",
+            "subtitle_language",
+        ] {
             let _ = legacy.as_object_mut().expect("object").remove(key);
         }
         assert!(write_raw(dir.path(), a, &legacy.to_string()));
@@ -391,6 +427,7 @@ mod tests {
             store.preferences(a).expect("legacy"),
             Preferences {
                 liquid_glass: true,
+                primary_color: PrimaryColor::Sea,
                 subtitle_scale: 100,
                 subtitle_language: String::new(),
                 ..stored()
@@ -406,6 +443,32 @@ mod tests {
         assert_eq!(store.preferences(b).expect("isolated B"), defaults);
         store.save_preferences(a, &defaults).expect("replace A");
         assert_eq!(store.preferences(a).expect("replaced A"), defaults);
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#preferences
+    #[test]
+    fn primary_colors_round_trip_as_lowercase_strings_only() {
+        let mut settings = serde_json::to_value(Preferences::default()).expect("defaults");
+        assert_eq!(settings["primary_color"], "sea");
+        for key in ["sea", "sky", "lilac", "rose", "amber"] {
+            settings["primary_color"] = serde_json::json!(key);
+            let parsed: Preferences =
+                serde_json::from_value(settings.clone()).expect("TV settings");
+            assert_eq!(
+                serde_json::to_value(parsed).expect("saved")["primary_color"],
+                key
+            );
+        }
+        for invalid in [
+            serde_json::json!("Sky"),
+            serde_json::json!("blue"),
+            serde_json::json!(null),
+            serde_json::json!(0),
+            serde_json::json!({"sky": null}),
+        ] {
+            settings["primary_color"] = invalid;
+            assert!(serde_json::from_value::<Preferences>(settings.clone()).is_err());
+        }
     }
 
     /// spec: docs/specs/profile-store.spec.md#preferences
@@ -522,6 +585,7 @@ mod tests {
             "{}".to_owned(),
             valid.replacen('{', r#"{"extra":1,"#, 1),
             valid.replacen(r#""scale":110"#, r#""scale":120"#, 1),
+            valid.replacen(r#""lilac""#, r#""unknown""#, 1),
             valid.replacen(r#""columns":4"#, r#""columns":300"#, 1),
             valid.replacen(r#""music""#, r#""resume""#, 1),
             valid.replacen(r#""Songs""#, r#"" Songs""#, 1),

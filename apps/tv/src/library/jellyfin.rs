@@ -896,6 +896,20 @@ fn prepare(
         album: item.album.clone(),
         cover: item.artwork.clone(),
         expects_audio: !direct.audio.is_empty(),
+        files: direct
+            .external
+            .into_iter()
+            .map(|(track, url)| super::TextFile {
+                format: if url.ends_with("/Stream.ass") {
+                    "ass"
+                } else {
+                    "vtt"
+                },
+                url,
+                name: track.title,
+                language: track.language,
+            })
+            .collect(),
         music,
     };
     let active = ActiveMedia {

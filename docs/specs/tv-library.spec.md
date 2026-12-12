@@ -49,6 +49,10 @@ Resolve a playable row against the current account and collection. Store only op
 
 Send Plex or Jellyfin the observed media clock only after playback starts. Use one new session ID per open, report playing every ten seconds plus pause, resume and stop, and reject a changed owner, different provider or stale session. Never infer watched time from read-ahead. Keep network writes off the video and input threads.
 
+### External subtitles
+
+Send external text tracks with the original movie or episode plan, separate from the embedded stream list. Use only validated [[specs/plex-source.spec#Direct playback]] stream paths for Plex or generated [[specs/jellyfin-source.spec#Direct playback]] text addresses for Jellyfin. Pass a label, language and decoder format with each address. Keep the address in the playback host only. Offer SubRip, WebVTT, SSA/ASS and TTML files. Reuse that inventory for the same source across delivery changes. A sidecar must never require video conversion or change a server selection.
+
 ### Plex video compatibility
 
 For the active Plex video only, use the same player controls and exact viewer and playback session checks as Jellyfin. Resolve an alternate against the original rating key on the same authenticated machine. A new server job gets a separate UUID and a checked decision from [[specs/plex-source.spec#Server alternatives]]. Report progress with the server job identifier during HLS. Stop the previous job on replacement, cancellation, profile change, disconnect and end. A rejected decision may advance automatic compatibility recovery. Other errors stop automatic retries. Never change the server’s subtitle or audio selection.

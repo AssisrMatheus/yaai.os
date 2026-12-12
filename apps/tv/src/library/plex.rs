@@ -842,6 +842,26 @@ fn stream<T: Transport>(
         value: value.to_owned(),
         position,
         expects_audio: !direct.audio.is_empty(),
+        files: direct
+            .subtitles
+            .into_iter()
+            .filter(|_| item.kind != ItemKind::Track)
+            .filter_map(|track| {
+                let format = match track.codec.as_str() {
+                    "srt" | "subrip" => "srt",
+                    "vtt" | "webvtt" => "vtt",
+                    "ass" | "ssa" => "ass",
+                    "ttml" => "ttml",
+                    _ => return None,
+                };
+                Some(super::TextFile {
+                    url: track.external?.into(),
+                    format,
+                    language: track.language,
+                    name: track.title,
+                })
+            })
+            .collect(),
         music: item.kind == ItemKind::Track,
         artist: item.grandparent_title.clone(),
         album: item.parent_title.clone(),
@@ -1296,7 +1316,7 @@ mod tests {
     /// spec: docs/specs/tv-library.spec.md#plex-video-compatibility
     #[test]
     fn only_an_active_video_can_start_a_job_and_replacement_stops_it_once() {
-        const VIDEO: &str = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"9","type":"movie","title":"Film","Media":[{"Part":[{"key":"/library/parts/9/film","Stream":[{"id":1,"streamType":1,"codec":"hevc"}]}]}]}]}}"#;
+        const VIDEO: &str = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"9","type":"movie","title":"Film","Media":[{"Part":[{"key":"/library/parts/9/film","Stream":[{"id":1,"streamType":1,"codec":"hevc"},{"id":2,"streamType":3,"codec":"srt","key":"/library/streams/2"},{"id":3,"streamType":3,"codec":"ass"},{"id":4,"streamType":3,"codec":"pgs","key":"/library/streams/4"}]}]}]}]}}"#;
         const DECISION: &str = r#"{"MediaContainer":{"generalDecisionCode":1000,"Metadata":[{"ratingKey":"9","Media":[{"Part":[{"decision":"transcode","Stream":[{"streamType":1,"decision":"copy","codec":"hevc"}]}]}]}]}}"#;
         const JOB: &str = "abc11111-2222-3333-4444-555555555555";
         let dir = tempfile::tempdir().unwrap();
@@ -1319,7 +1339,15 @@ mod tests {
         ));
         let browser = worker.browser_mut().unwrap();
         assert!(browser.delivery("remux", JOB).is_err());
-        assert!(matches!(browser.queue_play("9"), Reply::Play(_)));
+        let Reply::Play(stream) = browser.queue_play("9") else {
+            panic!("video")
+        };
+        assert_eq!(stream.files.len(), 1);
+        assert_eq!(
+            stream.files[0].url,
+            "https://home.invalid/library/streams/2"
+        );
+        assert_eq!(stream.files[0].format, "srt");
         assert!(
             browser
                 .delivery("remux", JOB)

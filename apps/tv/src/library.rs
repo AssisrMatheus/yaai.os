@@ -126,6 +126,19 @@ pub struct Row {
     pub playable: bool,
 }
 
+/// An approved text file bound to the original authenticated playback transport.
+/// spec: docs/specs/tv-library.spec.md#external-subtitles
+pub struct TextFile {
+    /// Same-origin, token-free address.
+    pub url: String,
+    /// Native text parser identifier.
+    pub format: &'static str,
+    /// Display name when supplied by the server.
+    pub name: Option<String>,
+    /// Language when identified.
+    pub language: Option<String>,
+}
+
 /// Passed directly to the media transport. Never format or persist.
 pub struct Stream {
     /// Media name for the overlay.
@@ -146,6 +159,8 @@ pub struct Stream {
     pub cover: Option<String>,
     /// An original audio track must remain audible after repackaging.
     pub expects_audio: bool,
+    /// External subtitles for this exact file, independent of the delivery mode.
+    pub files: Vec<TextFile>,
     /// Music transport.
     pub music: bool,
 }
@@ -202,6 +217,12 @@ impl std::fmt::Debug for Reply {
 impl std::fmt::Debug for Row {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Row([redacted])")
+    }
+}
+
+impl std::fmt::Debug for TextFile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("TextFile([redacted])")
     }
 }
 

@@ -785,3 +785,79 @@ fn concurrent_identity_checks_keep_priority_and_do_not_cross_tiers() {
     drop(client);
     assert_eq!(probes.0.load(Ordering::Relaxed), 3);
 }
+
+/// Only competing local addresses get a fast pass, with ordinary probes on failure.
+/// spec: docs/specs/plex-source.spec.md#server-choice
+#[test]
+fn local_fast_pass_preserves_identity_and_slow_lan_recovery() {
+    use crate::{Request, Response, TOKEN_HEADER, Transport};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[derive(Clone, Default)]
+    struct Network {
+        short: bool,
+        reachable: bool,
+        attempts: Arc<[AtomicUsize; 2]>,
+    }
+
+    impl Transport for Network {
+        fn shared(&self) -> Option<Arc<dyn Transport + Send + Sync>> {
+            Some(Arc::new(self.clone()))
+        }
+
+        fn local_race(&self) -> Option<Arc<dyn Transport + Send + Sync>> {
+            Some(Arc::new(Self {
+                short: true,
+                ..self.clone()
+            }))
+        }
+
+        fn send(&self, request: &Request) -> Result<Response, TransportError> {
+            if request.url.path() != "/identity"
+                || request
+                    .headers
+                    .iter()
+                    .any(|(name, _)| *name == TOKEN_HEADER)
+            {
+                return Err(TransportError::new(TransportFailure::Other));
+            }
+            let _ = self.attempts[usize::from(self.short)].fetch_add(1, Ordering::Relaxed);
+            if self.short && !self.reachable {
+                return Err(TransportError::new(TransportFailure::Timeout));
+            }
+            let id = if request.url.host_str() == Some("wrong.invalid") {
+                "foreign"
+            } else {
+                "abc123"
+            };
+            Ok(Response {
+                status: 200,
+                body: identity_reply(id).into_bytes(),
+            })
+        }
+    }
+
+    for (local, count, reachable, expected) in [
+        (true, 2, true, [0, 2]),
+        (true, 2, false, [2, 2]),
+        (false, 2, true, [2, 0]),
+        (true, 1, true, [1, 0]),
+    ] {
+        let net = Network {
+            reachable,
+            ..Network::default()
+        };
+        let mut machine = server(&["https://wrong.invalid", LOCAL][2 - count..]);
+        for connection in &mut machine.connections {
+            connection.local = local;
+        }
+        let client = PlexServerClient::select(identity(), &net, &machine).expect("verified");
+        assert_eq!(client.connection(), &url(LOCAL));
+        drop(client);
+        assert_eq!(
+            net.attempts.each_ref().map(|n| n.load(Ordering::Relaxed)),
+            expected
+        );
+    }
+}

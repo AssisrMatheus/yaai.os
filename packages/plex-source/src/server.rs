@@ -283,23 +283,27 @@ fn select_shared<'a>(
         .chunk_by(|a, b| (a.relay, a.local) == (b.relay, b.local))
     {
         for batch in tier.chunks(PROBES) {
-            let mut jobs = Probes::default();
-            for address in batch {
-                let client = Arc::clone(transport);
-                let connection = address.clone();
-                let machine = server.machine_id.clone();
-                let identity = identity.clone();
-                let job = std::thread::Builder::new()
-                    .spawn(move || verify(&identity, client.as_ref(), &connection, &machine));
-                jobs.0.push_back(job.ok());
-            }
-            for connection in batch {
-                let matched = match jobs.0.pop_front().flatten() {
-                    Some(handle) => handle.join().unwrap_or(false),
-                    None => verify(identity, transport.as_ref(), connection, &server.machine_id),
-                };
-                if matched {
-                    return Some((connection, jobs));
+            let race = batch.len() > 1 && batch.first().is_some_and(|c| c.local && !c.relay);
+            let quick = if race { transport.local_race() } else { None };
+            for pool in quick.iter().chain(std::iter::once(transport)) {
+                let mut jobs = Probes::default();
+                for address in batch {
+                    let client = Arc::clone(pool);
+                    let connection = address.clone();
+                    let machine = server.machine_id.clone();
+                    let identity = identity.clone();
+                    let job = std::thread::Builder::new()
+                        .spawn(move || verify(&identity, client.as_ref(), &connection, &machine));
+                    jobs.0.push_back(job.ok());
+                }
+                for connection in batch {
+                    let matched = match jobs.0.pop_front().flatten() {
+                        Some(handle) => handle.join().unwrap_or(false),
+                        None => verify(identity, pool.as_ref(), connection, &server.machine_id),
+                    };
+                    if matched {
+                        return Some((connection, jobs));
+                    }
                 }
             }
         }

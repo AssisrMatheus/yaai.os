@@ -15,6 +15,10 @@ pub(crate) const MAX_BODY_BYTES: u64 = 4 * 1024 * 1024;
 // spec: docs/specs/plex-source.spec.md#transport
 pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Connect budget for a first pass over competing LAN addresses.
+/// spec: docs/specs/plex-source.spec.md#server-choice
+const LAN_CONNECT: Duration = Duration::from_millis(750);
+
 /// HTTP method the adapter uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Method {
@@ -129,6 +133,12 @@ pub trait Transport {
         None
     }
 
+    /// Optional short-connect client for competing local addresses only.
+    /// A failed batch still gets its ordinary identity probes before a remote attempt.
+    fn local_race(&self) -> Option<Arc<dyn Transport + Send + Sync>> {
+        None
+    }
+
     /// Performs `request` once, without redirects.
     ///
     /// # Errors
@@ -140,6 +150,10 @@ pub trait Transport {
 impl<T: Transport + ?Sized> Transport for &T {
     fn shared(&self) -> Option<Arc<dyn Transport + Send + Sync>> {
         (**self).shared()
+    }
+
+    fn local_race(&self) -> Option<Arc<dyn Transport + Send + Sync>> {
+        (**self).local_race()
     }
 
     fn send(&self, request: &Request) -> Result<Response, TransportError> {
@@ -162,7 +176,13 @@ impl HttpTransport {
     ///
     /// Returns [`TransportError`] when the TLS backend cannot initialise.
     pub fn new() -> Result<Self, TransportError> {
+        Self::with_connect_limit(REQUEST_TIMEOUT)
+    }
+
+    /// Use exactly the same trust and redirect policy for both pools.
+    fn with_connect_limit(limit: Duration) -> Result<Self, TransportError> {
         let client = reqwest::blocking::Client::builder()
+            .connect_timeout(limit)
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
             .timeout(REQUEST_TIMEOUT)
@@ -174,6 +194,10 @@ impl HttpTransport {
 impl Transport for HttpTransport {
     fn shared(&self) -> Option<Arc<dyn Transport + Send + Sync>> {
         Some(Arc::new(self.clone()))
+    }
+
+    fn local_race(&self) -> Option<Arc<dyn Transport + Send + Sync>> {
+        Some(Arc::new(Self::with_connect_limit(LAN_CONNECT).ok()?))
     }
 
     fn send(&self, request: &Request) -> Result<Response, TransportError> {

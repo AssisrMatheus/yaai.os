@@ -2,6 +2,9 @@
 //! spec: docs/specs/player.spec.md
 
 mod format;
+/// Synchronized music text and karaoke progress.
+/// spec: docs/specs/player.spec.md#timed-lyrics
+pub mod lyrics;
 mod plan;
 mod state;
 /// Remote commands shared by native hosts.

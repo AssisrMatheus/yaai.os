@@ -42,6 +42,16 @@ Moonfin's native desktop window preserves an HDR path its texture route can lose
 
 Hosts translate native inputs to semantic actions. Back exits even during startup. Activate toggles playback or retries after failure. Relative seeks move five seconds and clamp to the known duration. A missing duration reveals the controls without committing a seek.
 
+### Timed lyrics
+
+Parse a complete UTF-8 LRC file up to 1 MiB, with at most 16,384 line starts. Exceeding either limit rejects the file. Skip metadata, untimed text and malformed rows. Missing or entirely unusable lyrics have no active line. Accept a leading byte order mark and CRLF. The last valid `[offset:+250]` style tag applies globally in signed 32-bit milliseconds. Positive values advance the lyrics and negative values delay them.
+
+Each leading `[mm:ss.xx]` gives a start. Minutes are unsigned, seconds have two digits below 60 and the optional decimal fraction has one to three digits. Sort starts by time, with the last row winning ties. A timed blank clears the line. Repeated starts share text and replay the same word timing.
+
+Enhanced LRC uses strictly increasing absolute `<mm:ss.xx>` boundaries from the first start onward. Text before the first marker begins at the line start. A trailing marker ends highlighting. Keep internal spacing and Unicode intact and identify the active word by its trimmed UTF-8 byte range in the displayed line. Plain lines have no word timing.
+
+Look up any playback position by binary search without allocating or tracking earlier seeks. Intervals include their start and exclude the next boundary. The next line and known media duration both cap word intervals. Return elapsed fractions for the line and active word when their ends are known. With no end, keep the last selection and leave its fraction absent.
+
 ## Covers
 
 - `packages/player/`

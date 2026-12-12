@@ -1,0 +1,81 @@
+---
+description: Landscape evidence, copy budgets and comparison criteria for the Vision TV theme.
+tags: [research, tv, design]
+---
+
+# Vision reference study
+
+## Read the picture first
+
+The [Netflix TV sequence](https://downloads.ctfassets.net/4cd45et68cgf/61IUzZnwqhPnnjpf5OhOmf/400fcfd2c00744f7375bac0b584cd8b4/Wednesday-slide16.gif?w=2000) decodes to 191 frames at 1080 × 605.
+I sampled one frame per second. The following proportions are estimates inside the pictured TV bezel.
+The opening feature takes about 70% of the height. Under the logo sit one fact line,
+three lines of synopsis and two actions. Only a sliver of the first rail remains.
+Around the second sample the rail moves up. By the third, the feature has gone,
+the navigation remains and one wide selection occupies about half the row.
+Two lines of description follow the selected image. Neighbouring posters have no helper text.
+Later rails repeat that structure. No resting row needs instructions for directional movement.
+
+On the 1280 × 720 Shield baseline at abe2fa5, the first row starts around two thirds down.
+It includes a full row of five, two lines of labels and the beginning of the next row.
+Keep this browsing advantage. A wide selection that changes every sibling's position
+would also work against the stable mixed feed in [[screens/tv-home.screen]].
+Reserve one fixed editorial area for the selection. Preserve text inside video thumbnails.
+The three supplied mobile stills show embedded title treatments and compact actions.
+They are portrait evidence only. The headed web session exposed no measurable billboard.
+
+## How much copy earns space
+
+These are proposed limits for authored English copy, derived from the TV comparison.
+Line counts include wrapping at the viewer's scale. Shorten labels before reducing type.
+Never truncate a recovery instruction, identifying source difference or confirmation consequence.
+Allow the full provider title in Details and preserve accessible names.
+
+| Surface           | Resting budget                                                         | When to add more                                                                              |
+| ----------------- | ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| Navigation        | One name per destination, zero descriptions                            | One focused name for an unfamiliar icon                                                       |
+| Mixed Home        | One title up to three lines, one identity line and one timing line     | One category only if it distinguishes the item. Omit the eyebrow when the row already says it |
+| Rail              | One heading, zero subtitles, two title lines per tile                  | One temporary hold hint for the entire row until learned                                      |
+| Video             | Channel once, title and duration or Live                               | Put dates and views in details when they compete with the title                               |
+| Film details      | One title, one fact group, up to three synopsis lines before expansion | Offer full text and distinguish editions only when there is a choice                          |
+| Music             | Track and artist, album once if distinct                               | Lyrics get the reading space. No instructions between lines                                   |
+| Playback          | Time pair and zero descriptions at rest                                | One focused action name on dwell. One heading per populated contextual row                    |
+| Search            | One input prompt, one heading per group                                | A single reason and retry for a failed group. No empty-history tutorial                       |
+| Settings          | One label and current value per row                                    | Up to two lines for the focused setting when its effect is hard to predict                    |
+| Apps and profiles | One name per item                                                      | One disambiguator for duplicates                                                              |
+| Pairing           | One instruction, address and code                                      | One expiry or recovery message replacing the instruction                                      |
+| Confirmation      | One question, up to two consequence lines, two named actions           | Default to the safe action                                                                    |
+| Empty or failed   | One cause, one next action                                             | Add a second sentence only when it explains what remains available                            |
+
+Count the heading, the selected item and each visible status independently. Remove repeated section
+names, action echoes and generic welcomes. Keep a unique remote shortcut discoverable.
+For example, when a row already says Continue watching, the feature can say the year and time left.
+A disconnected library needs a reconnect action. An empty queue needs the gesture for adding a title.
+
+## Control evidence
+
+In the [visionOS Community kit](https://www.figma.com/design/zu4ZGXwVf0eHFkV6YolaYk/visionOS-26--Community-?node-id=221-56229)
+the supplied node is the cover. Metadata gives the following file units, without a TV conversion.
+
+| Node      | Evidence                                                                                      | Interpretation                                                                      |
+| --------- | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| 104:31506 | Material sheet shows a bright selected fill, separate control states and three text strengths | Keep the strongest contrast for remote focus. Mark persistent selection separately  |
+| 501:4163  | Header examples show title alone, subtitle above or below. Variant 501:4164 measures 680 × 84 | Default to title alone. Use the extra line for a distinction the title cannot carry |
+| 487:15548 | Alert action variants include 487:15549 at 280 × 44. Destructive text stays distinct          | Name the consequence with a verb even without color                                 |
+| 106:93209 | Small hover text pill measures 85 × 26                                                        | Unsuitable as a TV target                                                           |
+| 487:12321 | Segment variants separate count, selection and disabled state                                 | Use for modes in one task, keep destinations separate                               |
+
+## Materials and measurement
+
+The [renderer reference](https://github.com/SaMaili/liquid-glass-renderer/tree/255d1a1)
+has a thirteen-sample downsample pass with axial taps reaching about 3.92 step units.
+No root licence file was present in the inspected checkout. Use independent implementations.
+For each axis, sum each stage's maximum tap offset plus sampler support in that stage's texels,
+multiplied by its input texel pitch in screen pixels. Add maximum refraction in screen pixels
+and round outward. Invalidate old and new moving bounds and propagate through subsequent layers.
+A whole replacement still invalidates its entire sampled region. Test incremental results against
+full redraws before enabling any smaller region. Media3's separate surface stays outside this path.
+
+The inherited cold runs had 17 janky frames of 65 and 13 of 63 with p95 of 93 and 73 ms.
+The live process snapshot had 40 of 371 and p95 of 48 ms, GPU p95 of 14 ms.
+Its history mixes workloads. It cannot establish a change in cold performance.

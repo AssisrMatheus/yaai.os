@@ -30,3 +30,4 @@ Inspect primary evidence, measurements and limits before choosing an implementat
 | Data access                                      | [[research/data-access]]                |
 | Shared data and optimistic updates               | [[research/shared-data]]                |
 | Sample library presentation timing               | [[research/sample-library-performance]] |
+| TV composition, control evidence and copy limits | [[research/vision]]                     |

@@ -7,8 +7,6 @@ import android.widget.SeekBar
 import android.os.SystemClock
 import android.text.format.DateUtils
 import android.media.AudioManager
-import com.yausername.youtubedl_android.YoutubeDL
-import com.yausername.youtubedl_android.YoutubeDLRequest
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.drawable.Drawable
@@ -295,12 +293,12 @@ class HomeActivity : Activity() {
     }
 
     // screen: docs/screens/youtube-playback-controls.screen.md
-    private external fun streams(input: String, requested: String): String
+    private external fun streams(requested: String): String
     private external fun transport(key: Int, position: Long, duration: Long, failed: Boolean): Long
     private val resolver = Executors.newSingleThreadExecutor()
     private var videoLayer: View? = null
     private var surface: VideoSurface? = null
-    private var playbackGeneration = 0L
+    @Volatile private var playbackGeneration = 0L
     private var playbackIndex = 0
     private var playbackState = "opening"
     private var revealUntil = 0L
@@ -338,16 +336,12 @@ class HomeActivity : Activity() {
         reveal()
         layer.post(tick)
         resolver.execute {
-            val result = runCatching {
-                YoutubeDL.init(applicationContext)
-                val request = YoutubeDLRequest("https://www.youtube.com/watch?v=$id")
-                    .addOption("--ignore-config").addOption("--no-playlist")
-                    .addOption("--no-warnings").addOption("--skip-download")
-                    .addOption("--print", "%(.{id,_type,entries,formats,is_live,live_status,has_drm,is_drm,is_ad,has_ads,is_ssai,has_ssai,is_advertisement,has_embedded_ads,burn_in,has_burned_in_subtitles,adPlacements,playerAds,adSlots,ad_slots,ads,drmFamilies})j")
-                    .addOption("--socket-timeout", 10).addOption("--retries", 1)
-                val output = YoutubeDL.execute(request, ticket.toString()).out
-                JSONObject(streams(output, id))
-            }.getOrNull()
+            if (ticket != playbackGeneration) return@execute
+            val result = try {
+                JSONObject(streams(id))
+            } catch (_: org.json.JSONException) {
+                null
+            }
             runOnUiThread {
                 if (videoLayer !== layer || ticket != playbackGeneration) return@runOnUiThread
                 if (result == null) {
@@ -370,10 +364,9 @@ class HomeActivity : Activity() {
 
     private fun closeVideo() {
         val layer = videoLayer ?: return
-        val ticket = playbackGeneration++
+        playbackGeneration++
         videoLayer = null
         layer.removeCallbacks(tick)
-        if (playbackState == "opening") worker.execute { YoutubeDL.destroyProcessById(ticket.toString()) }
         surface?.release()
         surface = null
         dragging = false

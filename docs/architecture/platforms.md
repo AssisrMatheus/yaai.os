@@ -25,7 +25,7 @@ For a local Shield verification build, the owner can supply the proof-of-concept
 
 ## Android extraction
 
-Use the same version of yt-dlp as [[tooling/playback-runtime.tool]] with its published SHA-256. The Android packaging library provides the native runtime. Only the public watch address goes to that process. Ignore ambient configuration and limit resolution to one requested item. Use the native player contract in [[specs/player.spec]] before Media3 opens a stream.
+Resolve public recordings in the shared Rust source. A cold Android extraction using packaged Python and QuickJS took about 63 seconds to first picture on the Shield. Compare direct playback with the same title in SmartTube Beta. Keep Media3 for Android decoder negotiation, synchronization and transport. Keep provider protocol changes inside [[specs/tv-streams.spec]]. Do not package a script runtime on Android. An unsupported provider response must fail visibly.
 
 ## Covers
 
@@ -37,5 +37,3 @@ Use the same version of yt-dlp as [[tooling/playback-runtime.tool]] with its pub
 - [Glass renderer](https://github.com/SaMaili/liquid-glass-renderer)
 - [Apple materials](https://developer.apple.com/design/human-interface-guidelines/materials)
 - [Android Media3](https://developer.android.com/jetpack/androidx/releases/media3)
-- [Android extractor packaging](https://github.com/yausername/youtubedl-android)
-- [Pinned release checksums](https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/SHA2-256SUMS)

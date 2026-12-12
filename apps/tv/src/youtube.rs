@@ -130,20 +130,11 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_thumbnail<'local>(
 extern "system" fn Java_os_yaai_tv_HomeActivity_streams<'local>(
     mut unowned: EnvUnowned<'local>,
     _host: JObject<'local>,
-    input: JString<'local>,
     requested: JString<'local>,
 ) -> JString<'local> {
     unowned
         .with_env(|env| {
-            let raw = input.to_string();
-            let id = requested.to_string();
-            let plan = yaai_youtube_source::streams::resolve(&raw)
-                .ok()
-                .filter(|_| {
-                    serde_json::from_str::<Value>(&raw).is_ok_and(|item| {
-                        item.get("id").and_then(Value::as_str) == Some(id.as_str())
-                    })
-                });
+            let plan = yaai_youtube_source::streams::recording(&requested.to_string()).ok();
             let result = plan.map_or_else(String::new, |p| {
                 json!({"video":p.video,"audio":p.audio}).to_string()
             });

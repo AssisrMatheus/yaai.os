@@ -1,5 +1,5 @@
 ---
-description: Jellyfin authentication, library pages, resume points and direct playback metadata.
+description: Jellyfin authentication, library pages, resume points, direct playback metadata and playback reports.
 tags: [specs, sources]
 ---
 
@@ -32,9 +32,16 @@ The adapter reads the configured household server on a blocking worker. The comp
 - Read `Items/{id}/PlaybackInfo` for audio or video. Use the first eligible direct source, with container, video codec and dynamic range when present, audio tracks and embedded text tracks in provider order. Exclude bitmap and unrecognised subtitle formats (INV-PLAYBACK-001).
 - Build a static `Audio` or `Videos` stream URL on the configured server with its media source identifier. Ignore server-provided paths, transcode URLs and redirects. Pass authorization separately to a trusted player worker that disables redirects. Playback acceptance and buffering belong to the service and player.
 
+### Playback reports
+
+- Keep one timeline per opened direct stream, holding its item and media source. Bind it to the first valid play session reported. Reject a different session without a request or a change.
+- Send the observed media clock only. The first playing report posts `Sessions/Playing`. Later playing and paused reports post `Sessions/Playing/Progress` with the pause flag. A stop posts `Sessions/Playing/Stopped` and ends the timeline even when the request fails. A pause or stop before an accepted start sends nothing. A failed start is retried by the next playing report.
+- Convert milliseconds to 100 ns ticks, clamp to a known nonzero duration and saturate at the signed 64-bit limit. Report the direct play method.
+- Authorize with the session header only. Never read the reply body. Keep the session token out of the body, URL and diagnostics.
+
 ### Accepted couplings
 
-- Follow the Jellyfin API controllers in the local checkout described by [[research/media-sources]]. The adapter depends on PascalCase JSON, 100 ns ticks, total record counts, MediaBrowser authorization and static stream routing.
+- Follow the Jellyfin API controllers in the local checkout described by [[research/media-sources]]. The adapter depends on PascalCase JSON, 100 ns ticks, playstate session routes, total record counts, MediaBrowser authorization and static stream routing.
 - Jellyfin's `QuickConnectManager.GetAuthorizedRequest` looks up an already approved session and throws a resource-not-found exception until approval. Poll that exchange directly because the separate status route puts the secret in the query string. An unknown challenge and a pending challenge are indistinguishable until the local deadline.
 
 ## Covers

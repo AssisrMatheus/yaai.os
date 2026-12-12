@@ -15,6 +15,7 @@ use yaai_jellyfin_source::{
     catalogue::{Cursor, Item, ItemId, Kind},
     playback::Direct,
     quick_connect::QuickConnect,
+    timeline::Timeline,
 };
 use yaai_profile_store::{
     ProfileStore,
@@ -23,6 +24,9 @@ use yaai_profile_store::{
 use yaai_services::queue::ProfileId;
 
 use super::{Reply, Request, Row, Session, Stream};
+
+/// Observed player state accepted by [`Jellyfin::report`].
+pub use yaai_jellyfin_source::timeline::PlaybackState;
 
 /// HTTP header carrying the `MediaBrowser` authorization value to the player bridge.
 /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
@@ -102,6 +106,15 @@ trait ClientApi {
     fn resume(&self, cursor: Option<Self::Cursor>) -> Result<Batch<Self::Cursor>, SourceError>;
     /// Resolve a direct static playback plan for a playable item.
     fn playback(&self, item: &Item) -> Result<Direct, SourceError>;
+    /// Report one observed state for the active timeline.
+    fn report(
+        &self,
+        timeline: &mut Timeline,
+        state: PlaybackState,
+        position: Duration,
+        duration: Duration,
+        session: &str,
+    ) -> Result<(), SourceError>;
 }
 
 /// Internal seam isolating Jellyfin network I/O and monotonic time for offline tests.
@@ -195,6 +208,17 @@ impl ClientApi for SourceClient {
     fn playback(&self, item: &Item) -> Result<Direct, SourceError> {
         SourceClient::playback(self, item)
     }
+
+    fn report(
+        &self,
+        timeline: &mut Timeline,
+        state: PlaybackState,
+        position: Duration,
+        duration: Duration,
+        session: &str,
+    ) -> Result<(), SourceError> {
+        SourceClient::report(self, timeline, state, position, duration, session)
+    }
 }
 
 impl Backend for Live {
@@ -273,6 +297,8 @@ struct Browse<K> {
     history: Vec<View<K>>,
     /// Typed handle to the most recently opened playable title for progress reporting.
     active: Option<ActiveMedia>,
+    /// Report sequence for `active`, replaced on every open and dropped on stop.
+    timeline: Option<Timeline>,
 }
 
 impl<K> Browse<K> {
@@ -282,6 +308,7 @@ impl<K> Browse<K> {
             current: None,
             history: Vec::new(),
             active: None,
+            timeline: None,
         }
     }
 }
@@ -697,6 +724,8 @@ impl<B: Backend> Core<B> {
                         match client.playback(item) {
                             Ok(direct) => {
                                 let music = item.kind == Kind::Audio;
+                                browse.timeline =
+                                    Some(Timeline::new(item.id.clone(), direct.source.clone()));
                                 let stream = Stream {
                                     title: item.title.clone(),
                                     url: direct.url,
@@ -780,6 +809,39 @@ impl<B: Backend> Core<B> {
         reply
     }
 
+    /// Report observed playback for the active title only. A stop drops the
+    /// active title even when the server misses the final write.
+    /// spec: docs/specs/tv-library.spec.md#timeline
+    /// spec: docs/specs/jellyfin-source.spec.md#playback-reports
+    fn report(
+        &mut self,
+        state: PlaybackState,
+        position_ms: u64,
+        duration_ms: u64,
+        session: &str,
+    ) -> bool {
+        let State::Connected(Connected { client, browse }) = &mut self.state else {
+            return false;
+        };
+        let Some(timeline) = browse.timeline.as_mut() else {
+            return false;
+        };
+        let sent = client
+            .report(
+                timeline,
+                state,
+                Duration::from_millis(position_ms),
+                Duration::from_millis(duration_ms),
+                session,
+            )
+            .is_ok();
+        if timeline.ended() {
+            browse.timeline = None;
+            browse.active = None;
+        }
+        sent
+    }
+
     /// Revoke the stored grant only on definitive denial; retain state on transient errors.
     /// spec: docs/specs/profile-store.spec.md#provider-grants
     /// spec: docs/specs/tv-library.spec.md#browse
@@ -821,6 +883,21 @@ impl Jellyfin {
     #[must_use]
     pub const fn active_media(&self) -> Option<&ActiveMedia> {
         self.core.active_media()
+    }
+
+    /// Report observed playback of the active title. The caller verifies the
+    /// play session it issued; a session differing from the first report is
+    /// rejected. Returns whether the server accepted the report.
+    /// spec: docs/specs/tv-library.spec.md#timeline
+    /// spec: docs/specs/jellyfin-source.spec.md#playback-reports
+    pub fn report(
+        &mut self,
+        state: PlaybackState,
+        position_ms: u64,
+        duration_ms: u64,
+        session: &str,
+    ) -> bool {
+        self.core.report(state, position_ms, duration_ms, session)
     }
 }
 
@@ -998,6 +1075,8 @@ mod tests {
         Resume(Option<FakeCursor>),
         /// Direct playback resolution for one item ID.
         Playback(String),
+        /// Report with item ID, state, position, duration and session.
+        Report(String, PlaybackState, Duration, Duration, String),
     }
 
     /// Shared deterministic clock and typed strict response queues for one test.
@@ -1023,6 +1102,8 @@ mod tests {
         resume: RefCell<VecDeque<Result<Batch<FakeCursor>, SourceError>>>,
         /// Queued playback results.
         playback: RefCell<VecDeque<Result<Direct, SourceError>>>,
+        /// Queued report results.
+        report: RefCell<VecDeque<Result<(), SourceError>>>,
     }
 
     impl Harness {
@@ -1060,6 +1141,7 @@ mod tests {
                 self.search.borrow().len(),
                 self.resume.borrow().len(),
                 self.playback.borrow().len(),
+                self.report.borrow().len(),
             ]
             .into_iter()
             .fold(0, usize::saturating_add)
@@ -1147,6 +1229,27 @@ mod tests {
                 .record(Call::Playback(item.id.as_ref().to_owned()));
             Harness::take(&self.harness.playback, "playback")
         }
+
+        fn report(
+            &self,
+            timeline: &mut Timeline,
+            state: PlaybackState,
+            position: Duration,
+            duration: Duration,
+            session: &str,
+        ) -> Result<(), SourceError> {
+            if state == PlaybackState::Stopped {
+                timeline.end();
+            }
+            self.harness.record(Call::Report(
+                format!("{timeline:?}"),
+                state,
+                position,
+                duration,
+                session.to_owned(),
+            ));
+            Harness::take(&self.harness.report, "report")
+        }
     }
 
     /// Fake backend wired into `Core` for deterministic offline tests.
@@ -1229,6 +1332,7 @@ mod tests {
     fn direct(url: &str, container: &str) -> Direct {
         Direct {
             url: url.to_owned(),
+            source: "src".parse().expect("valid source id"),
             container: container.to_owned(),
             video_codec: Some("hevc".to_owned()),
             dynamic_range: None,
@@ -1956,6 +2060,92 @@ mod tests {
                 duration: Some(Duration::from_secs(1024)),
             })
         );
+        assert_eq!(harness.remaining(), 0);
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#timeline
+    /// spec: docs/specs/jellyfin-source.spec.md#playback-reports
+    #[test]
+    fn reports_reach_only_the_active_title_and_stop_clears_it_even_on_failure() {
+        let (_dir, mut store, mut session, harness) = connected_session(
+            "report",
+            "device-r",
+            "report-secret",
+            vec![
+                item("film-1", "Arrival", Kind::Movie),
+                item("song-1", "Dogs", Kind::Audio),
+            ],
+        );
+        assert!(!session.report(PlaybackState::Playing, 1, 2, "s1"));
+        assert_eq!(harness.calls().len(), 2);
+
+        let open = |session: &mut Core<FakeBackend>, store: &mut ProfileStore, index| {
+            harness
+                .playback
+                .borrow_mut()
+                .push_back(Ok(direct("https://media.invalid/jf/stream", "mkv")));
+            assert!(matches!(
+                send(session, store, &Request::Open(index)),
+                Reply::Play(_)
+            ));
+        };
+        open(&mut session, &mut store, 0);
+        harness.report.borrow_mut().extend([
+            Ok(()),
+            Err(SourceError::Transport),
+            Err(SourceError::Http(503)),
+        ]);
+        assert!(session.report(PlaybackState::Playing, 1_500, 8_000, "s1"));
+        assert!(!session.report(PlaybackState::Paused, 2_000, 8_000, "s1"));
+        assert!(session.active_media().is_some());
+        assert!(!session.report(PlaybackState::Stopped, 2_500, 8_000, "s1"));
+        assert_eq!(session.active_media(), None);
+        assert!(!session.report(PlaybackState::Playing, 3_000, 8_000, "s1"));
+
+        open(&mut session, &mut store, 1);
+        harness.report.borrow_mut().push_back(Ok(()));
+        assert!(session.report(PlaybackState::Playing, 10, 0, "s2"));
+        assert_eq!(
+            session.active_media().map(ActiveMedia::id),
+            Some(&"song-1".parse::<ItemId>().expect("id"))
+        );
+
+        let reports: Vec<_> = harness
+            .calls()
+            .into_iter()
+            .filter_map(|call| match call {
+                Call::Report(timeline, state, position, duration, id) => {
+                    Some((timeline, state, position, duration, id))
+                }
+                Call::Initiate(..)
+                | Call::Poll(_)
+                | Call::Restore(..)
+                | Call::Libraries
+                | Call::Children(..)
+                | Call::Search(..)
+                | Call::Resume(_)
+                | Call::Playback(_) => None,
+            })
+            .collect();
+        assert_eq!(reports.len(), 4);
+        assert!(reports[..3].iter().all(|r| r.0.contains("film-1")));
+        assert!(reports[3].0.contains("song-1"));
+        assert_eq!(
+            (
+                reports[0].1,
+                reports[0].2,
+                reports[0].3,
+                reports[0].4.as_str()
+            ),
+            (
+                PlaybackState::Playing,
+                Duration::from_millis(1_500),
+                Duration::from_secs(8),
+                "s1"
+            )
+        );
+        assert_eq!(reports[2].1, PlaybackState::Stopped);
+        assert!(!format!("{session:?}{reports:?}").contains("report-secret"));
         assert_eq!(harness.remaining(), 0);
     }
 

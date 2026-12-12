@@ -16,6 +16,7 @@ use serde_json::{Value, json};
 pub mod catalogue;
 pub mod playback;
 pub mod quick_connect;
+pub mod timeline;
 
 /// Request deadline. spec: docs/specs/jellyfin-source.spec.md#session
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -62,15 +63,22 @@ fn valid_id(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
 }
 
-/// Parse bounded metadata without exposing response data in errors.
+/// Classify a response status without reading its body.
 /// spec: docs/specs/jellyfin-source.spec.md#session
-fn decode<T: serde::de::DeserializeOwned>(status: StatusCode, body: impl Read) -> Result<T, Error> {
+fn accept(status: StatusCode) -> Result<(), Error> {
     if matches!(status, StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) {
         return Err(Error::Unauthorized);
     }
     if !status.is_success() {
         return Err(Error::Http(status.as_u16()));
     }
+    Ok(())
+}
+
+/// Parse bounded metadata without exposing response data in errors.
+/// spec: docs/specs/jellyfin-source.spec.md#session
+fn decode<T: serde::de::DeserializeOwned>(status: StatusCode, body: impl Read) -> Result<T, Error> {
+    accept(status)?;
     let mut bytes = Vec::new();
     let count = body
         .take(MAX_BODY + 1)
@@ -154,12 +162,13 @@ impl Server {
         self.base.join(path).map_err(|_| Error::InvalidInput)
     }
 
-    /// Mark the header sensitive before dispatch.
+    /// Mark the header sensitive before dispatch and hand the response to `finish`.
     /// spec: docs/specs/jellyfin-source.spec.md#session
-    fn send<T: serde::de::DeserializeOwned>(
+    fn dispatch<T>(
         &self,
         builder: RequestBuilder,
         auth: &str,
+        finish: impl FnOnce(StatusCode, &mut dyn Read) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let mut header = HeaderValue::from_str(auth).map_err(|_| Error::InvalidInput)?;
         header.set_sensitive(true);
@@ -170,10 +179,26 @@ impl Server {
         #[cfg(test)]
         if let Some(fixture) = self.fixture {
             let (status, data) = fixture(&request);
-            return decode(status, data.as_slice());
+            return finish(status, &mut data.as_slice());
         }
-        let response = self.client.execute(request).map_err(|_| Error::Transport)?;
-        decode(response.status(), response)
+        let mut response = self.client.execute(request).map_err(|_| Error::Transport)?;
+        finish(response.status(), &mut response)
+    }
+
+    /// Send a metadata request and decode its bounded JSON reply.
+    /// spec: docs/specs/jellyfin-source.spec.md#session
+    fn send<T: serde::de::DeserializeOwned>(
+        &self,
+        builder: RequestBuilder,
+        auth: &str,
+    ) -> Result<T, Error> {
+        self.dispatch(builder, auth, |status, body| decode(status, body))
+    }
+
+    /// Send a write whose reply carries no content. The body is never read.
+    /// spec: docs/specs/jellyfin-source.spec.md#playback-reports
+    fn submit(&self, builder: RequestBuilder, auth: &str) -> Result<(), Error> {
+        self.dispatch(builder, auth, |status, _| accept(status))
     }
 
     /// Exchange a password once. Never retain it on the session.
@@ -517,6 +542,7 @@ mod tests {
             direct.url,
             "https://media.invalid/jellyfin/Videos/film/stream?Static=true&MediaSourceId=original"
         );
+        assert_eq!(direct.source.as_ref(), "original");
         assert_eq!(direct.video_codec.as_deref(), Some("hevc"));
         assert_eq!(direct.dolby_vision_profile, Some(7));
         assert_eq!(direct.audio[0].language.as_deref(), Some("eng"));

@@ -9,6 +9,27 @@ use super::{
 use serde::Deserialize;
 use serde_json::Value;
 
+/// A media source identifier validated before reuse in requests.
+/// spec: docs/specs/jellyfin-source.spec.md#direct-playback
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SourceId(String);
+
+impl AsRef<str> for SourceId {
+    fn as_ref(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::str::FromStr for SourceId {
+    type Err = Error;
+    fn from_str(value: &str) -> Result<Self, Error> {
+        if !valid_id(value) {
+            return Err(Error::InvalidInput);
+        }
+        Ok(Self(value.to_owned()))
+    }
+}
+
 /// A provider stream index within one source.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TrackIndex(pub u32);
@@ -34,6 +55,8 @@ pub struct Track {
 pub struct Direct {
     /// Same-origin endpoint without credentials.
     pub url: String,
+    /// Chosen media source, reported with playback progress.
+    pub source: SourceId,
     /// Original media container.
     pub container: String,
     /// First video codec, absent for audio.
@@ -137,7 +160,10 @@ impl Jellyfin {
             if source["SupportsDirectPlay"] != true || source["RequiresOpening"] == true {
                 continue;
             }
-            let Some(source_id) = source["Id"].as_str().filter(|s| valid_id(s)) else {
+            let Some(source_id) = source["Id"]
+                .as_str()
+                .and_then(|s| s.parse::<SourceId>().ok())
+            else {
                 continue;
             };
             let Some(container) = label(&source["Container"]) else {
@@ -148,9 +174,10 @@ impl Jellyfin {
             let _ = url
                 .query_pairs_mut()
                 .append_pair("Static", "true")
-                .append_pair("MediaSourceId", source_id);
+                .append_pair("MediaSourceId", source_id.as_ref());
             let mut direct = Direct {
                 url: url.into(),
+                source: source_id,
                 container,
                 video_codec: None,
                 dynamic_range: None,

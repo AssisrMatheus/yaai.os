@@ -77,3 +77,8 @@ internal fun homeOrder(rows: List<List<SearchChoice>>, videos: Int, first: Searc
         }
     }
 }
+
+// screen: docs/screens/tv-search.screen.md#states
+// Provider row indices are meaningful only inside one request.
+internal fun continuesPress(previous: Long?, ticket: Long, held: SearchChoice?, choices: List<SearchChoice>?): Boolean =
+    previous == ticket && held != null && held in choices.orEmpty()

@@ -446,6 +446,7 @@ class HomeActivity : Activity() {
     }
 
     private fun resetGrid() {
+        cancelPress()
         checking = null
         findViewById<View>(R.id.queue_hint).visibility = View.GONE
         discussion.close()
@@ -2028,6 +2029,8 @@ class HomeActivity : Activity() {
         }.toMap()
         val first = if (previous.isEmpty()) null else rendered.firstOrNull()?.firstOrNull()
         val old = rendered.getOrNull(selected - tabs)?.firstOrNull()
+        val held = pressedCard?.takeIf { it === controls.getOrNull(selected) }
+        val previousTicket = boundPage?.ticket
         val video = controls.getOrNull(selected)?.tag as? String
         val grid = findViewById<GridLayout>(R.id.grid)
         controls.getOrNull(selected)?.isSelected = false
@@ -2079,6 +2082,13 @@ class HomeActivity : Activity() {
             video != null -> controls.indexOfFirst { it.tag == video }.takeIf { it >= tabs } ?: active
             selected < tabs -> selected
             else -> active
+        }
+        if (held != null && held !== controls.getOrNull(selected)) {
+            if (continuesPress(previousTicket, search.ticket, old, rendered.getOrNull(selected - tabs))) {
+                held.isPressed = false
+                pressedCard = controls[selected]
+                controls[selected].isPressed = true
+            } else cancelPress()
         }
         if (active == 0 && setupReturn != null && search.feedback() != R.string.find_pending) {
             selected = controls.indexOfFirst { it.tag == setupReturn }.takeIf { it >= tabs } ?: selected

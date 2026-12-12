@@ -23,4 +23,15 @@ class SearchPageTest {
         assertEquals(listOf(null, null), homeOrder(emptyList(), 2, first))
         assertEquals(emptyList<Int?>(), homeOrder(emptyList(), 0, null))
     }
+
+    // screen: docs/screens/tv-search.screen.md#states
+    @Test fun pressSurvivesOnlyTheSameTitleInTheSameRequest() {
+        val episode = SearchChoice("jellyfin", 0)
+        val merged = listOf(SearchChoice("plex", 0), episode)
+        assertEquals(true, continuesPress(5, 5, episode, merged))
+        assertEquals(false, continuesPress(4, 5, episode, merged))
+        assertEquals(false, continuesPress(5, 5, episode, merged.take(1)))
+        assertEquals(false, continuesPress(5, 5, episode, null))
+        assertEquals(false, continuesPress(5, 5, null, merged))
+    }
 }

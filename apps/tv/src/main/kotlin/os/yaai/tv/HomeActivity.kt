@@ -111,7 +111,7 @@ class HomeActivity : Activity() {
     }
 
     private fun send(key: Int, index: Int = -1, restored: Int = -1) {
-        if (key == KeyEvent.KEYCODE_BACK && active == 2 && selected >= tabs) {
+        if (key == KeyEvent.KEYCODE_BACK && active == 2 && (selected >= tabs || emptyLibrary || (libraryBusy && provider.isNotEmpty()))) {
             if (libraryBusy) { request++; libraryBusy = false; libraryMenu() }
             else libraryRequest("back")
             return
@@ -188,6 +188,16 @@ class HomeActivity : Activity() {
         }
     }
 
+    // screen: docs/screens/tv-home.screen.md
+    private fun addCard(grid: GridLayout, card: Button) {
+        val params = card.layoutParams as GridLayout.LayoutParams
+        val available = resources.displayMetrics.widthPixels -
+            (grid.parent.parent as View).let { it.paddingLeft + it.paddingRight }
+        params.width = (available / grid.columnCount - params.leftMargin - params.rightMargin).coerceAtLeast(1)
+        params.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, GridLayout.FILL)
+        grid.addView(card, params)
+    }
+
     private fun bind(entries: List<Tile>) {
         val old = tiles.getOrNull(selected - tabs)?.component?.packageName
         val restored = entries.indexOfFirst { it.component.packageName == old }
@@ -200,7 +210,7 @@ class HomeActivity : Activity() {
             button.setCompoundDrawables(null, entry.icon, null, null)
             button.text = entry.label
             button.setOnClickListener { send(-1, index + tabs) }
-            grid.addView(button)
+            addCard(grid, button)
             button
         }
         controls = controls.take(tabs) + buttons
@@ -266,7 +276,10 @@ class HomeActivity : Activity() {
         field.requestFocus()
     }
 
+    private var emptyLibrary = false
+
     private fun resetGrid() {
+        emptyLibrary = false
         controls = controls.take(tabs)
         findViewById<GridLayout>(R.id.grid).removeAllViews()
         actions.clear()
@@ -365,7 +378,7 @@ class HomeActivity : Activity() {
             val slot = android.graphics.drawable.ColorDrawable(getColor(R.color.background))
             slot.setBounds(0, 0, width, height)
             button.setCompoundDrawables(null, slot, null, null)
-            grid.addView(button)
+            addCard(grid, button)
             val url = video.optString("image", "")
             if (url.isNotEmpty()) artwork.execute {
                 if (generation != request) return@execute
@@ -386,7 +399,7 @@ class HomeActivity : Activity() {
             more.text = message(R.string.yt_more)
             more.gravity = android.view.Gravity.CENTER
             more.setOnClickListener { send(-1, controls.lastIndex) }
-            grid.addView(more)
+            addCard(grid, more)
             controls = controls + more
         }
         if (restore) {
@@ -832,7 +845,7 @@ class HomeActivity : Activity() {
                             .setItems(Array(names.length()) { names.getString(it) }) { _, choice -> libraryRequest("server", choice) }.show()
                     }
                     "page" -> bindLibrary(reply)
-                    "exit" -> { focusLibrary(); libraryMenu() }
+                    "exit" -> { emptyLibrary = false; focusLibrary(); libraryMenu() }
                     "play" -> if (selected == index + tabs) playVideo(index, reply)
                     else -> {
                         val storage = kind == "storage"
@@ -874,11 +887,12 @@ class HomeActivity : Activity() {
                     .filter { it.isNotBlank() }.joinToString("\n")
             }
             button.setOnClickListener { send(-1, index + tabs) }
-            grid.addView(button)
+            addCard(grid, button)
             button
         }
         controls = controls + buttons
         if (buttons.isEmpty()) {
+            emptyLibrary = true
             status.text = message(R.string.library_empty)
             return
         }

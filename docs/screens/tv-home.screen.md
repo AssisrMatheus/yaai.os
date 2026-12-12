@@ -16,7 +16,7 @@ Start at the main navigation. Installed television applications and device contr
 ## View
 
 ```text
- yaai.os                 [Apps]    YouTube    Settings    Original Home
+ yaai.os                 [Apps]    YouTube    Library    Settings    Original Home
 
  Applications
  [icon and name] [icon and name] [icon and name] ...
@@ -32,6 +32,8 @@ Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Op
 Library opens a profile picker, including an option to create a named profile. Selecting a viewer drops all previous media sessions and clears the old grid before loading that profile. Before the first personal feed, require a viewer choice when several profiles exist. The development YouTube handoff belongs only to the original profile. Never silently carry it to another viewer. See [[specs/tv-library.spec]].
 
 Pick Plex or Jellyfin. If disconnected, pair through the provider's short-lived code screen. Never store a pairing code. Back cancels pairing. For a connected server browse libraries, open folders, use search or resume and return to the same selection. Show more extends the collection without replacing prior items. Keep server choices and sign-out in the library menu.
+
+Keep card widths and row alignment stable even if fewer than five results load. In an empty folder, keep Library focused and let Back return to the parent collection. Omit a folder only if the source explicitly reports zero children.
 
 ## Data
 

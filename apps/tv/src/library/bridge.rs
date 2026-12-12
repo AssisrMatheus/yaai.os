@@ -314,8 +314,13 @@ fn results(viewer: &Viewer, generation: u64, term: &str) -> Value {
         Some(Reply::Page(rows, _, _)) => rows.as_slice(),
         _ => &[],
     });
-    let rows = groups(plex, jellyfin)
-        .into_iter()
+    let reconciled = groups(plex, jellyfin);
+    let ordered = if term.is_empty() {
+        super::search::home_groups(reconciled)
+    } else {
+        reconciled
+    };
+    let rows = ordered.into_iter()
         .filter_map(|choices| {
             let row = choices
                 .iter()

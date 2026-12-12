@@ -115,6 +115,30 @@ pub fn groups(plex: &[Row], jellyfin: &[Row]) -> Vec<Vec<Choice>> {
     output.into_iter().map(|(_, group)| group).collect()
 }
 
+/// Align single-source rows before their next shared title without changing
+/// source priority or the original indices. Plex breaks conflicting orders.
+/// spec: docs/specs/tv-library.spec.md#discovery
+#[must_use]
+pub fn home_groups(groups: Vec<Vec<Choice>>) -> Vec<Vec<Choice>> {
+    let mut ordered = Vec::with_capacity(groups.len());
+    let (single, primary): (Vec<_>, Vec<_>) = groups
+        .into_iter()
+        .partition(|group| matches!(group.as_slice(), [Choice::Jellyfin(_)]));
+    let mut pending = single.into_iter().peekable();
+    for group in primary {
+        if let [Choice::Plex(_), Choice::Jellyfin(shared)] = group.as_slice() {
+            while let Some(earlier) = pending.next_if(
+                |row| matches!(row.as_slice(), [Choice::Jellyfin(index)] if index < shared),
+            ) {
+                ordered.push(earlier);
+            }
+        }
+        ordered.push(group);
+    }
+    ordered.extend(pending);
+    ordered
+}
+
 /// An exclusive loan. A superseding query waits only for the running operation,
 /// never for intermediate queries. Dropping joins on the background library thread.
 pub struct Slot<S> {
@@ -317,6 +341,34 @@ mod tests {
         }
         row.title = "新東京物語 S01E04".into();
         assert!(relevant(&row, "東京 04"));
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#discovery
+    #[test]
+    fn preserve_watched_order_around_shared_titles() {
+        use Choice::{Jellyfin, Plex};
+        let mut earlier = movie(2, 2019);
+        earlier.candidate = None;
+        let merged = groups(&[movie(1, 2020)], &[earlier, movie(2, 2020)]);
+        assert_eq!(
+            home_groups(merged),
+            [vec![Jellyfin(0)], vec![Plex(0), Jellyfin(1)]]
+        );
+        let conflict = vec![
+            vec![Plex(0), Jellyfin(2)],
+            vec![Plex(1), Jellyfin(0)],
+            vec![Jellyfin(1)],
+            vec![Jellyfin(3)],
+        ];
+        assert_eq!(
+            home_groups(conflict),
+            [
+                vec![Jellyfin(1)],
+                vec![Plex(0), Jellyfin(2)],
+                vec![Plex(1), Jellyfin(0)],
+                vec![Jellyfin(3)]
+            ]
+        );
     }
 
     /// spec: docs/specs/tv-library.spec.md#search

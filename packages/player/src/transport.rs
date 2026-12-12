@@ -93,7 +93,7 @@ mod tests {
         assert_eq!(press(Input::Options, 0, 100, false), Action::Options);
         assert_eq!(press(Input::Options, 0, 100, true), Action::Reveal);
         assert_eq!(rates(false), [75, 100, 125, 150, 175]);
-        assert!(rates(true).is_empty());
+        assert_eq!(rates(true), []);
     }
 
     /// Retry is explicit and cannot take priority over cancellation.

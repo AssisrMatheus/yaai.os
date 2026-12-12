@@ -46,6 +46,8 @@ Options opens a track and rate chooser without toggling playback. Offer 0.75×, 
 
 ### Timed lyrics
 
+Provider lines with absolute media times enter the same lookup as parsed LRC. Preserve the supplied text and its UTF-8 word boundaries without interpreting markup a second time. Reject oversized collections. Ignore invalid word timing for that line and retain its plain text. A word end can leave a gap.
+
 Parse a complete UTF-8 LRC file up to 1 MiB, with at most 16,384 line starts. Exceeding either limit rejects the file. Skip metadata, untimed text and malformed rows. Missing or entirely unusable lyrics have no active line. Accept a leading byte order mark and CRLF. The last valid `[offset:+250]` style tag applies globally in signed 32-bit milliseconds. Positive values advance the lyrics and negative values delay them.
 
 Each leading `[mm:ss.xx]` gives a start. Minutes are unsigned, seconds have two digits below 60 and the optional decimal fraction has one to three digits. Sort starts by time, with the last row winning ties. A timed blank clears the line. Repeated starts share text and replay the same word timing.

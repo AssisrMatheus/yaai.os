@@ -247,7 +247,98 @@ fn interval<T>(
     ))
 }
 
+/// Provider text and absolute media times. Do not parse the text as markup.
+pub struct TimedLine {
+    /// First instant of the line.
+    pub start: Duration,
+    /// Display text as received.
+    pub text: String,
+    /// In display order, possibly empty.
+    pub words: Vec<TimedWord>,
+}
+
+impl std::fmt::Debug for TimedLine {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TimedLine")
+            .field("start", &self.start)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Provider word or syllable, with byte boundaries into the containing line.
+#[derive(Debug)]
+pub struct TimedWord {
+    /// Inclusive media timestamp.
+    pub start: Duration,
+    /// Optional end before the next cue.
+    pub end: Option<Duration>,
+    /// UTF-8 byte span.
+    pub range: Range<usize>,
+}
+
+/// Preserve explicit gaps, including after the last word.
+fn markers(line: &TimedLine) -> Option<Vec<(Duration, Option<Range<usize>>)>> {
+    let mut output = Vec::new();
+    for (index, word) in line.words.iter().enumerate() {
+        if line.text.get(word.range.clone())?.trim().is_empty() {
+            return None;
+        }
+        let next = line.words.get(index.checked_add(1)?);
+        if next.is_some_and(|n| n.start <= word.start || n.range.start < word.range.end) {
+            return None;
+        }
+        output.push((
+            word.start.checked_sub(line.start)?,
+            Some(word.range.clone()),
+        ));
+        if let Some(end) = word.end {
+            if end <= word.start {
+                return None;
+            }
+            if next.is_none_or(|n| end < n.start) {
+                output.push((end.checked_sub(line.start)?, None));
+            }
+        }
+    }
+    Some(output)
+}
+
 impl Lyrics {
+    /// Build an immutable timeline without repackaging provider data into LRC.
+    /// # Errors
+    /// Returns a limit error for excessive lines, text or cue count.
+    pub fn from_timed(lines: impl IntoIterator<Item = TimedLine>) -> Result<Self, Limit> {
+        let mut lyrics = Self::default();
+        let mut bytes = 0usize;
+        for line in lines {
+            if lyrics.starts.len() == MAX_STARTS {
+                return Err(Limit::Starts);
+            }
+            bytes = bytes.saturating_add(line.text.len());
+            if bytes > MAX_BYTES {
+                return Err(Limit::Bytes);
+            }
+            let words = if line.words.len() > line.text.len() {
+                Vec::new()
+            } else {
+                markers(&line).unwrap_or_default()
+            };
+            lyrics.starts.push((line.start, RowId(lyrics.rows.len())));
+            lyrics.rows.push(Row {
+                text: line.text,
+                words,
+            });
+        }
+        lyrics.starts.sort_by_key(|(start, _)| *start);
+        Ok(lyrics)
+    }
+
+    /// True when no line can be displayed.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.rows.iter().all(|row| row.text.trim().is_empty())
+    }
+
     /// Borrow the active line in logarithmic time in line starts and word count.
     /// Returns nothing before the first line, during blanks or at media end.
     /// spec: docs/specs/player.spec.md#timed-lyrics
@@ -282,6 +373,48 @@ mod tests {
     //! spec: docs/specs/player.spec.md#timed-lyrics
     use super::{ActiveLine, ActiveWord, Limit, Lyrics};
     use std::time::Duration;
+
+    /// Provider words preserve whitespace and seekable gaps. Invalid ranges keep plain text.
+    #[test]
+    fn structured_words_and_gaps() {
+        use super::{TimedLine, TimedWord};
+        let timeline = Lyrics::from_timed([
+            TimedLine {
+                start: ms(4000),
+                text: "雪".into(),
+                words: vec![TimedWord {
+                    start: ms(4000),
+                    end: None,
+                    range: 0..1,
+                }],
+            },
+            TimedLine {
+                start: ms(1000),
+                text: "雪 <3".into(),
+                words: vec![
+                    TimedWord {
+                        start: ms(1100),
+                        end: Some(ms(1500)),
+                        range: 0..3,
+                    },
+                    TimedWord {
+                        start: ms(2000),
+                        end: None,
+                        range: 4..6,
+                    },
+                ],
+            },
+        ])
+        .unwrap();
+        assert!(!timeline.is_empty());
+        let at = |t| timeline.at(ms(t), None).unwrap();
+        assert_eq!(at(4100).text, "雪");
+        assert!(at(4100).word.is_none());
+        assert_eq!(at(2100).word.unwrap().range, 4..6);
+        assert!(at(1500).word.is_none());
+        assert_eq!(at(1100).word.unwrap().range, 0..3);
+        assert!(at(1099).word.is_none());
+    }
 
     /// Express playback positions at LRC precision.
     fn ms(value: u64) -> Duration {

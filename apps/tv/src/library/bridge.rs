@@ -91,7 +91,7 @@ fn encode(message: Reply) -> Value {
         Reply::Page(rows, more, focus) => json!({"kind":"page","more":more,"focus":focus,
             "rows":rows.into_iter().map(|row|json!({"title":row.title,"detail":row.detail,"playable":row.playable,"section":row.section})).collect::<Vec<_>>()}),
         Reply::Play(stream) => json!({"kind":"play","title":stream.title,"video":stream.url,
-            "header":stream.header,"value":stream.value,"position":stream.position,"music":stream.music,
+            "header":stream.header,"value":stream.value,"position":stream.position,"music":stream.music,"expectsAudio":stream.expects_audio,
             "artist":stream.artist,"album":stream.album,"cover":stream.cover}),
         Reply::Exit => json!({"kind":"exit"}),
         Reply::Failed => json!({"kind":"failed"}),
@@ -106,6 +106,13 @@ impl Worker {
         let profile = profiles.iter().find(|profile| profile.id == owner)?;
         let preferences = self.store.preferences(owner).ok()?;
         let device = format!("{}-{}", self.device, owner.0);
+        if let Some(previous) = self
+            .active
+            .as_mut()
+            .and_then(|viewer| viewer.jellyfin.transport())
+        {
+            previous.cancel_job();
+        }
         self.active = Some(Viewer {
             id: owner,
             plex: Slot::new(Plex::new(owner, device.clone())),
@@ -180,6 +187,9 @@ impl Worker {
         }
         if action == "lyrics" || action == "cue" {
             return lyric_frame(viewer, input, action == "lyrics");
+        }
+        if action == "delivery" || action == "retire" {
+            return delivery(viewer, input, action == "retire");
         }
         if action == "timeline" {
             return report(viewer, input);
@@ -319,6 +329,37 @@ fn lyric_frame(viewer: &mut Viewer, input: &Value, load: bool) -> Option<Value> 
     Some(json!({"kind":"line","text":line.text,"word":word,"progress":line.progress}))
 }
 
+/// Accept only an operation on the current viewer’s current Jellyfin video.
+/// spec: docs/specs/tv-library.spec.md#jellyfin-video-compatibility
+fn delivery(viewer: &mut Viewer, input: &Value, retire: bool) -> Option<Value> {
+    let (provider, session) = viewer.timeline.as_ref()?;
+    if provider != "jellyfin" || input.get("session")? != session {
+        return None;
+    }
+    let client = viewer.jellyfin.transport()?;
+    if retire {
+        client.cancel_job();
+        viewer.timeline = None;
+        return Some(json!({"kind":"saved"}));
+    }
+    let job = input.get("job")?.as_str()?;
+    if job.eq_ignore_ascii_case(session) {
+        return None;
+    }
+    client.delivery(
+        input.get("mode")?.as_str()?,
+        job,
+        session,
+        input.get("position").and_then(Value::as_u64),
+        input.get("audio").and_then(|pair| {
+            Some((
+                usize::try_from(pair.get(0)?.as_u64()?).ok()?,
+                usize::try_from(pair.get(1)?.as_u64()?).ok()?,
+            ))
+        }),
+    )
+}
+
 /// Only the last resolved title can update its playback position.
 /// spec: docs/specs/tv-library.spec.md#timeline
 fn report(viewer: &mut Viewer, input: &Value) -> Option<Value> {
@@ -349,10 +390,8 @@ fn report(viewer: &mut Viewer, input: &Value) -> Option<Value> {
                 PlaybackState::Paused => JellyfinState::Paused,
                 PlaybackState::Stopped => JellyfinState::Stopped,
             };
-            viewer
-                .jellyfin
-                .transport()?
-                .report(observed, position, duration, session)
+            let worker = viewer.jellyfin.transport()?;
+            worker.report(observed, position, duration, session)
         }
         _ => return None,
     };

@@ -736,6 +736,7 @@ fn stream<T: Transport>(
         header,
         value: value.to_owned(),
         position,
+        expects_audio: !direct.audio.is_empty(),
         music: item.kind == ItemKind::Track,
         artist: item.grandparent_title.clone(),
         album: item.parent_title.clone(),

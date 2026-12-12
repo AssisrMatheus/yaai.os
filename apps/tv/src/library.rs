@@ -144,6 +144,8 @@ pub struct Stream {
     pub album: Option<String>,
     /// Validated server image for the cover loader only.
     pub cover: Option<String>,
+    /// An original audio track must remain audible after repackaging.
+    pub expects_audio: bool,
     /// Music transport.
     pub music: bool,
 }

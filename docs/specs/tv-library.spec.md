@@ -49,6 +49,10 @@ Resolve a playable row against the current account and collection. Store only op
 
 Send Plex or Jellyfin the observed media clock only after playback starts. Use one new session ID per open, report playing every ten seconds plus pause, resume and stop, and reject a changed owner, different provider or stale session. Never infer watched time from read-ahead. Keep network writes off the video and input threads.
 
+### Jellyfin video compatibility
+
+Keep direct playback first. If video or an expected audio track is missing at startup, treat that delivery as incompatible. Permit a delivery change only for the active viewer, Jellyfin video and exact open session. Resolve the source from the worker’s original unbound timeline, never from a row number or a URL sent by the interface. Keep the host session stable. Give each HLS attempt a fresh server session and report that session’s delivery. Map a selected audio ordinal only when the player and original source agree on track count. For MPEG-TS, skip remux if the selected original audio codec is not supported by the extractor. Cancel the previous job on replacement, profile changes, disconnect and on stop, including cancellation before a first clock report. Do not invent viewing progress for cancelled starts. Switching back to the original restores direct reporting. Never request subtitle burn-in. See [[specs/android-video.spec#Transport]].
+
 ### Lyrics
 
 Only the current music session can request lyrics. Resolve its identity on the worker. Fetch on explicit request and keep the parsed timeline on that worker until stop or replacement. Use the clock and word spans from [[specs/player.spec#Timed lyrics]]. Convert byte ranges to UTF-16 only at the Android boundary. Never store text or endpoint data in logs. A missing or failed lyric request leaves playback untouched.

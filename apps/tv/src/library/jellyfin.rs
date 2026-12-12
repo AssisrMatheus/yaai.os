@@ -13,7 +13,7 @@ use std::{
 use yaai_jellyfin_source::{
     Error as SourceError, Jellyfin as SourceClient,
     catalogue::{Cursor, Item, ItemId, Kind},
-    playback::Direct,
+    playback::{Direct, Track},
     quick_connect::QuickConnect,
     timeline::Timeline,
 };
@@ -45,6 +45,8 @@ pub struct ActiveMedia {
     id: ItemId,
     /// Whether the active title uses the music transport.
     music: bool,
+    /// Source order used for an explicit audio preference across modes.
+    audio: Box<[Track]>,
     /// Reported total running time when supplied by Jellyfin.
     duration: Option<Duration>,
 }
@@ -310,6 +312,10 @@ struct Browse<K> {
     history: Vec<View<K>>,
     /// Typed handle to the most recently opened playable title for progress reporting.
     active: Option<ActiveMedia>,
+    /// Unclaimed direct timeline for restoring the original after an HLS attempt.
+    original: Option<Box<Timeline>>,
+    /// Only the current stream may retire this server job.
+    job: Option<String>,
     /// Report sequence for `active`, replaced on every open and dropped on stop.
     timeline: Option<Timeline>,
 }
@@ -321,6 +327,8 @@ impl<K> Browse<K> {
             current: None,
             history: Vec::new(),
             active: None,
+            original: None,
+            job: None,
             timeline: None,
         }
     }
@@ -739,6 +747,7 @@ impl<B: Backend> Core<B> {
                         match prepare(client, item) {
                             Ok((stream, active, timeline)) => {
                                 browse.active = Some(active);
+                                browse.original = Some(Box::new(timeline.clone()));
                                 browse.timeline = Some(timeline);
                                 view.focus = index;
                                 return Reply::Play(stream);
@@ -833,10 +842,11 @@ impl<B: Backend> Core<B> {
                 state,
                 Duration::from_millis(position_ms),
                 Duration::from_millis(duration_ms),
-                session,
+                browse.job.as_deref().unwrap_or(session),
             )
             .is_ok();
         if timeline.ended() {
+            browse.original = None;
             browse.timeline = None;
             browse.active = None;
         }
@@ -883,11 +893,13 @@ fn prepare(
         artist: music.then(|| item.artists.join(", ")),
         album: item.album.clone(),
         cover: item.artwork.clone(),
+        expects_audio: !direct.audio.is_empty(),
         music,
     };
     let active = ActiveMedia {
         id: item.id.clone(),
         music,
+        audio: direct.audio.into_boxed_slice(),
         duration: item.duration,
     };
     Ok((stream, active, timeline))
@@ -907,6 +919,80 @@ impl fmt::Debug for Jellyfin {
 }
 
 impl Jellyfin {
+    /// Replace the stream only after a complete plan has been validated.
+    /// spec: docs/specs/tv-library.spec.md#jellyfin-video-compatibility
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn delivery(
+        &mut self,
+        mode: &str,
+        job: &str,
+        session: &str,
+        position: Option<u64>,
+        audio: Option<(usize, usize)>,
+    ) -> Option<serde_json::Value> {
+        use yaai_jellyfin_source::alternative::Delivery;
+        let State::Connected(Connected { client, browse }) = &mut self.core.state else {
+            return None;
+        };
+        let active = browse.active.as_ref()?;
+        if active.music
+            || browse
+                .job
+                .as_deref()
+                .is_some_and(|id| id.eq_ignore_ascii_case(job))
+        {
+            return None;
+        }
+        let mut timeline = browse.original.as_deref()?.clone();
+        let audio = audio
+            .filter(|(_, count)| *count == active.audio.len())
+            .and_then(|(index, _)| active.audio.get(index))
+            .map(|track| track.index);
+        let output = if mode == "direct" {
+            None
+        } else {
+            let selection = match mode {
+                "remux" => Delivery::Remux,
+                "audio" => Delivery::ConvertAudio,
+                "video" => Delivery::ConvertVideo,
+                _ => return None,
+            };
+            Some(
+                client
+                    .alternative(&mut timeline, job, selection, audio)
+                    .ok()?,
+            )
+        };
+        if let Some(time) = position {
+            let _ = client.report(
+                browse.timeline.as_mut()?,
+                PlaybackState::Stopped,
+                Duration::from_millis(time),
+                active.duration.unwrap_or_default(),
+                browse.job.as_deref().unwrap_or(session),
+            );
+        }
+        if let Some(previous) = browse.job.take() {
+            let _ = client.stop_encoding(&previous);
+        }
+        browse.job = output.as_ref().map(|_| job.to_owned());
+        browse.timeline = Some(timeline);
+        Some(serde_json::json!({"kind":"delivery","video":output}))
+    }
+
+    /// Stop an HLS job even if the decoder never presented a frame.
+    /// spec: docs/specs/tv-library.spec.md#jellyfin-video-compatibility
+    pub(super) fn cancel_job(&mut self) {
+        if let State::Connected(Connected { client, browse }) = &mut self.core.state {
+            if let Some(job) = browse.job.take() {
+                let _ = client.stop_encoding(&job);
+            }
+            browse.original = None;
+            browse.timeline = None;
+            browse.active = None;
+        }
+    }
+
     /// Primary image from a validated server row. Never accept a host from the view.
     /// spec: docs/specs/tv-library.spec.md#browse
     #[cfg(target_os = "android")]
@@ -965,7 +1051,11 @@ impl Jellyfin {
         let Ok((stream, active, timeline)) = prepare(&connection.client, &item) else {
             return Reply::Failed;
         };
+        if let Some(job) = connection.browse.job.take() {
+            let _ = connection.client.stop_encoding(&job);
+        }
         connection.browse.active = Some(active);
+        connection.browse.original = Some(Box::new(timeline.clone()));
         connection.browse.timeline = Some(timeline);
         Reply::Play(stream)
     }
@@ -1021,7 +1111,11 @@ impl Jellyfin {
         duration_ms: u64,
         session: &str,
     ) -> bool {
-        self.core.report(state, position_ms, duration_ms, session)
+        let sent = self.core.report(state, position_ms, duration_ms, session);
+        if state == PlaybackState::Stopped && self.core.active_media().is_none() {
+            self.cancel_job();
+        }
+        sent
     }
 }
 
@@ -1032,6 +1126,13 @@ impl Session for Jellyfin {
     /// Execute a bounded action for the profile assigned at construction.
     /// spec: docs/specs/tv-library.spec.md
     fn request(&mut self, store: &mut ProfileStore, request: Request<'_>) -> Reply {
+        if matches!(
+            request,
+            Request::Forget | Request::Restore | Request::Pair(_) | Request::Open(_)
+        ) && matches!(&self.core.state, State::Connected(connection) if connection.browse.job.is_some())
+        {
+            self.cancel_job();
+        }
         self.core.request(store, &request)
     }
 
@@ -1513,6 +1614,60 @@ mod tests {
             dolby_vision_profile: None,
             audio: Vec::new(),
             subtitles: Vec::new(),
+        }
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#jellyfin-video-compatibility
+    #[test]
+    fn alternative_preserves_verified_audio_and_rejects_stale_or_ambiguous_indices() {
+        use yaai_jellyfin_source::playback::TrackIndex;
+        const JOB: &str = "c16a1111-aaaa-bbbb-cccc-111111111111";
+        for (selected, expected) in [
+            (Some((0, 1)), true),
+            (Some((0, 2)), false),
+            (Some((1, 1)), false),
+        ] {
+            let mut worker = Jellyfin::new(ProfileId(1), "tv".into());
+            assert!(
+                worker
+                    .delivery("audio", JOB, "direct", None, selected)
+                    .is_none()
+            );
+            let client = SourceClient::restore("https://media.invalid/jf", "tv", "user", "token")
+                .expect("session");
+            let mut connected = Connected::new(client);
+            let id: ItemId = "film".parse().expect("id");
+            let timeline = Timeline::new(id.clone(), "src".parse().expect("source"));
+            connected.browse.original = Some(Box::new(timeline.clone()));
+            connected.browse.timeline = Some(timeline);
+            connected.browse.active = Some(ActiveMedia {
+                id,
+                music: false,
+                duration: None,
+                audio: Box::new([Track {
+                    index: TrackIndex(17),
+                    codec: "opus".into(),
+                    language: None,
+                    title: None,
+                }]),
+            });
+            worker.core.state = State::Connected(connected);
+            assert!(
+                worker
+                    .delivery("bogus", JOB, "direct", None, selected)
+                    .is_none()
+            );
+            let reply = worker
+                .delivery("audio", JOB, "direct", None, selected)
+                .expect("valid plan");
+            let url = reply["video"].as_str().expect("url");
+            assert_eq!(url.contains("AudioStreamIndex=17"), expected);
+            assert!(!url.contains("token"));
+            assert!(
+                worker
+                    .delivery("video", &JOB.to_ascii_uppercase(), "direct", None, selected)
+                    .is_none()
+            );
         }
     }
 
@@ -2240,6 +2395,7 @@ mod tests {
             Some(&ActiveMedia {
                 id: "film-1".parse().expect("id"),
                 music: false,
+                audio: Box::default(),
                 duration: Some(Duration::from_mins(116)),
             })
         );
@@ -2274,6 +2430,7 @@ mod tests {
             Some(&ActiveMedia {
                 id: "song-1".parse().expect("id"),
                 music: true,
+                audio: Box::default(),
                 duration: Some(Duration::from_secs(1024)),
             })
         );

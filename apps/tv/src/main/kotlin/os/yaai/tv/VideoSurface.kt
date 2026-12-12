@@ -78,7 +78,7 @@ internal fun permitted(origin: HttpUrl, target: HttpUrl, authenticated: Boolean 
             (!authenticated && origin.googleVideo() && target.googleVideo()))
 
 // spec: docs/specs/android-video.spec.md#transport
-private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String, String>): DataSource.Factory {
+private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String, String>, agent: String?): DataSource.Factory {
     // Redirects are resolved before the next connection, even before its DNS lookup.
     val restricted = client.newBuilder().followRedirects(false).addInterceptor { chain ->
         val original = chain.request()
@@ -100,7 +100,9 @@ private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String
         }
         throw IOException("Too many media redirects")
     }.build()
-    return OkHttpDataSource.Factory(restricted)
+    return OkHttpDataSource.Factory(restricted).also { source ->
+        if (origin.googleVideo() && headers.isEmpty() && agent != null) source.setUserAgent(agent)
+    }
 }
 
 private fun Uri.manifestMime(): String? {
@@ -289,7 +291,7 @@ class VideoSurface(
     val playing get() = current?.player?.isPlaying == true
 
     // spec: docs/specs/android-video.spec.md#transport
-    fun open(videoUrl: String, audioUrl: String?, headers: Map<String, String>, startMs: Long) {
+    fun open(videoUrl: String, audioUrl: String?, headers: Map<String, String>, startMs: Long, agent: String? = null) {
         if (released) return
         stop()
         val video = videoUrl.toHttpUrlOrNull()
@@ -321,7 +323,7 @@ class VideoSurface(
                     disk.execute { cache?.dispose() }
                 } else {
                     try {
-                        session.start(inputs, properties, cache)
+                        session.start(inputs, properties, cache, agent)
                     } catch (_: IllegalArgumentException) {
                         stop()
                         onState("failed")
@@ -452,13 +454,17 @@ class VideoSurface(
             player.playWhenReady = true
         }
 
-        fun start(inputs: List<HttpUrl>, headers: Map<String, String>, storage: PlaybackCache?) {
+        fun start(inputs: List<HttpUrl>, headers: Map<String, String>, storage: PlaybackCache?, agent: String?) {
             cache = storage
-            val upstream = transport(client, inputs.first(), headers)
+            val upstream = transport(client, inputs.first(), headers, agent)
             streams = inputs.map { origin ->
                 val uri = Uri.parse(origin.toString())
                 val item = MediaItem.Builder().setUri(uri).setMimeType(uri.manifestMime()).build()
-                Stream(item, upstream)
+                val source = if (origin.googleVideo() && origin.encodedPath == "/videoplayback" &&
+                    uri.manifestMime() == null && headers.isEmpty()) {
+                    DataSource.Factory { RecordingRanges(upstream.createDataSource()) }
+                } else upstream
+                Stream(item, source)
             }
             val sources = streams.map {
                 val direct = it.item.localConfiguration?.mimeType == null

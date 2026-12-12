@@ -663,7 +663,7 @@ class HomeActivity : Activity() {
                 player.bindSubtitles(layer.findViewById(R.id.captions))
                 val headers = if (local == null) emptyMap() else mapOf(result.getString("header") to result.getString("value"))
                 player.open(result.getString("video"), if (result.isNull("audio")) null else result.getString("audio"),
-                    headers, result.optLong("position"))
+                    headers, result.optLong("position"), if (local == null) result.getString("agent") else null)
                 if (local != null && !local.optBoolean("autoplay", true)) player.toggle()
                 if (local != null && local.has("speed")) player.speed(local.getInt("speed") / 100f)
             }

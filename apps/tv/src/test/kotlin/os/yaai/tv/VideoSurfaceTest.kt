@@ -12,6 +12,18 @@ import org.junit.Test
 /** Offline checks of the decisions used by the Android player host. */
 @androidx.media3.common.util.UnstableApi
 class VideoSurfaceTest {
+    // spec: docs/specs/android-video.spec.md#transport
+    @Test fun finiteWindowsRespectSeeksAndTheLastShortRead() {
+        assertEquals(100L, recordingSize("bytes 0-31/100", 0, 32, null))
+        assertEquals(100L, recordingSize("bytes 75-99/100", 75, 32, 100))
+        assertNull(recordingSize("bytes 0-31/100", 32, 32, 100))
+        assertNull(recordingSize("bytes 32-62/100", 32, 32, 100))
+        assertNull(recordingSize("bytes 32-63/101", 32, 32, 100))
+        assertNull(recordingSize("bytes 32-63/*", 32, 32, null))
+        assertNull(recordingSize(null, 0, 32, null))
+        assertNull(recordingSize("bytes 0-9999999/10000000", 0, 10000000, null))
+    }
+
     // spec: docs/specs/android-video.spec.md#disk-read-ahead
     @Test fun slowLinksEarnNoBurstAndVideoKeepsPriority() {
         val mib = 1024L * 1024

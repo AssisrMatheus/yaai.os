@@ -179,7 +179,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_streams<'local>(
         .with_env(|env| {
             let plan = yaai_youtube_source::streams::recording(&requested.to_string()).ok();
             let result = plan.map_or_else(String::new, |p| {
-                json!({"video":p.video,"audio":p.audio}).to_string()
+                json!({"video":p.video,"audio":p.audio,"agent":yaai_youtube_source::streams::RECORDING_AGENT}).to_string()
             });
             JString::from_str(env, result)
         })

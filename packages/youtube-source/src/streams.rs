@@ -5,7 +5,7 @@
 //! spec: docs/specs/tv-streams.spec.md
 
 mod public;
-pub use public::recording;
+pub use public::{AGENT as RECORDING_AGENT, recording};
 
 use core::fmt;
 use serde_json::Value;

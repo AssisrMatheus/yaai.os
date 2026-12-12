@@ -12,6 +12,8 @@ Rust owns selection, focus and controls as in [[architecture/platforms]] and [[s
 
 ### Transport
 
+Read direct Google Video recordings using finite ranges of at most 2 MiB. Preserve the original signed URL and cache key. Verify each response’s Content-Range against the requested offset, final byte and stable total size. Never apply this to manifests, live segments or household servers.
+
 - Accept only a validated plan. Rust rejects burn-in before open. Use the original video or combined stream and optionally merge a separate audio stream on the same timeline. Recognize HLS and DASH including YouTube manifest paths.
 - Validate HTTPS requests before transmission, including nested requests and up to five redirects. Permit the original origin or another HTTPS Google Video subdomain on port 443 for a Google Video source. Reject embedded credentials. Apply source headers only to their original origin. Never expose an endpoint, request header or exception to the controls.
 - Authenticated server media must stay on the exact approved origin. Reject redirects for streams with server credentials. Never attach those headers to a manifest on a different host.
@@ -42,6 +44,8 @@ Cancellation, interruption and network failure leave a download incomplete. None
 - Verify on device using [[specs/player.spec#Hardware verification plan]]. Check a single recording, split audio and video, live manifest refresh, seek, replacement, release during startup, malformed URLs and low space. Compare the displayed buffer with stored ranges and engine events.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/RecordingRanges.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/VideoSurface.kt`
 - `apps/tv/src/test/kotlin/os/yaai/tv/VideoSurfaceTest.kt`

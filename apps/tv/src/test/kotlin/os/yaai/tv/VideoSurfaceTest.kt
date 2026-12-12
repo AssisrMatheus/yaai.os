@@ -12,6 +12,14 @@ import org.junit.Test
 /** Offline checks of the decisions used by the Android player host. */
 @androidx.media3.common.util.UnstableApi
 class VideoSurfaceTest {
+    @Test fun aFullResponseCannotCauseAnUnboundedSkip() {
+        assertTrue(ignoredRange("bytes=1000000000-", 200))
+        assertFalse(ignoredRange("bytes=1000000000-", 206))
+        assertFalse(ignoredRange("bytes=1000000000-", 302))
+        assertFalse(ignoredRange("bytes=0-1024", 200))
+        assertFalse(ignoredRange(null, 200))
+    }
+
     // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
     @Test fun labelAudioWithoutRawCodecIds() {
         assertEquals("HE-AAC", audioName("mp4a.40.5", "audio/mp4a-latm"))

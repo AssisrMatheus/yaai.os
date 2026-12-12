@@ -27,6 +27,10 @@ For YouTube recordings, keep approved alternative video and audio pairs on the s
 
 For public live TV playback, validate master variants with the native HLS parser before selection. Require an audio and video master, reject encrypted or advertising playlists, and constrain nested network requests as above. Start at the native live edge. Refresh the moving window without background downloading. Allow a supported resolution override and returning to automatic selection.
 
+### Seek previews
+
+Prefer validated public YouTube storyboard sheets for the current recording. Keep at most one sheet on a serial worker. Crop the cell matching the target time. When no sheet is available for a direct video, extract a scaled nearby sync frame through the same approved Media3 data source and read-only cache as the player. Never pass a URL or credentials to the frame decoder. Reject ignored nonzero HTTP ranges before the transport can discard bytes. Limit upstream reads to 24 MiB per request and 256 MiB per source, with a four-second deadline checked between reads, including cache hits. Bound elapsed time, decoded image size and work in flight. Limit direct frames to 384 × 216. Release the retriever and thumbnails at replacement or close. Reject stale completions on target changes and never delay playback for previews. Display the time alone when no frame is available.
+
 ### Styled dialogue
 
 Use the native subtitle parser for sample timing, alignment and position. For SSA and ASS, decorate text only, on the extraction thread. The shared Rust player reads bounded header and dialogue data. Apply runs using UTF-16 offsets only to matching text. Preserve native placement, overlapping dialogue and line breaks. Allow installed font families, foreground colors, emphasis, underlining, strikethrough and relative size. Keep one group per native event. Use the playback clock for karaoke highlights without enqueueing future events ahead of overlapping dialogue. Retain the first 128 KiB of complete header lines before the events section, excluding trailing editor data. Keep the original background and measure relative font size from the named line style. Debug diagnostics may count delivered spans without logging dialogue or font names. Match each original dialogue field after native override stripping and newline expansion. Suppress drawing-only cues individually and keep speech alongside drawings. Fall back to native text for oversized fields. Start the highlight clock as soon as timed spans arrive. Preserve the event start across overlap boundaries using sample-relative timestamps and stable event identifiers. Drop prior anchors on seek or track change. After seeking into overlapping Matroska packets, the earliest available group boundary may be later than the original karaoke start. Beyond 64 KiB per sample or 512 events and runs combined, use native parsing alone. Suppress repeated drawing-only fields even when they have the same text. Use ordinary native text on malformed or ambiguous styling, never a bitmap or video conversion. Do not load fonts from a remote path. Ignore unsupported transforms, blur and clipping.
@@ -57,6 +61,9 @@ Cancellation, interruption and network failure leave a download incomplete. None
 Use an instrumentation-only ASS sample with adjacent four-second lines, an overlapping one-second phrase, duplicate drawing commands and mixed drawing and speech. Check the actual native parser and cue serialization before presenting text. Verify half-second highlights through overlap and after simulated forward and backward seeks. Keep all fixtures and test controls outside the app APK.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/PreviewFrames.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/PreviewFramesTest.kt`
 
 - `apps/tv/src/androidTest/kotlin/os/yaai/tv/DialogueCheck.kt`
 

@@ -79,6 +79,9 @@ internal fun permitted(origin: HttpUrl, target: HttpUrl, authenticated: Boolean 
             (!authenticated && origin.googleVideo() && target.googleVideo()))
 
 // spec: docs/specs/android-video.spec.md#transport
+internal fun ignoredRange(range: String?, status: Int): Boolean =
+    status in 200..299 && status != 206 && range != null && !range.startsWith("bytes=0-")
+
 private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String, String>, agent: String?): DataSource.Factory {
     // Redirects are resolved before the next connection, even before its DNS lookup.
     val restricted = client.newBuilder().followRedirects(false).addInterceptor { chain ->
@@ -91,6 +94,11 @@ private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String
                 for ((name, value) in headers) request.header(name, value)
             }
             val response = chain.proceed(request.build())
+            // OkHttpDataSource would otherwise discard the entire prefix outside the read budget.
+            if (ignoredRange(original.header("Range"), response.code)) {
+                response.close()
+                throw IOException("Media range unsupported")
+            }
             if (!response.isRedirect) return@addInterceptor response
             if (headers.isNotEmpty()) {
                 response.close()
@@ -344,6 +352,20 @@ class VideoSurface(
         onState("buffering")
     }
 
+    // spec: docs/specs/android-video.spec.md#seek-previews
+    fun preview(position: Long, valid: () -> Boolean, publish: (android.graphics.Bitmap) -> Unit) {
+        val session = current ?: return
+        val make = session.previewSource ?: return
+        session.frames.execute {
+            if (!valid()) return@execute
+            val source = session.retriever ?: make().also { session.retriever = it }
+            val image = source.frame(position, valid) ?: return@execute
+            main.post {
+                if (session === current && valid()) publish(image) else image.recycle()
+            }
+        }
+    }
+
     fun toggle() {
         current?.player?.let { it.playWhenReady = !it.playWhenReady }
     }
@@ -442,16 +464,24 @@ class VideoSurface(
             if (current === this) fitSurface(player.videoSize)
         }
         private val downloads = mutableListOf<Downloader>()
+        val frames = Executors.newSingleThreadExecutor()
+        var retriever: PreviewFrames? = null
+        var previewSource: (() -> PreviewFrames)? = null
         private val helpers = mutableListOf<DownloadHelper>()
         private val workers = object : ThreadPoolExecutor(
             STREAM_LIMIT, STREAM_LIMIT, 0L, TimeUnit.SECONDS, LinkedBlockingQueue()
         ) {
             override fun terminated() {
                 // A slow or cancelling transport must not block the next session's disk setup.
-                disk.execute {
-                    client.closePlayback()
-                    cache?.dispose()
+                frames.execute {
+                    try { retriever?.close() } finally {
+                        disk.execute {
+                            client.closePlayback()
+                            cache?.dispose()
+                        }
+                    }
                 }
+                frames.shutdown()
             }
         }
         @Volatile private var rate = backgroundRate(true, 0, 0)
@@ -493,6 +523,10 @@ class VideoSurface(
             val sources = streams.map {
                 val direct = it.item.localConfiguration?.mimeType == null
                 val data = storage?.source(it.upstream, downloading = false, readOnly = direct) ?: it.upstream
+                if (direct && !broadcast && it === streams.first()) {
+                    val uri = inputs.first()
+                    previewSource = { PreviewFrames(data, Uri.parse(uri.toString())) }
+                }
                 if (broadcast) HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists()).createMediaSource(it.item)
                 else DefaultMediaSourceFactory(data).setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)
             }

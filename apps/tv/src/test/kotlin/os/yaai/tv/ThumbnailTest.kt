@@ -15,9 +15,21 @@ class ThumbnailTest {
     }
 
     @Test fun coloredEdgeProtectsAuthoredFrame() {
-        assertTrue(blackPadding(intArrayOf(0, 0x181818)))
+        assertTrue(blackPadding(intArrayOf(0, 0x181818), 2, true))
         for (pixel in listOf(0x190000, 0x001900, 0x000019)) {
-            assertFalse(blackPadding(intArrayOf(0, pixel, 0)))
+            assertFalse(blackPadding(intArrayOf(0, pixel, 0), 3, false))
         }
+    }
+
+    @Test fun tolerateCompressionOnlyAtTheInnerSeam() {
+        val band = IntArray(120 * 11)
+        band[0] = 0x704025
+        assertTrue(blackPadding(band, 120, false))
+        assertFalse(blackPadding(band, 120, true))
+        band.reverse()
+        assertTrue(blackPadding(band, 120, true))
+        assertFalse(blackPadding(band, 120, false))
+        band.fill(0x505050, band.size - 120)
+        assertFalse(blackPadding(band, 120, true))
     }
 }

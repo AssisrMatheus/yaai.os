@@ -113,11 +113,25 @@ internal fun videoBitmap(bytes: ByteArray, limit: Int): Bitmap? {
     val pixels = IntArray(width * bar)
     for (top in intArrayOf(0, height - bar)) {
         image.getPixels(pixels, 0, width, 0, top, width, bar)
-        if (!blackPadding(pixels)) return image
+        if (!blackPadding(pixels, width, top == 0)) return image
     }
     return Bitmap.createBitmap(image, 0, bar, width, height - bar * 2)
 }
 
-internal fun blackPadding(pixels: IntArray) = pixels.all {
-    (it ushr 16 and 255) <= 24 && (it ushr 8 and 255) <= 24 && (it and 255) <= 24
+// JPEG chroma samples can straddle the boundary even when the source was pure black.
+internal fun blackPadding(pixels: IntArray, width: Int, top: Boolean): Boolean {
+    val rows = pixels.size / width
+    val seam = minOf(8, rows / 4)
+    for (distance in 0 until rows) {
+        val offset = (if (top) distance else rows - 1 - distance) * width
+        var total = 0
+        for (column in 0 until width) {
+            val pixel = pixels[offset + column]
+            val peak = maxOf(pixel ushr 16 and 255, pixel ushr 8 and 255, pixel and 255)
+            if (distance < rows - seam && peak > 24) return false
+            total += peak
+        }
+        if (total > width * 24) return false
+    }
+    return true
 }

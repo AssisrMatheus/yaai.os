@@ -134,3 +134,5 @@ Retain existing preference values. Map the three stored density levels 4, 5, 6 t
 With three large tiles, reserve 176 dp for the feature and 288 by 162 dp for its video. Keep one title line above the credits and controls. Four and five tiles retain the two-line title. Initial loading and content resolve the same geometry. Delay the rotating wait mark by 220 ms, cancel on recovery or detachment and leave the text announcement independent of motion.
 
 In the playback sheet, reserve three choices per row or two at large scale. Place a 90 by 51 dp image 16 dp from each cell start. Use the 8 dp artwork radius and a 4 dp radius on the two short placeholder lines to distinguish text from buttons. The row stays at its final height while awaiting a response. Replacing one row never restarts the other.
+
+For a 4:3 YouTube container test both outer eighths for letterboxing on the artwork worker. Allow compression noise at the two seams. Require black across the outer portion of each band and check the inner rows for signal. Preserve non-black edges, unrelated aspect ratios and unpadded artwork. Use the same decoded frame for grids, feature, queue and related videos.

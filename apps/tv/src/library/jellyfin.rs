@@ -47,6 +47,8 @@ pub struct ActiveMedia {
     music: bool,
     /// Source order used for an explicit audio preference across modes.
     audio: Box<[Track]>,
+    /// Separate text tracks for alternate deliveries in original source order.
+    subtitles: Box<[Track]>,
     /// Reported total running time when supplied by Jellyfin.
     duration: Option<Duration>,
 }
@@ -311,7 +313,7 @@ struct Browse<K> {
     /// Previous collections pushed on descending `Open` and popped by `Back`.
     history: Vec<View<K>>,
     /// Typed handle to the most recently opened playable title for progress reporting.
-    active: Option<ActiveMedia>,
+    active: Option<Box<ActiveMedia>>,
     /// Unclaimed direct timeline for restoring the original after an HLS attempt.
     original: Option<Box<Timeline>>,
     /// Only the current stream may retire this server job.
@@ -413,9 +415,9 @@ impl<B: Backend> Core<B> {
     }
 
     /// Typed handle to the active playable title when connected and playing.
-    const fn active_media(&self) -> Option<&ActiveMedia> {
+    fn active_media(&self) -> Option<&ActiveMedia> {
         match &self.state {
-            State::Connected(connected) => connected.browse.active.as_ref(),
+            State::Connected(connected) => connected.browse.active.as_deref(),
             State::Disconnected | State::Pairing(_) | State::Unsaved(_) => None,
         }
     }
@@ -746,7 +748,7 @@ impl<B: Backend> Core<B> {
                     Kind::Movie | Kind::Episode | Kind::Video | Kind::Audio => {
                         match prepare(client, item) {
                             Ok((stream, active, timeline)) => {
-                                browse.active = Some(active);
+                                browse.active = Some(Box::new(active));
                                 browse.original = Some(Box::new(timeline.clone()));
                                 browse.timeline = Some(timeline);
                                 view.focus = index;
@@ -900,6 +902,7 @@ fn prepare(
         id: item.id.clone(),
         music,
         audio: direct.audio.into_boxed_slice(),
+        subtitles: direct.subtitles.into_boxed_slice(),
         duration: item.duration,
     };
     Ok((stream, active, timeline))
@@ -963,6 +966,11 @@ impl Jellyfin {
                     .ok()?,
             )
         };
+        let captions: Vec<_> = active.subtitles.iter().filter(|_| output.is_some()).filter_map(|track| {
+            let url = client.subtitle_address(&timeline, track).ok()?;
+            let language = track.language.as_deref().unwrap_or("und");
+            Some(serde_json::json!({"url":url, "language":language, "name":track.title.as_deref().unwrap_or(language), "automatic":false}))
+        }).collect();
         if let Some(time) = position {
             let _ = client.report(
                 browse.timeline.as_mut()?,
@@ -977,7 +985,7 @@ impl Jellyfin {
         }
         browse.job = output.as_ref().map(|_| job.to_owned());
         browse.timeline = Some(timeline);
-        Some(serde_json::json!({"kind":"delivery","video":output}))
+        Some(serde_json::json!({"kind":"delivery","video":output,"captions":captions}))
     }
 
     /// Stop an HLS job even if the decoder never presented a frame.
@@ -1054,7 +1062,7 @@ impl Jellyfin {
         if let Some(job) = connection.browse.job.take() {
             let _ = connection.client.stop_encoding(&job);
         }
-        connection.browse.active = Some(active);
+        connection.browse.active = Some(Box::new(active));
         connection.browse.original = Some(Box::new(timeline.clone()));
         connection.browse.timeline = Some(timeline);
         Reply::Play(stream)
@@ -1095,7 +1103,7 @@ impl Jellyfin {
     /// Typed handle to the active playable title for playback progress reporting.
     /// spec: docs/specs/tv-library.spec.md#browse
     #[must_use]
-    pub const fn active_media(&self) -> Option<&ActiveMedia> {
+    pub fn active_media(&self) -> Option<&ActiveMedia> {
         self.core.active_media()
     }
 
@@ -1640,17 +1648,23 @@ mod tests {
             let timeline = Timeline::new(id.clone(), "src".parse().expect("source"));
             connected.browse.original = Some(Box::new(timeline.clone()));
             connected.browse.timeline = Some(timeline);
-            connected.browse.active = Some(ActiveMedia {
+            connected.browse.active = Some(Box::new(ActiveMedia {
                 id,
                 music: false,
                 duration: None,
+                subtitles: Box::new([Track {
+                    index: TrackIndex(21),
+                    codec: "ass".into(),
+                    language: Some("eng".into()),
+                    title: Some("Dialogue".into()),
+                }]),
                 audio: Box::new([Track {
                     index: TrackIndex(17),
                     codec: "opus".into(),
                     language: None,
                     title: None,
                 }]),
-            });
+            }));
             worker.core.state = State::Connected(connected);
             assert!(
                 worker
@@ -1662,6 +1676,15 @@ mod tests {
                 .expect("valid plan");
             let url = reply["video"].as_str().expect("url");
             assert_eq!(url.contains("AudioStreamIndex=17"), expected);
+            let caption = &reply["captions"][0];
+            assert_eq!(caption["name"], "Dialogue");
+            assert_eq!(caption["language"], "eng");
+            assert!(
+                caption["url"]
+                    .as_str()
+                    .expect("address")
+                    .ends_with("/Videos/film/src/Subtitles/21/Stream.vtt")
+            );
             assert!(!url.contains("token"));
             assert!(
                 worker
@@ -2396,6 +2419,7 @@ mod tests {
                 id: "film-1".parse().expect("id"),
                 music: false,
                 audio: Box::default(),
+                subtitles: Box::default(),
                 duration: Some(Duration::from_mins(116)),
             })
         );
@@ -2431,6 +2455,7 @@ mod tests {
                 id: "song-1".parse().expect("id"),
                 music: true,
                 audio: Box::default(),
+                subtitles: Box::default(),
                 duration: Some(Duration::from_secs(1024)),
             })
         );

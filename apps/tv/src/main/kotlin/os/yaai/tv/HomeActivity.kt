@@ -420,7 +420,7 @@ class HomeActivity : Activity() {
         val item = controls.getOrNull(index + tabs) ?: return
         val id = item.tag as? String ?: if (local != null) "" else return
         val ticket = ++playbackGeneration
-        if (local != null && provider == "plex") timeline = local.getString("session")
+        if (local != null) timeline = local.getString("session")
         fixedRate = false
         playbackIndex = index
         playbackState = "opening"

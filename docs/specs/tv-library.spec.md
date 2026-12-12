@@ -25,7 +25,7 @@ The Android surface supplies immutable actions, never endpoints for playback.
 
 ### Timeline
 
-Send Plex the observed media clock only after playback starts. Use one new session ID per open, report playing every ten seconds plus pause, resume and stop, and reject a changed owner or stale session. Never infer watched time from read-ahead. Keep network writes off the video and input threads.
+Send Plex or Jellyfin the observed media clock only after playback starts. Use one new session ID per open, report playing every ten seconds plus pause, resume and stop, and reject a changed owner, different provider or stale session. Never infer watched time from read-ahead. Keep network writes off the video and input threads.
 
 ## Covers
 

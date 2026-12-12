@@ -35,7 +35,7 @@ struct Viewer {
     /// Independent Jellyfin session.
     jellyfin: Jellyfin,
     /// The current transport instance, distinct from the account identity.
-    timeline: Option<String>,
+    timeline: Option<(String, String)>,
 }
 
 /// Restrict service requests to known commands and bounded row indices.
@@ -122,7 +122,8 @@ impl Worker {
             .as_u64()
             .and_then(|n| usize::try_from(n).ok());
         let request = command(action, term, index)?;
-        let reply = match input.get("provider")?.as_str()? {
+        let provider = input.get("provider")?.as_str()?;
+        let reply = match provider {
             "plex" => viewer.plex.request(&mut self.store, request),
             "jellyfin" => viewer.jellyfin.request(&mut self.store, request),
             _ => return None,
@@ -131,7 +132,7 @@ impl Worker {
             viewer.timeline = input
                 .get("session")
                 .and_then(Value::as_str)
-                .map(str::to_owned);
+                .map(|id| (provider.to_owned(), id.to_owned()));
         }
         Some(encode(reply))
     }
@@ -142,7 +143,9 @@ impl Worker {
 fn report(viewer: &mut Viewer, input: &Value) -> Option<Value> {
     use yaai_plex_source::PlaybackState;
     let session = input.get("session")?.as_str()?;
-    if viewer.timeline.as_deref() != Some(session) || input.get("provider")? != "plex" {
+    let provider = input.get("provider")?.as_str()?;
+    let (expected_provider, expected_session) = viewer.timeline.as_ref()?;
+    if expected_provider != provider || expected_session != session {
         return None;
     }
     let state = match input.get("state")?.as_str()? {
@@ -151,12 +154,23 @@ fn report(viewer: &mut Viewer, input: &Value) -> Option<Value> {
         "stopped" => PlaybackState::Stopped,
         _ => return None,
     };
-    let ok = viewer.plex.report(
-        state,
-        input.get("position")?.as_u64()?,
-        input.get("duration")?.as_u64()?,
-        session,
-    );
+    let position = input.get("position")?.as_u64()?;
+    let duration = input.get("duration")?.as_u64()?;
+    let ok = match provider {
+        "plex" => viewer.plex.report(state, position, duration, session),
+        "jellyfin" => {
+            use super::jellyfin::PlaybackState as JellyfinState;
+            let observed = match state {
+                PlaybackState::Playing => JellyfinState::Playing,
+                PlaybackState::Paused => JellyfinState::Paused,
+                PlaybackState::Stopped => JellyfinState::Stopped,
+            };
+            viewer
+                .jellyfin
+                .report(observed, position, duration, session)
+        }
+        _ => return None,
+    };
     if state == PlaybackState::Stopped {
         viewer.timeline = None;
     }

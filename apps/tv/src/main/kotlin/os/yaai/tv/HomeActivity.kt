@@ -1467,7 +1467,7 @@ class HomeActivity : Activity() {
 
         fun handle(state: String): Boolean {
             val fallback = restore ?: return false
-            if (state != "failed" && state != "ready") return false
+            if (!recordingDecision(state)) return false
             restore = null
             val target = pending
             pending = null

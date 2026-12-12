@@ -49,6 +49,10 @@ internal class RemuxAvailability {
 }
 
 // spec: docs/specs/android-video.spec.md#transport
+/** Only readiness can commit a pending recording. A terminal event must roll it back. */
+internal fun recordingDecision(state: String) = state == "failed" || state == "ended" || state == "ready"
+
+// spec: docs/specs/android-video.spec.md#transport
 internal data class RecordingSelection(val height: Int, val audio: Int = 0) {
     fun valid(heights: List<Int>, trackCount: Int) = height in heights && audio in 0 until maxOf(1, trackCount)
 }

@@ -9,6 +9,13 @@ import org.junit.Test
 
 // spec: docs/specs/android-video.spec.md#transport
 class VideoDeliveryTest {
+    @Test fun replacementRecordingEndsTheAttemptEvenWithoutReady() {
+        assertFalse(recordingDecision("buffering"))
+        assertTrue(recordingDecision("ended"))
+        assertTrue(recordingDecision("failed"))
+        assertTrue(recordingDecision("ready"))
+    }
+
     @Test fun alternateAudioRecoveryKeepsTheVersionPickerAndCannotLoop() {
         val files = DirectVersions(listOf("original", "alternate"))
         assertFalse(files.canChoose(VideoDelivery.AUDIO))

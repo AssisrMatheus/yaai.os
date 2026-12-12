@@ -52,26 +52,39 @@ fn cue(line: &super::Line, colors: &mut Vec<u32>) -> String {
             }
         }
     };
-    for run in &line.runs {
-        write_until(run.start, &mut out);
-        let class = run.color.and_then(|value| color_class(colors, value));
+    // Discarding font or size differences must not split otherwise identical cue markup.
+    let mut runs = line
+        .runs
+        .iter()
+        .map(|run| {
+            let class = run.color.and_then(|value| color_class(colors, value));
+            let flags = [run.bold, run.italic, run.underline].map(|value| value == Some(true));
+            (run.start, run.end, (class, flags))
+        })
+        .peekable();
+    while let Some((start, mut end, style)) = runs.next() {
+        while let Some((_, stop, _)) = runs.next_if(|(at, _, next)| *at == end && *next == style) {
+            end = stop;
+        }
+        write_until(start, &mut out);
+        let (class, [bold, italic, underline]) = style;
         if let Some(index) = class {
             // Writing into a String is infallible.
             let _ = write!(out, "<c.p{index}>");
         }
         let tags = [
-            (run.bold, "<b>", "</b>"),
-            (run.italic, "<i>", "</i>"),
-            (run.underline, "<u>", "</u>"),
+            (bold, "<b>", "</b>"),
+            (italic, "<i>", "</i>"),
+            (underline, "<u>", "</u>"),
         ];
         for (enabled, open, _) in tags {
-            if enabled == Some(true) {
+            if enabled {
                 out.push_str(open);
             }
         }
-        write_until(run.end, &mut out);
+        write_until(end, &mut out);
         for (enabled, _, close) in tags.into_iter().rev() {
-            if enabled == Some(true) {
+            if enabled {
                 out.push_str(close);
             }
         }
@@ -209,6 +222,24 @@ fn clock(ms: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// spec: docs/specs/player.spec.md#styled-dialogue
+    #[test]
+    fn discarded_font_size_does_not_duplicate_overlapping_speech() {
+        let mut track = Sidecar::default();
+        let source = concat!(
+            "[Events]\nFormat: Start, End, Text\n",
+            r"Dialogue: 0:00:01.00,0:00:02.00,{\b1}AB",
+            "\n",
+            r"Dialogue: 0:00:01.50,0:00:03.00,{\b1}A{\fs30}B",
+            "\n"
+        );
+        assert!(track.push(source.as_bytes()));
+        assert_eq!(
+            track.finish().unwrap(),
+            b"WEBVTT\n\n00:00:01.000 --> 00:00:03.000\n<b>AB</b>\n\n"
+        );
+    }
 
     /// spec: docs/specs/player.spec.md#styled-dialogue
     #[test]

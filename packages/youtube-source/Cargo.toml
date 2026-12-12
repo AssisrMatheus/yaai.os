@@ -19,22 +19,26 @@ url = "2"
 curl = "0.4.51"
 
 [target.'cfg(target_os = "android")'.dependencies]
+# Paired TLS uses an isolated certificate store and one bounded HTTP/1 connection.
+openssl = "0.10"
+tokio-openssl = "0.6.5"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
 # Poll cancellation while reqwest waits, including response headers (existing MIT runtime).
 tokio = { version = "1", default-features = false, features = ["rt", "time", "net"] }
-reqwest = { version = "0.12", default-features = false, features = [
-  "blocking",
-  "native-tls-vendored",
-  "rustls-tls-manual-roots"
-] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls-vendored"] }
 
 [dev-dependencies]
+# Paired TLS uses an isolated certificate store and one bounded HTTP/1 connection.
+openssl = "0.10"
+tokio-openssl = "0.6.5"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
 # Poll cancellation while reqwest waits, including response headers (existing MIT runtime).
 tokio = { version = "1", default-features = false, features = ["rt", "time", "net"] }
-reqwest = { version = "0.12", default-features = false, features = [
-  "blocking",
-  "native-tls",
-  "rustls-tls-manual-roots"
-] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls"] }
 
 [lints]
 workspace = true

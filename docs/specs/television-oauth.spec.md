@@ -19,9 +19,12 @@ Accept only POST /token, application/json up to 16 KiB. Require exactly two stri
 
 ### Device
 
+Require TLS 1.3. Replace the entire OpenSSL certificate store before connecting. Use one 15-second deadline for DNS, TCP, handshake, request and body, and limit the response to 64 KiB. Use a fresh HTTP/1.1 connection per operation.
+
 The TV uses a dedicated client with only the paired trust root, verifies the server name, disables redirects and proxies, and authenticates with the installation certificate. Only the two exchange operations use it. Keep grants in [[specs/profile-store.spec]] by viewer and client. Never send an account access token to the listener. Retain grants on transient failure. Only definitive revocation or explicit disconnect removes them.
 
 ## Covers
 
 - `apps/exchange/`
 - `apps/tv/src/youtube.rs`
+- `packages/youtube-source/src/android/`

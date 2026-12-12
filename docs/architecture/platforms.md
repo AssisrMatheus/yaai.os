@@ -21,7 +21,7 @@ The Netflix sequence keeps top navigation stationary while selection changes bel
 
 ## Paired account exchange
 
-Use [[specs/television-oauth.spec]] for installed TVs. The dedicated client uses rustls with only the installation CA and its own client certificate. The Android native TLS backend loads system roots even when built-in roots are disabled. Keep the normal provider transport separate. The private configuration has no client secret. An existing proof-of-concept refresh grant can enter the original viewer once through a private provisioning channel. Other viewers require their own sign-in.
+Use [[specs/television-oauth.spec]] for installed TVs. The dedicated client replaces the OpenSSL trust store with only the installation CA and supplies its own client certificate. Use tokio-openssl for asynchronous TLS and Hyper for a single bounded HTTP request on the authenticated connection. The Android native TLS backend loads system roots even when built-in roots are disabled. Keep the normal provider transport separate. The private configuration has no client secret. An existing proof-of-concept refresh grant can enter the original viewer once through a private provisioning channel. Other viewers require their own sign-in.
 
 ## Development account handoff
 

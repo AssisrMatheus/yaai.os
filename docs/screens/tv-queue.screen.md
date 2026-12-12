@@ -52,7 +52,7 @@ Each play resolves the item afresh. Queue edits alone never start playback.
 Hold OK on a result or use the playback icon row. On household items choose Add to queue in the details view. Choose the source for a matched result. Adding an occurrence keeps the current selection.
 
 **Manage**  
-Open Queue, choose an occurrence and select Play, Move up, Move down or Remove. Omit moves that would leave the list.
+Open Queue in a trailing drawer, choose an occurrence and select Play, Move up, Move down or Remove. Omit moves that would leave the list.
 
 **Play**  
 Keep discovery covered when changing titles or switching sources in playback. If loading lasts more than a moment, show a Cancel action. Back and Stop cancel immediately. Restore the collection label and focus on return. Start playback from Queue. Offer Previous and Next only when there is an available occurrence on that side. Refresh the controls after edits. Never interrupt playback for a missing neighbor. At the end return to discovery without wrapping.

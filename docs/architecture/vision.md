@@ -89,3 +89,13 @@ Use the selected still at the right edge of a full-screen ink canvas. Keep the o
 ## Skip bands
 
 SmartTube's SponsorBlockController.toSeekBarSegments computes start and end ratios against playback duration. SponsorBlockData maps sponsor to green. Use a vivid green band with square time boundaries and a narrow dark separation against sea-glass played progress. Paint above elapsed and buffered ranges but below the thumb. Keep the original accepted ranges after a skip. No second lookup, per-tick JNI call for display, or viewer identity crosses this boundary. Apply the same two-second duration tolerance as [[specs/youtube-source.spec]]. The existing provider only requests sponsor skips. Never invent categories or shade unreported gaps.
+
+## Focused rail
+
+The Netflix television sequence enlarges the title being explored. Give the active row an artwork-led focus while keeping other titles identifiable. Leave the first row compact under the feature. Deeper down, enlarge the current card, reveal the remainder of the row on either side and reserve enough space to see the following row. Move real controls, including hit regions and accessibility bounds. Keep the grid’s logical order, column count and remote behavior. On horizontal input retarget scale and translation from their current values over 135 ms using ease-out cubic (0.215, 0.61, 0.355, 1). Focus contrast changes immediately. Snap on vertical row changes, reversal across the feature boundary and reduced motion. Reset transforms on collection replacement.
+
+Keep text for the principal destinations. Give Search, Queue and Settings compact Nucleo symbols, exposed names and a focused label. Do not shift adjacent destinations as focus changes.
+
+## Anchoring choices
+
+Keep playback choices above the trailing controls, leaving the center of the video clear. Use a bottom sheet only for the contextual shelf. Give collection pickers a leading drawer and queue management a trailing drawer. An occurrence is a title with a subordinate source line. Show a Nucleo check only on a saved choice. Retain the focus and cancellation behavior of the native list. In a carousel, clip the enlarged controls to their original artwork and show the selected title and metadata once across the reading width beneath them. Text stays at reading size while the imagery expands.

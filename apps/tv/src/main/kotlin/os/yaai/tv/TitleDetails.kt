@@ -16,7 +16,7 @@ internal class TitlePage(host: Activity) : android.app.Dialog(host, R.style.visi
 // screen: docs/screens/tv-home.screen.md#queue
 // spec: docs/specs/tv-library.spec.md#browse
 internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: Boolean, scale: Float = 1f, act: (Boolean) -> Unit): TitlePage {
-    val header = layoutInflater.inflate(R.layout.title_details, null)
+    val header = layoutInflater.inflate(R.layout.title_details, findViewById(android.R.id.content), false)
     val title = card.getTag(R.id.detail_title) as? String ?: card.text.lineSequence().first()
     val heading = header.findViewById<TextView>(R.id.detail_title).apply { text = title }
     val duration = fields.optLong("seconds")

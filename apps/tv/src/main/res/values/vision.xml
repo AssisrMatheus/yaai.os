@@ -26,4 +26,9 @@
     </style>
     <dimen name="cinema_title">43sp</dimen>
     <dimen name="video_title">36sp</dimen>
+    <style name="NavSymbol" parent="Navigation">
+        <item name="android:layout_width">44dp</item>
+        <item name="android:paddingHorizontal">10dp</item>
+        <item name="android:drawableTint">@color/label</item>
+    </style>
 </resources>

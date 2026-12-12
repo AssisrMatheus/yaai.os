@@ -23,7 +23,7 @@ internal class QueueMenu(
         val menu = AlertDialog.Builder(host).setTitle(R.string.queue)
         val items = List(rows.length()) { rows.getJSONObject(it) }
         if (items.isEmpty()) {
-            sheet = menu.setMessage(R.string.queue_empty).setPositiveButton(android.R.string.ok, null).show()
+            sheet = menu.setMessage(R.string.queue_empty).setPositiveButton(android.R.string.ok, null).show().anchorTo(Anchor.QUEUE)
             return
         }
         val names = items.map { item ->
@@ -33,8 +33,12 @@ internal class QueueMenu(
                 "youtube" -> R.string.youtube
                 else -> R.string.queue_failed
             }
-            listOfNotNull(item.getString("title"), host.getString(source),
+            val detail = listOfNotNull(host.getString(source),
                 host.getString(R.string.queue_failed).takeIf { item.getBoolean("failed") }).joinToString(host.getString(R.string.metadata_separator))
+            val title = item.getString("title")
+            android.text.SpannableString("$title\n$detail").apply {
+                setSpan(android.text.style.RelativeSizeSpan(0.85f), title.length + 1, length, 0)
+            }
         }
         val selected = items.indexOfFirst { it.getBoolean("selected") }
         val target = items.indexOfFirst { it.getLong("entry") == focus }.takeIf { it >= 0 } ?: selected
@@ -60,8 +64,8 @@ internal class QueueMenu(
                             send("remove", entry, index)
                         }
                     }
-                }.setOnCancelListener { show(rows) }.show()
-        }.show()
+                }.setOnCancelListener { show(rows) }.show().anchorTo(Anchor.QUEUE)
+        }.show().anchorTo(Anchor.QUEUE)
         surface.listView.restoreRow(target.coerceAtLeast(0))
         sheet = surface
     }

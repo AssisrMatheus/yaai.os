@@ -45,6 +45,16 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
 
     init { setWillNotDraw(false) }
 
+    override fun requestChildFocus(child: android.view.View, focused: android.view.View) {
+        super.requestChildFocus(child, focused)
+        findViewById<android.widget.TextView>(R.id.nav_name)?.text = child.contentDescription
+    }
+
+    override fun clearChildFocus(child: android.view.View) {
+        super.clearChildFocus(child)
+        findViewById<android.widget.TextView>(R.id.nav_name)?.text = null
+    }
+
     fun sample(bitmap: Bitmap?) {
         if (image === bitmap) return
         image = bitmap
@@ -78,7 +88,7 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
             // Match HomeBackdrop's right-aligned, vertically centred artwork in window coordinates.
             val w = resources.displayMetrics.widthPixels.toFloat()
             val h = resources.getDimension(R.dimen.media_height)
-            val scale = maxOf(h / bitmap.height, w * 0.68f / bitmap.width)
+            val scale = maxOf(h / bitmap.height, w * 0.76f / bitmap.width)
             BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
                 setLocalMatrix(Matrix().apply {
                     setScale(scale, scale)

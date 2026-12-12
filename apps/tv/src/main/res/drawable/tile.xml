@@ -1,4 +1,5 @@
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true" android:state_selected="true" android:drawable="@android:color/transparent"/>
     <item android:state_selected="true">
         <shape><solid android:color="@color/selected"/><corners android:radius="@dimen/radius_control"/></shape>
     </item>

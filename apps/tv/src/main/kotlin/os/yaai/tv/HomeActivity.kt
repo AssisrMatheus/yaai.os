@@ -157,6 +157,7 @@ class HomeActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE && active == 0 && videoLayer == null) rail.clear()
         val handled = super.dispatchTouchEvent(event)
         if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
             status.post { if (hasWindowFocus() && !isDestroyed) restoreRemote() }
@@ -302,11 +303,17 @@ class HomeActivity : Activity() {
     }
 
     // screen: docs/screens/tv-home.screen.md#behaviours
+    private val rail by lazy { DiscoveryRail(findViewById(R.id.rail_caption)) }
+
     private fun alignHomeRow(grid: GridLayout) {
         val card = controls.getOrNull(selected) ?: return
-        if (card.parent !== grid || !card.isLaidOut) return
+        if (card.parent !== grid || !card.isLaidOut) {
+            rail.clear()
+            return
+        }
+        val lift = rail.position(grid, selected - tabs, preferences?.optBoolean("reduced_motion") == false)
         val margins = card.layoutParams as GridLayout.LayoutParams
-        (grid.parent as android.widget.ScrollView).scrollTo(0, (card.top - margins.topMargin).coerceAtLeast(0))
+        (grid.parent as android.widget.ScrollView).scrollTo(0, (card.top - margins.topMargin - lift).coerceAtLeast(0))
     }
 
     private fun send(key: Int, index: Int = -1, restored: Int = -1) {
@@ -350,7 +357,8 @@ class HomeActivity : Activity() {
             requestFocus()
         }
         if (active == 0) {
-            if (key in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT) alignHomeRow(findViewById(R.id.grid))
+            if (selected < tabs) rail.clear()
+            else if (key in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT || index >= tabs) alignHomeRow(findViewById(R.id.grid))
             feature()
         }
         if (selected < tabs && key == KeyEvent.KEYCODE_BACK) {
@@ -447,6 +455,7 @@ class HomeActivity : Activity() {
         params.rowSpec = GridLayout.spec(GridLayout.UNDEFINED)
         if (grid.columnCount == 1) {
             card.setBackgroundResource(R.drawable.tile)
+                card.setTextColor(getColorStateList(R.color.rail_label))
             card.gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
             val inset = (resources.displayMetrics.density * 18).toInt()
             card.setPaddingRelative(inset, 0, inset, 0)
@@ -467,6 +476,7 @@ class HomeActivity : Activity() {
             if (compact) {
                 val pad = (resources.displayMetrics.density * 4).toInt()
                 card.setBackgroundResource(R.drawable.tile)
+                card.setTextColor(getColorStateList(R.color.rail_label))
                 card.setPadding(pad, pad, pad, pad)
                 card.textSize = 14f * scale
             }
@@ -553,7 +563,7 @@ class HomeActivity : Activity() {
                     sections.lastIndex -> search()
                     else -> openFeed(index)
                 }
-            }.show()
+            }.show().anchorTo(Anchor.COLLECTION, scale)
     }
 
     private fun search() {
@@ -592,6 +602,7 @@ class HomeActivity : Activity() {
     }
 
     private fun resetGrid() {
+        rail.clear()
         endChange()
         cancelPress()
         checking = null
@@ -1806,7 +1817,7 @@ class HomeActivity : Activity() {
                     active == 2 -> libraryRequest("open", index)
                 }
             }
-        })
+        }, contextual = true)
         val sheet = optionsDialog ?: return
         choicesSheet = sheet
         sheet.window?.apply {
@@ -1851,7 +1862,7 @@ class HomeActivity : Activity() {
     private var choicesSheet: AlertDialog? = null
     private var optionsDialog: AlertDialog? = null
 
-    private fun optionSheet(builder: AlertDialog.Builder) {
+    private fun optionSheet(builder: AlertDialog.Builder, contextual: Boolean = false) {
         val sheet = builder.create()
         optionsDialog = sheet
         sheet.setOnDismissListener {
@@ -1863,6 +1874,7 @@ class HomeActivity : Activity() {
             }
         }
         sheet.show()
+        if (!contextual) sheet.anchorTo(Anchor.TRANSPORT, scale)
     }
 
     // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
@@ -2213,7 +2225,7 @@ class HomeActivity : Activity() {
         val labels = listOf(message(R.string.for_you)) + items.map { it.title }
         dialog = AlertDialog.Builder(this).setTitle(R.string.yt_home)
             .choices(labels.toTypedArray()) { _, index -> enterHome(items.getOrNull(index - 1)?.key) }
-            .show().also { it.listView.restoreRow(items.indexOfFirst { item -> item.key == category } + 1) }
+            .show().anchorTo(Anchor.COLLECTION, scale).also { it.listView.restoreRow(items.indexOfFirst { item -> item.key == category } + 1) }
     }
 
     private fun enterHome(chosen: String? = null) {
@@ -2266,6 +2278,7 @@ class HomeActivity : Activity() {
             visibility = if (hint) View.VISIBLE else View.GONE
         }
         val region = findViewById<View>(R.id.feature)
+        if (deep && card != null) rail.describe(card)
         if (deep || card == null || card.tag is HomeAction) {
             if (region.visibility == View.VISIBLE) {
                 region.visibility = View.GONE
@@ -2630,6 +2643,7 @@ class HomeActivity : Activity() {
         val video = controls.getOrNull(selected)?.tag as? String
         val grid = findViewById<GridLayout>(R.id.grid)
         controls.getOrNull(selected)?.isSelected = false
+        rail.clear()
         grid.removeAllViews()
         rendered = search.rows.indices.map { search.choices(it) }
         controls = controls.take(tabs) + search.rows.mapIndexed { i, row ->
@@ -2691,7 +2705,10 @@ class HomeActivity : Activity() {
             selected = controls.indexOfFirst { it.tag == setupReturn }.takeIf { it >= tabs } ?: selected
             setupReturn = null
         }
-        if (active == 0 && grid.childCount == 0) layOutHome(grid)
+        if (active == 0 && grid.childCount == 0) {
+            layOutHome(grid)
+            grid.post { if (active == 0 && selected >= tabs) alignHomeRow(grid) }
+        }
         if (active != 0 || !featureActions.hasFocus() || selected < tabs ||
             selected - tabs >= grid.columnCount) {
             controls[selected].isSelected = true
@@ -2841,7 +2858,7 @@ class HomeActivity : Activity() {
         val grid = findViewById<GridLayout>(R.id.grid)
         if (grid.columnCount != 1) grid.columnCount = value.getInt("columns")
         (grid.parent as android.widget.ScrollView).isSmoothScrollingEnabled = !value.getBoolean("reduced_motion")
-        for (view in controls.take(tabs) + listOf(status, findViewById<TextView>(R.id.byline), findViewById<TextView>(R.id.feature_start), findViewById<TextView>(R.id.feature_more), findViewById<TextView>(R.id.kicker))) {
+        for (view in controls.take(tabs) + listOf(status, findViewById<TextView>(R.id.rail_title), findViewById<TextView>(R.id.rail_meta), findViewById<TextView>(R.id.byline), findViewById<TextView>(R.id.feature_start), findViewById<TextView>(R.id.feature_more), findViewById<TextView>(R.id.kicker))) {
             view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizes.getOrPut(view) { view.textSize } * scale)
         }
     }
@@ -2905,7 +2922,7 @@ class HomeActivity : Activity() {
                         .setNegativeButton(R.string.cancel, null)
                         .setPositiveButton(R.string.disconnect) { _, _ -> libraryRequest("forget") }.show()
                 }
-            }.show()
+            }.show().anchorTo(Anchor.COLLECTION, scale)
     }
 
     private fun prompt(label: Int, submit: Int, accept: (String) -> Unit) {

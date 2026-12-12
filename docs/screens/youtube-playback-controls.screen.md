@@ -65,6 +65,8 @@ OK or Enter toggles playback, Left and Right seek five seconds, and Up and Down 
 
 ### Android TV
 
+Anchor playback option lists above the trailing controls. Contain focus in the list, distinguish the saved choice from the focused row and restore the invoking control on dismissal.
+
 For opted-in YouTube recordings, mark every valid SponsorBlock skip interval before and after it plays. Preserve the time scale during scrubbing. Clear markers on replacement, unknown duration, live playback or disabled lookups. The playhead remains visible above the bands.
 
 Show Live for a broadcast and the offset when behind the live edge. Label audio with the language, provider label and readable codec or channel name when known. Distinguish otherwise identical tracks by number. Show a jump to live action when behind. Hide recording speed, elapsed time and the fixed-duration seek bar on live timelines. Offer Auto and the available video qualities for adaptive playback. On recordings show elapsed time and duration together only once duration is known.

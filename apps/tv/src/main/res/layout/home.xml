@@ -37,10 +37,16 @@
             android:importantForAccessibility="no" android:scaleType="fitCenter" android:background="@drawable/feature" android:elevation="7dp"/>
         </FrameLayout>
     </LinearLayout>
-    <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_marginTop="16dp" android:layout_marginBottom="12dp" android:accessibilityLiveRegion="polite"
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="16dp" android:layout_marginBottom="12dp" android:gravity="center_vertical">
+    <TextView android:id="@+id/status" android:layout_width="0dp" android:layout_weight="1"
+        android:layout_height="wrap_content" android:accessibilityLiveRegion="polite"
         style="@style/Heading" android:textColor="@color/foreground" android:textSize="24sp"
         android:text="@string/loading"/>
+    <TextView android:id="@+id/queue_hint" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:visibility="gone" android:text="@string/hold_queue" android:textColor="@color/credit"
+        android:fontFamily="@font/allo" android:textSize="15sp" android:layout_marginStart="16dp"/>
+    </LinearLayout>
     <ScrollView android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
         android:scrollbars="none">
         <GridLayout android:id="@+id/grid" android:columnCount="5" android:alignmentMode="alignBounds"

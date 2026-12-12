@@ -85,6 +85,7 @@
     <string name="find_offline">Connect a service to search</string>
     <string name="find_source">Choose source</string>
     <string name="queue">Queue</string>
+    <string name="hold_queue">Hold OK to add to queue</string>
     <string name="queue_add">Add to queue</string>
     <string name="queue_added">Added to queue</string>
     <string name="queue_empty">Your queue is empty. Hold OK on a video or track to add it.</string>

@@ -409,6 +409,7 @@ class HomeActivity : Activity() {
 
     private fun resetGrid() {
         checking = null
+        findViewById<View>(R.id.queue_hint).visibility = View.GONE
         discussion.close()
         findViewById<View>(R.id.feature).visibility = View.GONE
         findViewById<android.widget.ImageView>(R.id.feature_art).setImageDrawable(null)
@@ -890,8 +891,9 @@ class HomeActivity : Activity() {
                 if (starting) status.text = message(R.string.queue)
                 when (result.optString("kind")) {
                     "added" -> {
-                        if (videoLayer == null) status.text = message(R.string.queue_added)
-                        else notifyViewer(R.string.queue_added)
+                        queueLearned = true
+                        findViewById<View>(R.id.queue_hint).visibility = View.GONE
+                        notifyViewer(R.string.queue_added)
                     }
                     "notPlayable" -> notifyViewer(R.string.queue_not_playable)
                     "edited" -> showQueue()
@@ -1559,8 +1561,14 @@ class HomeActivity : Activity() {
     private fun featuredCard(): Button? = if (selected >= tabs) controls.getOrNull(selected)
         else controls.getOrNull(tabs)
 
+    // screen: docs/screens/tv-home.screen.md#queue
+    private var queueLearned = false
+
     private fun feature() {
-        val card = featuredCard() ?: return
+        val card = featuredCard()
+        val hint = !queueLearned && selected >= tabs && card != null && card.tag !is HomeAction && card.id != R.id.more
+        findViewById<View>(R.id.queue_hint).visibility = if (hint) View.VISIBLE else View.GONE
+        if (card == null) return
         if (card.tag is HomeAction) return
         val video = card.tag is String
         val art = findViewById<android.widget.ImageView>(R.id.feature_art)
@@ -2125,6 +2133,7 @@ class HomeActivity : Activity() {
     }
 
     private fun clearProfilePresentation() {
+        queueLearned = false
         signedIn = false
         if (started) actions.offer(Action(-2, 0, 0))
         cancelQueue()

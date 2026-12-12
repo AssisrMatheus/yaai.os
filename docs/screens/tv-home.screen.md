@@ -51,7 +51,7 @@ Offer Liquid Glass in Settings independently of Reduce motion. When enabled, kee
 
 ### Queue
 
-Open [[screens/tv-queue.screen]] for the current viewer. Hold OK on a media tile to add it to the queue. Menu and Info provide shortcuts on remotes that deliver these keys.
+Open [[screens/tv-queue.screen]] for the current viewer. Hold OK on a media tile to add it to the queue. When a playable Home tile has focus, show a short hint beside the collection heading until the first successful addition in this viewer session. Keep the heading in place and give transient confirmation. Menu and Info provide shortcuts on remotes that deliver these keys.
 
 ### Library
 

@@ -1,0 +1,173 @@
+//! Remote navigation for the TV launcher. Android retains native handles.
+//! screen: docs/screens/tv-home.screen.md
+
+use ui_behaviours::roving_focus::{
+    Direction, Edge, Orientation, ReadingDirection, RovingFocusOptions, bind_roving_focus,
+};
+use ui_kernel::Position;
+
+/// Navigation destinations preceding the application grid.
+pub const TABS: usize = 3;
+/// Number of application tiles in a complete row.
+pub const COLUMNS: usize = 5;
+
+/// Inputs delivered by the active TV surface.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Input {
+    /// Move within the current group or yield to its neighbour.
+    Move(Direction),
+    /// Return to the active tab.
+    Back,
+    /// Open the current target.
+    Activate,
+    /// Activate an explicit accessibility or pointer target.
+    Click(Position),
+}
+
+/// Requests for the host, never executed during update.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Command {
+    /// Refresh installed applications.
+    Discover,
+    /// Open the device settings.
+    Settings,
+    /// Return to the previous launcher without changing defaults.
+    Original,
+    /// Launch an entry in the current snapshot.
+    Launch(Position),
+}
+
+/// Selection in the top bar or the app grid.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Home {
+    /// Absolute position across the top bar followed by the grid.
+    focus: usize,
+    /// Length of the current package snapshot.
+    count: usize,
+}
+
+impl Home {
+    /// Selected control in presentation order.
+    #[must_use]
+    pub const fn focus(self) -> Position {
+        Position(self.focus)
+    }
+
+    /// Replace the grid, using its previous package's new position when available.
+    pub fn installed(&mut self, count: usize, restored: Option<Position>) {
+        self.count = count.min(usize::MAX - TABS);
+        if self.focus >= TABS {
+            self.focus = restored
+                .filter(|p| p.0 < self.count)
+                .map_or(0, |p| p.0.saturating_add(TABS));
+        }
+    }
+
+    /// Apply one input and return any requested external operation.
+    #[must_use]
+    pub fn update(&mut self, input: Input) -> Option<Command> {
+        match input {
+            Input::Back => self.focus = 0,
+            Input::Move(direction) => self.navigate(direction),
+            Input::Click(Position(index)) => {
+                if index < self.count.saturating_add(TABS) {
+                    self.focus = index;
+                    return Some(self.activate());
+                }
+            }
+            Input::Activate => return Some(self.activate()),
+        }
+        None
+    }
+
+    /// Resolve a validated selection to a host request.
+    fn activate(self) -> Command {
+        match self.focus {
+            0 => Command::Discover,
+            1 => Command::Settings,
+            2 => Command::Original,
+            index => Command::Launch(Position(index.saturating_sub(TABS))),
+        }
+    }
+
+    /// Let the shared horizontal behaviour handle each row independently.
+    fn navigate(&mut self, direction: Direction) {
+        let total = self.count.saturating_add(TABS);
+        let index = self.focus;
+        let grid = index >= TABS;
+        let column = if grid {
+            (index.saturating_sub(TABS)) % COLUMNS
+        } else {
+            index
+        };
+        let start = index.saturating_sub(column);
+        let width = if grid {
+            COLUMNS.min(total.saturating_sub(start))
+        } else {
+            TABS
+        };
+        let options = RovingFocusOptions {
+            orientation: Orientation::Horizontal,
+            reading: ReadingDirection::LeftToRight,
+            edge: Edge::Yield,
+        };
+        self.focus = match direction {
+            Direction::Left | Direction::Right => {
+                bind_roving_focus(options, width, Some(Position(column)), direction)
+                    .map_or(index, |change| start.saturating_add(change.value.0))
+            }
+            Direction::Up if grid && start == TABS => 0,
+            Direction::Up if grid => index.saturating_sub(COLUMNS),
+            Direction::Down if !grid && self.count > 0 => TABS,
+            Direction::Down if grid && total.saturating_sub(start) > COLUMNS => {
+                index.saturating_add(COLUMNS).min(total.saturating_sub(1))
+            }
+            Direction::Up | Direction::Down => index,
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Browse through a short last row, activate and recover after uninstall.
+    #[test]
+    fn browse_and_restore() {
+        let mut model = Home::default();
+        model.installed(7, None);
+        for key in [
+            Direction::Down,
+            Direction::Right,
+            Direction::Right,
+            Direction::Down,
+        ] {
+            assert_eq!(model.update(Input::Move(key)), None);
+        }
+        assert_eq!(
+            model.update(Input::Activate),
+            Some(Command::Launch(Position(6)))
+        );
+        model.installed(6, Some(Position(3)));
+        assert_eq!(model.focus(), Position(TABS + 3));
+        model.installed(5, None);
+        assert_eq!(model.focus(), Position(0));
+    }
+
+    /// Return and system exits remain available without any applications.
+    #[test]
+    fn return_and_activate() {
+        let mut model = Home::default();
+        assert_eq!(model.update(Input::Move(Direction::Down)), None);
+        assert_eq!(model.update(Input::Activate), Some(Command::Discover));
+        assert_eq!(model.update(Input::Move(Direction::Right)), None);
+        assert_eq!(model.update(Input::Activate), Some(Command::Settings));
+        assert_eq!(
+            model.update(Input::Click(Position(2))),
+            Some(Command::Original)
+        );
+        assert_eq!(model.update(Input::Click(Position(3))), None);
+        assert_eq!(model.update(Input::Back), None);
+        assert_eq!(model.focus(), Position(0));
+    }
+}

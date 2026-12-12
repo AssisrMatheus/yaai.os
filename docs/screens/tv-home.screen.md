@@ -68,3 +68,7 @@ OK on an application opens it. Settings opens device settings. Original Home ope
 ## Input and accessibility
 
 Use four directions, OK and Back as above. Pointer activation selects the same target. Identify buttons by name, expose selection, keep the focused row visible and use a contrasting filled shape around focus.
+
+## Covers
+
+- `apps/tv/src/lib.rs`

@@ -23,6 +23,10 @@ The Netflix sequence keeps top navigation stationary while selection changes bel
 
 For a local Shield verification build, the owner can supply the proof-of-concept YouTube grant and client configuration through an app-private, one-use pipe on the authorized test device. Use only in a debuggable installation. Read the grant on the account worker, never the UI thread. Keep the client secret and short-lived session in memory. Do not include either in the APK, logs, UI state or saved instance data. A process restart requires another handoff. This tests the Android source independently of permanent profile onboarding.
 
+## Android extraction
+
+Use the same version of yt-dlp as [[tooling/playback-runtime.tool]] with its published SHA-256. The Android packaging library provides the native runtime. Only the public watch address goes to that process. Ignore ambient configuration and limit resolution to one requested item. Use the native player contract in [[specs/player.spec]] before Media3 opens a stream.
+
 ## Covers
 
 - `apps/tv/build.gradle.kts`
@@ -32,3 +36,6 @@ For a local Shield verification build, the owner can supply the proof-of-concept
 - [Netflix TV interaction](https://downloads.ctfassets.net/4cd45et68cgf/61IUzZnwqhPnnjpf5OhOmf/400fcfd2c00744f7375bac0b584cd8b4/Wednesday-slide16.gif?w=2000)
 - [Glass renderer](https://github.com/SaMaili/liquid-glass-renderer)
 - [Apple materials](https://developer.apple.com/design/human-interface-guidelines/materials)
+- [Android Media3](https://developer.android.com/jetpack/androidx/releases/media3)
+- [Android extractor packaging](https://github.com/yausername/youtubedl-android)
+- [Pinned release checksums](https://github.com/yt-dlp/yt-dlp/releases/download/2026.11.23/SHA2-256SUMS)

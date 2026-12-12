@@ -12,6 +12,19 @@ import org.junit.Test
 /** Offline checks of the decisions used by the Android player host. */
 @androidx.media3.common.util.UnstableApi
 class VideoSurfaceTest {
+    // spec: docs/specs/android-video.spec.md#disk-read-ahead
+    @Test fun slowLinksEarnNoBurstAndVideoKeepsPriority() {
+        val mib = 1024L * 1024
+        assertEquals(mib, backgroundRate(true, 2160, 20000))
+        assertEquals(mib, backgroundRate(true, 1080, 3000))
+        assertEquals(6 * mib, backgroundRate(true, 1080, 20000))
+        assertEquals(6 * mib, backgroundRate(false, 2160, 0))
+        val pacer = ReadPacer()
+        assertEquals(0L, pacer.delayMs(0, 8192, mib))
+        assertEquals(250L, pacer.delayMs(0, mib / 4, mib))
+        assertEquals(250L, pacer.delayMs(4_000_000_000L, mib / 2, mib))
+    }
+
     // spec: docs/specs/tv-library.spec.md#browse
     @Test fun coversRequireTheVerifiedPlaybackOriginAndProviderPath() {
         val origin = "https://home.invalid/media/Audio/one/stream"

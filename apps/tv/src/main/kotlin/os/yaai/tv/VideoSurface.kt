@@ -113,6 +113,25 @@ private fun Uri.manifestMime(): String? {
 }
 
 // spec: docs/specs/android-video.spec.md#disk-read-ahead
+internal fun backgroundRate(playing: Boolean, height: Int, aheadMs: Long): Long {
+    val constrained = playing && (height >= 2160 || aheadMs < 8000)
+    return (if (constrained) 1L else 6L) * 1024 * 1024
+}
+
+/** Debt never carries over from a slow network interval or a completed download. */
+internal class ReadPacer {
+    private var previousBytes = 0L
+    private var due = 0L
+
+    fun delayMs(now: Long, bytes: Long, rate: Long): Long {
+        val delta = (bytes - previousBytes).coerceIn(0, FRAGMENT)
+        previousBytes = bytes
+        due = maxOf(now, due) + delta * 1_000_000_000L / rate
+        return ((due - now) / 1_000_000L).takeIf { it >= 20 } ?: 0L
+    }
+}
+
+// spec: docs/specs/android-video.spec.md#disk-read-ahead
 internal fun diskReserve(available: Long) = maxOf(MINIMUM_RESERVE, available / 10)
 
 // spec: docs/specs/android-video.spec.md#disk-read-ahead
@@ -408,6 +427,15 @@ class VideoSurface(
                 }
             }
         }
+        @Volatile private var rate = backgroundRate(true, 0, 0)
+        @Volatile private var stalled = true
+        private val sample = object : Runnable {
+            override fun run() {
+                if (current !== this@Session) return
+                rate = backgroundRate(player.isPlaying, player.videoSize.height, player.bufferedPosition - player.currentPosition)
+                main.postDelayed(this, 500)
+            }
+        }
         private val completed = AtomicInteger()
         private var cache: PlaybackCache? = null
         private var streams = emptyList<Stream>()
@@ -443,12 +471,14 @@ class VideoSurface(
 
         override fun onPlaybackStateChanged(state: Int) {
             if (current !== this) return
+            stalled = state == Player.STATE_BUFFERING
             when (state) {
                 Player.STATE_IDLE -> Unit // Failure arrives separately through onPlayerError.
                 Player.STATE_BUFFERING -> onState("buffering")
                 Player.STATE_READY -> {
                     if (!started && !player.isCurrentMediaItemLive) {
                         started = true
+                        sample.run()
                         cache?.let { storage -> streams.forEach { prefetch(storage, it) } }
                     }
                     onState("ready")
@@ -524,7 +554,14 @@ class VideoSurface(
             downloads.add(downloader)
             workers.execute {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
-                val finished = readAhead { downloader.download(null) }
+                val pacer = ReadPacer()
+                val finished = readAhead {
+                    downloader.download { _, bytes, _ ->
+                        while (stalled) Thread.sleep(100)
+                        val delay = pacer.delayMs(System.nanoTime(), bytes, rate)
+                        if (delay > 0) Thread.sleep(delay)
+                    }
+                }
                 // An adaptive download can choose a different rendition.
                 if (finished && stream.item.localConfiguration?.mimeType == null) {
                     completed.incrementAndGet()
@@ -533,6 +570,7 @@ class VideoSurface(
         }
 
         fun dispose() {
+            main.removeCallbacks(sample)
             frame?.removeOnLayoutChangeListener(resize)
             player.removeListener(this)
             helpers.forEach { it.release() }

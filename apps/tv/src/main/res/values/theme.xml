@@ -4,6 +4,7 @@
     <item name="thumbnail_address" type="id"/>
     <item name="more" type="id"/>
     <item name="library_shortcut" type="id"/>
+    <item name="library_media" type="id"/>
     <item name="library_section" type="id"/>
     <color name="background">@color/ink</color>
     <color name="foreground">@color/snow</color>

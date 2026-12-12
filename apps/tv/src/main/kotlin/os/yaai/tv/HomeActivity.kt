@@ -190,6 +190,7 @@ class HomeActivity : Activity() {
 
     override fun onDestroy() {
         request++
+        previewRevision++
         worker.shutdownNow()
         cancelBrowsing()
         actions.offer(Action(-1, 0, 0))
@@ -346,7 +347,12 @@ class HomeActivity : Activity() {
             return
         }
         val multiple = choice != null && rendered[selected - tabs].size > 1
-        dialog = titleDetails(card, fields, multiple, scale) { queue ->
+        val still = when {
+            active == 0 && card === featuredCard() -> heroImage
+            active == 2 && card === previewCard -> findViewById<HomeBackdrop>(R.id.backdrop).currentStill
+            else -> null
+        }
+        dialog = titleDetails(card, fields, multiple, scale, still) { queue ->
             if (ticket != request || libraryBusy) return@titleDetails
             val index = selected - tabs
             if (choice != null && choice !in rendered.getOrNull(index).orEmpty()) return@titleDetails
@@ -443,6 +449,7 @@ class HomeActivity : Activity() {
             (findViewById<GridLayout>(R.id.grid).parent as android.widget.ScrollView).scrollTo(0, 0)
         }
         if (active != 5 && (selected >= tabs || key == KeyEvent.KEYCODE_BACK)) loadNearby()
+        if (active == 2 && selected >= tabs) presentLibraryTitle()
         val command = (result ushr 32).toInt()
         if (command != 0 && active != 0) setupReturn = null
         when (command) {
@@ -701,6 +708,9 @@ class HomeActivity : Activity() {
         loaded()
         sidebar.hide()
         libraryArt = LibraryArt.STILL
+        previewCard = null
+        previewRevision++
+        libraryPreview?.hide()
         rail.clear()
         endChange()
         cancelPress()
@@ -1820,6 +1830,7 @@ class HomeActivity : Activity() {
         dragging = false
         (layer.parent as? ViewGroup)?.removeView(layer)
         controls.getOrNull(selected)?.requestFocus()
+        if (active == 2 && selected >= tabs) presentLibraryTitle()
     }
 
     // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
@@ -2521,7 +2532,9 @@ class HomeActivity : Activity() {
         val art = findViewById<android.widget.ImageView>(R.id.feature_art)
         val preview = resources.getDimensionPixelSize(videoHeight(count))
         if (art.layoutParams.height != preview) art.layoutParams = art.layoutParams.apply { this.height = preview }
-        val bitmap = (card.compoundDrawables[1] as? TileArt)?.bitmap
+        val sources = rendered.getOrNull(maxOf(0, selected - tabs)).orEmpty()
+        titleArtwork(sources)
+        val bitmap = heroImage ?: (card.compoundDrawables[1] as? TileArt)?.bitmap
         val wide = !video && bitmap != null && bitmap.width.toFloat() / bitmap.height >= 1.45f
         val motion = preferences?.optBoolean("reduced_motion") == false
         findViewById<HomeBackdrop>(R.id.backdrop).show(bitmap, wide, motion)
@@ -2555,15 +2568,16 @@ class HomeActivity : Activity() {
             visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
         findViewById<TextView>(R.id.headline).text = if (video) card.text else card.text.toString().substringBefore('\n')
-        titleArtwork(rendered.getOrNull(maxOf(0, selected - tabs)).orEmpty())
         findViewById<View>(R.id.feature).visibility = View.VISIBLE
     }
 
+    private var heroImage: android.graphics.Bitmap? = null
     private var logoSources = emptyList<SearchChoice>()
     @Volatile private var logoRevision = 0L
 
     private fun resetLogo() {
         logoSources = emptyList()
+        heroImage = null
         logoRevision++
         findViewById<TitleHeadline>(R.id.headline).logo = null
     }
@@ -2580,6 +2594,7 @@ class HomeActivity : Activity() {
         val viewer = owner
         val query = page?.ticket ?: return
         val title = findViewById<TitleHeadline>(R.id.headline)
+        val displayWidth = resources.displayMetrics.widthPixels
         fun current() = revision == logoRevision && ticket == request
         title.postDelayed({
             if (!current() || isDestroyed || active != 0) return@postDelayed
@@ -2592,6 +2607,18 @@ class HomeActivity : Activity() {
                 }
                 runOnUiThread enqueue@{
                     if (!current() || isDestroyed || active != 0) return@enqueue
+                    artwork.execute full@{
+                        val plan = plans.firstOrNull() ?: return@full
+                        val still = loadCardImage(plan, displayWidth, current = ::current) ?: return@full
+                        if (!current() || still.width < still.height * 1.45f) return@full
+                        runOnUiThread {
+                            if (current() && !isDestroyed && active == 0) {
+                                heroImage = still
+                                findViewById<HomeBackdrop>(R.id.backdrop).resolve(still, motion)
+                                findViewById<View>(R.id.feature_art).visibility = View.INVISIBLE
+                            }
+                        }
+                    }
                     artwork.execute decode@{
                         for (plan in plans) {
                             if (!current()) return@decode
@@ -2846,6 +2873,7 @@ class HomeActivity : Activity() {
                     if (ticket != request || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@enqueue
                     val fields = plan.optJSONObject("details")
                     if (fields != null) card.setTag(R.id.detail_summary, fields)
+                    if (active == 2 && previewCard === card) describeLibraryTitle(card)
                     val duration = fields?.optLong("seconds") ?: 0
                     val resume = fields?.optLong("resume") ?: 0
                     val timed = single && fields?.optBoolean("playable") == true && duration > 0
@@ -2859,10 +2887,17 @@ class HomeActivity : Activity() {
                     val sleeve = findViewById<android.widget.ImageView>(R.id.album_sleeve)
                     if (width == 1 && (index != anchor.coerceAtLeast(0) || sleeve.drawable != null)) return@enqueue
                     val sampleGlass = active == 0 && glass
+                    val poster = active == 2 && libraryArt == LibraryArt.POSTER
+                    val landscape = active == 2 && libraryArt == LibraryArt.STILL &&
+                        card.getTag(R.id.library_media) == "title"
                     artwork.execute image@{
                         if (mark.cancelled || ticket != request) return@image
-                        val bitmap = loadCardImage(plan) { !mark.cancelled && ticket == request } ?: return@image
-                        val sample = if (sampleGlass && bitmap.width >= bitmap.height * 1.45f) diffuse(bitmap) else null
+                        val bitmap = loadCardImage(plan, landscape = landscape) { !mark.cancelled && ticket == request } ?: return@image
+                        val sample = when {
+                            poster -> diffuse(bitmap, 16)
+                            sampleGlass && bitmap.width >= bitmap.height * 1.45f -> diffuse(bitmap)
+                            else -> null
+                        }
                         runOnUiThread {
                             if (ticket != request || !ownsCard(grid, card) || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@runOnUiThread
                             if (width == 1) {
@@ -2876,6 +2911,7 @@ class HomeActivity : Activity() {
                             drawable.magnification = card.scaleX.coerceAtLeast(1f)
                             drawable.setBounds(0, 0, artWidth, libraryArt.height(artWidth))
                             card.setCompoundDrawables(null, drawable, null, null)
+                            if (poster && previewCard === card && previewState == PreviewState.PENDING) libraryPreview?.pending(sample)
                             if (active == 0 && card === featuredCard()) feature()
                         }
                     }
@@ -3095,6 +3131,7 @@ class HomeActivity : Activity() {
                             loadNearby()
                         }
                         if (active == 0) feature()
+                        if (active == 2) previewCard?.let(::describeLibraryTitle)
                     }
                 }
                 done(saved)
@@ -3435,6 +3472,7 @@ class HomeActivity : Activity() {
                 button.text = message(R.string.yt_more)
             } else {
                 val row = rows.getJSONObject(index)
+                button.setTag(R.id.library_media, row.optString("media"))
                 if (shortcuts != null && !shortcuts.isNull(index)) {
                     button.setTag(R.id.library_shortcut, shortcuts.getString(index))
                 }
@@ -3477,5 +3515,63 @@ class HomeActivity : Activity() {
         controls[selected].isSelected = true
         controls[selected].requestFocus()
         loadNearby()
+        presentLibraryTitle()
+    }
+
+    private var libraryPreview: LibraryPreview? = null
+    private var previewCard: Button? = null
+    @Volatile private var previewRevision = 0L
+    private enum class PreviewState { PENDING, READY }
+    private var previewState = PreviewState.PENDING
+
+    private fun describeLibraryTitle(card: Button) {
+        val fields = card.getTag(R.id.detail_summary) as? JSONObject
+        libraryPreview?.describe(card.getTag(R.id.detail_title) as? String ?: card.text.toString(),
+            card.getTag(R.id.kicker) as? String ?: "", fields?.optString("summary").orEmpty(),
+            scale, columns == 4)
+    }
+
+    // screen: docs/screens/tv-home.screen.md#library
+    private fun presentLibraryTitle() {
+        if (libraryArt != LibraryArt.POSTER) return
+        val card = controls.getOrNull(selected) ?: return
+        if (card === previewCard || card.id == R.id.more) return
+        val preview = libraryPreview ?: LibraryPreview(findViewById<android.view.ViewStub>(R.id.library_preview).inflate(),
+            findViewById(R.id.backdrop), findViewById(R.id.navigation)).also { libraryPreview = it }
+        previewCard = card
+        previewState = PreviewState.PENDING
+        describeLibraryTitle(card)
+        val revision = ++previewRevision
+        preview.pending((card.compoundDrawables[1] as? TileArt)?.diffusion)
+        val index = selected - tabs
+        val sampleGlass = glass
+        val displayWidth = resources.displayMetrics.widthPixels
+        fun current() = revision == previewRevision
+        card.postDelayed({
+            if (!current() || isDestroyed || active != 2) return@postDelayed
+            val payload = JSONObject().put("action", "artwork").put("owner", owner).put("provider", provider)
+                .put("term", "").put("index", index).toString()
+            libraryThread.execute {
+                if (!current()) return@execute
+                val plan = JSONObject(library(filesDir.absolutePath, "", payload))
+                val secondary = plan.opt("fallback") as? String ?: return@execute
+                plan.put("cover", secondary).remove("fallback")
+                runOnUiThread submit@{
+                    if (!current() || isDestroyed) return@submit
+                    artwork.execute decode@{
+                        if (!current()) return@decode
+                        val image = loadCardImage(plan, displayWidth, current = ::current) ?: return@decode
+                        if (!current() || image.width < image.height * 1.45f) return@decode
+                        val sample = if (sampleGlass) diffuse(image) else null
+                        runOnUiThread {
+                            if (current() && !isDestroyed) {
+                                previewState = PreviewState.READY
+                                preview.picture(image, sample, motion)
+                            }
+                        }
+                    }
+                }
+            }
+        }, 160)
     }
 }

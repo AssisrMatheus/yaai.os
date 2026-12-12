@@ -19,7 +19,7 @@ internal enum class LibraryArt(private val extra: Int) {
             media.isEmpty() -> STILL
             media.all { it == "track" } -> TRACK
             media.all { it == "music" || it == "track" } -> SLEEVE
-            media.any { it == "title" } -> POSTER
+            media.all { it == "title" } -> POSTER
             else -> STILL
         }
     }

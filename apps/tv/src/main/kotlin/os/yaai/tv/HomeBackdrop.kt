@@ -23,6 +23,53 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
     private val frame = RectF()
     private var image: Bitmap? = null
     private var full = false
+    val currentStill: Bitmap? get() = if (full) image else null
+    private var underlay: Bitmap? = null
+    private val enlarged = RectF()
+    private val soft = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var transition: android.animation.ValueAnimator? = null
+
+    fun placeholder(sample: Bitmap?) {
+        transition?.cancel()
+        animate().cancel()
+        alpha = 1f
+        image = null
+        full = false
+        underlay = sample
+        invalidate()
+    }
+
+    fun resolve(still: Bitmap, motion: Boolean) {
+        if (image === still) return
+        transition?.cancel()
+        animate().cancel()
+        alpha = 1f
+        image = still
+        full = true
+        frameArtwork()
+        if (!motion || underlay == null) {
+            underlay = null
+            photo.alpha = 255
+            invalidate()
+            return
+        }
+        photo.alpha = 0
+        transition = android.animation.ValueAnimator.ofInt(0, 255).apply {
+            duration = 220
+            interpolator = artEase
+            addUpdateListener {
+                photo.alpha = it.animatedValue as Int
+                if (photo.alpha == 255) underlay = null
+                invalidate()
+            }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() {
+        transition?.cancel()
+        super.onDetachedFromWindow()
+    }
     private var accent = VisionAccent(context)
 
     fun accent(value: VisionAccent) {
@@ -32,7 +79,10 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
     }
 
     fun show(next: Bitmap?, wide: Boolean, motion: Boolean) {
-        if (image === next && full == wide) return
+        if (image === next && full == wide && underlay == null) return
+        transition?.cancel()
+        underlay = null
+        photo.alpha = 255
         animate().cancel()
         image = next
         full = wide
@@ -44,6 +94,7 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
 
     override fun onSizeChanged(w: Int, h: Int, oldWidth: Int, oldHeight: Int) {
         if (w <= 0 || h <= 0) return
+        enlarged.set(0f, 0f, w.toFloat(), h.toFloat())
         vertical.shader = LinearGradient(0f, 0f, 0f, h.toFloat(),
             intArrayOf(ink, transparent or 0xAC000000.toInt(), transparent, transparent, ink),
             floatArrayOf(0f, 0.2f, 0.4f, 0.65f, 1f), Shader.TileMode.CLAMP)
@@ -69,8 +120,9 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
     }
 
     override fun onDraw(canvas: Canvas) {
-        val bitmap = image ?: return
-        if (full) canvas.drawBitmap(bitmap, null, frame, photo) else canvas.drawPaint(ambient)
+        if (image == null && underlay == null) return
+        underlay?.let { canvas.drawBitmap(it, null, enlarged, soft) }
+        image?.let { if (full) canvas.drawBitmap(it, null, frame, photo) else canvas.drawPaint(ambient) }
         canvas.drawPaint(horizontal)
         canvas.drawPaint(vertical)
     }

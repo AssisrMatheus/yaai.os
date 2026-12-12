@@ -29,7 +29,7 @@ private val sleeves = OkHttpClient.Builder().followRedirects(false)
     .callTimeout(8, TimeUnit.SECONDS).build()
 
 /** Fetch only the canonical library artwork path on the verified playback origin. */
-internal fun sleeveRequest(media: String, image: String, header: String, value: String): Request? {
+internal fun sleeveRequest(media: String, image: String, header: String, value: String, original: Boolean = false): Request? {
     val origin = media.toHttpUrlOrNull() ?: return null
     val target = image.toHttpUrlOrNull() ?: return null
     if (!permitted(origin, target, authenticated = true)) return null
@@ -38,7 +38,7 @@ internal fun sleeveRequest(media: String, image: String, header: String, value: 
         "Authorization" -> {
             if (!path.contains("/Items/") ||
                 !(path.endsWith("/Images/Primary") || path.endsWith("/Images/Backdrop/0") || path.endsWith("/Images/Logo"))) return null
-            target.newBuilder().addQueryParameter("maxWidth", "768").build()
+            if (original) target else target.newBuilder().addQueryParameter("maxWidth", "768").build()
         }
         "X-Plex-Token" -> if (path.startsWith("/library/metadata/")) target else return null
         else -> return null
@@ -191,7 +191,11 @@ internal fun cardBitmap(data: ByteArray, limit: Int): Bitmap? = try {
     ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { decoder, info, _ ->
         val edge = maxOf(info.size.width, info.size.height)
         if (edge > 16384 || info.isAnimated) throw IOException("Unsupported cover")
-        decoder.setTargetSampleSize((edge + limit - 1) / limit)
+        if (edge > limit) {
+            val size = info.size
+            decoder.setTargetSize((size.width * limit / edge).coerceAtLeast(1),
+                (size.height * limit / edge).coerceAtLeast(1))
+        }
         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
     }
 } catch (_: IOException) {
@@ -201,14 +205,15 @@ internal fun cardBitmap(data: ByteArray, limit: Int): Bitmap? = try {
 }
 
 // spec: docs/specs/tv-library.spec.md#browse
-internal fun loadCardImage(plan: JSONObject, current: () -> Boolean): Bitmap? {
-    for (field in listOf("cover", "fallback")) {
+internal fun loadCardImage(plan: JSONObject, displayWidth: Int? = null, landscape: Boolean = false, current: () -> Boolean): Bitmap? {
+    val order = if (landscape) listOf("fallback", "cover") else listOf("cover", "fallback")
+    for (field in order) {
         if (!current()) return null
         val address = plan.opt(field) as? String ?: continue
         val request = sleeveRequest(plan.getString("origin"), address,
-            plan.getString("header"), plan.getString("value")) ?: continue
+            plan.getString("header"), plan.getString("value"), original = displayWidth != null) ?: continue
         val image = try {
-            decode(sleeves.newCall(request), 640)
+            decode(sleeves.newCall(request), displayWidth ?: 640)
         } catch (_: IOException) {
             null
         } catch (_: IllegalArgumentException) {

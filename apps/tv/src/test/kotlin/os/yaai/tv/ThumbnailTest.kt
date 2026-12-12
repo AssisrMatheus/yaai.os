@@ -43,5 +43,6 @@ class ThumbnailTest {
         assertEquals(90, LibraryArt.collection(listOf("other")).height(160))
         assertEquals(1, LibraryArt.collection(listOf("track")).columns(4))
         assertEquals(LibraryArt.STILL, LibraryArt.collection(emptyList()))
+        assertEquals(LibraryArt.STILL, LibraryArt.collection(listOf("title", "other")))
     }
 }

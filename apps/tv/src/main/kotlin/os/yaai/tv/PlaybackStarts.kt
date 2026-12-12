@@ -16,4 +16,9 @@ internal class PlaybackStarts {
 
     fun invalidate() { generation++ }
     fun accepts(ticket: Long) = resumed && ticket == generation
+
+    // screen: docs/screens/tv-search.screen.md#behaviours
+    /** Caller has checked the collection ticket. Only initial navigation can survive a pause. */
+    fun acceptsOpen(ticket: Long, switching: Boolean, folder: Boolean) =
+        accepts(ticket) || (!switching && folder)
 }

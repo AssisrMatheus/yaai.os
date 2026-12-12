@@ -104,7 +104,7 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-home.screen.md#lifecycle
     override fun onPause() {
         starts.pause()
-        if (changing.visibility == View.VISIBLE || (combined && libraryBusy)) stopChange()
+        if (changing.visibility == View.VISIBLE) stopChange()
         cancelQueue()
         closeVideo()
         super.onPause()
@@ -253,7 +253,11 @@ class HomeActivity : Activity() {
     private fun send(key: Int, index: Int = -1, restored: Int = -1) {
         cancelPress()
         if (combined && libraryBusy) {
-            if (key == KeyEvent.KEYCODE_BACK) { starts.invalidate(); libraryBusy = false; page?.let { renderSearch(it) } }
+            if (key == KeyEvent.KEYCODE_BACK) {
+                starts.invalidate()
+                libraryBusy = false
+                reloadCollection()
+            }
             return
         }
         if (active == 0 && selected == 0 && category != null && key == KeyEvent.KEYCODE_BACK) {
@@ -2306,19 +2310,23 @@ class HomeActivity : Activity() {
         } else if (label != null) status.text = label
     }
 
+    // screen: docs/screens/tv-search.screen.md#behaviours
+    private fun reloadCollection() {
+        if (active != 3) return enterHome(category)
+        val query = page?.text ?: return
+        resetGrid()
+        selected = active
+        controls[selected].isSelected = true
+        controls[selected].requestFocusFromTouch()
+        findMedia(query)
+    }
+
     private fun activateSearch(index: Int) {
         if (libraryBusy) return
         val action = controls.getOrNull(index + tabs)?.tag as? HomeAction
         if (action != null) {
             when (action) {
-                HomeAction.RETRY -> if (active == 3) {
-                    val query = page?.text ?: return
-                    resetGrid()
-                    selected = active
-                    controls[selected].isSelected = true
-                    controls[selected].requestFocusFromTouch()
-                    findMedia(query)
-                } else enterHome(category)
+                HomeAction.RETRY -> reloadCollection()
                 HomeAction.YOUTUBE -> { setupReturn = action; openFeed() }
                 HomeAction.PLEX, HomeAction.JELLYFIN -> openLibrary(action == HomeAction.PLEX)
                 HomeAction.SEARCH -> enterSearch()
@@ -2344,12 +2352,22 @@ class HomeActivity : Activity() {
         if (position == null) status.text = message(R.string.library_busy)
         val data = JSONObject().put("provider", choice.provider).put("index", choice.index).put("session", session)
         searchRequest("open", request, data) { result ->
-            if (!starts.accepts(operation)) return@searchRequest
+            // A cancelled switch can be followed by another open on the same page.
+            if (!libraryBusy) return@searchRequest
+            val kind = result.optString("kind")
+            if (!starts.acceptsOpen(operation, position != null, kind == "page")) {
+                if (position == null) {
+                    libraryBusy = false
+                    status.text = collection
+                    page?.let { renderSearch(it) }
+                }
+                return@searchRequest
+            }
             endChange()
             status.text = collection
             libraryBusy = false
             provider = choice.provider
-            when (result.optString("kind")) {
+            when (kind) {
                 "page" -> { request++; page = null; bindLibrary(result) }
                 "play" -> {
                     if (position != null) result.put("position", position).put("autoplay", autoplay).put("speed", speed)

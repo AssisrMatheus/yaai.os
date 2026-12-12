@@ -31,7 +31,7 @@ Offer text entry, recent searches and clear history. Announce loading while prov
 
 ## Lifecycle
 
-Cancel presentation on Back, Home, query replacement or a profile change. Ignore old completions. Keep the current focus when adding late results. Preserve a pending OK press and its original hold deadline when the same result gains another source in Home or Search. Never transfer a press across requests. Preserve the selected result when leaving playback.
+Cancel presentation on Back, Home, query replacement or a profile change. Ignore old completions. Keep the current focus when adding late results. Preserve a pending OK press and its original hold deadline when the same result gains another source in Home or Search. Never transfer a press across requests. Preserve the selected result when leaving playback. If Back interrupts an open, refresh the collection before allowing another selection. A pause alone accepts a completed folder in Library but never starts late playback.
 
 ## Props
 

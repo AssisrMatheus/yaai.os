@@ -4,9 +4,7 @@ import android.app.Activity
 import androidx.media3.common.C
 import android.view.View
 import android.view.ViewGroup
-import android.widget.SeekBar
 import android.os.SystemClock
-import android.text.format.DateUtils
 import android.media.AudioManager
 import android.content.ComponentName
 import android.content.Intent
@@ -905,6 +903,8 @@ class HomeActivity : Activity() {
     private var revealUntil = 0L
     private var dragging = false
     private var playerStrip: PlayerStrip? = null
+    private var playbackClock: PlaybackClock? = null
+    private var showingLiveJump = false
     private var preview: SeekPreview? = null
     private var rating = 0
     private var ratingRequested = false
@@ -1126,6 +1126,10 @@ class HomeActivity : Activity() {
             musicView = NowPlaying(layer).also { it.show(local, artwork) }
         }
         playerStrip = PlayerStrip(layer, ::playbackAction, ::reveal)
+        playbackClock = PlaybackClock(layer) { surface }
+        layer.findViewById<View>(R.id.strip).addOnLayoutChangeListener { strip, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            if (videoLayer === layer && bottom - top != oldBottom - oldTop) positionCaptions(layer, strip)
+        }
         preview = SeekPreview(layer, { surface }, resolver, if (local != null) null else { target, known -> previewFrame(id, target, known) }, musicView == null) { value ->
             dragging = value
             if (musicView == null) layer.findViewById<View>(R.id.videoTitle).visibility =
@@ -1529,6 +1533,8 @@ class HomeActivity : Activity() {
         val layer = videoLayer ?: return
         playerStrip?.dismiss()
         playerStrip = null
+        playbackClock?.stop()
+        playbackClock = null
         preview?.close()
         preview = null
         rating = 0
@@ -1611,10 +1617,9 @@ class HomeActivity : Activity() {
             reveal()
             return
         }
-        if (key == 20 && musicView != null) {
-            musicView?.toggleLyrics()
-            updateLyrics()
+        if (key == KeyEvent.KEYCODE_DPAD_DOWN) {
             reveal()
+            if (player != null && playbackState in listOf("ready", "buffering")) showPlaybackChoices()
             return
         }
         if (key == 19 || key in 21..22 && hidden) {
@@ -1645,6 +1650,93 @@ class HomeActivity : Activity() {
             else -> if (command >= 0) player?.seekTo(command)
         }
         reveal()
+    }
+
+    // screen: docs/screens/now-playing.screen.md#behaviours
+    // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+    private fun relatedChoices(): List<PlaybackChoice> {
+        if (playbackIndex < 0) return emptyList()
+        val playing = controls.getOrNull(tabs + playbackIndex) ?: return emptyList()
+        val youtube = playing.tag is String
+        val search = active == 3 || active == 1 && section == sections.lastIndex
+        fun credit(card: Button) = card.getTag(R.id.kicker) as? String
+            ?: if (youtube) "" else card.text.toString().substringAfter('\n', "")
+        val current = credit(playing)
+        val separator = getString(R.string.metadata_separator)
+        val sources = mapOf("plex" to message(R.string.plex), "jellyfin" to message(R.string.jellyfin))
+        val defaultSource = if (youtube) message(R.string.youtube) else providerTitle()
+        val items = mutableListOf<PlaybackChoice>()
+        for (step in 1 until controls.size - tabs) {
+            val index = tabs + (playbackIndex + step) % (controls.size - tabs)
+            val card = controls[index]
+            if (card === playing || card.id == R.id.more || (card.tag is String) != youtube) continue
+            if (youtube && card.tag == playing.tag) continue
+            if (!youtube && (card.getTag(R.id.detail_summary) as? JSONObject)?.optBoolean("playable") != true) continue
+            val detail = credit(card)
+            if (!relatedPlayback(youtube, active == 2, search, current, detail)) continue
+            val title = card.getTag(R.id.detail_title) as? String ?: when {
+                youtube && active == 3 -> card.text.toString().substringAfter('\n')
+                youtube -> card.text.toString()
+                else -> card.text.toString().substringBefore('\n')
+            }
+            val source = if (youtube || !combined) defaultSource
+                else rendered.getOrNull(index - tabs)?.firstOrNull()?.let { sources[it.provider] }
+            val context = listOfNotNull(detail.ifBlank { null }, card.getTag(R.id.byline) as? String, source)
+                .filter { it.isNotBlank() }.joinToString(separator)
+            items.add(PlaybackChoice(title, context, index = index))
+        }
+        return items
+    }
+
+    private fun showPlaybackChoices() {
+        val layer = videoLayer ?: return
+        val profile = owner
+        val playing = occurrence
+        val collection = controls
+        val adapter = PlaybackChoices(layoutInflater, message(R.string.playback_loading)) { index ->
+            collection[index].compoundDrawables[1] as? TileArt
+        }
+        playerStrip?.dismiss()
+        optionSheet(AlertDialog.Builder(this).setTitle(R.string.playback_choices).setAdapter(adapter) { _, position ->
+            if (videoLayer !== layer || owner != profile) return@setAdapter
+            val item = adapter.getItem(position)
+            if (item.entry != 0L) queueAction("play", item.entry)
+            else if (item.index != null && !libraryBusy && controls === collection) {
+                closeVideo()
+                send(-1, item.index)
+            }
+        })
+        val sheet = optionsDialog ?: return
+        libraryThread.execute {
+            val payload = JSONObject().put("action", "queue").put("owner", profile).put("term", "").put("verb", "list")
+            val rows = if (profile == 0L) org.json.JSONArray()
+                else JSONObject(library(filesDir.absolutePath, "", payload.toString())).optJSONArray("rows")
+            val picks = if (rows == null) emptyList() else List(rows.length()) { index ->
+                val item = rows.getJSONObject(index)
+                QueuePick(item.getLong("entry"), item.getString("title"), item.optString("provider"), item.getBoolean("failed"))
+            }
+            val queue = upcoming(picks, playing)
+            runOnUiThread {
+                if (videoLayer !== layer || owner != profile || optionsDialog !== sheet || !sheet.isShowing) return@runOnUiThread
+                val sources = mapOf("plex" to message(R.string.plex), "jellyfin" to message(R.string.jellyfin),
+                    "youtube" to message(R.string.youtube))
+                val next = message(R.string.queue_next)
+                val queued = message(R.string.queue)
+                val separator = getString(R.string.metadata_separator)
+                val items = queue.items.mapIndexed { index, item ->
+                    val label = if (queue.next == index) next else queued
+                    PlaybackChoice(item.title, listOfNotNull(label, sources[item.provider]).joinToString(separator), item.entry)
+                } + if (controls === collection) relatedChoices() else emptyList()
+                val empty = if (rows == null) R.string.playback_queue_error else R.string.playback_empty
+                adapter.replace(items.ifEmpty { listOf(PlaybackChoice(message(empty), "")) })
+                if (items.isNotEmpty()) {
+                    if (rows == null) notifyViewer(R.string.playback_queue_error)
+                    val list = sheet.listView
+                    list.requestFocusFromTouch()
+                    list.setSelection(queue.next ?: queue.items.size.coerceAtMost(items.lastIndex))
+                }
+            }
+        }
     }
 
     private var fixedRate = false
@@ -1698,7 +1790,12 @@ class HomeActivity : Activity() {
         val player = surface ?: return
         when (title) {
             R.string.play, R.string.pause -> { control(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); return }
-            R.string.lyrics, R.string.credits -> { control(KeyEvent.KEYCODE_DPAD_DOWN); return }
+            R.string.lyrics, R.string.credits -> {
+                musicView?.toggleLyrics()
+                updateLyrics()
+                reveal()
+                return
+            }
             R.string.jump_live -> { player.jumpLive(); return }
             R.string.comments -> { youtubePlaying?.let { discussion.open(it) }; return }
             R.string.yt_like, R.string.yt_unlike, R.string.yt_dislike, R.string.yt_undislike -> {
@@ -1794,6 +1891,7 @@ class HomeActivity : Activity() {
                         if (change == rateChange && surface === player && playbackState == "ready" &&
                             player.ratePercent != rates[index]) {
                             fixedRate = player.ratePercent == 100
+                            videoLayer?.let(::renderPlayback)
                             android.widget.Toast.makeText(this, R.string.rate_failed, android.widget.Toast.LENGTH_LONG).show()
                         }
                     }, 1000)
@@ -1869,18 +1967,21 @@ class HomeActivity : Activity() {
         }
     }
 
-    private var nextChrome = 0L
+    private var nextReportCheck = 0L
     private val tick = object : Runnable {
         override fun run() {
             val layer = videoLayer ?: return
             val now = SystemClock.uptimeMillis()
-            if (now >= nextChrome) {
+            if (now >= nextReportCheck) {
                 if (!dragging && playbackState == "ready" && surface?.let(community::skip) == true) {
                     notifyViewer(R.string.sponsor_skipped)
                 }
                 reportClock(false)
-                renderPlayback(layer)
-                nextChrome = now + 300
+                val visible = layer.findViewById<View>(R.id.strip).visibility == View.VISIBLE
+                if (playbackRefreshNeeded(visible, shouldHidePlayback(), showingLiveJump, surface?.behind == true)) {
+                    renderPlayback(layer)
+                }
+                nextReportCheck = now + 300
             }
             if (musicView?.reading == true) updateLyrics()
             val captions = recordingCaptions
@@ -1932,24 +2033,27 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun time(layer: View, position: Long, duration: Long) {
-        layer.findViewById<TextView>(R.id.clock).text =
-            MessageFormat(getString(R.string.time_pair), resources.configuration.locales[0])
-                .format(arrayOf(DateUtils.formatElapsedTime(position / 1000), DateUtils.formatElapsedTime(duration / 1000)))
+    private fun shouldHidePlayback() = musicView == null && optionsDialog?.isShowing != true &&
+        !dragging && surface?.playing == true && SystemClock.uptimeMillis() > revealUntil
+
+    private fun positionCaptions(layer: View, strip: View) {
+        val captions = layer.findViewById<View>(R.id.captions)
+        val bounds = captions.layoutParams as android.widget.FrameLayout.LayoutParams
+        val safeBottom = maxOf(bounds.topMargin, if (strip.visibility == View.VISIBLE) strip.height else 0)
+        if (bounds.bottomMargin != safeBottom) {
+            bounds.bottomMargin = safeBottom
+            captions.layoutParams = bounds
+        }
     }
 
     private fun renderPlayback(layer: View) {
         val player = surface
         val strip = layer.findViewById<View>(R.id.strip)
-        val hide = musicView == null && optionsDialog?.isShowing != true && !dragging && player?.playing == true && SystemClock.uptimeMillis() > revealUntil
+        val hide = shouldHidePlayback()
+        if (hide || dragging) playbackClock?.stop() else playbackClock?.refresh()
+        showingLiveJump = player?.behind == true
         strip.visibility = if (hide) View.INVISIBLE else View.VISIBLE
-        val captions = layer.findViewById<View>(R.id.captions)
-        val bounds = captions.layoutParams as android.widget.FrameLayout.LayoutParams
-        val safeBottom = maxOf(bounds.topMargin, if (hide) 0 else strip.height)
-        if (bounds.bottomMargin != safeBottom) {
-            bounds.bottomMargin = safeBottom
-            captions.layoutParams = bounds
-        }
+        positionCaptions(layer, strip)
         if (hide) { playerStrip?.hide(); return }
         val feedback = layer.findViewById<TextView>(R.id.feedback)
         feedback.text = when (playbackState) {
@@ -1964,23 +2068,6 @@ class HomeActivity : Activity() {
             ratingRequested = true
             actions.offer(Action(1, -1, playbackGeneration, youtubePlaying!!, owner, background = true))
         }
-        if (player == null || dragging) return
-        val bar = layer.findViewById<SeekBar>(R.id.timeline)
-        bar.visibility = if (player.live) View.INVISIBLE else View.VISIBLE
-        if (player.live || player.durationMs <= 0) {
-            bar.isEnabled = false
-            layer.findViewById<TextView>(R.id.clock).text = when {
-                player.behind -> getString(R.string.live_offset, DateUtils.formatElapsedTime(player.liveOffsetMs / 1000))
-                player.live -> message(R.string.live)
-                else -> ""
-            }
-            return
-        }
-        bar.isEnabled = true
-        bar.max = player.durationMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
-        bar.progress = player.positionMs.coerceAtMost(bar.max.toLong()).toInt()
-        bar.secondaryProgress = player.bufferedMs.coerceAtMost(bar.max.toLong()).toInt()
-        time(layer, player.positionMs, player.durationMs)
     }
 
     // spec: docs/specs/tv-library.spec.md#sessions

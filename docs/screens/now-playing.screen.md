@@ -55,7 +55,11 @@ Report observed playback to the library. Load the sleeve separately so it cannot
 OK activates the focused icon. Up focuses the timeline for five-second steps, and Down returns to the icons. Back cancels a seek or closes a picker before leaving playback.
 
 **Follow lyrics**  
-The lyrics icon or Down from the icons toggles lyrics while listening. Keep the sleeve and transport fixed. Replace credits with the active line, highlight the current word only with real word timings, and show line progress when timing permits. Derive the selection from the playback clock on every update, including pauses and seeks. Show loading, an instrumental gap or unavailable timed lyrics without interrupting sound. Back closes lyrics before leaving playback.
+The lyrics icon toggles lyrics while listening. Keep the sleeve and transport fixed. Replace credits with the active line, highlight the current word only with real word timings, and show line progress when timing permits. Derive the selection from the playback clock on every update, including pauses and seeks. Show loading, an instrumental gap or unavailable timed lyrics without interrupting sound. Back closes lyrics before leaving playback.
+
+**Choose what plays next**
+
+Down from the icons opens the shared playback choices in [[screens/youtube-playback-controls.screen#Android TV]]. Keep music and any active lyrics running. Back restores the icon, leaving lyrics open. Elapsed time and buffer follow the player independently of credits, lyrics and actions.
 
 ## Navigation
 
@@ -67,6 +71,11 @@ The lyrics icon or Down from the icons toggles lyrics while listening. Keep the 
 Keep text readable independent of artwork. Expose the current title, artist, album, transport action and clock. The decorative sleeve does not add another focus stop.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackReadout.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackChoices.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/PlaybackControlsTest.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/NowPlaying.kt`
 - `apps/tv/src/main/res/layout/recording.xml`

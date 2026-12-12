@@ -1,0 +1,22 @@
+---
+description: Control the current YouTube video from a strip over the picture.
+tags: [screens, youtube, old]
+superseded_by: '[[screens/youtube-playback-controls.screen#Android TV]]'
+commit: pending
+---
+
+# YouTube playback controls: Android TV
+
+## Android TV
+
+Show Live for a broadcast and the offset when behind the live edge. Label audio with the language, provider label and readable codec or channel name when known. Distinguish otherwise identical tracks by number. Show a jump to live action when behind. Hide recording speed, elapsed time and the fixed-duration seek bar on live timelines. Offer Auto and the available video qualities for adaptive playback. On recordings show elapsed time and duration together only once duration is known.
+
+When a library video has multiple direct files, list them first in Quality with their technical differences and checked selection. Switch at the current position, retaining pause, speed and compatible tracks. Recover once to the prior version on startup failure. Show conversion controls for the default file only. From a default-file conversion, return to Original before choosing a different file. When an alternate needs compatible audio, indicate AAC on that selection and keep the other versions reachable.
+
+In the shared player, Quality for a Plex or Jellyfin video offers the original, repackaging, compatible audio and a last-resort video conversion. Only Jellyfin targets a maximum of 1080p. These choices describe requests. Do not represent them as measured stream properties. Keep Back available during a switch.
+
+On Android TV keep text inside the TV safe area and above the transport when visible. Use hardware volume keys for output. Start focus on Play, Pause or Retry. Flank it with previous and next when queued, followed by the clock. Put available actions directly on the right of the same row, including quality, speed, languages, sources, queue, lyrics, rating, Watch later, channel, playlists and comments. Use the licensed Nucleo UI Fill Duo icons and a bright circular focus. Expose action names to accessibility services immediately. Restore remote focus after a pointer gesture or dialog dismissal without waiting for a second arrow press. Show a short label below the focused icon after a 700 ms dwell. Clear it after two seconds or on movement, dismissal or activation. Hide the video title during scrubbing. Never open an intermediate options menu.
+
+Left and Right move across visible icons. Up focuses the timeline and Down returns to the icons. Menu and Down reveal the controls. With controls hidden, Left or Right enters timeline navigation with a five-second step. On the timeline move in five-second steps. Show a frame above the thumb with the chosen time. Clamp it inside both screen edges. OK commits and Back cancels without changing position. Pointer drag shares this preview and seeks on release. While moving, sample the target every 85 ms and hold the last image between samples to avoid collapsing the preview. After movement settles, drop a missing replacement after 400 ms. Clear stale frames immediately on replacement, seek or exit. Show time alone if no real frame is available. Keep the timeline visible throughout preview. A live broadcast has no fixed seek preview. Dedicated Play and Pause set the requested intent even while buffering. Play/Pause toggles. Rewind and Fast Forward step through a recording by five seconds. Previous and Next follow available queue neighbours only. Stop closes playback. These dedicated commands never activate the focused icon. For a recording with alternate audio, show the selected track under Audio even when there is only one video quality. Keep that selection on quality changes. Offer speed for recordings, available audio tracks and supported text subtitles with an explicit Off. Identify the current choice, return to playback on selection and let Back close the chooser before leaving playback.
+
+Use the Allo family from [[screens/tv-home.screen]] with tabular digits for elapsed and total time. Show the selected title and opening status immediately, then reveal transport on the first frame and each input. While playing, hide the transport after three seconds without input. Pause keeps the overlay visible. Back cancels startup or stops playback and restores focus. Show a retry action for failure. The resolution worker receives only a validated public video ID. It must never receive account tokens, browser cookies or user configuration.

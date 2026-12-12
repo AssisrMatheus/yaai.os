@@ -1,0 +1,74 @@
+package os.yaai.tv
+
+import android.icu.text.MessageFormat
+import android.text.format.DateUtils
+import android.view.View
+import android.widget.SeekBar
+import android.widget.TextView
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+// screen: docs/screens/now-playing.screen.md#behaviours
+internal data class PlaybackTime(val position: Long, val duration: Long, val live: Boolean, val behind: Boolean)
+
+internal data class PlaybackReadout(val time: PlaybackTime, val maximum: Int, val elapsed: Int, val buffered: Int)
+
+internal fun playbackReadout(position: Long, duration: Long, buffered: Long, live: Boolean, offset: Long, behind: Boolean): PlaybackReadout {
+    val maximum = if (live) 0 else duration.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
+    val time = when {
+        live -> PlaybackTime(if (behind) offset.coerceAtLeast(0) / 1000 else 0, 0, true, behind)
+        maximum == 0 -> PlaybackTime(0, 0, false, false)
+        else -> PlaybackTime(position.coerceIn(0, duration) / 1000, duration / 1000, false, false)
+    }
+    return PlaybackReadout(time, maximum, position.coerceIn(0, maximum.toLong()).toInt(),
+        buffered.coerceIn(0, maximum.toLong()).toInt())
+}
+
+internal fun playbackRefreshNeeded(visible: Boolean, hide: Boolean, jumpShown: Boolean, behind: Boolean) =
+    visible == hide || visible && jumpShown != behind
+
+// The seek preview takes exclusive ownership of the bar until it commits or cancels.
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal class PlaybackClock(private val layer: View, private val source: () -> VideoSurface?) {
+    private val bar = layer.findViewById<SeekBar>(R.id.timeline)
+    private val clock = layer.findViewById<TextView>(R.id.clock)
+    private val locale = layer.resources.configuration.locales[0]
+    private val pair = MessageFormat(layer.resources.getString(R.string.time_pair), locale)
+    private var last: PlaybackTime? = null
+    private val sample = Runnable { refresh() }
+
+    fun stop() {
+        layer.removeCallbacks(sample)
+    }
+
+    fun refresh() {
+        stop()
+        val player = source()
+        if (player == null) {
+            bar.isEnabled = false
+            bar.progress = 0
+            bar.secondaryProgress = 0
+            clock.text = ""
+            last = null
+            return
+        }
+        val live = player.live
+        val value = playbackReadout(player.positionMs, player.durationMs, player.bufferedMs,
+            live, if (live) player.liveOffsetMs else 0, live && player.behind)
+        bar.visibility = if (value.time.live) View.INVISIBLE else View.VISIBLE
+        bar.isEnabled = value.maximum > 0
+        if (bar.max != value.maximum) bar.max = value.maximum
+        if (bar.progress != value.elapsed) bar.progress = value.elapsed
+        if (bar.secondaryProgress != value.buffered) bar.secondaryProgress = value.buffered
+        if (last != value.time) {
+            last = value.time
+            clock.text = when {
+                value.time.behind -> layer.resources.getString(R.string.live_offset, DateUtils.formatElapsedTime(value.time.position))
+                value.time.live -> layer.resources.getString(R.string.live)
+                value.maximum == 0 -> ""
+                else -> pair.format(arrayOf(DateUtils.formatElapsedTime(value.time.position),
+                    DateUtils.formatElapsedTime(value.time.duration)))
+            }
+        }
+        layer.postDelayed(sample, if (player.playing && !value.time.live) 100L else 350L)
+    }
+}

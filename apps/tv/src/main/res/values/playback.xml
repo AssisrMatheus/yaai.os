@@ -1,0 +1,7 @@
+<!-- screen: docs/screens/youtube-playback-controls.screen.md#android-tv -->
+<resources>
+    <string name="playback_choices">Play next</string>
+    <string name="playback_loading">Loading queue…</string>
+    <string name="playback_empty">No other titles here</string>
+    <string name="playback_queue_error">Couldn’t load the queue</string>
+</resources>

@@ -1,0 +1,68 @@
+package os.yaai.tv
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+// screen: docs/screens/now-playing.screen.md#behaviours
+class PlaybackControlsTest {
+    @Test fun elapsedAndBufferAdvanceIndependentlyWithoutRebindingActions() {
+        fun sample(ms: Long, buffered: Long) = playbackReadout(ms, 90000, buffered, false, 0, false)
+        val initial = sample(1800, 8000)
+        val moved = sample(1900, 8000)
+        assertEquals(initial.time, moved.time)
+        assertEquals(1900, moved.elapsed)
+        val playing = sample(2100, 9200)
+        assertEquals(2L, playing.time.position)
+        val paused = sample(2100, 18000)
+        assertEquals(playing.time, paused.time)
+        assertEquals(playing.elapsed, paused.elapsed)
+        assertEquals(18000, paused.buffered)
+        assertEquals(400, sample(400, 90000).elapsed)
+        assertFalse(playbackRefreshNeeded(true, false, false, false))
+    }
+
+    @Test fun onlyVisibilityAndLiveActionTransitionsNeedChromeOnATick() {
+        assertTrue(playbackRefreshNeeded(true, true, false, false))
+        assertFalse(playbackRefreshNeeded(false, true, false, true))
+        assertTrue(playbackRefreshNeeded(false, false, false, true))
+        assertTrue(playbackRefreshNeeded(true, false, true, false))
+        assertFalse(playbackRefreshNeeded(true, false, true, true))
+    }
+
+    @Test fun liveAndUnknownTimesDisableFixedSeekingAndRecordedRangesAreBounded() {
+        val live = playbackReadout(9000, 50000, 10000, true, 37000, true)
+        assertEquals(0, live.maximum)
+        assertEquals(37L, live.time.position)
+        assertEquals(0, playbackReadout(500, 0, 5000, false, 0, false).maximum)
+        val recording = playbackReadout(-1, 20000, 22000, false, 0, false)
+        assertEquals(0, recording.elapsed)
+        assertEquals(20000, recording.buffered)
+    }
+
+    @Test fun nextSkipsFailuresAndRetainsRepeatedTitlesByOccurrenceWithoutWrapping() {
+        fun pick(id: Long) = QueuePick(id, "Track", "plex", id == 3L)
+        val queue = (1L..4L).map(::pick)
+        val result = upcoming(queue, 2)
+        assertEquals(listOf(1L, 4L), result.items.map { it.entry })
+        assertEquals(1, result.next)
+        assertNull(upcoming(queue, 4).next)
+        assertEquals(0, upcoming(queue, 0).next)
+        assertNull(upcoming(listOf(pick(3)), 0).next)
+    }
+
+    // INV-PRODUCT-001
+    @Test fun unrelatedFeedItemsAndMissingOrNumericCreditsAreExcluded() {
+        assertFalse(relatedPlayback(true, false, false, "Channel", "Other"))
+        assertFalse(relatedPlayback(true, false, false, "", ""))
+        assertTrue(relatedPlayback(true, false, false, "Channel", "Channel"))
+        assertFalse(relatedPlayback(false, false, false, "2025", "2025"))
+        assertTrue(relatedPlayback(false, false, false, "S1E2 · Series", "S1E3 · Series"))
+        assertTrue(relatedPlayback(false, false, false, "Artist · Album", "Artist · Other"))
+        assertTrue(relatedPlayback(false, true, false, "", ""))
+        assertTrue(relatedPlayback(true, false, true, "One", "Two"))
+    }
+}

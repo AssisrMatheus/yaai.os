@@ -347,6 +347,7 @@ class HomeActivity : Activity() {
                     .map { it.activityInfo }
                     .firstOrNull { it.packageName != packageName && it.exported }
                     ?.let { ComponentName(it.packageName, it.name) }
+                if (recoveryOnly) return@runCatching previous to emptyList<Tile>()
                 val apps = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
                 val entries = manager.queryIntentActivities(apps, 0)
                     .filter { it.activityInfo.packageName != packageName && it.activityInfo.exported }
@@ -385,7 +386,7 @@ class HomeActivity : Activity() {
         card.setCompoundDrawables(null, slot, null, null)
     }
 
-    private fun addCard(grid: GridLayout, card: Button) {
+    private fun addCard(grid: GridLayout, card: Button, attach: Boolean = true) {
         val params = card.layoutParams as GridLayout.LayoutParams
         card.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, card.textSize * scale)
         if (card.getTag(R.id.library_section) != null) {
@@ -408,7 +409,7 @@ class HomeActivity : Activity() {
             (grid.parent.parent as View).let { it.paddingLeft + it.paddingRight }
         params.width = (available / grid.columnCount - params.leftMargin - params.rightMargin).coerceAtLeast(1)
         params.columnSpec = GridLayout.spec(GridLayout.UNDEFINED, GridLayout.FILL)
-        grid.addView(card, params)
+        if (attach) grid.addView(card, params)
     }
 
     private fun bind(entries: List<Tile>) {
@@ -851,7 +852,7 @@ class HomeActivity : Activity() {
             button.setTag(R.id.byline, listOf("duration", "views", "published")
                 .mapNotNull { video.opt(it) as? String }.joinToString(getString(R.string.metadata_separator)))
             button.setOnClickListener { send(-1, index + offset) }
-            addCard(grid, button)
+            addCard(grid, button, attach = active != 0)
             button.setTag(R.id.thumbnail_address, video.optString("image", ""))
             button
         }
@@ -2182,7 +2183,6 @@ class HomeActivity : Activity() {
         val stream = videos.iterator()
         val ordered = order.map { if (it == null) stream.next() else local[it] }
         val sources = order.map { if (it == null) emptyList() else rendered[it] }
-        grid.removeAllViews()
         ordered.forEachIndexed { i, card ->
             card.setOnClickListener { send(-1, tabs + i) }
             grid.addView(card)
@@ -2325,7 +2325,7 @@ class HomeActivity : Activity() {
         controls = controls.take(tabs) + search.rows.mapIndexed { i, row ->
             reusable[rendered[i]]?.let { card ->
                 card.setOnClickListener { send(-1, i + tabs) }
-                grid.addView(card)
+                if (active != 0) grid.addView(card)
                 return@mapIndexed card
             }
             val card = layoutInflater.inflate(R.layout.video, grid, false) as Button
@@ -2342,7 +2342,7 @@ class HomeActivity : Activity() {
                 card.text = title
             } else card.text = "$sources\n$title\n$detail"
             card.setOnClickListener { send(-1, i + tabs) }
-            addCard(grid, card)
+            addCard(grid, card, attach = active != 0)
             card
         }
         search.videos?.let { result ->
@@ -2351,7 +2351,7 @@ class HomeActivity : Activity() {
                 val videos = previous.filter { it.tag is String }
                 videos.forEachIndexed { index, button ->
                     button.setOnClickListener { send(-1, offset + index) }
-                    grid.addView(button)
+                    if (active != 0) grid.addView(button)
                 }
                 controls = controls + videos
             } else bindVideos(result, false)

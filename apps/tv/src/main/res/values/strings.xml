@@ -164,4 +164,5 @@
     <string name="yt_in_list">Added to playlist</string>
     <string name="yt_out_list">Removed from playlist</string>
     <string name="yt_wait_list">Waiting for YouTube to update the playlist…</string>
+    <string name="metadata_separator">"  ·  "</string>
 </resources>

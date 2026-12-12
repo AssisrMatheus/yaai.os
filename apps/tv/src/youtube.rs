@@ -96,7 +96,8 @@ impl Account {
             .iter()
             .map(|v| {
                 json!({
-                    "title": v.title, "image": v.thumbnail_url, "id": v.id.as_str()
+                    "title": v.title, "image": v.thumbnail_url, "id": v.id.as_str(),
+                    "channel":v.channel, "published":v.published, "views":v.views, "duration":v.duration
                 })
             })
             .collect::<Vec<_>>();

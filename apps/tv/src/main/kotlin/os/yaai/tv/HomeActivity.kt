@@ -707,6 +707,9 @@ class HomeActivity : Activity() {
                 message(R.string.youtube) + "\n" + video.getString("title")
             } else video.getString("title")
             button.tag = video.getString("id")
+            button.setTag(R.id.kicker, video.opt("channel") as? String)
+            button.setTag(R.id.byline, listOf("duration", "views", "published")
+                .mapNotNull { video.opt(it) as? String }.joinToString(getString(R.string.metadata_separator)))
             button.setOnClickListener { send(-1, index + offset) }
             addCard(grid, button)
             if (preferences?.optBoolean("dearrow") == true) {
@@ -1402,6 +1405,10 @@ class HomeActivity : Activity() {
         val detail = card.getTag(R.id.kicker) as? String
         findViewById<TextView>(R.id.kicker).text = if (detail.isNullOrBlank()) label
             else getString(R.string.setting_summary, label, detail)
+        findViewById<TextView>(R.id.byline).apply {
+            text = card.getTag(R.id.byline) as? String
+            visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        }
         findViewById<TextView>(R.id.headline).text = if (video) card.text else card.text.toString().substringBefore('\n')
         findViewById<View>(R.id.feature).visibility = View.VISIBLE
     }
@@ -1648,7 +1655,7 @@ class HomeActivity : Activity() {
         val grid = findViewById<GridLayout>(R.id.grid)
         grid.columnCount = value.getInt("columns")
         (grid.parent as android.widget.ScrollView).isSmoothScrollingEnabled = !value.getBoolean("reduced_motion")
-        for (view in controls.take(tabs) + listOf(status, findViewById<TextView>(R.id.headline), findViewById<TextView>(R.id.kicker))) {
+        for (view in controls.take(tabs) + listOf(status, findViewById<TextView>(R.id.byline), findViewById<TextView>(R.id.headline), findViewById<TextView>(R.id.kicker))) {
             view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizes.getOrPut(view) { view.textSize } * scale)
         }
     }

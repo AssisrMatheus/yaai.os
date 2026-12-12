@@ -48,6 +48,52 @@ pub enum PrimaryColor {
     Amber,
 }
 
+/// How subtitle text separates from the picture. The player supplies the actual colors.
+/// spec: docs/specs/profile-store.spec.md#preferences
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SubtitleStyle {
+    /// Soft shadow without a box, the default.
+    #[default]
+    Clear,
+    /// Solid dark edge around each glyph.
+    Outline,
+    /// Translucent dark box behind each line.
+    Shaded,
+}
+
+/// Subtitle text color.
+/// spec: docs/specs/profile-store.spec.md#preferences
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SubtitleColor {
+    /// Default.
+    #[default]
+    White,
+    /// High-visibility yellow.
+    Yellow,
+}
+
+/// Resting height of the subtitle block.
+/// spec: docs/specs/profile-store.spec.md#preferences
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SubtitlePosition {
+    /// Near the bottom of the picture, the default.
+    #[default]
+    Low,
+    /// Clear of text and detail near the bottom edge.
+    Raised,
+}
+
+/// Require a lowercase string for a subtitle keyword, like [`primary_color`].
+/// spec: docs/specs/profile-store.spec.md#preferences
+fn keyword<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(input: D) -> Result<T, D::Error> {
+    T::deserialize(serde::de::value::StringDeserializer::new(
+        String::deserialize(input)?,
+    ))
+}
+
 /// Require a string even though Serde also accepts externally tagged objects for unit variants.
 /// spec: docs/specs/profile-store.spec.md#preferences
 fn primary_color<'de, D: serde::Deserializer<'de>>(input: D) -> Result<PrimaryColor, D::Error> {
@@ -89,6 +135,15 @@ pub struct Preferences {
     /// Subtitle text size as a percentage of the default size.
     #[serde(default = "subtitle_default")]
     pub subtitle_scale: u16,
+    /// Subtitle style, defaulting to clear for older profiles.
+    #[serde(default, deserialize_with = "keyword")]
+    pub subtitle_style: SubtitleStyle,
+    /// Subtitle text color, defaulting to white for older profiles.
+    #[serde(default, deserialize_with = "keyword")]
+    pub subtitle_color: SubtitleColor,
+    /// Subtitle resting position, defaulting to low for older profiles.
+    #[serde(default, deserialize_with = "keyword")]
+    pub subtitle_position: SubtitlePosition,
     /// Playback speed in percent, one of [`SPEEDS`].
     pub speed: u16,
     /// Home categories in display order, each key from [`CATEGORY_KEYS`] once.
@@ -118,6 +173,9 @@ impl Default for Preferences {
             captions: false,
             subtitle_language: String::new(),
             subtitle_scale: subtitle_default(),
+            subtitle_style: SubtitleStyle::default(),
+            subtitle_color: SubtitleColor::default(),
+            subtitle_position: SubtitlePosition::default(),
             speed: 100,
             categories: CATEGORY_KEYS
                 .iter()
@@ -237,7 +295,10 @@ pub(super) fn decode(json: &str) -> Result<Preferences, StoreError> {
 #[cfg(test)]
 mod tests {
     //! Disposable SQLite stores verify defaults, isolation, restarts and corruption handling.
-    use super::{CATEGORY_KEYS, Preferences, PrimaryColor, STORED_LIMIT};
+    use super::{
+        CATEGORY_KEYS, Preferences, PrimaryColor, STORED_LIMIT, SubtitleColor, SubtitlePosition,
+        SubtitleStyle,
+    };
     use crate::{MIGRATIONS, ProfileStore, StoreError, profile};
     use diesel::{connection::SimpleConnection, prelude::*};
     use diesel_migrations::MigrationHarness;
@@ -272,6 +333,9 @@ mod tests {
             captions: true,
             subtitle_scale: 120,
             subtitle_language: "pt".to_owned(),
+            subtitle_style: SubtitleStyle::Shaded,
+            subtitle_color: SubtitleColor::Yellow,
+            subtitle_position: SubtitlePosition::Raised,
             speed: 175,
             ..Preferences::default()
         };
@@ -419,6 +483,9 @@ mod tests {
             "primary_color",
             "subtitle_scale",
             "subtitle_language",
+            "subtitle_style",
+            "subtitle_color",
+            "subtitle_position",
         ] {
             let _ = legacy.as_object_mut().expect("object").remove(key);
         }
@@ -430,9 +497,22 @@ mod tests {
                 primary_color: PrimaryColor::Sea,
                 subtitle_scale: 100,
                 subtitle_language: String::new(),
+                subtitle_style: SubtitleStyle::Clear,
+                subtitle_color: SubtitleColor::White,
+                subtitle_position: SubtitlePosition::Low,
                 ..stored()
             }
         );
+        legacy["subtitle_style"] = serde_json::json!({ "Outline": null });
+        assert!(write_raw(dir.path(), a, &legacy.to_string()));
+        assert!(matches!(store.preferences(a), Err(StoreError::InvalidData)));
+        legacy["subtitle_style"] = serde_json::json!("neon");
+        assert!(write_raw(dir.path(), a, &legacy.to_string()));
+        assert!(matches!(store.preferences(a), Err(StoreError::InvalidData)));
+        let _ = legacy
+            .as_object_mut()
+            .expect("object")
+            .remove("subtitle_style");
         legacy["liquid_glass"] = serde_json::json!("false");
         assert!(write_raw(dir.path(), a, &legacy.to_string()));
         assert!(matches!(store.preferences(a), Err(StoreError::InvalidData)));

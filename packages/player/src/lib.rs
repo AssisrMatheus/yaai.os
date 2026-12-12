@@ -1,6 +1,10 @@
 //! Headless contract for native playback negotiation, control and engine facts.
 //! spec: docs/specs/player.spec.md
 
+/// Portable ASS/SSA dialogue styling for native text renderers.
+/// spec: docs/specs/player.spec.md#styled-dialogue
+/// INV-PLAYBACK-001
+pub mod ass;
 mod format;
 /// Synchronized music text and karaoke progress.
 /// spec: docs/specs/player.spec.md#timed-lyrics

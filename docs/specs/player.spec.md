@@ -56,6 +56,18 @@ Enhanced LRC uses strictly increasing absolute `<mm:ss.xx>` boundaries from the 
 
 Look up any playback position by binary search without allocating or tracking earlier seeks. Intervals include their start and exclude the next boundary. The next line and known media duration both cap word intervals. Return elapsed fractions for the line and active word when their ends are known. With no end, keep the last selection and leave its fraction absent.
 
+### Styled dialogue
+
+Native players keep ownership of subtitle timing, placement and text rendering. Portable Rust styling parses ASS and SSA header styles and inline override blocks into UTF-16 half-open runs for Android and Swift text spans without bitmap output or vector drawings. See [[invariants/playback.invariants]].
+
+Accept an optional header and a sample containing either a complete ASS/SSA file or one or more `Dialogue:` lines with an optional `Format:` line, including Matroska's eleven-column layout (`Start, End, ReadOrder, Layer, Style, Name, MarginL, MarginR, MarginV, Effect, Text`). Strip leading UTF-8 BOMs, accept LF and CRLF, match section headers, prefixes, column names and style names ASCII case-insensitively (ignoring one optional leading `*` on style names), and preserve commas inside the trailing `Text` column. Only `Dialogue:` lines in the sample emit output; `Comment:` lines and header dialogue lines emit nothing.
+
+Keep the original line style size separate from any leading inline size override. Parse `[V4+ Styles]` and `[V4 Styles]` definitions for font name, positive integer or rounded ASS font size, primary colour (converting ASS inverted-alpha `&HAABBGGRR` or SSA decimal/alpha into straight `0xAARRGGBB`), bold, italic, underline and strike-out. Apply inline overrides `\fn`, `\fs`, `\c`, `\1c`, `\alpha`, `\1a`, `\b` (supporting bold weights `>= 550`), `\i`, `\u`, `\s`, `\r` (reset to line style) and `\r<style>` (reset to named style). Empty override arguments reset that property to the active style. Preserve alpha across `\c`/`\1c` and preserve RGB across `\alpha`/`\1a` (defaulting to white RGB when only alpha is set).
+
+Decode centisecond karaoke tags (`\k`, `\K`, `\kf`, `\ko`, plus `\kt` clock jumps) into half-open millisecond intervals relative to the line start, advancing across silent leading or intermediate tags. Translate `\N` to `\n`, `\h` to `\u{00A0}`, and `\n` to `\n` under `WrapStyle: 2` or `' '` otherwise. Suppress all text emitted in vector drawing mode (`\p<n>` with `n > 0`, cleared by `\p0` or `\r`), and safely ignore unsupported tags and parenthesised transforms such as `\t(...)` without leaking inner tags. Emit non-empty UTF-16 runs carrying at least one active attribute, coalescing adjacent runs with identical attributes and dropping empty or drawing-only lines.
+
+Enforce bounded budgets on untrusted input: reject headers or samples above 1 MiB, cap parsed styles (512), emitted lines (4,096), line text bytes (16 KiB), runs per line (256), typography overrides per line (512, continuing to suppress drawings beyond this limit) and font names (128 bytes), and process malformed syntax in linear time without panicking.
+
 ## Covers
 
 - `packages/player/`

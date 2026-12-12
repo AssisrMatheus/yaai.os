@@ -36,3 +36,4 @@ Statuses: `proposed` (under discussion), `accepted` (in force), `superseded` (re
 | Pin the measured Linux GPUI snapshot                                                  | [[adr/0019-gpui-renderer.adr]]                    |
 | Render Android TV with a native adapter over Rust TEA                                 | [[adr/0020-native-android-tv.adr]]                |
 | Follow the selected Twitch and YouTube TV clients                                     | [[adr/0021-service-stream-references.adr]]        |
+| Keep the OAuth client secret off the television                                       | [[adr/0022-television-oauth.adr]]                 |

@@ -215,6 +215,18 @@ private class PlaybackCache(
     @Volatile var available = true
         private set
 
+    private fun cacheKey(uri: Uri): String {
+        val digest = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
+        val key = Base64.getUrlEncoder().encodeToString(digest)
+        return if (uri.manifestMime() == null) key else MANIFEST_PREFIX + key
+    }
+
+    fun covers(uri: Uri): Boolean {
+        val key = cacheKey(uri)
+        val length = ContentMetadata.getContentLength(storage.getContentMetadata(key))
+        return length > 0 && storage.isCached(key, 0L, length)
+    }
+
     fun checkVolume() {
         if (available && !folder.isDirectory) available = false
     }
@@ -233,12 +245,7 @@ private class PlaybackCache(
         val sink = CacheDataSink.Factory().setCache(this).setFragmentSize(FRAGMENT)
         val factory = CacheDataSource.Factory()
             .setCache(this)
-            .setCacheKeyFactory { spec ->
-                // The cache lifetime is one playback. Only a digest is written to the index.
-                val digest = MessageDigest.getInstance("SHA-256").digest(spec.uri.toString().toByteArray())
-                val key = Base64.getUrlEncoder().encodeToString(digest)
-                if (spec.uri.manifestMime() == null) key else MANIFEST_PREFIX + key
-            }
+            .setCacheKeyFactory { spec -> cacheKey(spec.uri) }
             .setUpstreamDataSourceFactory(upstream)
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
         // A progressive player may hold an open-ended range for the entire session.
@@ -368,10 +375,23 @@ private fun Throwable.responseStatus(): Int? =
 
 /** A rejected signed URL needs a new public plan. Do not spend the startup budget repeating it. */
 @UnstableApi
-private class RecordingLoads(private val startup: RecordingStartup) : DefaultLoadErrorHandlingPolicy() {
-    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long =
-        if (startup.refused(loadErrorInfo.exception.responseStatus())) C.TIME_UNSET
-        else super.getRetryDelayMsFor(loadErrorInfo)
+private class RecordingLoads(
+    private val startup: RecordingStartup,
+    private val ready: () -> Boolean
+) : DefaultLoadErrorHandlingPolicy() {
+    // Media3 can capture this limit when opening the file, before the first ready event.
+    override fun getMinimumLoadableRetryCount(dataType: Int): Int = RECOVERY_ATTEMPTS
+
+    override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorInfo): Long {
+        val error = loadErrorInfo.exception
+        val status = error.responseStatus()
+        if (startup.refused(status)) return C.TIME_UNSET
+        if (ready()) recoveryDelay(error, status, loadErrorInfo.errorCount)?.let { return it }
+        if (loadErrorInfo.errorCount > super.getMinimumLoadableRetryCount(loadErrorInfo.mediaLoadData.dataType)) {
+            return C.TIME_UNSET
+        }
+        return super.getRetryDelayMsFor(loadErrorInfo)
+    }
 }
 
 /** The Android surface host. The activity calls on the main thread and supplies validated plans. */
@@ -626,7 +646,7 @@ class VideoSurface(
         private val completed = AtomicInteger()
         private var cache: PlaybackCache? = null
         private var streams = emptyList<Stream>()
-        private var started = false
+        @Volatile private var started = false
         val complete get() = streams.isNotEmpty() && completed.get() == streams.size && cache?.available == true
 
         init {
@@ -676,22 +696,24 @@ class VideoSurface(
                 } else upstream
                 Stream(item, source)
             }
+            val loads = RecordingLoads(startup) { started }
             val sources = streams.map {
                 val direct = it.item.localConfiguration?.mimeType == null
-                val data = storage?.source(it.upstream, downloading = false, readOnly = direct) ?: it.upstream
+                val cached = storage?.source(it.upstream, downloading = false, readOnly = direct) ?: it.upstream
+                val data = if (direct && !broadcast) it.observe(cached) else cached
                 val library = if (direct && !broadcast && headers.isNotEmpty()) LibraryExtractors() else null
                 if (direct && !broadcast && it === streams.first()) {
                     val uri = inputs.first()
-                    previewSource = { PreviewFrames(data, Uri.parse(uri.toString()), library?.preview, trace) }
+                    previewSource = { PreviewFrames(cached, Uri.parse(uri.toString()), library?.preview, trace) }
                 }
                 if (broadcast) HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists()).createMediaSource(it.item)
                 else if (library != null) DefaultMediaSourceFactory(
                     DataSource.Factory { LibraryWindow(data.createDataSource()) }, library
                 )
+                    .setLoadErrorHandlingPolicy(loads)
                     .setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)
-                else DefaultMediaSourceFactory(data).apply {
-                    if (direct && headers.isEmpty()) setLoadErrorHandlingPolicy(RecordingLoads(startup))
-                }.setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)
+                else DefaultMediaSourceFactory(data).setLoadErrorHandlingPolicy(loads)
+                    .setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)
             }
             val source = if (sources.size == 1) sources.first() else MergingMediaSource(true, *sources.toTypedArray())
             if (broadcast) player.setMediaSource(source) else player.setMediaSource(source, startPosition)
@@ -834,9 +856,18 @@ class VideoSurface(
                         // Media3 1.11.1 ProgressiveDownloader assumes a task exists even if cancelled
                         // before its first iteration. Own the synchronous writer on this worker instead.
                         val uri = stream.item.localConfiguration?.uri ?: throw IOException("Missing media")
-                        CacheWriter(source.createDataSourceForDownloading(), DataSpec(uri), null) { _, bytes, _ ->
-                            pace(bytes)
-                        }.cache()
+                        recoverRead({ retired }, Thread::sleep, { it.responseStatus() }) {
+                            val start = stream.offset
+                            fun fill(position: Long, length: Long) {
+                                val spec = DataSpec.Builder().setUri(uri).setPosition(position).setLength(length).build()
+                                CacheWriter(source.createDataSourceForDownloading(), spec, null) { _, bytes, _ ->
+                                    pace(bytes)
+                                }.cache()
+                            }
+                            fill(start, C.LENGTH_UNSET.toLong())
+                            if (start > 0 && !retired) fill(0, start)
+                            if (!storage.covers(uri)) throw IOException("Incomplete cache")
+                        }
                     }
                 }
                 // An adaptive download can choose a different rendition.
@@ -866,7 +897,21 @@ class VideoSurface(
         }
     }
 
-    private data class Stream(val item: MediaItem, val upstream: DataSource.Factory)
+    private class Stream(val item: MediaItem, val upstream: DataSource.Factory) {
+        @Volatile var offset = 0L
+
+        /** Observe only the foreground extractor. Artwork and preview seeks use the original factory. */
+        fun observe(factory: DataSource.Factory) = DataSource.Factory {
+            val input = factory.createDataSource()
+            object : DataSource by input {
+                override fun open(dataSpec: DataSpec): Long {
+                    val length = input.open(dataSpec)
+                    if (length != 0L) offset = dataSpec.position
+                    return length
+                }
+            }
+        }
+    }
 
     companion object {
         private val disk = Executors.newSingleThreadExecutor()

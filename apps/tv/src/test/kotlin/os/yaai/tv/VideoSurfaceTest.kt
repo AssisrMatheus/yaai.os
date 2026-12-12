@@ -102,6 +102,9 @@ class VideoSurfaceTest {
 
     // spec: docs/specs/android-video.spec.md#disk-read-ahead
     @Test fun onlyCompletedReadAheadCertifiesCoverage() {
+        assertFalse(readAhead({ true }) { error("retired download started") })
+        var retired = false
+        assertFalse(readAhead({ retired }) { retired = true })
         assertTrue(readAhead {})
         assertFalse(readAhead { throw java.util.concurrent.CancellationException() })
         assertFalse(readAhead { throw java.io.IOException() })

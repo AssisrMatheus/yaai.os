@@ -70,7 +70,7 @@ On debuggable builds record first frame latency from native player open, readine
 
 During foreground buffering give playback first access to the link. Pace independent downloads on the non-Pro Shield at 1 MiB/s for 4K or a low buffer and 6 MiB/s otherwise per stream. Reevaluate with the observed buffer, including paused playback. Keep the disk target and continue from the beginning.
 
-Cancellation, interruption and network failure leave a download incomplete. None may escape the worker or mark the recording fully buffered. Restore the worker interrupt flag on interruption.
+Write direct files through a session-owned cache writer. Check retirement before starting a queued download and before counting its completion. Cancellation, interruption and network failure leave a download incomplete. None may escape the worker or mark the recording fully buffered. Restore the worker interrupt flag on interruption.
 
 - Use one app-private disk cache per open. Reuse it for both playback and background downloads. Discard it on replacement or release. Never share entries with another profile. Cache identifiers are opaque and redirect metadata excludes signed endpoints.
 - Keep at least 512 MiB or 10 percent of the initial available space, whichever is larger, for the system. Bound fragments and recheck remaining space before writes. If no capacity remains, continue playback using the network.

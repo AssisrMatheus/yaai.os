@@ -26,6 +26,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSink
 import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.CacheWriter
 import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
@@ -152,9 +153,11 @@ internal class ReadPacer {
 internal fun diskReserve(available: Long) = maxOf(MINIMUM_RESERVE, available / 10)
 
 // spec: docs/specs/android-video.spec.md#disk-read-ahead
-internal fun readAhead(download: () -> Unit): Boolean = try {
-    download()
-    true
+internal fun readAhead(retired: () -> Boolean = { false }, download: () -> Unit): Boolean = try {
+    if (retired()) false else {
+        download()
+        !retired()
+    }
 } catch (_: CancellationException) {
     // Media3 can cancel the underlying Future before download() returns.
     false
@@ -521,6 +524,7 @@ class VideoSurface(
         private val resize = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             if (current === this) fitSurface(player.videoSize)
         }
+        @Volatile private var retired = false
         private val downloads = mutableListOf<Downloader>()
         val frames = Executors.newSingleThreadExecutor()
         var retriever: PreviewFrames? = null
@@ -638,12 +642,13 @@ class VideoSurface(
                 Player.STATE_READY -> {
                     startup.ready()
                     trace?.ready(android.os.SystemClock.elapsedRealtime())
-                    if (!started && !player.isCurrentMediaItemLive) {
+                    // The host may reject a stream with missing audio and immediately replace it.
+                    onState("ready")
+                    if (current === this && !started && !player.isCurrentMediaItemLive) {
                         started = true
                         sample.run()
                         cache?.let { storage -> streams.forEach { prefetch(storage, it) } }
                     }
-                    onState("ready")
                 }
                 Player.STATE_ENDED -> onState("ended")
             }
@@ -711,7 +716,7 @@ class VideoSurface(
         private fun prefetch(storage: PlaybackCache, stream: Stream) {
             val config = stream.item.localConfiguration ?: return
             if (config.mimeType == null) {
-                download(storage, stream, DownloadRequest.Builder("recording", config.uri).build())
+                download(storage, stream, null)
                 return
             }
             val helper = DownloadHelper.Factory()
@@ -739,28 +744,40 @@ class VideoSurface(
             })
         }
 
-        private fun download(storage: PlaybackCache, stream: Stream, request: DownloadRequest) {
-            val factory = DefaultDownloaderFactory(storage.source(stream.upstream, true), Executor { it.run() })
-            val downloader = factory.createDownloader(request)
-            downloads.add(downloader)
+        private fun download(storage: PlaybackCache, stream: Stream, request: DownloadRequest?) {
+            val source = storage.source(stream.upstream, true)
+            val downloader = request?.let {
+                DefaultDownloaderFactory(source, Executor { it.run() }).createDownloader(it)
+            }
+            if (downloader != null) downloads.add(downloader)
             workers.execute {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
                 val pacer = ReadPacer()
-                val finished = readAhead {
-                    downloader.download { _, bytes, _ ->
-                        while (stalled) Thread.sleep(100)
-                        val delay = pacer.delayMs(System.nanoTime(), bytes, rate)
-                        if (delay > 0) Thread.sleep(delay)
+                fun pace(bytes: Long) {
+                    while (stalled && !retired) Thread.sleep(100)
+                    if (retired) throw InterruptedException()
+                    val delay = pacer.delayMs(System.nanoTime(), bytes, rate)
+                    if (delay > 0) Thread.sleep(delay)
+                }
+                val finished = readAhead({ retired }) {
+                    if (downloader != null) {
+                        downloader.download { _, bytes, _ -> pace(bytes) }
+                    } else {
+                        // Media3 1.11.1 ProgressiveDownloader assumes a task exists even if cancelled
+                        // before its first iteration. Own the synchronous writer on this worker instead.
+                        val uri = stream.item.localConfiguration?.uri ?: throw IOException("Missing media")
+                        CacheWriter(source.createDataSourceForDownloading(), DataSpec(uri), null) { _, bytes, _ ->
+                            pace(bytes)
+                        }.cache()
                     }
                 }
                 // An adaptive download can choose a different rendition.
-                if (finished && stream.item.localConfiguration?.mimeType == null) {
-                    completed.incrementAndGet()
-                }
+                if (finished && downloader == null) completed.incrementAndGet()
             }
         }
 
         fun dispose() {
+            retired = true
             main.removeCallbacks(sample)
             frame?.removeOnLayoutChangeListener(resize)
             trace?.let {

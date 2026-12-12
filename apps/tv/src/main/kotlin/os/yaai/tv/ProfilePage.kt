@@ -21,6 +21,8 @@ internal fun Activity.profilePage(names: List<String>, current: Int, scale: Floa
         target.layoutParams.height = ((132 + 62) * scale * density + 20 * density).toInt()
         target.background = android.graphics.drawable.InsetDrawable(getDrawable(R.drawable.portrait_focus), 0, 0, 0,
             target.layoutParams.height - target.layoutParams.width)
+        val inset = (10 * density).toInt()
+        target.setPadding(inset, inset, inset, inset)
         val add = index == names.lastIndex
         val initial = target.findViewById<TextView>(R.id.profile_initial)
         initial.layoutParams.height = size.toInt()

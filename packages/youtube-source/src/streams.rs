@@ -36,6 +36,8 @@ pub struct Resolved {
     pub video: String,
     /// Synchronous external audio for adaptive direct video.
     pub audio: Option<String>,
+    /// A moving broadcast window starts at the native live edge.
+    pub live: bool,
 }
 
 impl fmt::Debug for Resolved {
@@ -397,6 +399,7 @@ fn select(data: &Value) -> Result<Resolved, ResolveError> {
         .map(|value| NativeLocator::new(value.into()).ok_or(ResolveError::Unavailable))
         .transpose()?;
     Ok(Resolved {
+        live,
         video: plan.stream().locator.as_str().into(),
         audio: audio.map(|locator| locator.as_str().into()),
     })

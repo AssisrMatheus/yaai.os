@@ -31,7 +31,11 @@ pub fn recording(id: &str) -> Result<Resolved, ResolveError> {
 pub fn recording_with_captions(id: &str) -> Result<(Resolved, Vec<CaptionTrack>), ResolveError> {
     let player = player_response(id)?;
     let media = presentation(&player, id)?;
-    let tracks = captions::inventory(&player, id).unwrap_or_default();
+    let tracks = if media.live {
+        Vec::new()
+    } else {
+        captions::inventory(&player, id).unwrap_or_default()
+    };
     Ok((media, tracks))
 }
 
@@ -116,17 +120,37 @@ fn presentation(player: &Value, id: &str) -> Result<Resolved, ResolveError> {
         .and_then(Value::as_str)
         != Some("OK")
         || details["videoId"] != id
-        || details["isLive"] == true
+        || details["isUpcoming"] == true
+        || player.pointer("/microformat/playerMicroformatRenderer/liveBroadcastDetails/isLiveNow")
+            == Some(&Value::Bool(false))
+            && details["isLive"] == true
         || !allowed(player)
         || !allowed(data)
     {
         return Err(ResolveError::Unavailable);
+    }
+    if details["isLive"] == true {
+        return live_master(data);
     }
     let rows = data["adaptiveFormats"]
         .as_array()
         .ok_or(ResolveError::Unavailable)?;
     let formats: Vec<_> = rows.iter().filter_map(normalize).collect();
     select(&json!({"formats":formats}))
+}
+
+/// Keep separate audio groups together with their video variants in the native HLS parser.
+/// spec: docs/specs/tv-streams.spec.md#live-broadcasts
+fn live_master(data: &Value) -> Result<Resolved, ResolveError> {
+    let row = json!({"url":data["hlsManifestUrl"], "protocol":"m3u8"});
+    let Some((super::Delivery::Hls, url)) = super::endpoint(&row, true) else {
+        return Err(ResolveError::Unavailable);
+    };
+    Ok(Resolved {
+        video: url.to_owned(),
+        audio: None,
+        live: true,
+    })
 }
 
 /// Only direct adaptive audio and video are eligible. Leave signed queries untouched.
@@ -190,6 +214,33 @@ mod tests {
         player["adPlacements"] = Value::Null;
         player["streamingData"]["adaptiveFormats"][0]["signatureCipher"] = json!("cipher");
         assert!(presentation(&player, "example").is_err());
+    }
+
+    /// A live response must never fall back to a progressive or foreign URL.
+    #[test]
+    fn live_requires_verified_manifest() {
+        let path = "https://manifest.googlevideo.com/api/manifest/hls_variant/a/index.m3u8";
+        let mut player = json!({"videoDetails":{"videoId":"abc","isLive":true},
+            "playabilityStatus":{"status":"OK"},"streamingData":{"hlsManifestUrl":path}});
+        assert!(
+            presentation(&player, "abc")
+                .is_ok_and(|p| p.live && p.video == path && p.audio.is_none())
+        );
+        assert!(presentation(&player, "wrong").is_err());
+        for url in [
+            json!("https://a.googlevideo.com/videoplayback"),
+            json!("https://example.org/api/manifest/hls_variant/a/index.m3u8"),
+            Value::Null,
+        ] {
+            player["streamingData"]["hlsManifestUrl"] = url;
+            assert!(presentation(&player, "abc").is_err());
+        }
+        player["streamingData"]["hlsManifestUrl"] = json!(path);
+        player["videoDetails"]["isUpcoming"] = json!(true);
+        assert!(presentation(&player, "abc").is_err());
+        player["videoDetails"]["isUpcoming"] = json!(false);
+        player["adSlots"] = json!([{}]);
+        assert!(presentation(&player, "abc").is_err());
     }
 
     /// Visitor metadata cannot inject syntax or exceed the field limit.

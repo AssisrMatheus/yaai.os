@@ -16,6 +16,10 @@ Use the public player’s user agent consistently for resolution and direct medi
 
 On explicit playback, the worker fetches the public watch page and uses its transient visitor context with the provider's VISIONOS 1.02 player protocol. Use bounded, verified HTTPS with no account headers, saved cookies, redirects, player script execution or provider code. Never return or store the visitor context. Keep this separate from the signed TV tracking response. Require OK, the exact video ID and direct unencrypted formats. Reject ads, DRM, unsupported live responses and access restrictions. Normalize MIME codecs, resolution, original audio and dynamic range into the selector's format fields. Only the worker hands approved URLs to the native engine.
 
+### Live broadcasts
+
+For a matched, currently live video require a public HTTPS Google Video HLS manifest under the approved manifest path. Reject upcoming broadcasts, ads, DRM, direct-only live responses and unsupported hosts. Leave the original master URL intact so the native HLS parser can resolve separate audio groups. Restrict the TV master to declared SDR AVC with AAC, up to 1080p60. The native player adapts between eligible variants, with an optional viewer override. Omit recording captions, start offsets and sponsor actions on live timelines.
+
 ### Recording captions
 
 During playback resolution, discover separate text tracks from the matched public recording response, independently of stream selection. Retain the provider's order, stable track ID, language, label and automatic speech recognition flag. Skip unsupported or unsafe rows and withhold ambiguous IDs. An absent or invalid inventory must not prevent playback. On TV reuse the recording response and retain only the current recording’s inventory on the serial resolver. Fetch bytes only after explicit selection. Limit discovery to 256 rows. Never persist or expose the signed addresses to the interface or diagnostics.

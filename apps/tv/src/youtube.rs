@@ -305,7 +305,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_streams<'local>(
             let result = plan.map_or_else(String::new, |(p, tracks)| {
                 let names = tracks.iter().map(|t| json!({"name":t.name(),"language":t.language(),"automatic":t.automatic()})).collect::<Vec<_>>();
                 CAPTIONS.set(tracks);
-                json!({"video":p.video,"audio":p.audio,"captions":names,"agent":yaai_youtube_source::streams::RECORDING_AGENT}).to_string()
+                json!({"video":p.video,"audio":p.audio,"live":p.live,"captions":names,"agent":yaai_youtube_source::streams::RECORDING_AGENT}).to_string()
             });
             JString::from_str(env, result)
         })

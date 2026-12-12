@@ -52,8 +52,6 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.ui.SubtitleView
 import java.io.File
 import java.io.IOException
-import java.security.MessageDigest
-import java.util.Base64
 import java.util.concurrent.CancellationException
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
@@ -201,13 +199,14 @@ internal fun cacheCandidates(internal: File, removable: List<File>, free: (File)
     }.filter { it.second >= STREAM_LIMIT * FRAGMENT }
         .sortedByDescending { it.second }.map { it.first }
 
-/** One private directory per open. Only the serial disk executor creates or retires directories. */
+/** Only the serial disk executor opens, replaces and releases the recording slot. */
 @UnstableApi
 private class PlaybackCache(
     private val folder: File,
     private val database: StandaloneDatabaseProvider,
     private val storage: SimpleCache,
     private val reserve: Long,
+    private val recording: RecordingCache?,
 ) : Cache by storage {
     // Redirected endpoints can carry expiring query parameters. Do not persist them.
     override fun applyContentMetadataMutations(key: String, mutations: ContentMetadataMutations) {
@@ -220,8 +219,7 @@ private class PlaybackCache(
         private set
 
     private fun cacheKey(uri: Uri): String {
-        val digest = MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())
-        val key = Base64.getUrlEncoder().encodeToString(digest)
+        val key = recording?.resource(uri.toString()) ?: opaque(uri.toString())
         return if (uri.manifestMime() == null) key else MANIFEST_PREFIX + key
     }
 
@@ -250,14 +248,18 @@ private class PlaybackCache(
         } / 1000
     }
 
+    @Volatile private var checkedAt = android.os.SystemClock.elapsedRealtime()
+    val responsive get() = available && android.os.SystemClock.elapsedRealtime() - checkedAt < 1500
+
     fun checkVolume() {
         if (available && !folder.isDirectory) available = false
+        checkedAt = android.os.SystemClock.elapsedRealtime()
     }
 
     fun dispose() {
         try {
             storage.release()
-            if (folder.isDirectory) SimpleCache.delete(folder, database)
+            if (recording == null && folder.isDirectory) SimpleCache.delete(folder, database)
         } finally {
             database.close()
         }
@@ -313,8 +315,7 @@ private class PlaybackCache(
     }
 
     companion object {
-        /** Clear abandoned directories after process death and account for other active sessions. */
-        fun create(context: Context): PlaybackCache? {
+        fun create(context: Context, recording: RecordingCache?): PlaybackCache? {
             val removable = try {
                 context.externalCacheDirs.filterNotNull().filter {
                     Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED &&
@@ -325,22 +326,29 @@ private class PlaybackCache(
                 emptyList()
             }
             val roots = (listOf(context.cacheDir) + removable).distinct()
-            for (parent in roots) {
-                val root = File(parent, "video-surface")
-                val abandoned = root.listFiles()?.filter { it.isDirectory && it.name.matches(SESSION_FOLDER) &&
-                    !SimpleCache.isCacheFolderLocked(it) }.orEmpty()
-                if (abandoned.isNotEmpty()) {
-                    val database = StandaloneDatabaseProvider(context)
-                    try {
-                        abandoned.forEach { SimpleCache.delete(it, database) }
-                    } finally {
-                        database.close()
+            val slots = roots.flatMap { parent ->
+                File(parent, "video-surface").listFiles()?.filter {
+                    it.isDirectory && it.name.matches(SESSION_FOLDER)
+                }.orEmpty()
+            }
+            if (slots.any { SimpleCache.isCacheFolderLocked(it) }) throw RetiringCache()
+            val retained = slots.firstOrNull { it.name == recording?.folder }
+            if (slots.any { it != retained }) {
+                val database = StandaloneDatabaseProvider(context)
+                try {
+                    for (slot in slots) if (slot != retained) {
+                        SimpleCache.delete(slot, database)
+                        if (slot.exists()) return null
                     }
+                } finally {
+                    database.close()
                 }
             }
+            if (retained != null) return open(context, retained, recording)
             for (parent in cacheCandidates(context.cacheDir, removable, File::availableBytes)) {
                 try {
-                    open(context, File(parent, "video-surface"))?.let { return it }
+                    val name = recording?.folder ?: java.util.UUID.randomUUID().toString()
+                    open(context, File(File(parent, "video-surface"), name), recording)?.let { return it }
                 } catch (_: IOException) {
                     // Try internal storage if a removable volume disappeared during setup.
                 } catch (_: RuntimeException) {
@@ -350,24 +358,27 @@ private class PlaybackCache(
             return null
         }
 
-        private val SESSION_FOLDER = Regex("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+        class RetiringCache : Exception()
+        private val SESSION_FOLDER = Regex("vod-[A-Za-z0-9_-]{43}|[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 
-        private fun open(context: Context, root: File): PlaybackCache? {
+        private fun open(context: Context, folder: File, recording: RecordingCache?): PlaybackCache? {
+            val root = folder.parentFile ?: return null
             if (!root.isDirectory && !root.mkdirs()) return null
             val database = StandaloneDatabaseProvider(context)
             var storage: SimpleCache? = null
             var opened = false
             try {
                 val available = root.availableBytes()
-                val reserve = diskReserve(available)
-                val budget = available - reserve
-                if (budget < STREAM_LIMIT * FRAGMENT) return null
-                val folder = File(root, java.util.UUID.randomUUID().toString())
+                val retained = if (folder.isDirectory) folder.walkTopDown().filter { it.extension == "exo" }
+                    .sumOf { it.length() } else 0L
+                val reserve = diskReserve(available + retained)
+                val budget = retained + (available - reserve).coerceAtLeast(0)
+                if (budget < STREAM_LIMIT * FRAGMENT && retained == 0L) return null
                 val cache = SimpleCache(folder, LeastRecentlyUsedCacheEvictor(budget), database)
                 storage = cache
                 cache.checkInitialization()
                 opened = true
-                return PlaybackCache(folder, database, cache, reserve)
+                return PlaybackCache(folder, database, cache, reserve, recording)
             } finally {
                 if (!opened) {
                     storage?.release()
@@ -424,6 +435,9 @@ class VideoSurface(
     activity: Activity,
     private val surface: SurfaceView,
     private val refreshRecording: ((Boolean) -> Unit)?,
+    private val viewer: Long,
+    private val provider: String,
+    private val recordingId: String,
     private val onState: (String) -> Unit,
 ) {
     private val startup = RecordingStartup(refreshRecording != null)
@@ -472,27 +486,48 @@ class VideoSurface(
         val session = Session(startMs.coerceAtLeast(0), broadcast)
         current = session
         val inputs = listOfNotNull(video, audio)
-        disk.execute {
+        var opened = false
+        fun start(cache: PlaybackCache?) {
+            if (session !== current) {
+                if (cache != null) disk.execute { cache.dispose() }
+            } else if (opened) {
+                if (cache != null) session.attach(cache)
+            } else {
+                opened = true
+                try {
+                    session.start(inputs, properties, cache, agent)
+                } catch (_: IllegalArgumentException) {
+                    stop()
+                    onState("failed")
+                }
+            }
+        }
+        val fallback = Runnable { start(null) }
+        fun prepare(attempt: Int) {
+            if (session.retired) return
             val cache = try {
-                PlaybackCache.create(context)
+                val slot = if (broadcast || recordingId.isEmpty()) null
+                    else RecordingCache(viewer, provider, recordingId, properties)
+                PlaybackCache.create(context, slot)
+            } catch (_: PlaybackCache.Companion.RetiringCache) {
+                // Leave the executor free to run disposal. A stuck writer cannot block foreground playback.
+                if (attempt < 50) {
+                    disk.schedule({ prepare(attempt + 1) }, 40, TimeUnit.MILLISECONDS)
+                    return
+                }
+                null
             } catch (_: IOException) {
                 null
             } catch (_: RuntimeException) {
                 null
             }
             main.post {
-                if (session !== current) {
-                    disk.execute { cache?.dispose() }
-                } else {
-                    try {
-                        session.start(inputs, properties, cache, agent)
-                    } catch (_: IllegalArgumentException) {
-                        stop()
-                        onState("failed")
-                    }
-                }
+                main.removeCallbacks(fallback)
+                start(cache)
             }
         }
+        main.postDelayed(fallback, 350)
+        disk.execute { prepare(0) }
         onState("buffering")
     }
 
@@ -635,7 +670,8 @@ class VideoSurface(
         private val resize = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             if (current === this) fitSurface(player.videoSize)
         }
-        @Volatile private var retired = false
+        @Volatile var retired = false
+            private set
         private val downloads = mutableListOf<Downloader>()
         val frames = Executors.newSingleThreadExecutor()
         var retriever: PreviewFrames? = null
@@ -708,7 +744,11 @@ class VideoSurface(
         }
 
         private val completed = AtomicInteger()
-        private var cache: PlaybackCache? = null
+        @Volatile private var cache: PlaybackCache? = null
+        fun attach(storage: PlaybackCache) {
+            cache = storage
+            if (started) streams.forEach { prefetch(storage, it) }
+        }
         private var streams = emptyList<Stream>()
         @Volatile private var started = false
         val complete get() = streams.isNotEmpty() && completed.get() == streams.size && cache?.available == true
@@ -763,7 +803,11 @@ class VideoSurface(
             val loads = RecordingLoads(startup) { started }
             val sources = streams.map {
                 val direct = it.item.localConfiguration?.mimeType == null
-                val cached = storage?.source(it.upstream, downloading = false, readOnly = direct) ?: it.upstream
+                val cached = DataSource.Factory {
+                    val storageNow = cache
+                    if (storageNow == null || !storageNow.responsive && !broadcast) it.upstream.createDataSource()
+                    else storageNow.source(it.upstream, downloading = false, readOnly = !broadcast).createDataSource()
+                }
                 val data = if (direct && !broadcast) it.observe(cached) else cached
                 val library = if (direct && !broadcast) LibraryExtractors(headers.isNotEmpty()) else null
                 it.extractors = library
@@ -905,7 +949,7 @@ class VideoSurface(
             val resumeUs = player.currentPosition.coerceAtLeast(0) * 1000
             val passes = when {
                 request == null -> emptyList()
-                request.mimeType == MimeTypes.APPLICATION_M3U8 && resumeUs > 0 -> {
+                stream.item.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8 && resumeUs > 0 -> {
                     val item = request.toMediaItem()
                     listOf(
                         HlsDownloader.Factory(source).setExecutor(executor).setStartPositionUs(resumeUs).create(item),
@@ -1004,7 +1048,7 @@ class VideoSurface(
     }
 
     companion object {
-        private val disk = Executors.newSingleThreadExecutor()
+        private val disk = Executors.newSingleThreadScheduledExecutor()
     }
 }
 

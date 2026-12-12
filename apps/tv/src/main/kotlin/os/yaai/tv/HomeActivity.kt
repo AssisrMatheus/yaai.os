@@ -1466,7 +1466,9 @@ class HomeActivity : Activity() {
                     playerEvent(layer, "opening")
                     resolve(startPosition, autoplay)
                 }
-                val player = VideoSurface(this, layer.findViewById(R.id.picture), refresh) { event ->
+                val recording = local?.getString("video") ?: id
+                val player = VideoSurface(this, layer.findViewById(R.id.picture), refresh, owner,
+                    reportingProvider, recording) { event ->
                     val state = if (event == "unsupported") "failed" else event
                     if (ticket == playbackGeneration) {
                         if (delivery?.handle(event) == true) return@VideoSurface

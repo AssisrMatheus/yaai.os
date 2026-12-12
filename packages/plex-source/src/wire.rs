@@ -212,6 +212,12 @@ pub(crate) struct Metadata {
     /// Season or disc number.
     #[serde(default)]
     pub(crate) parent_index: Option<u32>,
+    /// Album image on track rows without their own thumbnail.
+    #[serde(default)]
+    pub(crate) parent_thumb: Option<Value>,
+    /// Album metadata key, never an arbitrary path.
+    #[serde(default)]
+    pub(crate) parent_rating_key: Option<Value>,
     /// Poster path.
     #[serde(default)]
     pub(crate) thumb: Option<String>,

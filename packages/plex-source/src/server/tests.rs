@@ -861,3 +861,33 @@ fn local_fast_pass_preserves_identity_and_slow_lan_recovery() {
         );
     }
 }
+
+/// spec: docs/specs/plex-source.spec.md#library-pages
+#[test]
+fn search_track_covers_fall_back_only_to_an_album_on_the_same_server() {
+    let body = r#"{"MediaContainer":{"Hub":[{"Metadata":[
+      {"ratingKey":"1","type":"track","title":"A","parentThumb":"/library/metadata/25/thumb/11"},
+      {"ratingKey":"2","type":"track","title":"B","parentThumb":"https://other.invalid","parentRatingKey":"25"},
+      {"ratingKey":"3","type":"track","title":"C","parentThumb":"/library/metadata/../../private","parentRatingKey":"25/../26"},
+      {"ratingKey":"4","type":"movie","title":"D","parentRatingKey":"25"},
+      {"ratingKey":"5","type":"track","title":"E","thumb":"/library/metadata/5/thumb","parentRatingKey":"25"}
+    ]}]}}"#;
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, body);
+    let items = connected(&fake).search("album", 10).unwrap();
+    let covers: Vec<_> = items
+        .iter()
+        .map(|i| i.thumb.as_ref().map(Url::path))
+        .collect();
+    assert_eq!(
+        covers,
+        [
+            Some("/library/metadata/25/thumb/11"),
+            Some("/library/metadata/25/thumb"),
+            None,
+            None,
+            Some("/library/metadata/5/thumb")
+        ]
+    );
+}

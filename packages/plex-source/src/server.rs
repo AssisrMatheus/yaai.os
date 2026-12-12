@@ -774,7 +774,23 @@ impl<T: Transport> PlexServerClient<T> {
             thumb: row
                 .thumb
                 .as_deref()
-                .and_then(|p| self.on_server(p, "/library/")),
+                .and_then(|p| self.on_server(p, "/library/"))
+                .or_else(|| {
+                    if kind != ItemKind::Track {
+                        return None;
+                    }
+                    row.parent_thumb
+                        .as_ref()
+                        .and_then(serde_json::Value::as_str)
+                        .and_then(|path| self.on_server(path, "/library/metadata/"))
+                        .or_else(|| {
+                            let album = ItemKey::parse(row.parent_rating_key.as_ref()?.as_str()?)?;
+                            self.on_server(
+                                &format!("/library/metadata/{}/thumb", album.as_str()),
+                                "/library/metadata/",
+                            )
+                        })
+                }),
             art: row
                 .art
                 .as_deref()

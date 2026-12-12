@@ -1,5 +1,5 @@
 ---
-description: Jellyfin authentication, library pages, resume points, direct playback metadata and playback reports.
+description: Jellyfin authentication, library pages, resume points, direct playback metadata, playback reports and synchronized lyrics.
 tags: [specs, sources]
 ---
 
@@ -41,9 +41,17 @@ The adapter reads the configured household server on a blocking worker. The comp
 - Convert milliseconds to 100 ns ticks, clamp to a known nonzero duration and saturate at the signed 64-bit limit. Report the direct play method.
 - Authorize with the session header only. Never read the reply body. Keep the session token out of the body, URL and diagnostics.
 
+### Synchronized lyrics
+
+- Read `Audio/{id}/Lyrics` on the configured server with the session authorization header only, with no query string, no redirects, and the session timeout and 4 MiB body limit. Return an empty list on HTTP 404 or when lyrics are absent or untimed (`Metadata.IsSynced` false or no timed lines).
+- Bound responses to at most 16,384 lyric lines and at most 4,096 word cues per line. Reject malformed JSON, missing `Lyrics` arrays, excessive line counts, negative line timestamps and tick overflows as `InvalidResponse`.
+- Convert Jellyfin 100 ns ticks to absolute media-clock durations, applying `Metadata.Offset` when present (positive values advance lyrics and negative values delay them, clamping shifted pre-zero starts to zero). Sort timed lines stably by start time and preserve timed blank lines and internal spacing.
+- Translate UTF-16 cue indices to Rust UTF-8 byte ranges into each line's text. Validate cue bounds, UTF-16 scalar boundaries, non-overlapping forward ranges, and strictly increasing non-overlapping cue timestamps at or after the line start; drop cues that ended at or before media start zero after offset adjustment. When a line's cues are malformed or exceed the per-line limit, discard that line's cues and keep the line.
+- Keep lyric text, credentials, URLs and response bodies out of diagnostics, including `Debug` output and errors.
+
 ### Accepted couplings
 
-- Follow the Jellyfin API controllers in the local checkout described by [[research/media-sources]]. The adapter depends on PascalCase JSON, 100 ns ticks, playstate session routes, total record counts, MediaBrowser authorization and static stream routing.
+- Follow the Jellyfin API controllers in the local checkout described by [[research/media-sources]]. The adapter depends on PascalCase JSON, 100 ns ticks, playstate session routes, total record counts, MediaBrowser authorization, static stream routing and `LyricsController` (`Audio/{id}/Lyrics`, HTTP 404 for absent lyrics, `LyricDto` with UTF-16 cue indices and optional `Metadata.Offset` ticks).
 - Jellyfin's `QuickConnectManager.GetAuthorizedRequest` looks up an already approved session and throws a resource-not-found exception until approval. Poll that exchange directly because the separate status route puts the secret in the query string. An unknown challenge and a pending challenge are indistinguishable until the local deadline.
 
 ## Covers

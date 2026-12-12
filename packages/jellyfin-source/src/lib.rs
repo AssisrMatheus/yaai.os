@@ -14,6 +14,7 @@ use reqwest::{
 use serde_json::{Value, json};
 
 pub mod catalogue;
+pub mod lyrics;
 pub mod playback;
 pub mod quick_connect;
 pub mod timeline;

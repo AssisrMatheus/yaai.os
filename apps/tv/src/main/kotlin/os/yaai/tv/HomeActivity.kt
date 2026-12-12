@@ -310,7 +310,8 @@ class HomeActivity : Activity() {
     private fun thumbnailWidth(grid: GridLayout): Int {
         val root = grid.parent.parent as View
         val inner = resources.displayMetrics.widthPixels - root.paddingLeft - root.paddingRight
-        return (inner / grid.columnCount - (22 * resources.displayMetrics.density).toInt()).coerceAtLeast(1)
+        val inset = if (active == 0 || active == 1) 18 else 22
+        return (inner / grid.columnCount - (inset * resources.displayMetrics.density).toInt()).coerceAtLeast(1)
     }
 
     private fun reserveArtwork(grid: GridLayout, card: Button) {
@@ -331,8 +332,15 @@ class HomeActivity : Activity() {
         } else if (card.tag is HomeAction) {
             params.height = (resources.displayMetrics.density * 58 * scale).toInt()
         } else if (active != 5) {
+            val compact = (active == 0 || active == 1) && card.id != R.id.more
+            if (compact) {
+                val pad = (resources.displayMetrics.density * 4).toInt()
+                card.setBackgroundResource(R.drawable.tile)
+                card.setPadding(pad, pad, pad, pad)
+                card.textSize = 14f * scale
+            }
             if (card.id != R.id.more) reserveArtwork(grid, card)
-            val space = (resources.displayMetrics.density * 68 * scale).toInt()
+            val space = (resources.displayMetrics.density * (if (compact) 54 else 68) * scale).toInt()
             params.height = thumbnailWidth(grid) * 9 / 16 + space
         }
         val available = resources.displayMetrics.widthPixels -
@@ -1968,6 +1976,7 @@ class HomeActivity : Activity() {
             if (card.tag != null || card.id == R.id.more || card.getTag(R.id.library_section) != null || card.getTag(R.id.feature_art) != null) continue
             val choice = if (combined) rendered.getOrNull(index)?.firstOrNull() ?: continue
                 else SearchChoice(provider, index)
+            val single = active == 0 && rendered.getOrNull(index)?.size == 1
             pictured.add(card)
             val mark = Any()
             card.setTag(R.id.feature_art, mark)
@@ -1980,7 +1989,17 @@ class HomeActivity : Activity() {
                 if (ticket != request) return@execute
                 runOnUiThread enqueue@{
                     if (ticket != request || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@enqueue
-                    plan.optJSONObject("details")?.let { card.setTag(R.id.detail_summary, it) }
+                    val fields = plan.optJSONObject("details")
+                    if (fields != null) card.setTag(R.id.detail_summary, fields)
+                    val duration = fields?.optLong("seconds") ?: 0
+                    val resume = fields?.optLong("resume") ?: 0
+                    val timed = single && fields?.optBoolean("playable") == true && duration > 0
+                    val progress = if (timed && resume in 1 until duration) resume.toFloat() / duration else 0f
+                    if (timed) {
+                        val elapsed = android.text.format.DateUtils.formatElapsedTime(if (progress > 0) duration - resume else duration)
+                        card.setTag(R.id.byline, if (progress > 0) getString(R.string.time_left, elapsed) else elapsed)
+                        if (card === featuredCard()) feature()
+                    }
                     if (!plan.has("cover")) return@enqueue
                     val sampleGlass = active == 0 && glass
                     artwork.execute image@{
@@ -1990,7 +2009,7 @@ class HomeActivity : Activity() {
                         runOnUiThread {
                             if (ticket != request || card.parent !== grid || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@runOnUiThread
                             val artWidth = thumbnailWidth(grid)
-                            val drawable = TileArt(resources, bitmap, sample)
+                            val drawable = TileArt(resources, bitmap, sample, progress)
                             drawable.setBounds(0, 0, artWidth, artWidth * 9 / 16)
                             card.setCompoundDrawables(null, drawable, null, null)
                             if (active == 0 && card === featuredCard()) feature()
@@ -2024,8 +2043,14 @@ class HomeActivity : Activity() {
             card.maxLines = 3
             card.setTag(R.id.detail_summary, JSONObject().put("playable", row.getBoolean("playable")))
             card.setTag(R.id.kicker, row.getString("detail"))
-            card.text = listOf(row.getString("title"), row.getString("detail"),
-                rendered[i].joinToString(" · ") { sourceName(it) }).filter { it.isNotBlank() }.joinToString("\n")
+            val labels = listOf(row.getString("detail"), rendered[i].joinToString(" · ") { sourceName(it) })
+                .filter { it.isNotBlank() }.joinToString("\n")
+            val title = row.getString("title")
+            if (active == 0) {
+                card.maxLines = 2
+                card.setTag(R.id.detail_context_labels, labels)
+                card.text = title
+            } else card.text = "$title\n$labels"
             card.setOnClickListener { send(-1, i + tabs) }
             addCard(grid, card)
             card

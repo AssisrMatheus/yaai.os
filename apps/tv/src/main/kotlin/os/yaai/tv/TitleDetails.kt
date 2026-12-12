@@ -16,7 +16,8 @@ internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: B
     val title = card.text.lineSequence().first()
     header.findViewById<TextView>(R.id.detail_title).text = title
     val duration = fields.optLong("seconds")
-    val context = card.text.lineSequence().drop(1).filter { it.isNotBlank() }.toMutableList()
+    val labels = card.getTag(R.id.detail_context_labels) as? String
+    val context = (labels?.lineSequence() ?: card.text.lineSequence().drop(1)).filter { it.isNotBlank() }.toMutableList()
     if (duration > 0) context.add(DateUtils.formatElapsedTime(duration))
     header.findViewById<TextView>(R.id.detail_context).apply {
         text = context.joinToString(" · ")

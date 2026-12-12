@@ -88,6 +88,7 @@
     <string name="hold_queue">Hold OK to add to queue</string>
     <string name="hold_details">Hold OK for details and queue</string>
     <string name="open_item">Open</string>
+    <string name="time_left">%1$s left</string>
     <string name="continue_item">Resume at %1$s</string>
     <string name="read_synopsis">Full synopsis</string>
     <string name="queue_add">Add to queue</string>

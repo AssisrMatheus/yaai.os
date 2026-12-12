@@ -12,11 +12,16 @@ import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 
 // screen: docs/screens/tv-home.screen.md#featured-artwork
-internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitmap? = null) : BitmapDrawable(resources, image) {
+internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitmap? = null, private val progress: Float = 0f) : BitmapDrawable(resources, image) {
     private val radius = 10f * resources.displayMetrics.density
     private val frame = RectF()
     private val pixels = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { shader = pixels }
+
+    private val rail = if (progress > 0f) Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = Paint.Cap.ROUND
+        strokeWidth = radius * 0.32f
+    } else null
 
     override fun onBoundsChange(bounds: Rect) {
         super.onBoundsChange(bounds)
@@ -29,5 +34,14 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
 
     override fun draw(canvas: Canvas) {
         canvas.drawRoundRect(frame, radius, radius, brush)
+        val line = rail ?: return
+        val left = frame.left + radius
+        val right = frame.right - radius
+        val y = frame.bottom - radius * 0.76f
+        if (left >= right || y <= frame.top) return
+        line.color = 0xC0000000.toInt()
+        canvas.drawLine(left, y, right, y, line)
+        line.color = android.graphics.Color.WHITE
+        canvas.drawLine(left, y, left + (right - left) * progress, y, line)
     }
 }

@@ -1,4 +1,5 @@
 <resources>
+    <item name="detail_context_labels" type="id"/>
     <item name="more" type="id"/>
     <item name="library_section" type="id"/>
     <color name="ink">#0B0D12</color>

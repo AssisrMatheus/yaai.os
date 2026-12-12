@@ -1294,7 +1294,7 @@ class HomeActivity : Activity() {
         }
 
         fun selectFile(index: Int) {
-            if (!ready || mode != VideoDelivery.ORIGINAL || !versions.begin(index)) return
+            if (!ready || !versions.canChoose(mode) || !versions.begin(index)) return
             position = player.positionMs
             autoplay = player.autoplay
             speed = player.ratePercent
@@ -1337,7 +1337,13 @@ class HomeActivity : Activity() {
                 return true
             }
             if (event == "ready" && !ready) {
-                if (!player.hasSelected(C.TRACK_TYPE_VIDEO) || (expectsAudio && !player.hasSelected(C.TRACK_TYPE_AUDIO))) {
+                val hasVideo = player.hasSelected(C.TRACK_TYPE_VIDEO)
+                val missingAudio = expectsAudio && !player.hasSelected(C.TRACK_TYPE_AUDIO)
+                if (versions.needsAudio(mode, hasVideo, missingAudio)) {
+                    change(VideoDelivery.AUDIO)
+                    return true
+                }
+                if (!hasVideo || missingAudio) {
                     if (versions.pending != null) {
                         fileFailure()
                         return true
@@ -1371,7 +1377,7 @@ class HomeActivity : Activity() {
             player.suspendSource()
             val payload = JSONObject().put("action", "delivery").put("owner", owner).put("term", "")
                 .put("session", session).put("mode", next.wire).put("job", java.util.UUID.randomUUID().toString())
-            val file = versions.pending
+            val file = versions.pending.takeIf { next == VideoDelivery.ORIGINAL }
             if (file != null) payload.put("mode", "version").put("version", file)
             audio?.let { (index, count) -> payload.put("audio", org.json.JSONArray().put(index).put(count)) }
             if (lastTransport.isNotEmpty()) payload.put("position", position)
@@ -1385,7 +1391,7 @@ class HomeActivity : Activity() {
                 runOnUiThread {
                     if (delivery !== this || timeline != session || videoLayer !== layer) return@runOnUiThread
                     if (plan.optString("kind") != "delivery") {
-                        if (file != null) {
+                        if (versions.pending != null) {
                             fileFailure()
                             return@runOnUiThread
                         }
@@ -1701,7 +1707,10 @@ class HomeActivity : Activity() {
             })
         } else if (title == R.string.quality && libraryVideo != null) {
             val versions = libraryVideo.versions
-            val files = if (libraryVideo.mode == VideoDelivery.ORIGINAL) versions.labels else emptyList()
+            val files = if (versions.canChoose(libraryVideo.mode)) versions.labels.mapIndexed { index, label ->
+                if (index == versions.selected && libraryVideo.mode == VideoDelivery.AUDIO)
+                    getString(R.string.setting_summary, label, "AAC") else label
+            } else emptyList()
             val modes = libraryVideo.modes.filter { versions.selected == 0 && (files.isEmpty() || it != VideoDelivery.ORIGINAL) }
             val labels = files + modes.map { getString(libraryVideo.label(it)) }
             val checked = if (files.isEmpty()) modes.indexOf(libraryVideo.mode) else versions.selected

@@ -67,6 +67,12 @@ internal class DirectVersions(val labels: List<String>) {
         return true
     }
 
+    fun canChoose(mode: VideoDelivery) = mode == VideoDelivery.ORIGINAL ||
+        (selected != 0 && mode == VideoDelivery.AUDIO)
+
+    fun needsAudio(mode: VideoDelivery, hasVideo: Boolean, missingAudio: Boolean): Boolean =
+        (pending ?: 0) > 0 && mode == VideoDelivery.ORIGINAL && hasVideo && missingAudio
+
     fun startupFailed(event: String): Boolean = pending != null &&
         (event == "ended" || event == "failed" || event == "unsupported")
 

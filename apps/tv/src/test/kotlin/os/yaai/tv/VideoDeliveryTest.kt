@@ -9,6 +9,23 @@ import org.junit.Test
 
 // spec: docs/specs/android-video.spec.md#transport
 class VideoDeliveryTest {
+    @Test fun alternateAudioRecoveryKeepsTheVersionPickerAndCannotLoop() {
+        val files = DirectVersions(listOf("original", "alternate"))
+        assertFalse(files.canChoose(VideoDelivery.AUDIO))
+        assertTrue(files.begin(1))
+        assertFalse(files.needsAudio(VideoDelivery.ORIGINAL, false, true))
+        assertFalse(files.needsAudio(VideoDelivery.ORIGINAL, true, false))
+        assertTrue(files.needsAudio(VideoDelivery.ORIGINAL, true, true))
+        assertFalse(files.needsAudio(VideoDelivery.AUDIO, true, true))
+        files.commit()
+        assertTrue(files.canChoose(VideoDelivery.AUDIO))
+        assertTrue(files.begin(0))
+        assertFalse(files.needsAudio(VideoDelivery.ORIGINAL, true, true))
+        assertTrue(files.rollback())
+        assertTrue(files.needsAudio(VideoDelivery.ORIGINAL, true, true))
+        assertFalse(files.rollback())
+    }
+
     @Test fun endingBeforeReadinessDoesNotAdvanceTheQueue() {
         val files = DirectVersions(listOf("long", "short"))
         assertFalse(files.startupFailed("ended"))

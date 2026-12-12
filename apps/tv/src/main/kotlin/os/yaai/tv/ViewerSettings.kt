@@ -22,6 +22,7 @@ internal fun categories(host: Activity, prefs: JSONObject?): List<HomeCategory> 
             "subscriptions" -> R.string.yt_subscriptions
             "later" -> R.string.yt_later
             "recent" -> R.string.recent
+            "watched" -> R.string.watched
             "music" -> R.string.music
             else -> error("Unknown category")
         })

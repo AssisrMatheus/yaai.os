@@ -21,7 +21,7 @@ Return the active viewer’s validated preferences with selection. Save a whole 
 
 ### Discovery
 
-The active viewer can open Continue watching, Recently added, Recently watched or Music on either server. Keep the collection kind with its pagination state. A Home request specifies Continue watching, Recently added or Music for both servers, independently returning each first page under a fresh generation. Reuse the search identity and source rules, but never write collection names into search history. A changed category invalidates previous row indices. A library request can page through the same collection without switching the query on More.
+The active viewer can open Continue watching, Recently added, Recently watched or Music on either server. Keep the collection kind with its pagination state. A Home request specifies Continue watching, Recently added, Recently watched or Music for both servers, independently returning each first page under a fresh generation. Reuse the search identity and source rules, but never write collection names into search history. A changed category invalidates previous row indices. A library request can page through the same collection without switching the query on More.
 
 ### Browse
 

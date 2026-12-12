@@ -1922,8 +1922,8 @@ class HomeActivity : Activity() {
         val keys = visibleCategories.map { it.key }
         val target = chosen ?: keys.firstOrNull()?.takeIf { "resume" !in keys && "youtube" !in keys }
         featuredCategory = target
-        val local = if (target == null) "resume" in keys else target in listOf("resume", "recent", "music")
-        val account = if (target == null) "youtube" in keys else !local
+        val local = if (target == null) "resume" in keys else target in listOf("resume", "recent", "music", "watched")
+        val account = if (target == null) "youtube" in keys else !local || target == "watched"
         val home = SearchPage(++request, term, local, account)
         page = home
         status.text = message(R.string.home_pending)
@@ -1932,6 +1932,7 @@ class HomeActivity : Activity() {
             submit(0, when (target) {
                 "subscriptions" -> 1
                 "later" -> 2
+                "watched" -> 3
                 else -> 0
             })
         }

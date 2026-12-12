@@ -52,6 +52,7 @@ fn home_collection(input: &Value) -> Option<Shelf> {
     match input.get("shelf")?.as_str()? {
         "resume" => Some(Shelf::Resume),
         "recent" => Some(Shelf::Recent),
+        "watched" => Some(Shelf::Watched),
         "music" => Some(Shelf::Music),
         _ => None,
     }

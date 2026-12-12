@@ -9,11 +9,20 @@ import org.junit.Test
 
 // spec: docs/specs/android-video.spec.md#transport
 class VideoDeliveryTest {
+    @Test fun serverRefusalRetiresOnlyAnIncompatibleRepack() {
+        val option = RemuxAvailability()
+        val mode = VideoDelivery.REPACK
+        assertEquals(VideoDelivery.ORIGINAL, option.recover(mode, false, false, VideoDelivery.ORIGINAL))
+        assertTrue(option.available(true))
+        assertEquals(VideoDelivery.AUDIO, option.recover(mode, true, false, null))
+        assertFalse(option.available(true))
+    }
+
     @Test fun rollbackDoesNotOfferAFailedRepackAgain() {
         val option = RemuxAvailability()
         option.observe(true)
         assertTrue(option.available(null))
-        option.reject(VideoDelivery.REPACK)
+        assertEquals(VideoDelivery.ORIGINAL, option.recover(VideoDelivery.REPACK, true, false, VideoDelivery.ORIGINAL))
         assertFalse(option.available(true))
         option.observe(true)
         assertFalse(option.available(null))

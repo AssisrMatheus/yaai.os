@@ -1258,12 +1258,11 @@ class HomeActivity : Activity() {
         }
 
         private fun recover(incompatible: Boolean): VideoDelivery? =
-            mode.recovery(incompatible, previous != null, ready, previous ?: VideoDelivery.ORIGINAL)
+            remux.recover(mode, incompatible, ready, previous)
 
         fun handle(event: String): Boolean {
             if (event == "ready" && !ready) {
                 if (!player.hasSelected(C.TRACK_TYPE_VIDEO) || (expectsAudio && !player.hasSelected(C.TRACK_TYPE_AUDIO))) {
-                    remux.reject(mode)
                     val retry = recover(true)
                     if (retry != null) change(retry, rollback = previous != null)
                     else {
@@ -1277,7 +1276,6 @@ class HomeActivity : Activity() {
                 restoreText()
             }
             if (event != "failed" && event != "unsupported") return false
-            if (event == "unsupported") remux.reject(mode)
             val next = recover(event == "unsupported") ?: return false
             change(next, rollback = previous != null)
             return true

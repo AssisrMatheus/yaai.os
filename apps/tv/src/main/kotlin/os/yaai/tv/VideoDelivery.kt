@@ -41,8 +41,9 @@ internal class RemuxAvailability {
     private var compatible = true
 
     fun observe(supported: Boolean) { compatible = supported }
-    fun reject(mode: VideoDelivery) {
-        if (mode == VideoDelivery.REPACK) rejected = true
+    fun recover(mode: VideoDelivery, incompatible: Boolean, ready: Boolean, previous: VideoDelivery?): VideoDelivery? {
+        if (incompatible && mode == VideoDelivery.REPACK) rejected = true
+        return mode.recovery(incompatible, previous != null, ready, previous ?: VideoDelivery.ORIGINAL)
     }
     fun available(current: Boolean?) = !rejected && (current ?: compatible)
 }

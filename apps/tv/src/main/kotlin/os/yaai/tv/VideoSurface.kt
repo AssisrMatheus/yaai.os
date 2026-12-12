@@ -528,6 +528,8 @@ class VideoSurface(
                     previewSource = { PreviewFrames(data, Uri.parse(uri.toString())) }
                 }
                 if (broadcast) HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists()).createMediaSource(it.item)
+                else if (direct && headers.isNotEmpty()) DefaultMediaSourceFactory(data, LibraryExtractors())
+                    .setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)
                 else DefaultMediaSourceFactory(data).setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)
             }
             val source = if (sources.size == 1) sources.first() else MergingMediaSource(true, *sources.toTypedArray())

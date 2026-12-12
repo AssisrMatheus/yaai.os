@@ -27,6 +27,10 @@ For YouTube recordings, keep approved alternative video and audio pairs on the s
 
 For public live TV playback, validate master variants with the native HLS parser before selection. Require an audio and video master, reject encrypted or advertising playlists, and constrain nested network requests as above. Start at the native live edge. Refresh the moving window without background downloading. Allow a supported resolution override and returning to automatic selection.
 
+### Matroska attachments
+
+For direct household recordings, skip an unused Matroska Attachments element of at least 1 MiB by requesting an extractor seek to its exact end. Require a known file size and an in-bounds target. Otherwise let Media3 consume the element normally. Keep byte offsets, cue and track handling, styled dialogue and background downloads unchanged. Never apply this to sample data, manifests or YouTube.
+
 ### Seek previews
 
 Prefer validated public YouTube storyboard sheets for the current recording. Keep at most one sheet on a serial worker. Crop the cell matching the target time. When no sheet is available for a direct video, extract a scaled nearby sync frame through the same approved Media3 data source and read-only cache as the player. Never pass a URL or credentials to the frame decoder. Reject ignored nonzero HTTP ranges before the transport can discard bytes. Limit upstream reads to 24 MiB per request and 256 MiB per source, with a four-second deadline checked between reads, including cache hits. Bound elapsed time, decoded image size and work in flight. Reuse up to 4 MiB of recent container reads per active preview decoder so repeated metadata probes avoid redundant network traffic. Limit direct frames to 384 × 216. Release the retriever and thumbnails at replacement or close. Reject stale completions on target changes and never delay playback for previews. Display the time alone when no frame is available.
@@ -58,9 +62,14 @@ Cancellation, interruption and network failure leave a download incomplete. None
 
 ### Device dialogue check
 
+Exercise the actual extractor with two consecutive large attachment headers and no payload bytes available. Require exact byte jumps and end of input after the second jump.
+
 Use an instrumentation-only ASS sample with adjacent four-second lines, an overlapping one-second phrase, duplicate drawing commands and mixed drawing and speech. Check the actual native parser and cue serialization before presenting text. Verify half-second highlights through overlap and after simulated forward and backward seeks. Keep all fixtures and test controls outside the app APK.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/MatroskaRanges.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/MatroskaRangesTest.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/PreviewFrames.kt`
 - `apps/tv/src/test/kotlin/os/yaai/tv/PreviewFramesTest.kt`

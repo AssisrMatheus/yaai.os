@@ -12,6 +12,10 @@ import android.text.style.UnderlineSpan
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import androidx.media3.extractor.DefaultExtractorInput
+import androidx.media3.extractor.Extractor
+import androidx.media3.extractor.ExtractorOutput
+import androidx.media3.extractor.PositionHolder
 import androidx.media3.extractor.text.CueDecoder
 import androidx.media3.extractor.text.CueEncoder
 import androidx.media3.extractor.text.CuesWithTiming
@@ -30,6 +34,8 @@ class DialogueCheck : Instrumentation() {
         var stage = "load"
         try {
             System.loadLibrary("yaai_tv")
+            stage = "attachments"
+            checkAttachments()
             stage = "parse"
             val groups = parse()
             check(groups.size >= 4)
@@ -84,6 +90,34 @@ class DialogueCheck : Instrumentation() {
             finish(Activity.RESULT_CANCELED, Bundle().apply {
                 putString("dialogue", "$stage: ${failure.javaClass.simpleName} at ${failure.stackTrace.firstOrNull()?.lineNumber}")
             })
+        }
+    }
+
+    // spec: docs/specs/android-video.spec.md#matroska-attachments
+    private fun checkAttachments() {
+        // EBML id 0x1941A469, three-byte vint length 1 MiB. Fail on *any* payload read.
+        val header = byteArrayOf(0x19, 0x41, 0xa4.toByte(), 0x69, 0x30, 0, 0)
+        val stride = 1048576L + header.size
+        val extractor = LibraryExtractors().createExtractors().single { it.underlyingImplementation is androidx.media3.extractor.mkv.MatroskaExtractor }
+        extractor.init(ExtractorOutput.PLACEHOLDER)
+        try {
+            val target = PositionHolder()
+            repeat(3) { index ->
+                var consumed = 0
+                val input = DefaultExtractorInput({ data, offset, count ->
+                    if (index == 2) -1 else {
+                        check(consumed + count <= header.size)
+                        header.copyInto(data, offset, consumed, consumed + count)
+                        consumed += count
+                        count
+                    }
+                }, stride * index, stride * 2)
+                val result = extractor.read(input, target)
+                if (index == 2) check(result == Extractor.RESULT_END_OF_INPUT)
+                else check(result == Extractor.RESULT_SEEK && target.position == stride * (index + 1))
+            }
+        } finally {
+            extractor.release()
         }
     }
 

@@ -13,8 +13,8 @@ Add PlexServerClient::timed_lyrics(&ItemKey) -> Result<Vec<(u64, String)>, PlexE
 
 ## Done when
 
-- [ ] Strict path, identity, size and timing validation with deterministic fixtures. No lyrics or credential logging, no existing API changes.
-- [ ] Spec first, tests and Clippy clean. Only packages/plex-source/src/, docs/specs/plex-source.spec.md and this task attempt log. No network, new dependency, device, private data, git writes or cleanup.
+- [x] Strict path, identity, size and timing validation with deterministic fixtures. No lyrics or credential logging, no existing API changes.
+- [x] Spec first, tests and Clippy clean. Only packages/plex-source/src/, docs/specs/plex-source.spec.md and this task attempt log. No network, new dependency, device, private data, git writes or cleanup.
 
 ## Attempt log
 
@@ -44,3 +44,7 @@ Added both regressions (failed before change, work/g3-r72-red). Select first pos
 ### Attempt 3, Codex
 
 Separated HTTP 404 (NotFound) from empty 200 metadata (Malformed) with both cases tested.
+
+### Validation 2026-12-12, Codex, attempt 3, PASS
+
+4e9d600..6d12d40. 47/47 tests including 8 lyrics cases, Clippy and formatting. Verified malformed first streams, 404 vs malformed metadata, first positive bound, origin, timing and logging. No remaining gaps for T-046. Parent Shield check Blood Sport: Plex metadata 200, no lyric request, unavailable state /tmp/g3-diag72lyrics-sm.png. Jellyfin same title with line and progress /tmp/g3-diag72sing-sm.png. No positive live Plex example verified.

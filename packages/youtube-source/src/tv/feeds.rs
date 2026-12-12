@@ -88,6 +88,12 @@ impl Feed<'_> {
 /// Accept only direct video tiles within a result list. INV-PRODUCT-001
 /// spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
 fn video(item: &Value) -> Option<Video> {
+    direct_video(item, false)
+}
+
+/// A music lockup is playable only in explicit search with a matching watch action.
+/// spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
+fn direct_video(item: &Value, search: bool) -> Option<Video> {
     let tile = item
         .get("tileRenderer")
         .or_else(|| item.get("lockupViewModel"))?;
@@ -100,6 +106,9 @@ fn video(item: &Value) -> Option<Video> {
     match tile.get("contentType")?.as_str()? {
         VIDEO_TILE => tile_video(tile),
         "LOCKUP_CONTENT_TYPE_VIDEO" => lockup_video(tile),
+        "LOCKUP_CONTENT_TYPE_MUSIC" if search && item.get("tileRenderer").is_none() => {
+            lockup_video(tile)
+        }
         _ => None,
     }
 }
@@ -153,13 +162,19 @@ fn page(list: &Value, videos: Vec<Video>) -> VideoPage {
 }
 
 /// A horizontal list or standalone grid of uploads.
-fn tiles(list: &Value) -> Result<VideoPage, SourceError> {
+fn tiles(list: &Value, search: bool) -> Result<VideoPage, SourceError> {
     let items = list
         .get("items")
         .or_else(|| list.get("contents"))
         .and_then(Value::as_array)
         .ok_or(SourceError::InvalidResponse)?;
-    Ok(page(list, items.iter().filter_map(video).collect()))
+    Ok(page(
+        list,
+        items
+            .iter()
+            .filter_map(|item| direct_video(item, search))
+            .collect(),
+    ))
 }
 
 /// Read exactly the first search shelf, even when it is empty. INV-PRODUCT-001
@@ -173,22 +188,32 @@ fn search_page(response: &Value, more: bool) -> Result<VideoPage, SourceError> {
                 "/continuationContents/sectionListContinuation/contents/0/shelfRenderer/content/horizontalListRenderer"
             ))
             .ok_or(SourceError::InvalidResponse)?;
-        return tiles(list);
+        return tiles(list, true);
     }
     let rows = response
         .pointer("/contents/sectionListRenderer/contents")
         .and_then(Value::as_array)
         .ok_or(SourceError::InvalidResponse)?;
-    let Some(list) = rows
-        .first()
-        .and_then(|row| row.pointer("/shelfRenderer/content/horizontalListRenderer"))
+    let first = match rows.as_slice() {
+        [head, next, ..]
+            if head.as_object().is_some_and(|row| row.len() == 1)
+                && head
+                    .pointer("/clusterShelfRenderer/clusters")
+                    .is_some_and(Value::is_array) =>
+        {
+            Some(next)
+        }
+        _ => rows.first(),
+    };
+    let Some(list) =
+        first.and_then(|row| row.pointer("/shelfRenderer/content/horizontalListRenderer"))
     else {
         return Ok(VideoPage {
             videos: Vec::new(),
             next_page_token: None,
         });
     };
-    tiles(list)
+    tiles(list, true)
 }
 
 /// Select only the account's subscriptions surface, excluding channel tabs.
@@ -243,7 +268,7 @@ fn subscriptions_page(response: &Value, more: bool) -> Result<VideoPage, SourceE
             return uploads(list);
         }
         if let Some(grid) = response.pointer("/continuationContents/gridContinuation") {
-            return tiles(grid);
+            return tiles(grid, false);
         }
         response.pointer("/continuationContents/tvSurfaceContentContinuation/content")
     } else {
@@ -257,6 +282,7 @@ fn subscriptions_page(response: &Value, more: bool) -> Result<VideoPage, SourceE
         surface
             .get("gridRenderer")
             .ok_or(SourceError::InvalidResponse)?,
+        false,
     )
 }
 
@@ -299,6 +325,50 @@ mod tests {
         assert!(video(&entry(kind, "other", false)).is_none());
         assert!(video(&entry(kind, "first", true)).is_none());
         assert!(video(&entry("LOCKUP_CONTENT_TYPE_CHANNEL", "first", false)).is_none());
+        let music = "LOCKUP_CONTENT_TYPE_MUSIC";
+        let rows = shelf(&[
+            entry(music, "first", false),
+            entry(music, "other", false),
+            entry(music, "first", true),
+        ]);
+        let list = &rows["shelfRenderer"]["content"]["horizontalListRenderer"];
+        assert_eq!(ids(&tiles(list, true).unwrap()), ["first"]);
+        assert_eq!(ids(&tiles(list, false).unwrap()), Vec::<&str>::new());
+    }
+
+    /// spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
+    #[test]
+    fn inv_product_001_skip_only_one_leading_search_filter_cluster() {
+        let results = |rows: Vec<Value>| {
+            let response = json!({"contents":{"sectionListRenderer":{"contents":rows}}});
+            search_page(&response, false).unwrap()
+        };
+        let filters = json!({"clusterShelfRenderer":{"clusters":[tile("filter")]}});
+        let hits = shelf(&[tile("match")]);
+        let history = shelf(&[tile("history")]);
+        assert_eq!(
+            ids(&results(vec![
+                filters.clone(),
+                hits.clone(),
+                history.clone()
+            ])),
+            ["match"]
+        );
+        for first in [
+            shelf(&[]),
+            json!({"other":{}}),
+            json!({"clusterShelfRenderer":{}}),
+            filters.clone(),
+        ] {
+            assert_eq!(
+                ids(&results(vec![filters.clone(), first, history.clone()])),
+                Vec::<&str>::new()
+            );
+        }
+        assert_eq!(
+            ids(&results(vec![json!({"other":{}}), hits])),
+            Vec::<&str>::new()
+        );
     }
 
     /// Identifiers expose provider order and any leaked promotions.

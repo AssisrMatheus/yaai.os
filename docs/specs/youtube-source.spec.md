@@ -47,8 +47,8 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 ### Search and subscriptions
 
 - Use the signed-in TV client for both reads. Send a trimmed nonblank `query` to `search` or `browseId` of `FEsubscriptions` to `browse`. Subsequent calls send only the opaque continuation and client context to the same endpoint. Reject blank terms and blank cursors before sending.
-- Search reads the first result shelf's horizontal list and its own continuation. Exclude later shelves, including recommendations and related searches. Continue through the horizontal list, grid or first shelf of a section continuation returned by the search endpoint.
-- Accept direct video tiles and direct `lockupViewModel` video entries only. For the latter require a title and matching content and tap target identifiers. Skip sponsored entries, channels, Shorts and nested menu targets.
+- Search reads the first result shelf's horizontal list and its own continuation. Skip one leading TV filter cluster when present. Never search past an empty or unknown first result row. Exclude later shelves, including recommendations and related searches. Continue through the horizontal list, grid or first shelf of a section continuation returned by the search endpoint.
+- Accept direct video tiles and direct `lockupViewModel` video entries only. For the latter require a title and matching content and tap target identifiers. In search also accept music entries with the same direct video watch action. Skip sponsored entries, channels, Shorts and nested menu targets.
 - Subscriptions reads the account's `FEsubscriptions` tab or its direct TV surface. Accept a standalone upload grid or untitled upload shelves of up to three items each. Ignore mixed-layout recommendation grids, titled shelves, long shelves and other tabs. Continue through the section list or grid using only the list's own token.
 - Keep playable video tiles with valid identifiers and titles in source order. Ignore ads, promotions, Shorts, channels, nested menu actions and their cursors. Preserve empty lists, reject unrecognized roots and propagate request failures. Never substitute another feed.
 
@@ -92,7 +92,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - The playlist picker follows MediaServiceCore's `addToPlaylistRenderer`. Channel controls follow its TV `singleColumnWatchNextResults`, `videoMetadataRenderer`, `videoOwnerRenderer` and `subscribeButtonRenderer` layout and SmartTube's channel-ID subscription actions.
 
 - The TV client name `TVHTML5`, version and user agent are pinned from SmartTube's MediaServiceCore at `04c8dff`. A provider rejection of that client breaks every TV endpoint until the pin is updated.
-- Search relies on the first results shelf identified by SmartTube's `SearchResultHelper`. Subscription upload rows follow `BrowseHelper` and the TV fixtures from August 2025 and February 2026, with a shorter final row allowed.
+- Search relies on the first results shelf identified by SmartTube's `SearchResultHelper`. The signed TV layout can prefix that shelf with a `clusterShelfRenderer` containing a clusters array and return `LOCKUP_CONTENT_TYPE_MUSIC` videos. Subscription upload rows follow `BrowseHelper` and the TV fixtures from August 2025 and February 2026, with a shorter final row allowed.
 - Browse identifiers and parameters (`FEhistory`, `FEmy_youtube` with `cAc%3D`, `FEtrending` with `6gQJRkVleHBsb3Jl`), the `tileRenderer`, `likeStatus`, `playlistAddToOptionRenderer`, `comment-item-section` and `commentRenderer` shapes, and the statistics query parameters follow the same reference.
 
 ### Community services

@@ -1,0 +1,42 @@
+---
+description: Jellyfin authentication, library pages, resume points and direct playback metadata.
+tags: [specs, sources]
+---
+
+# Jellyfin source
+
+The adapter reads the configured household server on a blocking worker. The composition root supplies the device identity and owns session persistence. See [[architecture/layers]] and [[specs/player.spec]].
+
+## Rules
+
+### Session
+
+- Preserve the configured server path prefix. Require an explicit HTTP or HTTPS URL without user information, query or fragment. Reject missing authorities, control characters and backslashes before URL normalisation. Use verified TLS for HTTPS, with no fallback or redirects.
+- Post the username and password to `Users/AuthenticateByName` with a MediaBrowser device identity. Restore a session from its server, device, user identifier and access token. Send that token only in the authorization header. Keep credentials, URLs and response bodies out of diagnostics.
+- Bound each metadata request to 15 seconds and each response to 4 MiB. Distinguish rejected credentials, HTTP failures, transport failures, malformed responses, bad inputs and unavailable direct playback.
+
+### Quick Connect
+
+- Post the same device identity to `QuickConnect/Initiate`. Give the UI only the six-digit code. Retain the nonempty secret on the worker. Omit both values from diagnostics.
+- The caller schedules polls and supplies monotonic elapsed time since initiation. Drop the challenge to cancel. At ten minutes return expired without a request.
+- Each earlier poll posts the secret in JSON to `Users/AuthenticateWithQuickConnect`. A 404 from this operation means no authorized session yet. On success validate the same user and access token as password login. A 401 or 403 indicates denied or disabled access. Other failures remain distinct from pending.
+
+### Library pages
+
+- List `UserViews`, browse immediate children through `Items`, search recursively with a nonblank encoded term, and request recent playable items in descending creation order. Use `UserItems/Resume` for the user's resume list.
+- Request one page of up to 50 items per call. Advance by the raw number of records received, including dropped rows. Stop on an empty page or reaching the reported total. Reject mismatched offsets.
+- Preserve source order, identity, title, kind, available detail and resume position. Drop rows missing a valid identifier or title. Normalise positive ticks to durations and zero to absence. Construct primary artwork URLs on the configured server only.
+
+### Direct playback
+
+- Read `Items/{id}/PlaybackInfo` for audio or video. Use the first eligible direct source, with container, video codec and dynamic range when present, audio tracks and embedded text tracks in provider order. Exclude bitmap and unrecognised subtitle formats (INV-PLAYBACK-001).
+- Build a static `Audio` or `Videos` stream URL on the configured server with its media source identifier. Ignore server-provided paths, transcode URLs and redirects. Pass authorization separately to a trusted player worker that disables redirects. Playback acceptance and buffering belong to the service and player.
+
+### Accepted couplings
+
+- Follow the Jellyfin API controllers in the local checkout described by [[research/media-sources]]. The adapter depends on PascalCase JSON, 100 ns ticks, total record counts, MediaBrowser authorization and static stream routing.
+- Jellyfin's `QuickConnectManager.GetAuthorizedRequest` looks up an already approved session and throws a resource-not-found exception until approval. Poll that exchange directly because the separate status route puts the secret in the query string. An unknown challenge and a pending challenge are indistinguishable until the local deadline.
+
+## Covers
+
+- `packages/jellyfin-source/`

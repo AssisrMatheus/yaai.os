@@ -1,0 +1,10 @@
+{
+  "name": "@yaai/jellyfin-source",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p yaai-jellyfin-source",
+    "test": "cargo test --locked -p yaai-jellyfin-source",
+    "lint": "../../bin/lint packages/jellyfin-source"
+  }
+}

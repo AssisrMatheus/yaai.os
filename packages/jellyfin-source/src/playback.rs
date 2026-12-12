@@ -1,0 +1,168 @@
+//! Direct source metadata for a trusted player worker.
+//! spec: docs/specs/jellyfin-source.spec.md#direct-playback
+
+use super::{
+    Error, Jellyfin,
+    catalogue::{Item, Kind, label},
+    valid_id,
+};
+use serde::Deserialize;
+use serde_json::Value;
+
+/// A provider stream index within one source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct TrackIndex(pub u32);
+
+/// Embedded audio or text track in source order.
+/// spec: docs/specs/jellyfin-source.spec.md#direct-playback
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Track {
+    /// Provider index.
+    pub index: TrackIndex,
+    /// Original codec.
+    pub codec: String,
+    /// Optional language tag.
+    pub language: Option<String>,
+    /// Display label when supplied.
+    pub title: Option<String>,
+}
+
+/// Direct static stream. The worker must attach the session authorization
+/// header separately and disable redirects.
+/// spec: docs/specs/jellyfin-source.spec.md#direct-playback
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Direct {
+    /// Same-origin endpoint without credentials.
+    pub url: String,
+    /// Original media container.
+    pub container: String,
+    /// First video codec, absent for audio.
+    pub video_codec: Option<String>,
+    /// Video dynamic range when reported.
+    pub dynamic_range: Option<String>,
+    /// Dolby Vision profile when reported.
+    pub dolby_vision_profile: Option<u8>,
+    /// Embedded audio options.
+    pub audio: Vec<Track>,
+    /// Embedded text subtitle options.
+    pub subtitles: Vec<Track>,
+}
+
+/// Source stream categories understood by the adapter.
+#[derive(Deserialize)]
+enum Stream {
+    /// Picture stream.
+    Video,
+    /// Sound stream.
+    Audio,
+    /// Text or image stream.
+    Subtitle,
+    /// Attachments or unsupported streams.
+    #[serde(other)]
+    Other,
+}
+
+/// Select only supported embedded tracks. INV-PLAYBACK-001
+/// spec: docs/specs/jellyfin-source.spec.md#direct-playback
+fn tracks(direct: &mut Direct, streams: &[Value]) {
+    for stream in streams {
+        if stream["IsExternal"] == true {
+            continue;
+        }
+        let Some(codec) = label(&stream["Codec"]) else {
+            continue;
+        };
+        let kind = Stream::deserialize(&stream["Type"]).unwrap_or(Stream::Other);
+        if matches!(kind, Stream::Video) && direct.video_codec.is_none() {
+            direct.video_codec = Some(codec);
+            direct.dynamic_range =
+                label(&stream["VideoRangeType"]).or_else(|| label(&stream["VideoRange"]));
+            direct.dolby_vision_profile = stream["DvProfile"]
+                .as_u64()
+                .and_then(|p| u8::try_from(p).ok());
+            continue;
+        }
+        let Some(index) = stream["Index"].as_u64().and_then(|i| u32::try_from(i).ok()) else {
+            continue;
+        };
+        let track = Track {
+            index: TrackIndex(index),
+            codec,
+            language: label(&stream["Language"]),
+            title: label(&stream["DisplayTitle"]),
+        };
+        match kind {
+            Stream::Audio => direct.audio.push(track),
+            Stream::Subtitle
+                if stream["IsTextSubtitleStream"] != false
+                    && matches!(
+                        track.codec.to_ascii_lowercase().as_str(),
+                        "srt" | "subrip" | "webvtt" | "vtt" | "ass" | "ssa" | "mov_text"
+                    ) =>
+            {
+                direct.subtitles.push(track);
+            }
+            Stream::Subtitle | Stream::Video | Stream::Other => {}
+        }
+    }
+}
+
+impl Jellyfin {
+    /// Resolve the first direct version without following server-provided URLs.
+    /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
+    /// # Errors
+    /// Returns request or response errors, or unavailable for an unsupported item.
+    pub fn playback(&self, item: &Item) -> Result<Direct, Error> {
+        let route = match item.kind {
+            Kind::Audio => "Audio",
+            Kind::Video | Kind::Episode | Kind::Movie => "Videos",
+            Kind::Folder
+            | Kind::Season
+            | Kind::Series
+            | Kind::MusicAlbum
+            | Kind::MusicArtist
+            | Kind::Other => return Err(Error::Unavailable),
+        };
+        let id = item.id.as_ref();
+        let info: Value = self.read(self.server.endpoint(&format!("Items/{id}/PlaybackInfo"))?)?;
+        let sources = info
+            .get("MediaSources")
+            .ok_or(Error::InvalidResponse)?
+            .as_array()
+            .ok_or(Error::InvalidResponse)?;
+        if info.get("ErrorCode").is_some_and(|code| !code.is_null()) {
+            return Err(Error::Unavailable);
+        }
+        for source in sources {
+            if source["SupportsDirectPlay"] != true || source["RequiresOpening"] == true {
+                continue;
+            }
+            let Some(source_id) = source["Id"].as_str().filter(|s| valid_id(s)) else {
+                continue;
+            };
+            let Some(container) = label(&source["Container"]) else {
+                continue;
+            };
+            let mut url = self.server.endpoint(&format!("{route}/{id}/stream"))?;
+            // * Only the URL mutation is needed.
+            let _ = url
+                .query_pairs_mut()
+                .append_pair("Static", "true")
+                .append_pair("MediaSourceId", source_id);
+            let mut direct = Direct {
+                url: url.into(),
+                container,
+                video_codec: None,
+                dynamic_range: None,
+                dolby_vision_profile: None,
+                audio: Vec::new(),
+                subtitles: Vec::new(),
+            };
+            if let Some(streams) = source["MediaStreams"].as_array() {
+                tracks(&mut direct, streams);
+            }
+            return Ok(direct);
+        }
+        Err(Error::Unavailable)
+    }
+}

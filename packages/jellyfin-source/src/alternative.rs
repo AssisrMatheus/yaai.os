@@ -64,7 +64,7 @@ fn valid_uuid(value: &str) -> bool {
 }
 
 impl Jellyfin {
-    /// Build a separate `WebVTT` address for a text track from the direct plan.
+    /// Build a separate ASS or `WebVTT` address for a text track from the direct plan.
     /// spec: docs/specs/jellyfin-source.spec.md#video-alternatives
     /// # Errors
     /// Reject image and unknown codecs, or an invalid server address.
@@ -79,10 +79,16 @@ impl Jellyfin {
         let item = timeline.item().as_ref();
         let source = timeline.source().as_ref();
         let TrackIndex(index) = track.index;
+        let format =
+            if track.codec.eq_ignore_ascii_case("ass") || track.codec.eq_ignore_ascii_case("ssa") {
+                "ass"
+            } else {
+                "vtt"
+            };
         Ok(self
             .server
             .endpoint(&format!(
-                "Videos/{item}/{source}/Subtitles/{index}/Stream.vtt"
+                "Videos/{item}/{source}/Subtitles/{index}/Stream.{format}"
             ))?
             .into())
     }
@@ -472,6 +478,11 @@ mod tests {
             title: None,
             language: None,
         };
+        assert_eq!(
+            client.subtitle_address(&timeline, &track).unwrap(),
+            format!("{BASE}/Videos/film/source/Subtitles/12/Stream.ass")
+        );
+        track.codec = "srt".into();
         assert_eq!(
             client.subtitle_address(&timeline, &track).unwrap(),
             format!("{BASE}/Videos/film/source/Subtitles/12/Stream.vtt")

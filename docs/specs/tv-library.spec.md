@@ -51,7 +51,7 @@ Send Plex or Jellyfin the observed media clock only after playback starts. Use o
 
 ### Jellyfin video compatibility
 
-For an alternate stream, pass the active original’s text track labels and separate authenticated WebVTT addresses to the playback host. A missing subtitle must never prevent playback.
+For an alternate stream, pass the active original’s text track labels and separate authenticated ASS or WebVTT addresses to the playback host. A missing subtitle must never prevent playback.
 
 Keep direct playback first. If video or an expected audio track is missing at startup, treat that delivery as incompatible. Permit a delivery change only for the active viewer, Jellyfin video and exact open session. Resolve the source from the worker’s original unbound timeline, never from a row number or a URL sent by the interface. Keep the host session stable. Give each HLS attempt a fresh server session and report that session’s delivery. Map a selected audio ordinal only when the player and original source agree on track count. For MPEG-TS, skip remux if the selected original audio codec is not supported by the extractor. Cancel the previous job on replacement, profile changes, disconnect and on stop, including cancellation before a first clock report. Do not invent viewing progress for cancelled starts. Switching back to the original restores direct reporting. Never request subtitle burn-in. See [[specs/android-video.spec#Transport]].
 

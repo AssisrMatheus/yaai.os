@@ -1683,7 +1683,7 @@ mod tests {
                 caption["url"]
                     .as_str()
                     .expect("address")
-                    .ends_with("/Videos/film/src/Subtitles/21/Stream.vtt")
+                    .ends_with("/Videos/film/src/Subtitles/21/Stream.ass")
             );
             assert!(!url.contains("token"));
             assert!(

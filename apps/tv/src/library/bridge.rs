@@ -276,7 +276,7 @@ fn results(viewer: &Viewer, generation: u64, term: &str) -> Value {
                     Choice::Jellyfin(index) => json!({"provider":"jellyfin","index":index}),
                 })
                 .collect::<Vec<_>>();
-            Some(json!({"title":row.title,"detail":row.detail,"choices":sources}))
+            Some(json!({"title":row.title,"detail":row.detail,"playable":row.playable,"choices":sources}))
         })
         .collect::<Vec<_>>();
     let states = replies.map(|reply| match reply {

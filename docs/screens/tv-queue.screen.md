@@ -49,7 +49,7 @@ Each play resolves the item afresh. Queue edits alone never start playback.
 ## Behaviours
 
 **Add**  
-Hold OK on a result or use the playback icon row. Choose the source for a matched result. Adding an occurrence keeps the current selection.
+Hold OK on a result or use the playback icon row. On household items choose Add to queue in the details view. Choose the source for a matched result. Adding an occurrence keeps the current selection.
 
 **Manage**  
 Open Queue, choose an occurrence and select Play, Move up, Move down or Remove. Omit moves that would leave the list.

@@ -51,7 +51,7 @@ Offer Liquid Glass in Settings independently of Reduce motion. When enabled, kee
 
 ### Queue
 
-Open [[screens/tv-queue.screen]] for the current viewer. Hold OK on a media tile to add it to the queue. When a playable Home tile has focus, show a short hint beside the collection heading until the first successful addition in this viewer session. Keep the heading in place and give transient confirmation. Menu and Info provide shortcuts on remotes that deliver these keys.
+Open [[screens/tv-queue.screen]] for the current viewer. Hold OK on a YouTube tile to queue it. Hold OK on a library item, or press Info, to see artwork, title, duration, source and synopsis where available. Offer the full synopsis only if the preview is clipped. For multiple sources, avoid promising the resume time of one server for the others. Offer Play or Open and offer Add to queue only for playable items. Back restores focus. Keep short OK as direct access. When a playable Home tile has focus, show a short hint beside the collection heading until the first successful addition in this viewer session. Keep the heading in place and give transient confirmation. Menu and Info provide shortcuts on remotes that deliver these keys.
 
 ### Library
 

@@ -152,7 +152,7 @@ class HomeActivity : Activity() {
             }
         }
         if ((key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_INFO) && active != 5 && selected >= tabs) {
-            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) addToQueue(selected - tabs)
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) inspectCard()
             return true
         }
         if (key == KeyEvent.KEYCODE_SEARCH) {
@@ -170,7 +170,33 @@ class HomeActivity : Activity() {
     private val holdCard = Runnable {
         val held = pressedCard
         cancelPress()
-        if (held != null && held === controls.getOrNull(selected) && hasWindowFocus()) addToQueue(selected - tabs)
+        if (held != null && held === controls.getOrNull(selected) && hasWindowFocus()) inspectCard()
+    }
+
+    // screen: docs/screens/tv-home.screen.md#queue
+    private fun inspectCard() {
+        val card = controls.getOrNull(selected) ?: return
+        if (card.id == R.id.more || card.tag is HomeAction || libraryBusy) return
+        if (card.tag is String) {
+            addToQueue(selected - tabs)
+            return
+        }
+        val ticket = request
+        val choice = if (combined) rendered.getOrNull(selected - tabs)?.firstOrNull() else null
+        val fields = card.getTag(R.id.detail_summary) as? JSONObject
+        if (fields == null) {
+            if (card.getTag(R.id.feature_art) != null) notifyViewer(R.string.library_busy)
+            else notifyViewer(R.string.library_error)
+            return
+        }
+        val multiple = choice != null && rendered[selected - tabs].size > 1
+        dialog = titleDetails(card, fields, multiple) { queue ->
+            if (ticket != request || libraryBusy) return@titleDetails
+            val index = selected - tabs
+            if (choice != null && choice !in rendered.getOrNull(index).orEmpty()) return@titleDetails
+            if (choice == null && card !== controls.getOrNull(selected)) return@titleDetails
+            if (queue) addToQueue(index) else send(KeyEvent.KEYCODE_DPAD_CENTER)
+        }
     }
 
     private fun cancelPress() {
@@ -1610,7 +1636,10 @@ class HomeActivity : Activity() {
     private fun feature() {
         val card = featuredCard()
         val hint = !queueLearned && selected >= tabs && card != null && card.tag !is HomeAction && card.id != R.id.more
-        findViewById<View>(R.id.queue_hint).visibility = if (hint) View.VISIBLE else View.GONE
+        findViewById<TextView>(R.id.queue_hint).apply {
+            setText(if (card?.tag is String) R.string.hold_queue else R.string.hold_details)
+            visibility = if (hint) View.VISIBLE else View.GONE
+        }
         if (card == null) return
         if (card.tag is HomeAction) return
         val video = card.tag is String
@@ -1786,9 +1815,11 @@ class HomeActivity : Activity() {
             libraryThread.execute {
                 if (ticket != request) return@execute
                 val plan = JSONObject(library(filesDir.absolutePath, "", payload.toString()))
-                if (!plan.has("cover") || ticket != request) return@execute
+                if (ticket != request) return@execute
                 runOnUiThread enqueue@{
                     if (ticket != request || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@enqueue
+                    plan.optJSONObject("details")?.let { card.setTag(R.id.detail_summary, it) }
+                    if (!plan.has("cover")) return@enqueue
                     val sampleGlass = active == 0 && glass
                     artwork.execute image@{
                         if (ticket != request) return@image
@@ -1819,6 +1850,7 @@ class HomeActivity : Activity() {
         controls = controls.take(tabs) + search.rows.mapIndexed { i, row ->
             val card = layoutInflater.inflate(R.layout.video, grid, false) as Button
             card.maxLines = 3
+            card.setTag(R.id.detail_summary, JSONObject().put("playable", row.getBoolean("playable")))
             card.setTag(R.id.kicker, row.getString("detail"))
             card.text = listOf(row.getString("title"), row.getString("detail"),
                 rendered[i].joinToString(" · ") { sourceName(it) }).filter { it.isNotBlank() }.joinToString("\n")
@@ -2204,6 +2236,7 @@ class HomeActivity : Activity() {
                 button.text = message(R.string.yt_more)
             } else {
                 val row = rows.getJSONObject(index)
+                button.setTag(R.id.detail_summary, JSONObject().put("playable", row.getBoolean("playable")))
                 button.text = listOf(row.getString("title"), row.getString("detail"))
                     .filter { it.isNotBlank() }.joinToString("\n")
             }

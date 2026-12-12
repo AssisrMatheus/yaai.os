@@ -28,7 +28,7 @@ internal fun ListView.restoreRow(row: Int) {
 
 // Android restores touch mode across activities. Give the remote a target on first layout.
 private class ChoiceRows(context: Context, layout: Int, labels: Array<out CharSequence>) :
-    ArrayAdapter<CharSequence>(context, layout, labels) {
+    ArrayAdapter<CharSequence>(context, layout, labels.toMutableList()) {
     var restore: Int? = null
     private var opened = false
 
@@ -59,4 +59,9 @@ private class ChoiceRows(context: Context, layout: Int, labels: Array<out CharSe
         list.requestFocusFromTouch()
         list.setSelection(row.coerceIn(0, list.count - 1))
     }
+}
+
+// screen: docs/screens/tv-home.screen.md#queue
+internal fun ListView.appendChoice(label: String) {
+    (adapter as? ChoiceRows)?.add(label)
 }

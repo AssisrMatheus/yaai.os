@@ -1,0 +1,568 @@
+//! Durable provider grants for one profile on the database worker.
+//! spec: docs/specs/profile-store.spec.md#provider-grants
+//!
+//! Sign-in, restore and sign-out use indexed keys. No per-request reads.
+//! The caller supplies device identity and retries failed saves before use.
+
+use super::{ProfileStore, StoreError, key, profile, updated};
+use diesel::{prelude::*, result::DatabaseErrorKind, result::Error, upsert::excluded};
+use std::fmt;
+use yaai_services::queue::ProfileId;
+
+// spec: docs/specs/profile-store.spec.md#provider-grants
+diesel::table! {
+    /// Plex account and chosen server.
+    profile_plex (profile_id) {
+        /// Owner.
+        profile_id -> BigInt,
+        /// Durable account token.
+        credential -> Text,
+        /// Server selection after discovery.
+        machine_id -> Nullable<Text>,
+    }
+}
+
+// spec: docs/specs/profile-store.spec.md#provider-grants
+diesel::table! {
+    /// Jellyfin session and its destination.
+    profile_jellyfin (profile_id) {
+        /// Owner.
+        profile_id -> BigInt,
+        /// Durable session token.
+        credential -> Text,
+        /// Configured base URL.
+        server -> Text,
+        /// Selected user.
+        user_id -> Text,
+    }
+}
+
+// spec: docs/specs/profile-store.spec.md#provider-grants
+diesel::table! {
+    /// `YouTube` authorization per client.
+    profile_youtube (profile_id, client_id) {
+        /// Owner.
+        profile_id -> BigInt,
+        /// OAuth client identity.
+        client_id -> Text,
+        /// Refresh token.
+        credential -> Text,
+    }
+}
+
+/// Secret material for a trusted provider adapter.
+/// spec: docs/specs/profile-store.spec.md#provider-grants
+#[derive(PartialEq, Eq)]
+pub struct Secret(pub String);
+
+impl fmt::Debug for Secret {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("[redacted]")
+    }
+}
+
+/// Plex machine identifier.
+/// spec: docs/specs/profile-store.spec.md#provider-grants
+#[derive(Debug, PartialEq, Eq)]
+pub struct MachineId(pub String);
+
+/// Jellyfin user identifier.
+/// spec: docs/specs/profile-store.spec.md#provider-grants
+#[derive(Debug, PartialEq, Eq)]
+pub struct UserId(pub String);
+
+/// OAuth client identifier.
+/// spec: docs/specs/profile-store.spec.md#provider-grants
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClientId(pub String);
+
+/// Exact grant key within a profile.
+/// spec: docs/specs/profile-store.spec.md#provider-grants
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Provider<'a> {
+    /// Household server account.
+    Plex,
+    /// Configured server and user.
+    Jellyfin,
+    /// Authorization specific to an OAuth client.
+    YouTube(&'a ClientId),
+}
+
+/// Durable data required for session restoration.
+/// spec: docs/specs/profile-store.spec.md#provider-grants
+#[derive(PartialEq, Eq)]
+pub enum Grant {
+    /// Discover server tokens again on restore.
+    Plex {
+        /// Long-lived account token.
+        account_token: Secret,
+        /// Absent until a server has been chosen.
+        machine_id: Option<MachineId>,
+    },
+    /// Reuse the same device identity on restore.
+    Jellyfin {
+        /// Configured base URL including any path prefix.
+        server: String,
+        /// Selected user.
+        user_id: UserId,
+        /// Long-lived session token.
+        session_token: Secret,
+    },
+    /// Exchange the refresh token for temporary access at runtime.
+    YouTube {
+        /// Client that issued the grant.
+        client_id: ClientId,
+        /// Durable refresh token.
+        refresh_token: Secret,
+    },
+}
+
+impl fmt::Debug for Grant {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Grant([redacted])")
+    }
+}
+
+/// Check opaque values without modifying them.
+fn valid(value: &str) -> bool {
+    !value.is_empty() && value.trim() == value && !value.contains(char::is_control)
+}
+
+/// Prevent embedded credentials in stored server addresses. The adapter parses the URL.
+fn valid_server(server: &str) -> bool {
+    valid(server)
+        && !server.contains(['?', '#', '\\'])
+        && server
+            .strip_prefix("https://")
+            .or_else(|| server.strip_prefix("http://"))
+            .and_then(|rest| rest.split('/').next())
+            .is_some_and(|authority| !authority.is_empty() && !authority.contains(['@', ' ']))
+}
+
+/// Validate both new and restored grants.
+/// spec: docs/specs/profile-store.spec.md#provider-grants
+fn valid_grant(grant: &Grant) -> bool {
+    match grant {
+        Grant::Plex {
+            account_token,
+            machine_id,
+        } => valid(&account_token.0) && machine_id.as_ref().is_none_or(|id| valid(&id.0)),
+        Grant::Jellyfin {
+            server,
+            user_id,
+            session_token,
+        } => valid_server(server) && valid(&user_id.0) && valid(&session_token.0),
+        Grant::YouTube {
+            client_id,
+            refresh_token,
+        } => valid(&client_id.0) && valid(&refresh_token.0),
+    }
+}
+
+/// Distinguish a missing owner from an absent grant.
+fn require_profile(conn: &mut SqliteConnection, id: i64) -> Result<(), StoreError> {
+    let _: i64 = profile::table.find(id).select(profile::id).first(conn)?;
+    Ok(())
+}
+
+/// Resolve and validate a read or removal key.
+fn grant_key(owner: ProfileId, provider: Provider<'_>) -> Result<i64, StoreError> {
+    if let Provider::YouTube(client) = provider
+        && !valid(&client.0)
+    {
+        return Err(StoreError::InvalidGrant);
+    }
+    key(owner)
+}
+
+impl ProfileStore {
+    /// Replace only this profile's grant, borrowing it so a failed save can be retried.
+    /// spec: docs/specs/profile-store.spec.md#provider-grants
+    ///
+    /// # Errors
+    ///
+    /// Reports an invalid grant, missing owner or database failure.
+    pub fn save_grant(&mut self, owner: ProfileId, grant: &Grant) -> Result<(), StoreError> {
+        use profile_jellyfin as j;
+        use profile_plex as p;
+        use profile_youtube as y;
+        let id = key(owner)?;
+        if !valid_grant(grant) {
+            return Err(StoreError::InvalidGrant);
+        }
+        let result = match grant {
+            Grant::Plex {
+                account_token,
+                machine_id,
+            } => diesel::insert_into(p::table)
+                .values((
+                    p::profile_id.eq(id),
+                    p::credential.eq(&account_token.0),
+                    p::machine_id.eq(machine_id.as_ref().map(|id| &id.0)),
+                ))
+                .on_conflict(p::profile_id)
+                .do_update()
+                .set((
+                    p::credential.eq(excluded(p::credential)),
+                    p::machine_id.eq(excluded(p::machine_id)),
+                ))
+                .execute(&mut self.connection),
+            Grant::Jellyfin {
+                server,
+                user_id,
+                session_token,
+            } => diesel::insert_into(j::table)
+                .values((
+                    j::profile_id.eq(id),
+                    j::credential.eq(&session_token.0),
+                    j::server.eq(server),
+                    j::user_id.eq(&user_id.0),
+                ))
+                .on_conflict(j::profile_id)
+                .do_update()
+                .set((
+                    j::credential.eq(excluded(j::credential)),
+                    j::server.eq(excluded(j::server)),
+                    j::user_id.eq(excluded(j::user_id)),
+                ))
+                .execute(&mut self.connection),
+            Grant::YouTube {
+                client_id,
+                refresh_token,
+            } => diesel::insert_into(y::table)
+                .values((
+                    y::profile_id.eq(id),
+                    y::client_id.eq(&client_id.0),
+                    y::credential.eq(&refresh_token.0),
+                ))
+                .on_conflict((y::profile_id, y::client_id))
+                .do_update()
+                .set(y::credential.eq(excluded(y::credential)))
+                .execute(&mut self.connection),
+        };
+        match result {
+            Err(Error::DatabaseError(DatabaseErrorKind::ForeignKeyViolation, _)) => {
+                Err(StoreError::MissingProfile)
+            }
+            other => updated(other?),
+        }
+    }
+
+    /// Restore the exact grant or return absence for a signed-out profile.
+    /// spec: docs/specs/profile-store.spec.md#provider-grants
+    ///
+    /// # Errors
+    ///
+    /// Reports a missing profile, invalid key or data, or database failure.
+    pub fn load_grant(
+        &mut self,
+        owner: ProfileId,
+        provider: Provider<'_>,
+    ) -> Result<Option<Grant>, StoreError> {
+        use profile_jellyfin as j;
+        use profile_plex as p;
+        use profile_youtube as y;
+        let id = grant_key(owner, provider)?;
+        require_profile(&mut self.connection, id)?;
+        let grant = match provider {
+            Provider::Plex => p::table
+                .find(id)
+                .select((p::credential, p::machine_id))
+                .first::<(String, Option<String>)>(&mut self.connection)
+                .optional()?
+                .map(|(token, machine)| Grant::Plex {
+                    account_token: Secret(token),
+                    machine_id: machine.map(MachineId),
+                }),
+            Provider::Jellyfin => j::table
+                .find(id)
+                .select((j::credential, j::server, j::user_id))
+                .first::<(String, String, String)>(&mut self.connection)
+                .optional()?
+                .map(|(token, server, user)| Grant::Jellyfin {
+                    session_token: Secret(token),
+                    server,
+                    user_id: UserId(user),
+                }),
+            Provider::YouTube(client) => y::table
+                .find((id, &client.0))
+                .select(y::credential)
+                .first::<String>(&mut self.connection)
+                .optional()?
+                .map(|token| Grant::YouTube {
+                    client_id: client.clone(),
+                    refresh_token: Secret(token),
+                }),
+        };
+        if grant.as_ref().is_some_and(|value| !valid_grant(value)) {
+            return Err(StoreError::InvalidData);
+        }
+        Ok(grant)
+    }
+
+    /// Forget one grant. Repeated sign-out succeeds.
+    /// spec: docs/specs/profile-store.spec.md#provider-grants
+    ///
+    /// # Errors
+    ///
+    /// Reports a missing profile, invalid key or database failure.
+    pub fn remove_grant(
+        &mut self,
+        owner: ProfileId,
+        provider: Provider<'_>,
+    ) -> Result<(), StoreError> {
+        let id = grant_key(owner, provider)?;
+        require_profile(&mut self.connection, id)?;
+        // A zero-row delete means sign-out already completed.
+        let _ = match provider {
+            Provider::Plex => {
+                diesel::delete(profile_plex::table.find(id)).execute(&mut self.connection)?
+            }
+            Provider::Jellyfin => {
+                diesel::delete(profile_jellyfin::table.find(id)).execute(&mut self.connection)?
+            }
+            Provider::YouTube(client) => {
+                diesel::delete(profile_youtube::table.find((id, &client.0)))
+                    .execute(&mut self.connection)?
+            }
+        };
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Offline grant lifecycle checks against fresh device databases.
+    use super::{
+        ClientId, Grant, MachineId, ProfileId, ProfileStore, Provider, Secret, StoreError, UserId,
+        profile, profile_plex,
+    };
+    use crate::MIGRATIONS;
+    use diesel::{connection::SimpleConnection, prelude::*};
+    use diesel_migrations::MigrationHarness;
+
+    /// A durable session with a selected user and server prefix.
+    fn jellyfin(server: &str, user: &str, token: &str) -> Grant {
+        Grant::Jellyfin {
+            server: server.to_owned(),
+            user_id: UserId(user.to_owned()),
+            session_token: Secret(token.to_owned()),
+        }
+    }
+
+    /// A synthetic OAuth grant for a single client.
+    fn youtube(client_id: &ClientId, token: &str) -> Grant {
+        Grant::YouTube {
+            client_id: client_id.clone(),
+            refresh_token: Secret(token.to_owned()),
+        }
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#provider-grants
+    #[test]
+    fn migration_preserves_existing_profiles_and_rejects_corrupt_grants() {
+        let mut conn = SqliteConnection::establish(":memory:").expect("disposable store");
+        let _ = conn
+            .run_next_migration(MIGRATIONS)
+            .expect("initial profile schema");
+        let id: i64 = diesel::insert_into(profile::table)
+            .values(profile::display_name.eq("Existing"))
+            .returning(profile::id)
+            .get_result(&mut conn)
+            .expect("original profile");
+        let mut store = ProfileStore::from_connection(conn).expect("upgrade");
+        let owner = store
+            .list()
+            .expect("preserved profiles")
+            .first()
+            .expect("existing profile")
+            .id;
+        assert_eq!(
+            store.load_grant(owner, Provider::Plex).expect("signed out"),
+            None
+        );
+        assert_eq!(
+            diesel::insert_into(profile_plex::table)
+                .values((
+                    profile_plex::profile_id.eq(id),
+                    profile_plex::credential.eq("corrupt\nfixture")
+                ))
+                .execute(&mut store.connection)
+                .expect("corrupt fixture"),
+            1
+        );
+        assert!(matches!(
+            store.load_grant(owner, Provider::Plex),
+            Err(StoreError::InvalidData)
+        ));
+        store
+            .remove_grant(owner, Provider::Plex)
+            .expect("clear invalid grant");
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#provider-grants
+    #[test]
+    fn rotation_and_removal_survive_restart_and_isolate_profiles_providers_and_clients() {
+        let dir = tempfile::tempdir().expect("private fixture");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let a = store.create("Home").expect("first").id;
+        let b = store.create("Home").expect("second").id;
+        let client = ClientId("tv".into());
+        let other = ClientId("desktop".into());
+        let cases = [
+            (
+                Provider::Plex,
+                Grant::Plex {
+                    account_token: Secret("account-a".into()),
+                    machine_id: None,
+                },
+                Grant::Plex {
+                    account_token: Secret("account-b".into()),
+                    machine_id: Some(MachineId("chosen".into())),
+                },
+            ),
+            (
+                Provider::Jellyfin,
+                jellyfin("http://local.invalid", "user-a", "session-a"),
+                jellyfin("https://host.invalid/path", "user-b", "session-b"),
+            ),
+            (
+                Provider::YouTube(&client),
+                youtube(&client, "initial"),
+                youtube(&client, "rotated"),
+            ),
+        ];
+        store
+            .save_grant(a, &youtube(&other, "other"))
+            .expect("second client");
+        for (provider, first, second) in &cases {
+            store.save_grant(a, first).expect("initial");
+            assert_eq!(store.load_grant(b, *provider).expect("absent"), None);
+            store.save_grant(b, first).expect("another owner");
+            store.save_grant(a, second).expect("rotate");
+        }
+        drop(store);
+        let mut store = ProfileStore::open(dir.path()).expect("reopen");
+        for (provider, _, second) in &cases {
+            assert_eq!(
+                store.load_grant(a, *provider).expect("rotated").as_ref(),
+                Some(second)
+            );
+            store.remove_grant(a, *provider).expect("sign out");
+            store.remove_grant(a, *provider).expect("repeat sign out");
+        }
+        drop(store);
+        let mut store = ProfileStore::open(dir.path()).expect("reopen after sign out");
+        for (provider, first, _) in &cases {
+            assert_eq!(store.load_grant(a, *provider).expect("removed"), None);
+            assert_eq!(
+                store.load_grant(b, *provider).expect("retained").as_ref(),
+                Some(first)
+            );
+        }
+        assert_eq!(
+            store
+                .load_grant(a, Provider::YouTube(&other))
+                .expect("other client"),
+            Some(youtube(&other, "other"))
+        );
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#provider-grants
+    #[test]
+    fn failed_rotation_preserves_the_prior_grant_and_allows_retry() {
+        let dir = tempfile::tempdir().expect("private fixture");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let owner = store.create("Home").expect("profile").id;
+        let client = ClientId("tv".into());
+        let key = Provider::YouTube(&client);
+        let rotated = youtube(&client, "new-private-token");
+        store
+            .save_grant(owner, &youtube(&client, "old"))
+            .expect("initial");
+        // SQLite's query-only pragma simulates a read-only store without filesystem changes.
+        store
+            .connection
+            .batch_execute("PRAGMA query_only = ON")
+            .expect("read-only fixture");
+        let error = store.save_grant(owner, &rotated).expect_err("read-only");
+        assert!(matches!(error, StoreError::Storage(_)));
+        assert!(!format!("{error:?} {error}").contains("new-private-token"));
+        assert_eq!(
+            store.load_grant(owner, key).expect("retained"),
+            Some(youtube(&client, "old"))
+        );
+        drop(store);
+        let mut store = ProfileStore::open(dir.path()).expect("writable again");
+        store.save_grant(owner, &rotated).expect("retry");
+        assert_eq!(store.load_grant(owner, key).expect("saved"), Some(rotated));
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#provider-grants
+    #[test]
+    fn invalid_grants_and_missing_profiles_never_replace_a_session_or_expose_secrets() {
+        let dir = tempfile::tempdir().expect("private fixture");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let owner = store.create("Home").expect("profile").id;
+        let server = "https://example.invalid";
+        let grant = jellyfin(server, "user", "private");
+        store.save_grant(owner, &grant).expect("initial");
+        assert!(!format!("{:?}", Secret("private".into())).contains("private"));
+        assert!(!format!("{grant:?}").contains("private"));
+        assert!(!format!("{grant:?}").contains(server));
+        for missing in [ProfileId(0), ProfileId(999), ProfileId(u64::MAX)] {
+            assert!(matches!(
+                store.save_grant(missing, &grant),
+                Err(StoreError::MissingProfile)
+            ));
+            assert!(matches!(
+                store.load_grant(missing, Provider::Jellyfin),
+                Err(StoreError::MissingProfile)
+            ));
+            assert!(matches!(
+                store.remove_grant(missing, Provider::Jellyfin),
+                Err(StoreError::MissingProfile)
+            ));
+        }
+        for invalid in [
+            jellyfin("https://private@server.invalid", "user", "token"),
+            jellyfin("https://server.invalid?private", "user", "token"),
+            jellyfin("https:///path", "user", "token"),
+            jellyfin("https://host.invalid#fragment", "user", "token"),
+            jellyfin("https://host.invalid\\path", "user", "token"),
+            jellyfin(server, " ", "private"),
+            jellyfin(server, "user", "private\n"),
+            Grant::Plex {
+                account_token: Secret(String::new()),
+                machine_id: None,
+            },
+            Grant::Plex {
+                account_token: Secret("private".into()),
+                machine_id: Some(MachineId(" padded".into())),
+            },
+            youtube(&ClientId(String::new()), "private"),
+            youtube(&ClientId("tv".into()), ""),
+        ] {
+            let err = store
+                .save_grant(owner, &invalid)
+                .expect_err("invalid grant");
+            assert!(matches!(err, StoreError::InvalidGrant));
+            assert!(!format!("{err:?} {err}").contains("private"));
+        }
+        let invalid_client = ClientId(" ".into());
+        assert!(matches!(
+            store.load_grant(owner, Provider::YouTube(&invalid_client)),
+            Err(StoreError::InvalidGrant)
+        ));
+        assert!(matches!(
+            store.remove_grant(owner, Provider::YouTube(&invalid_client)),
+            Err(StoreError::InvalidGrant)
+        ));
+        assert_eq!(
+            store
+                .load_grant(owner, Provider::Jellyfin)
+                .expect("prior session"),
+            Some(grant)
+        );
+    }
+}

@@ -1,6 +1,6 @@
 # Profile store
 
-This Rust package saves device profiles, playback queues and recent searches in SQLite.
+This Rust package saves device profiles, provider grants, playback queues and recent searches in SQLite.
 
 ```sh
 cargo test --locked -p yaai-profile-store

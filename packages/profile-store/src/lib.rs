@@ -1,10 +1,11 @@
-//! Device profiles, playback queues and recent searches for the database worker.
+//! Device profiles, provider grants, playback queues and recent searches for the database worker.
 //! spec: docs/specs/profile-store.spec.md
 //!
 //! One worker serializes calls. The app supplies its private data directory.
 //! Opening runs migrations, listing visits each profile once, and a queue
 //! read or write processes one full snapshot. Errors never trigger fallback.
 
+pub mod grants;
 mod queue;
 
 use diesel::{connection::SimpleConnection, prelude::*};
@@ -57,6 +58,9 @@ pub enum StoreError {
     /// Invalid history entry.
     #[error("enter a search of 1 to 256 characters without control characters")]
     InvalidSearch,
+    /// A grant contains invalid or missing session details.
+    #[error("invalid provider grant, sign in again")]
+    InvalidGrant,
     /// Profile absent or ID outside the device range.
     #[error("profile missing, reload the profile list")]
     MissingProfile,

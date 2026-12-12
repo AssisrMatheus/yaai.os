@@ -1,5 +1,5 @@
 ---
-description: How device profiles keep their playback queues and recent searches separate across restarts.
+description: How device profiles keep grants, playback queues and recent searches separate across restarts.
 tags: [specs, data, profiles]
 ---
 
@@ -28,6 +28,15 @@ platform-private yaai.os data directory. See [[specs/device-store.spec]] and [[a
 
 - `profile.searches_json` is required JSON array text defaulting to `[]`. Keep the latest 20 distinct search strings per profile, newest first. Compare trimmed searches exactly. A repeated search moves to the front.
 - Accept 1 to 256 Unicode scalar values after trimming, without control characters. Read and update the list in one immediate transaction. Clearing history changes only that profile's searches.
+
+### Provider grants
+
+- Migration `20261212000001` adds three strict tables. Each has a required integer `profile_id` referencing `profile.id` with cascading deletion. Leave device-wide authorization untouched. Never infer its owner or use it as a fallback.
+- `profile_plex` uses `profile_id` as its primary key. Store the account token in `credential` and an optional selected `machine_id`. Save before server choice if necessary. Rediscover connections and server tokens through [[specs/plex-source.spec]].
+- `profile_jellyfin` uses `profile_id` as its primary key. Save the durable session token in `credential`, the configured `server` base URL including any path prefix and the selected `user_id`. Reject a missing HTTP(S) authority, user information, backslashes, queries and fragments. The adapter validates the URL before use per [[specs/jellyfin-source.spec]]. The composition root supplies the stable device identity.
+- `profile_youtube` uses the composite primary key `(profile_id, client_id)`. Keep only the refresh token in `credential` for that OAuth client. Never persist temporary access tokens, client secrets, passwords or pairing codes.
+- All non-key data and the OAuth client ID are text. Require nonempty values when present. Reject surrounding whitespace and control characters on save and restore. Keep credentials and grant details out of diagnostics.
+- Atomically replace one grant on sign-in or rotation. Load by exact key, returning absence only for a missing grant on an existing profile. Remove that key idempotently on sign-out or definitive revocation. Retain it on transient errors. Storage failures follow [[specs/device-store.spec#Connection and migrations]].
 
 ## Covers
 

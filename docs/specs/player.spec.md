@@ -38,6 +38,10 @@ For each target record fixture, shell/OS, engine version, decoder, display, rece
 
 Moonfin's native desktop window preserves an HDR path its texture route can lose. Swiftfin uses an app overlay on a Dolby Vision path, while Silo Apple can expose bitmap cues. This baseline gives the native player ownership of picture and text so themes can change controls independently. A local server can prepare a separate text resource when embedded text is unsuitable. That operation leaves the video signal available for direct playback. Device-dependent decoding and profile conversion in the surveyed clients require independent sink observations. See [[research/video-playback]].
 
+### Remote transport
+
+Hosts translate native inputs to semantic actions. Back exits even during startup. Activate toggles playback or retries after failure. Relative seeks move five seconds and clamp to the known duration. A missing duration reveals the controls without committing a seek.
+
 ## Covers
 
 - `packages/player/`

@@ -4,6 +4,8 @@
 mod format;
 mod plan;
 mod state;
+/// Remote commands shared by native hosts.
+pub mod transport;
 
 pub use format::{
     AudioCodec, AudioFormat, Container, DisplayMode, NativeLocator, ReceiverOutput, VideoCodec,

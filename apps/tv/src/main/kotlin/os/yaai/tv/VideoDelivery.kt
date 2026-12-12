@@ -67,6 +67,9 @@ internal class DirectVersions(val labels: List<String>) {
         return true
     }
 
+    fun startupFailed(event: String): Boolean = pending != null &&
+        (event == "ended" || event == "failed" || event == "unsupported")
+
     fun rollback(): Boolean {
         if (pending == null || pending == selected) return false
         pending = selected

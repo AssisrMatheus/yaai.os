@@ -1332,7 +1332,7 @@ class HomeActivity : Activity() {
         }
 
         fun handle(event: String): Boolean {
-            if (versions.pending != null && (event == "failed" || event == "unsupported")) {
+            if (versions.startupFailed(event)) {
                 fileFailure()
                 return true
             }

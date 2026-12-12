@@ -9,6 +9,19 @@ import org.junit.Test
 
 // spec: docs/specs/android-video.spec.md#transport
 class VideoDeliveryTest {
+    @Test fun endingBeforeReadinessDoesNotAdvanceTheQueue() {
+        val files = DirectVersions(listOf("long", "short"))
+        assertFalse(files.startupFailed("ended"))
+        assertTrue(files.begin(1))
+        assertFalse(files.startupFailed("buffering"))
+        assertTrue(files.startupFailed("ended"))
+        assertTrue(files.rollback())
+        assertTrue(files.startupFailed("ended"))
+        assertFalse(files.rollback())
+        files.commit()
+        assertFalse(files.startupFailed("ended"))
+    }
+
     @Test fun directFilesCommitOnlyWhenReadyAndRevertOnce() {
         val files = DirectVersions(listOf("1080p", "2160p"))
         assertFalse(files.begin(0))

@@ -9,6 +9,8 @@ Follow `docs/repo/delegation.md` for full policy and the model classifier table.
 
 ## Dispatch procedure
 
+Apply `docs/agents.md#dispatch-and-communication`. Include the fields below for tracked work. For blind reader tests, keep the task record with the orchestrator and omit clues to the route.
+
 1. **Apply the main-loop-first gate**: keep chained context-sharing work and small edits in the main session. Delegate only parallel disjoint slices, black-box verification, context-heavy lookups, or a second opinion on a tied or hard-to-reverse decision. Split by context, never by problem type.
 2. **Discover capabilities once per thread**: call `orchestrator_capabilities` before the first `delegate_task` (re-call only on error or a user-requested provider change). Require `canRunChildTask`, and `canRunCrossProviderChildTask` across providers. Exclude instances known to be out of quota. Include `claude` whenever an eligible Claude instance is advertised. Explicit user provider/model/effort choices always win; report unavailable targets and stop.
 3. **Draw the provider family**: list eligible families covering the task (`claudeAgent` -> `claude`; `codex`; `antigravity`) and run `bin/agent-pick <family>...`.
@@ -28,6 +30,8 @@ Stay strictly inside May write paths. Never run git add, commit, stash, restore,
 Batch independent tool calls via psychoscript where available. Do not spawn sub-agents.
 Return shape (<= 8 lines): STATUS (DONE | PARTIAL | BLOCKED), Changed, Checks, Docs, Open.
 ---
+Task: <ID, path, attempt, prerequisites, inbox and log writer>
+Return: <ID, attempt, evidence and status per docs/agents.md, or independent verdict>
 Governing docs: <docs/... paths>
 Goal: <what is wanted and the exact stop condition>
 May write: <paths, or none (read-only)>

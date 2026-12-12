@@ -17,6 +17,7 @@ whole.
 | Know what yaai.os is and what it refuses to be                                              | [[product/SKILL]]        |
 | Check a rule that must never break, before changing anything                                | [[invariants/SKILL]]     |
 | Name a thing, or check what a term means                                                    | [[glossary]]             |
+| Resume a session, assign a task, validate an attempt or leave a handoff                     | [[agents]]               |
 | Follow the working loop for a task, or delegate part of it                                  | [[repo/SKILL]]           |
 | Add or change a doc, a scope, or supersede a rule                                           | [[repo/SKILL]]           |
 | Add a workspace, a hook, a skill, a commit, or use rtk, graphify, Turborepo                 | [[repo/SKILL]]           |

@@ -22,3 +22,6 @@ node_modules/
 # Obsidian: the vault settings are committed, each person's window layout is not.
 docs/.obsidian/workspace*.json
 docs/.obsidian/cache
+
+# Local agent logs, captures and reproducible verification records.
+/work/

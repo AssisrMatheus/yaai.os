@@ -26,6 +26,11 @@ changes by decision, yours or the user's, never by drift.
 - Names come from [`docs/glossary.md`](docs/glossary.md).
 - Before changing behaviour, a rule or a screen, load the `yaai-workflow` skill.
 
+## Agent sessions
+
+Start with the [agent runbook](docs/agents.md). Main sessions use `yaai-orchestrate` to recover work and leave a handoff.
+Workers read their assigned task, attempt history and inbox before editing.
+
 ## Commands
 
 ```sh
@@ -75,6 +80,9 @@ These checkouts are gitignored. The research page links to upstream sources and 
 | `yaai-code-review` | **Mandatory** before reporting done any change to code, shell, hooks or tool config |
 | `yaai-data-review` | Schema, migration, seed, query or transaction work, once a data store exists        |
 | `yaai-workflow`    | Any task that changes behaviour, rules, screens or code                             |
+| `yaai-orchestrate` | Starting, resuming or closing a main session                                        |
+| `yaai-mail`        | Sending, reading or acknowledging task messages                                     |
+| `yaai-validate`    | Independently checking a task against its acceptance criteria                       |
 | `yaai-doc-change`  | Creating or changing anything under `docs/`                                         |
 | `yaai-screen`      | Adding, changing or implementing a screen or subview                                |
 | `yaai-tooling`     | Before a one-off script, or adding or changing a tool or `bin/` entry point         |

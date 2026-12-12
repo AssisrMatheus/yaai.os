@@ -9,6 +9,8 @@ Follow `docs/repo/workflow.md` for full rules. Keep `docs/` as the source of tru
 
 ## Procedure
 
+Use `docs/agents.md` for the surrounding task lifecycle. Main sessions use `yaai-orchestrate`. Workers record their attempt and return to the orchestrator before closure.
+
 1. **Route governing docs by task**: open `docs/SKILL.md`, then only the scope `SKILL.md` files for the task (`INV-AGENTS-003`), plus the relevant files under `docs/invariants/SKILL.md` and `docs/glossary.md`. Query `graphify` before raw file scans.
 2. **Check for conflicts**: verify the request against every applicable invariant and governing doc. Settle a conflict or ambiguity yourself through `docs/repo/workflow.md#decide-before-asking`: reason from the evidence, decide, get a sub-agent's second opinion on a tied or hard-to-reverse call, and ask the user only when no answer can be derived or the task cannot be done without changing an invariant. Never ask for approval.
 3. **Plan concisely**: write an extremely concise plan (sacrifice grammar for concision) and end with the decisions taken and why. Decide open questions the same way, then proceed.

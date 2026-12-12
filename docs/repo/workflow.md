@@ -5,6 +5,8 @@ tags: [repo, workflow]
 
 # Agent workflow
 
+For session recovery, task records, independent acceptance and handoff, follow [[agents]] alongside these phases.
+
 This repository is spec-driven and ADR-driven ([[adr/0001-docs-first.adr]], `INV-DOCS-001`): `docs/` is the source of truth, and code exists as its reproduction. When code and a governing doc disagree, the code is wrong.
 
 ```mermaid

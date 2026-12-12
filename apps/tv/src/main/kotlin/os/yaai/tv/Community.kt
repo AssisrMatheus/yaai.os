@@ -10,7 +10,7 @@ import org.json.JSONObject
 // screen: docs/screens/youtube-home.screen.md
 internal class Community {
     private external fun job(video: Boolean, id: Long, start: Boolean)
-    private external fun sponsors(id: Long, video: String)
+    private external fun sponsors(id: Long, video: String): String
     private external fun target(id: Long, position: Double, duration: Double): Double
     private external fun branding(id: Long, video: String): String
     private external fun frame(id: Long, address: String): ByteArray
@@ -25,12 +25,21 @@ internal class Community {
     @Volatile private var grid = 0L
     @Volatile private var recording = 0L
 
-    fun start(video: String) {
+    fun start(video: String, display: (List<SponsorBand>) -> Unit) {
         stop()
         val token = ids.incrementAndGet()
         recording = token
         job(true, token, true)
-        playback.execute { if (recording == token) sponsors(token, video) }
+        playback.execute {
+            if (recording != token) return@execute
+            val ranges = org.json.JSONArray(sponsors(token, video))
+            val bands = List(ranges.length()) { i ->
+                val range = ranges.getJSONArray(i)
+                SponsorBand(range.getDouble(0) * 1000, range.getDouble(1) * 1000,
+                    if (range.isNull(2)) null else range.getDouble(2) * 1000)
+            }
+            main.post { if (recording == token) display(bands) }
+        }
     }
 
     fun stop() {

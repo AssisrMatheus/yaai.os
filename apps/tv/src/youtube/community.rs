@@ -74,20 +74,28 @@ extern "system" fn Java_os_yaai_tv_Community_sponsors<'local>(
     _host: JObject<'local>,
     id: i64,
     video: JString<'local>,
-) {
+) -> JString<'local> {
     unowned
-        .with_env(|_env| -> jni::errors::Result<()> {
-            if let Some(cancelled) = flag(&VIDEO, id)
-                && let Ok(spans) =
-                    community::segments(&video.to_string(), &|| cancelled.load(Ordering::Relaxed))
-                && let Ok(mut guard) = VIDEO.lock()
+        .with_env(|env| {
+            let spans = flag(&VIDEO, id).and_then(|cancelled| {
+                community::segments(&video.to_string(), &|| cancelled.load(Ordering::Relaxed)).ok()
+            });
+            let Some(spans) = spans else {
+                return JString::from_str(env, "[]");
+            };
+            // Snapshot the bounded intervals once before the skipper consumes them.
+            let ranges: Vec<_> = spans
+                .iter()
+                .map(|span| (span.start, span.end, span.video_duration))
+                .collect();
+            if let Ok(mut guard) = VIDEO.lock()
                 && let Some(job) = guard.as_mut().filter(|job| job.id == id)
             {
                 job.skips = Some(Skipper::new(spans));
             }
-            Ok(())
+            JString::from_str(env, serde_json::json!(ranges).to_string())
         })
-        .resolve::<ThrowRuntimeExAndDefault>();
+        .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 /// Read only the current recording's pending skips. Return a target in seconds, or zero.

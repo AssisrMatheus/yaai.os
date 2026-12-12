@@ -1211,7 +1211,7 @@ class HomeActivity : Activity() {
         if (local?.optBoolean("music") == true) {
             musicView = NowPlaying(layer).also { it.show(local, artwork) }
         }
-        playerStrip = PlayerStrip(layer, ::playbackAction, ::reveal)
+        playerStrip = PlayerStrip(layer, ::playbackAction, ::reveal, this.scale)
         playbackClock = PlaybackClock(layer) { surface }
         layer.findViewById<View>(R.id.strip).addOnLayoutChangeListener { strip, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (videoLayer === layer && bottom - top != oldBottom - oldTop) positionCaptions(layer, strip)
@@ -1225,7 +1225,9 @@ class HomeActivity : Activity() {
         }
         layer.setOnClickListener { control(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
         reveal()
-        if (local == null && preferences?.optBoolean("sponsorblock") == true) community.start(id)
+        if (local == null && preferences?.optBoolean("sponsorblock") == true) community.start(id) { bands ->
+            if (videoLayer === layer) layer.findViewById<PlaybackTimeline>(R.id.timeline).bands = bands
+        }
         layer.post(tick)
         // A fresh plan retains the original operation, including the history request and queue occurrence.
         fun resolve(replacement: Long?, play: Boolean): Unit = resolver.execute {

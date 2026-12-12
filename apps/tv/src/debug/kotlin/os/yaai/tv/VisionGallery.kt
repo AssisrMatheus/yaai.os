@@ -5,7 +5,6 @@ import android.app.AlertDialog
 import android.os.Bundle
 import android.view.KeyEvent
 import android.widget.Button
-import android.widget.SeekBar
 import android.widget.TextView
 
 // screen: docs/screens/vision-gallery.screen.md
@@ -85,10 +84,12 @@ internal class VisionGallery : Activity() {
                 .put("title", "Last train to Montréal").put("album", "夜の街")
             NowPlaying(layer).show(recording, mainExecutor)
         } else title.text = "Une nuit à Montréal  夜の街  A walk through the old city"
-        layer.findViewById<SeekBar>(R.id.timeline).apply {
-            max = 240
-            progress = 75
-            secondaryProgress = 118
+        layer.findViewById<PlaybackTimeline>(R.id.timeline).apply {
+            max = 240000
+            progress = 75000
+            secondaryProgress = 118000
+            if (!music) bands = listOf(SponsorBand(18000.0, 32000.0, null),
+                SponsorBand(96000.0, 108000.0, 240000.0), SponsorBand(177000.0, 197000.0, null))
         }
         layer.findViewById<TextView>(R.id.clock).text = specimen.getString(R.string.time_pair, "01:15", "04:00")
         strip = PlayerStrip(layer, { action ->
@@ -97,7 +98,7 @@ internal class VisionGallery : Activity() {
                 playing = !playing
                 renderActions()
             }
-        }, {})
+        }, {}, intent.getIntExtra("scale", 100).coerceIn(90, 110) / 100f)
         renderActions()
     }
 

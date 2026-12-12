@@ -65,6 +65,8 @@ OK or Enter toggles playback, Left and Right seek five seconds, and Up and Down 
 
 ### Android TV
 
+For opted-in YouTube recordings, mark every valid SponsorBlock skip interval before and after it plays. Preserve the time scale during scrubbing. Clear markers on replacement, unknown duration, live playback or disabled lookups. The playhead remains visible above the bands.
+
 Show Live for a broadcast and the offset when behind the live edge. Label audio with the language, provider label and readable codec or channel name when known. Distinguish otherwise identical tracks by number. Show a jump to live action when behind. Hide recording speed, elapsed time and the fixed-duration seek bar on live timelines. Offer Auto and the available video qualities for adaptive playback. On recordings show elapsed time and duration together only once duration is known.
 
 When a library video has multiple direct files, list them first in Quality with their technical differences and checked selection. Switch at the current position, retaining pause, speed and compatible tracks. Recover once to the prior version on startup failure. Show conversion controls for the default file only. From a default-file conversion, return to Original before choosing a different file. When an alternate needs compatible audio, indicate AAC on that selection and keep the other versions reachable.
@@ -79,9 +81,17 @@ Use the Allo family from [[screens/tv-home.screen]] with tabular digits for elap
 
 On video and [[screens/now-playing.screen]], refresh the visible timeline and clock independently of actions. Sample elapsed and buffered positions from the player, including buffering while paused. Leave the thumb to the viewer during a seek. Stop presentation updates when hidden or closed.
 
+Keep the title to two lines above a continuous rounded track. Below it, give Play, Pause or Retry the largest circle. Separate the quieter circular tools on the far side with flexible space. Keep targets at least 48 logical units across at every interface size. Show focus with a paper disc and dark symbol, and press with an immediate change of fill. Focus and clock changes never move neighbouring controls or animate, including in reduced motion.
+
+At rest use a slim rail with distinct buffered and played spans and a small position mark. Leave a disabled rail without a mark for an unknown length. For live video omit the rail and show Live or the measured delay with the available return action. Give a focused seek a thicker track and larger handle in the same space. Keep the elapsed and total clock stable during preview. Pair the proposed time with negative remaining time above the handle, even without a thumbnail. Expose this value on the adjustable control. Return focus to the originating action on commit or cancellation.
+
 On TV open a bottom sheet in place of the strip. Keep the control position for dismissal. Label the next item once and omit repeated queue labels. Offer the active viewer’s [[screens/tv-queue.screen]] occurrences in order, starting focus on the next available item. Exclude the playing occurrence and failed entries. Include available playable siblings from the open library collection, explicit search results or videos with the same channel credit. Show the source or context, title and available artwork. Never fill gaps from a general feed. Keep queue management on its icon. Allow Back while loading and distinguish an empty selection from a failed read. Directions browse, OK or a click plays the chosen item, and Back restores the previous control without changing playback.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackTimeline.kt`
+- `apps/tv/src/main/res/values/transport.xml`
+- `apps/tv/src/main/res/drawable/transport_button.xml`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackReadout.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackChoices.kt`

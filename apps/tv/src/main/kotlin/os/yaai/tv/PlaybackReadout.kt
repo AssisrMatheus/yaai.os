@@ -41,10 +41,13 @@ internal class PlaybackClock(private val layer: View, private val source: () -> 
         stop()
         val player = source()
         if (player == null) {
+            bar.visibility = View.VISIBLE
             bar.isEnabled = false
+            bar.max = 0
             bar.progress = 0
             bar.secondaryProgress = 0
             clock.text = ""
+            bar.stateDescription = null
             last = null
             return
         }
@@ -56,7 +59,7 @@ internal class PlaybackClock(private val layer: View, private val source: () -> 
         if (bar.max != value.maximum) bar.max = value.maximum
         if (bar.progress != value.elapsed) bar.progress = value.elapsed
         if (bar.secondaryProgress != value.buffered) bar.secondaryProgress = value.buffered
-        if (last != value.time) {
+        if (last != value.time || bar.stateDescription == null && value.maximum > 0) {
             last = value.time
             clock.text = when {
                 value.time.behind -> layer.resources.getString(R.string.live_offset, DateUtils.formatElapsedTime(value.time.position))
@@ -65,6 +68,7 @@ internal class PlaybackClock(private val layer: View, private val source: () -> 
                 else -> layer.resources.getString(R.string.time_pair, DateUtils.formatElapsedTime(value.time.position),
                     DateUtils.formatElapsedTime(value.time.duration))
             }
+            bar.stateDescription = clock.text.takeIf { value.maximum > 0 }
         }
         layer.postDelayed(sample, if (player.playing && !value.time.live) 100L else 350L)
     }

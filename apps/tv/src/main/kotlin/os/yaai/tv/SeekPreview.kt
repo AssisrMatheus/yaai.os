@@ -27,6 +27,7 @@ internal class SeekPreview(
     private val image = layer.findViewById<ImageView>(R.id.seekImage)
     private val label = layer.findViewById<TextView>(R.id.seekTime)
     private val strip = layer.findViewById<View>(R.id.strip)
+    private val minus = android.icu.text.DecimalFormatSymbols.getInstance(layer.resources.configuration.locales[0]).minusSignString
     private var active = false
     private var target = 0L
     @Volatile private var generation = 0L
@@ -79,7 +80,10 @@ internal class SeekPreview(
     private fun show(position: Long) {
         target = position.coerceIn(0, bar.max.toLong())
         bar.progress = target.toInt()
-        label.text = DateUtils.formatElapsedTime(target / 1000)
+        val remaining = (bar.max - target) / 1000
+        label.text = layer.resources.getString(R.string.time_pair, DateUtils.formatElapsedTime(target / 1000),
+            minus + DateUtils.formatElapsedTime(remaining))
+        bar.stateDescription = label.text
         place()
         // Sample continuous drags at a bounded rate. Debouncing every move starves held keys.
         if (video) {
@@ -96,7 +100,8 @@ internal class SeekPreview(
         bubble.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
         val range = bar.width - bar.paddingLeft - bar.paddingRight
         val x = bar.x + bar.paddingLeft + range * (target.toFloat() / bar.max)
-        bubble.x = (x - bubble.measuredWidth / 2f).coerceIn(bar.x, bar.x + bar.width - bubble.measuredWidth)
+        val right = bar.x + (bar.width - bubble.measuredWidth).coerceAtLeast(0)
+        bubble.x = (x - bubble.measuredWidth / 2f).coerceIn(bar.x, right)
         bubble.y = (strip.y + bar.y - bubble.measuredHeight).coerceAtLeast(0f)
         bubble.visibility = View.VISIBLE
     }
@@ -133,6 +138,7 @@ internal class SeekPreview(
     fun finish(commit: Boolean) {
         if (!active) return
         active = false
+        bar.stateDescription = null
         generation++
         layer.removeCallbacks(expire)
         layer.removeCallbacks(fetch)
@@ -155,6 +161,8 @@ internal class SeekPreview(
     override fun onStartTrackingTouch(bar: SeekBar) = begin(bar.progress.toLong())
     override fun onStopTrackingTouch(bar: SeekBar) = finish(true)
     override fun onProgressChanged(bar: SeekBar, progress: Int, user: Boolean) {
-        if (user && active) show(progress.toLong())
+        if (!user || !bar.isEnabled) return
+        if (active) show(progress.toLong())
+        else player()?.seekTo(progress.toLong()) // Accessibility adjustments have no touch start or stop.
     }
 }

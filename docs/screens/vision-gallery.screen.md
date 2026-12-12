@@ -19,7 +19,7 @@ A specimen uses the available screen. Direct entry chooses navigation, choices, 
 
 ## Data
 
-Use local labels, fixed progress and a long mixed-script title. Never open household data.
+Use local labels, fixed progress with past and future sponsor bands in the video specimen and a long mixed-script title. Never open household data.
 
 ## States
 

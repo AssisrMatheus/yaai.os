@@ -85,3 +85,7 @@ From the second row onward remove the feature from layout and stop requesting it
 ## Title page
 
 Use the selected still at the right edge of a full-screen ink canvas. Keep the original ratio of posters and sleeves. Reserve the left reading column for the title, source and timing, a short synopsis and a narrow stack of actions. Focus Resume, Play, Open or source selection first. Use the same rows as other TV choices for queue and extended text. Back from the reader restores the selected row, Back from the page restores its calling card or feature action.
+
+## Skip bands
+
+SmartTube's SponsorBlockController.toSeekBarSegments computes start and end ratios against playback duration. SponsorBlockData maps sponsor to green. Use a vivid green band with square time boundaries and a narrow dark separation against sea-glass played progress. Paint above elapsed and buffered ranges but below the thumb. Keep the original accepted ranges after a skip. No second lookup, per-tick JNI call for display, or viewer identity crosses this boundary. Apply the same two-second duration tolerance as [[specs/youtube-source.spec]]. The existing provider only requests sponsor skips. Never invent categories or shade unreported gaps.

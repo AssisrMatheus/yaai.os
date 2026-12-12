@@ -46,3 +46,4 @@ context2 bottom sheet, back2 at 12s, exit2 restores focused video. Work continue
 Owner update preserved verbatim at work/vision/brief.md:1966, following the full journey and component addenda.
 SHA-256 of appended message with final LF is 531b0530754548eff5bd6c97b24c6f683af96a38bbc29ac9e535c5ceddc8ab34.
 Both briefs govern acceptance. See .agents/state/handoff/2026-12-12-vision.md for the open comparison matrix.
+Owner addition. YouTube seek bar displays colored bands for skipped parts as in SmartTube. Preserve opt-in and ignore different cuts.

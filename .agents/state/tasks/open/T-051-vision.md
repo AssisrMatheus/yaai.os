@@ -42,3 +42,7 @@ Independent design critique, Neon medium, 04fae82a-af38-4381-8f96-cca7418b945d. 
 p95 93ms GPU 14ms, higher than pre. down2 active Home mark, yt2 full frame, play2 at 0,
 context2 bottom sheet, back2 at 12s, exit2 restores focused video. Work continues.
 59da337 checkpoint in .agents/state/handoff/2026-12-12-vision.md. Next compare nref with down2 and yt2 and implement the discovery transition.
+
+Owner update preserved verbatim at work/vision/brief.md:1966, following the full journey and component addenda.
+SHA-256 of appended message with final LF is 531b0530754548eff5bd6c97b24c6f683af96a38bbc29ac9e535c5ceddc8ab34.
+Both briefs govern acceptance. See .agents/state/handoff/2026-12-12-vision.md for the open comparison matrix.

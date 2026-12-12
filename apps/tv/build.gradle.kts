@@ -8,6 +8,7 @@ android {
     compileSdk = 36
     defaultConfig {
         minSdk = 30
+        testInstrumentationRunner = "os.yaai.tv.DialogueCheck"
         ndk { abiFilters += "armeabi-v7a" }
         targetSdk = 35
         versionCode = 1

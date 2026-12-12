@@ -10,3 +10,17 @@ as Home. Keep your current launcher installed and enabled. Record its component 
 `adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME`.
 
 To undo a Home change, run `adb shell cmd package set-home-activity PACKAGE/ACTIVITY` with that original component.
+
+## Check styled dialogue on the Shield
+
+Build and install the matching debug APK first. This test restarts yaai.os and displays a short subtitle fixture.
+Run it while playback is idle. It uses a separate test APK and no media account.
+
+```sh
+gradle -p apps/tv assembleDebugAndroidTest
+adb install -r -t apps/tv/build/outputs/apk/androidTest/debug/yaai-tv-debug-androidTest.apk
+adb shell am instrument -w os.yaai.tv.test/os.yaai.tv.DialogueCheck
+```
+
+Look for `dialogue=passed` and result code `-1`. Remove only the test APK with
+`adb uninstall os.yaai.tv.test` and press Home to return to the launcher.

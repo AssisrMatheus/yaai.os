@@ -52,7 +52,13 @@ Cancellation, interruption and network failure leave a download incomplete. None
 - Read recordings from the beginning through the end, including paired audio, independent of the initial seek. Keep prior bytes while they fit. On a live stream cache arriving segments and keep refreshing manifests. A read-ahead miss must not terminate viable playback.
 - Verify on device using [[specs/player.spec#Hardware verification plan]]. Check a single recording, split audio and video, live manifest refresh, seek, replacement, release during startup, malformed URLs and low space. Compare the displayed buffer with stored ranges and engine events.
 
+### Device dialogue check
+
+Use an instrumentation-only ASS sample with adjacent four-second lines, an overlapping one-second phrase, duplicate drawing commands and mixed drawing and speech. Check the actual native parser and cue serialization before presenting text. Verify half-second highlights through overlap and after simulated forward and backward seeks. Keep all fixtures and test controls outside the app APK.
+
 ## Covers
+
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/DialogueCheck.kt`
 
 - `apps/tv/src/styled.rs`
 - `apps/tv/src/main/kotlin/os/yaai/tv/StyledDialogue.kt`

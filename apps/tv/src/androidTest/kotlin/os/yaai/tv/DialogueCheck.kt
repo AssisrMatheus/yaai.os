@@ -1,0 +1,116 @@
+package os.yaai.tv
+
+import android.app.Activity
+import android.app.Dialog
+import android.app.Instrumentation
+import android.content.Intent
+import android.graphics.Color
+import android.os.Bundle
+import android.os.SystemClock
+import android.text.Spanned
+import android.text.style.UnderlineSpan
+import android.view.ViewGroup.LayoutParams.MATCH_PARENT
+import androidx.media3.common.Format
+import androidx.media3.common.MimeTypes
+import androidx.media3.extractor.text.CueDecoder
+import androidx.media3.extractor.text.CueEncoder
+import androidx.media3.extractor.text.CuesWithTiming
+import androidx.media3.extractor.text.SubtitleParser
+import androidx.media3.ui.SubtitleView
+
+// spec: docs/specs/android-video.spec.md#device-dialogue-check
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+class DialogueCheck : Instrumentation() {
+    override fun onCreate(arguments: Bundle?) {
+        super.onCreate(arguments)
+        start()
+    }
+
+    override fun onStart() {
+        var stage = "load"
+        try {
+            System.loadLibrary("yaai_tv")
+            stage = "parse"
+            val groups = parse()
+            check(groups.size >= 4)
+            stage = "window"
+            val host = startActivitySync(Intent(targetContext, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            waitForIdleSync()
+            lateinit var display: SubtitleView
+            lateinit var dialog: Dialog
+            runOnMainSync {
+                display = SubtitleView(host).apply {
+                    setBackgroundColor(Color.rgb(16, 24, 36))
+                    setFractionalTextSize(0.072f)
+                    setBottomPaddingFraction(0.32f)
+                }
+                dialog = Dialog(host, android.R.style.Theme_Material_NoActionBar_Fullscreen).apply {
+                    setContentView(display)
+                    show()
+                    window?.setLayout(MATCH_PARENT, MATCH_PARENT)
+                }
+            }
+            val clock = DialogueClock()
+            var boundary = -1L
+            val epoch = SystemClock.uptimeMillis()
+            val positions = (0L until 5000L step 40L).toList() + listOf(1500L, 3000L, 4500L)
+            positions.forEachIndexed { index, time ->
+                stage = "clock $time"
+                val group = groups.single { time * 1000 in it.startTimeUs until it.startTimeUs + it.durationUs }
+                if (time % 40L != 0L || index >= 125) {
+                    clock.clear()
+                    boundary = -1
+                }
+                if (group.startTimeUs != boundary) {
+                    boundary = group.startTimeUs
+                    clock.receive(group.cues, boundary / 1000)
+                }
+                val frame = clock.frame(time)
+                if (frame != null) {
+                    val lines = frame.map { it.text.toString() }
+                    check(lines.size == if (time in 1000L until 2000L) 2 else 1)
+                    check(("Together" in lines) == (time in 1000L until 2000L))
+                    val text = frame.single { it.text.toString() == WORDS }.text as Spanned
+                    val mark = text.getSpans(0, text.length, UnderlineSpan::class.java).single()
+                    val word = text.subSequence(text.getSpanStart(mark), text.getSpanEnd(mark)).toString().trim()
+                    check(word == WORDS.split(' ')[((time % 4000) / 500).toInt()])
+                    runOnMainSync { display.setCues(frame) }
+                } else check(time % 500 >= 40)
+                SystemClock.sleep((epoch + (index + 1) * 40L + (index - 124).coerceAtLeast(0) * 450L - SystemClock.uptimeMillis()).coerceAtLeast(0))
+            }
+            runOnMainSync { dialog.dismiss() }
+            finish(Activity.RESULT_OK, Bundle().apply { putString("dialogue", "passed") })
+        } catch (failure: Exception) {
+            finish(Activity.RESULT_CANCELED, Bundle().apply {
+                putString("dialogue", "$stage: ${failure.javaClass.simpleName} at ${failure.stackTrace.firstOrNull()?.lineNumber}")
+            })
+        }
+    }
+
+    private fun parse(): List<CuesWithTiming> {
+        val song = WORDS.split(' ').joinToString(" ") { "{\\k50}$it" }
+        val sample = """
+            [Script Info]
+            PlayResX: 640
+            PlayResY: 360
+            [Events]
+            Format: Start, End, Text
+            Dialogue: 0:00:00.00,0:00:04.00,$song
+            Dialogue: 0:00:01.00,0:00:02.00,{\an8\p1}m 0 0 l 1 1{\p0}Together
+            Dialogue: 0:00:00.00,0:00:04.00,{\p1}m 0 1
+            Dialogue: 0:00:00.00,0:00:04.00,{\p1}m 0 1
+            Dialogue: 0:00:04.00,0:00:08.00,$song
+        """.trimIndent().toByteArray()
+        val groups = mutableListOf<CuesWithTiming>()
+        val parser = StyledParsers().create(Format.Builder().setSampleMimeType(MimeTypes.TEXT_SSA).build())
+        parser.parse(sample, 0, sample.size, SubtitleParser.OutputOptions.allCues()) { group ->
+            val data = CueEncoder().encode(group.cues, group.durationUs)
+            groups.add(CueDecoder().decode(group.startTimeUs, data, 0, data.size))
+        }
+        return groups
+    }
+
+    private companion object {
+        const val WORDS = "One two three four five six seven eight"
+    }
+}

@@ -1,0 +1,96 @@
+package os.yaai.tv
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.os.Bundle
+import android.view.KeyEvent
+import android.widget.Button
+import android.widget.SeekBar
+import android.widget.TextView
+
+// screen: docs/screens/vision-gallery.screen.md
+internal class VisionGallery : Activity() {
+    private var strip: PlayerStrip? = null
+    private var playing = false
+    private var selected = 1
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        when (val example = intent.getStringExtra("case")) {
+            "music", "playback" -> transport(example == "music")
+            else -> navigation(example == "choices")
+        }
+    }
+
+    // screen: docs/screens/tv-home.screen.md
+    private fun navigation(open: Boolean) {
+        setContentView(R.layout.home)
+        val bar = findViewById<NavigationBar>(R.id.navigation)
+        bar.glass = !intent.getBooleanExtra("opaque", false)
+        findViewById<TextView>(R.id.status).setText(R.string.settings)
+        for (index in 0 until bar.childCount) {
+            val button = bar.getChildAt(index) as? Button ?: continue
+            button.setOnFocusChangeListener { view, focused -> view.isSelected = focused }
+            button.setOnClickListener { choices() }
+        }
+        findViewById<Button>(R.id.feed).requestFocusFromTouch()
+        if (open) bar.post { if (!isFinishing && !isDestroyed) choices() }
+    }
+
+    private fun choices() {
+        val sizes = java.text.NumberFormat.getPercentInstance(resources.configuration.locales[0])
+        val labels = listOf(90, 100, 110).map { sizes.format(it / 100.0) }
+        AlertDialog.Builder(this).setTitle(R.string.interface_size)
+            .checkedChoices(labels.toTypedArray(), selected) { dialog, index ->
+                selected = index
+                dialog.dismiss()
+            }.show().listView.restoreRow(selected)
+    }
+
+    // screen: docs/screens/now-playing.screen.md
+    // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+    private fun transport(music: Boolean) {
+        val layer = layoutInflater.inflate(R.layout.playback, findViewById(android.R.id.content), false)
+        setContentView(layer)
+        val title = layer.findViewById<TextView>(R.id.videoTitle)
+        if (music) {
+            val recording = org.json.JSONObject().put("artist", "Nara")
+                .put("title", "Last train to Montréal").put("album", "夜の街")
+            NowPlaying(layer).show(recording, mainExecutor)
+        } else title.text = "Une nuit à Montréal  夜の街  A walk through the old city"
+        layer.findViewById<SeekBar>(R.id.timeline).apply {
+            max = 240
+            progress = 75
+            secondaryProgress = 118
+        }
+        layer.findViewById<TextView>(R.id.clock).text = "01:15 / 04:00"
+        strip = PlayerStrip(layer, { action ->
+            if (action == R.string.queue) AlertDialog.Builder(this).setTitle(R.string.queue).setMessage(R.string.queue_empty).show()
+            else {
+                playing = !playing
+                renderActions()
+            }
+        }, {})
+        renderActions()
+    }
+
+    private fun renderActions() {
+        strip?.show(listOf(if (playing) R.string.pause else R.string.play, R.string.queue))
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val controls = strip ?: return super.dispatchKeyEvent(event)
+        val direction = when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_LEFT -> -1
+            KeyEvent.KEYCODE_DPAD_RIGHT -> 1
+            else -> return super.dispatchKeyEvent(event)
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) controls.move(direction)
+        return true
+    }
+
+    override fun onDestroy() {
+        strip?.dismiss()
+        super.onDestroy()
+    }
+}

@@ -51,3 +51,10 @@ For the default run look for `dialogue=passed` and result code `-1`. Remove only
 ## Player artwork
 
 The player icons use the licensed Nucleo UI Fill Duo collection at 18 units. The Android drawables retain the original path geometry and alpha layers and use the TV theme's tint. Keep the artwork with this private application. The source collection is available in the owner's Nucleo account.
+
+## Preview Vision controls
+
+Only a debug APK includes the gallery. On a development TV run
+`adb shell am start -n os.yaai.tv/.VisionGallery --es case music`.
+Use `navigation`, `choices`, `music` or `playback`. Add `--ez opaque true` for solid navigation.
+The gallery never opens a viewer session. Back exits a specimen.

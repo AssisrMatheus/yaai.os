@@ -55,3 +55,8 @@ Back at the root exits. Compare [[screens/tv-home.screen]] and [[screens/now-pla
 
 Left and Right move along navigation or transport. OK on a destination opens choices.
 Up and Down move among choices. Retain production labels, selection and focus.
+
+## Covers
+
+- `apps/tv/src/debug/kotlin/os/yaai/tv/VisionGallery.kt`
+- `apps/tv/src/debug/AndroidManifest.xml`

@@ -1,0 +1,7 @@
+<!-- screen: docs/screens/vision-gallery.screen.md -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <activity android:name=".VisionGallery" android:exported="true"
+            android:excludeFromRecents="true" android:screenOrientation="landscape"/>
+    </application>
+</manifest>

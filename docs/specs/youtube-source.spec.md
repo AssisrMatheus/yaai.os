@@ -38,6 +38,13 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - The next page sends the previous page's opaque continuation. A page without one is the last.
 - Return the provider's order. Keep only video tiles with a valid identifier and title; drop channels, playlists, shelves and promotions.
 
+### Search and subscriptions
+
+- Use the signed-in TV client for both reads. Send a trimmed nonblank `query` to `search` or `browseId` of `FEsubscriptions` to `browse`. Subsequent calls send only the opaque continuation and client context to the same endpoint. Reject blank terms and blank cursors before sending.
+- Search reads the first result shelf's horizontal list and its own continuation. Exclude later shelves, including recommendations and related searches. Continue through the horizontal list or grid returned by the search endpoint.
+- Subscriptions reads the account's `FEsubscriptions` tab or its direct TV surface. Accept a standalone upload grid or untitled upload shelves of up to three items each. Ignore mixed-layout recommendation grids, titled shelves, long shelves and other tabs. Continue through the section list or grid using only the list's own token.
+- Keep playable video tiles with valid identifiers and titles in source order. Ignore ads, promotions, Shorts, channels, nested menu actions and their cursors. Preserve empty lists, reject unrecognized roots and propagate request failures. Never substitute another feed.
+
 ### Watch later membership
 
 - Read membership from the account's add-to-playlist options for the video: the Watch later option's selected state.
@@ -62,6 +69,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 ### Accepted couplings
 
 - The TV client name `TVHTML5`, version and user agent are pinned from SmartTube's MediaServiceCore at `04c8dff`. A provider rejection of that client breaks every TV endpoint until the pin is updated.
+- Search relies on the first results shelf identified by SmartTube's `SearchResultHelper`. Subscription upload rows follow `BrowseHelper` and the TV fixtures from August 2025 and February 2026, with a shorter final row allowed.
 - Browse identifiers and parameters (`FEhistory`, `FEmy_youtube` with `cAc%3D`, `FEtrending` with `6gQJRkVleHBsb3Jl`), the `tileRenderer`, `likeStatus`, `playlistAddToOptionRenderer`, `comment-item-section` and `commentRenderer` shapes, and the statistics query parameters follow the same reference.
 
 ### Product boundary

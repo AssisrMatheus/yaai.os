@@ -67,6 +67,9 @@ pub enum SourceError {
     /// A caller-supplied video identifier is not a `YouTube` identifier.
     #[error("Invalid YouTube video identifier")]
     InvalidVideoId,
+    /// A search term or page continuation was blank.
+    #[error("Enter a YouTube search term or request a fresh page")]
+    InvalidQuery,
 }
 
 /// Pending device authorization. Only the user-facing code and URL should be displayed.
@@ -139,7 +142,7 @@ pub enum PollOutcome {
     Denied,
 }
 
-/// Metadata from an explicitly liked video; no playback credentials.
+/// Metadata from a requested video list, without playback credentials.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Video {
     /// Provider's stable video identifier.

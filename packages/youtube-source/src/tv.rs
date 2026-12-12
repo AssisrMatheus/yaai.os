@@ -10,6 +10,8 @@ use super::{
 use serde_json::{Map, Value, json};
 use std::{fmt, time::Duration};
 
+mod feeds;
+
 /// Base of the TV client endpoints.
 const INNERTUBE_URL: &str = "https://www.youtube.com/youtubei/v1/";
 /// TV client name the endpoints answer with tile layouts.

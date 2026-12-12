@@ -2516,6 +2516,7 @@ class HomeActivity : Activity() {
     private fun libraryRequest(action: String, index: Int = 0, term: String = "", profile: Long = owner) {
         if (libraryBusy || active != 2) return
         val playbackRequest = starts.generation
+        val previousHeading = status.text
         val ticket = ++request
         libraryBusy = true
         status.text = message(R.string.library_busy)
@@ -2544,7 +2545,7 @@ class HomeActivity : Activity() {
                     pairing?.dismiss()
                     pairing = null
                 }
-                status.text = if (provider.isEmpty()) message(R.string.library) else
+                status.text = if (kind == "play") previousHeading else if (provider.isEmpty()) message(R.string.library) else
                     message(if (provider == "plex") R.string.plex else R.string.jellyfin)
                 if (action == "cancel" && setupReturn != null) {
                     enterHome(category)
@@ -2653,6 +2654,7 @@ class HomeActivity : Activity() {
 
     // spec: docs/specs/tv-library.spec.md#browse
     private fun bindLibrary(reply: JSONObject) {
+        reply.optString("heading").takeIf { it.isNotBlank() }?.let { status.text = it }
         focusLibrary()
         resetGrid()
         val grid = findViewById<GridLayout>(R.id.grid)

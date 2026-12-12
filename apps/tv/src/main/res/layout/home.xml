@@ -40,7 +40,7 @@
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="16dp" android:layout_marginBottom="12dp" android:gravity="center_vertical">
     <TextView android:id="@+id/status" android:layout_width="0dp" android:layout_weight="1"
-        android:layout_height="wrap_content" android:accessibilityLiveRegion="polite"
+        android:layout_height="wrap_content" android:accessibilityLiveRegion="polite" android:maxLines="2" android:ellipsize="end"
         style="@style/Heading" android:textColor="@color/foreground" android:textSize="24sp"
         android:text="@string/loading"/>
     <TextView android:id="@+id/queue_hint" android:layout_width="wrap_content" android:layout_height="wrap_content"

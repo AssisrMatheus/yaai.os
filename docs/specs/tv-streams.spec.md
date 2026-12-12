@@ -10,9 +10,13 @@ Keep this separate from account metadata in [[specs/youtube-source.spec]] and fo
 
 ## Rules
 
+### Public recording request
+
+On explicit playback, the worker fetches the public watch page and uses its transient visitor context with the provider's VISIONOS 1.02 player protocol. Use bounded, verified HTTPS with no account headers, saved cookies, redirects, player script execution or provider code. Never return or store the visitor context. Keep this separate from the signed TV tracking response. Require OK, the exact video ID and direct unencrypted formats. Reject ads, DRM, unsupported live responses and access restrictions. Normalize MIME codecs, resolution, original audio and dynamic range into the selector's format fields. Only the worker hands approved URLs to the native engine.
+
 ### Input
 
-- Parse up to 8 MiB of yt-dlp JSON. Request the identity, collection markers, live status, exclusion flags and formats only. Omit unrelated metadata, including storyboard and caption inventories outside the formats array. Inspect only a single video's `formats` array. Ignore top-level download choices, related results, embedded players, headers and cookies.
+- Parse up to 8 MiB of normalized format JSON. Request the identity, collection markers, live status, exclusion flags and formats only. Omit unrelated metadata, including storyboard and caption inventories outside the formats array. Inspect only a single video's `formats` array. Ignore top-level download choices, related results, embedded players, headers and cookies.
 - Reject advertised ads, DRM (including uncertain DRM), subtitle burn-in and upcoming broadcasts. Apply the same exclusions per format, dropping ineligible rows. Reject a shared DASH manifest if any of its rows carries such a marker because the player can switch representations. Metadata alone cannot certify that media is ad-free. The caller must enforce INV-PRODUCT-001 before opening it.
 - Only allow HTTPS Google Video subdomains with ordinary ASCII DNS labels, no explicit port, credentials, whitespace, controls, backslash or fragment. Accept direct `/videoplayback` media and HLS or DASH paths under `/api/manifest/`. Never log signed URLs, input or parsing details. The native transport must also restrict redirects and nested requests.
 - Check the original path and up to two layers of percent encoding for dot segments, controls and backslashes. Reject malformed or deeper escapes. An encoded slash inside a signed value such as `video%2Fmp2t` is valid. Pass the untouched URL to the native worker.
@@ -31,5 +35,7 @@ Keep this separate from account metadata in [[specs/youtube-source.spec]] and fo
 - SmartTube checks decoder capabilities and distinguishes live manifests from direct tracks. The TV adapter uses yt-dlp format fields, including `language_preference` 10 for the original track and 5 for the default. The codec and resolution ceilings are conservative selection policy for the Shield. Actual output requires device verification.
 
 ## Covers
+
+- `packages/youtube-source/src/streams/public.rs`
 
 - `packages/youtube-source/src/streams.rs`

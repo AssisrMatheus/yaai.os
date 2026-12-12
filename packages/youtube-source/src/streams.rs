@@ -4,6 +4,9 @@
 //! No I/O. Errors and debug output never expose signed locators.
 //! spec: docs/specs/tv-streams.spec.md
 
+mod public;
+pub use public::recording;
+
 use core::fmt;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -304,6 +307,11 @@ pub fn resolve(input: &str) -> Result<Resolved, ResolveError> {
         return Err(ResolveError::Invalid);
     }
     let data = &serde_json::from_str::<Value>(input).map_err(|_| ResolveError::Invalid)?;
+    select(data)
+}
+
+/// Rank a bounded, normalized response.
+fn select(data: &Value) -> Result<Resolved, ResolveError> {
     let formats = data["formats"].as_array().ok_or(ResolveError::Invalid)?;
     if (!data["_type"].is_null() && data["_type"] != "video") || !data["entries"].is_null() {
         return Err(ResolveError::Invalid);

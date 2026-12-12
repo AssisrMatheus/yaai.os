@@ -13,8 +13,8 @@ Cross-compile existing real YouTube account and TV source for ARMv7 Android with
 
 ## Done when
 
-- [ ] Objective covered by deterministic tests and governing spec
-- [ ] Scoped checks and self-review pass
+- [x] Objective covered by deterministic tests and governing spec
+- [x] Scoped checks and self-review pass
 
 ## Notes / evidence
 
@@ -33,3 +33,7 @@ None pending.
 - With NDK 27.2.12479018 prebuilt Linux x86_64 bin on PATH, ANDROID_NDK_ROOT set to the NDK, CC_armv7_linux_androideabi and CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER set to armv7a-linux-androideabi30-clang and AR_armv7_linux_androideabi set to llvm-ar, `cargo build --offline --locked -p yaai-youtube-source --target armv7-linux-androideabi` and `cargo test --offline --locked -p yaai-youtube-source --target armv7-linux-androideabi --no-run` exited 0. NDK llvm-readelf showed ELF32 ARM, libdl.so and libc.so on `target/armv7-linux-androideabi/debug/deps/yaai_youtube_source-4abc8151d581de40`.
 - `cargo test --offline --locked -p yaai-youtube-source` passed all 25 host tests, including three in `src/android.rs`. `cargo clippy --offline --locked -p yaai-youtube-source --all-targets -- -D warnings` passed on host and with `--target armv7-linux-androideabi`. Scoped cargo fmt, cargo doc with -D warnings, doc-links and spec oxfmt checks exited 0.
 - Self-review found no open issues in the owned files against Rust, errors, ownership, module design, security, data boundaries, layers, testing and dependencies. Checked BP-SEC-005/011/019, BP-DATA-022, BP-RUST-056/061/064, BP-MOD-014, BP-TEST-006/013 and BP-DEPS-004/010/023. No on-device TLS handshake or server access. Next, T-003 handles integrated live checks and validation.
+
+### Validation 2026-12-12, Codex Astra, PASS
+
+25 host tests, ARMv7 test linkage, build and Clippy. Android source accepted the new grant and loaded 20 videos. Independent scoped Cargo tests and Clippy passed. No blocking scoped findings. Live integration belongs to T-003. Shared cleanup at idle boundary, target/debug 2848708 KiB retained.

@@ -13,8 +13,8 @@ Conservative Plex and Jellyfin reconciliation by scoped external IDs, kind, epis
 
 ## Done when
 
-- [ ] Objective covered by deterministic tests and governing spec
-- [ ] Scoped checks and self-review pass
+- [x] Objective covered by deterministic tests and governing spec
+- [x] Scoped checks and self-review pass
 
 ## Notes / evidence
 
@@ -39,3 +39,7 @@ All final checks exited 0 after fixing initial Clippy warnings about rustdoc mar
 Self-review in changes mode against rust, rust-errors, rust-ownership, module-design, layers, data-boundaries, testing and code-organization. Checked BP-RUST-001/002/004/017/031/059/062/064/075/076, BP-MOD-002/003/006/011, BP-LAYER-002, BP-DATA-002/013/014/015/021/034, BP-TEST-001/002/006/007/013/022 and BP-ORG-004. No open findings.
 
 Ready for independent validation. T-003 owns integration. Current source rows omit external IDs and edition/version labels. The upstream Moonfin Plex mapper uses Guid with includeGuids, Jellyfin BaseItemDto carries ProviderIds and IndexNumberEnd. Supply per-item evidence from adapters when available and retain separate choices otherwise.
+
+### Validation 2026-12-12, Codex Astra, PASS
+
+Eight reconciliation tests including all six ambiguous permutations, 21 service tests total. Independent scoped Cargo tests and Clippy passed. No blocking scoped findings. Live integration belongs to T-003. Shared cleanup at idle boundary, target/debug 2848708 KiB retained.

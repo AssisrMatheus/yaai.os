@@ -13,8 +13,8 @@ Jellyfin Quick Connect initiate, poll and exchange into real session with safe e
 
 ## Done when
 
-- [ ] Objective covered by deterministic tests and governing spec
-- [ ] Scoped checks and self-review pass
+- [x] Objective covered by deterministic tests and governing spec
+- [x] Scoped checks and self-review pass
 
 ## Notes / evidence
 
@@ -33,3 +33,7 @@ None pending.
 - `cargo test --offline --locked -p yaai-jellyfin-source` exited 0, 13 passed including five pairing tests in `src/quick_connect.rs`. Checked initial denial, malformed codes, redaction, pending, expiry before dispatch, denied exchange, server failure, bad response and successful session.
 - `cargo clippy --offline --locked -p yaai-jellyfin-source --all-targets -- -D warnings`, `cargo fmt -p yaai-jellyfin-source -- --check`, `RUSTDOCFLAGS='-D warnings' cargo doc --offline --locked -p yaai-jellyfin-source --no-deps --document-private-items`, `bin/doc-links check docs/specs/jellyfin-source.spec.md packages/jellyfin-source` and `pnpm exec oxfmt --check docs/specs/jellyfin-source.spec.md` exited 0.
 - Self-review on scoped files against Rust, errors, ownership, security, modules, data boundaries, layers and testing. No open findings. Checked BP-RUST-044/046/056/059/064/075, BP-SEC-013/019, BP-MOD-003/016, BP-DATA-019/022, BP-LAYER-002 and BP-TEST-006/007/013. T-003 owns live checks, dependency changes, integration and independent validation. No network or hardware used.
+
+### Validation 2026-12-12, Codex Astra, PASS
+
+Five Quick Connect tests. Verified expiry and 404 interpretation against upstream. Independent scoped Cargo tests and Clippy passed. No blocking scoped findings. Live integration belongs to T-003. Shared cleanup at idle boundary, target/debug 2848708 KiB retained.

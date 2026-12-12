@@ -13,8 +13,8 @@ Real plex HTTP adapter for login, library paging, search, resume and direct play
 
 ## Done when
 
-- [ ] Objective covered by deterministic tests and governing spec
-- [ ] Scoped checks and self-review pass
+- [x] Objective covered by deterministic tests and governing spec
+- [x] Scoped checks and self-review pass
 
 ## Notes / evidence
 
@@ -48,3 +48,7 @@ BP-TEST-005. Tab traversal was the second part of an already rejected version. O
 
 Move the tab traversal into a separate media version. Run cargo test --locked -p yaai-plex-source with both normalization guards removed temporarily, then again with them restored. See work/plex-red and work/plex-green.
 Before guards, direct_play_rejects_items_without_a_safe_part failed and 21 passed. After restoration all 22 passed.
+
+### Validation 2026-12-12, Codex Astra, PASS
+
+22 Plex tests, including independent malformed-path regression and owner checks. See f171363. Other negative fixtures also lack ownership, so isolate these cases in future fixture work. Independent scoped Cargo tests and Clippy passed. No blocking scoped findings. Live integration belongs to T-003. Shared cleanup at idle boundary, target/debug 2848708 KiB retained.

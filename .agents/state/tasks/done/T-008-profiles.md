@@ -13,8 +13,8 @@ Implement portable Diesel device profile and per-profile queue persistence with 
 
 ## Done when
 
-- [ ] Objective covered by deterministic tests and governing spec
-- [ ] Scoped checks and self-review pass
+- [x] Objective covered by deterministic tests and governing spec
+- [x] Scoped checks and self-review pass
 
 ## Notes / evidence
 
@@ -39,3 +39,7 @@ Attempt 1 evidence on 2026-12-12, final commands exited 0. Fixed initial Clippy 
 Changes review covered rust, rust-errors, rust-ownership, testing, module-design, code-organization, security, dependencies, layers and data-boundaries. Checked BP-RUST-002/044–049/059/064, BP-TEST-006/007/013, BP-MOD-003/010, BP-ORG-004, BP-SEC-012/019, BP-DEPS-001/006/014, BP-LAYER-002, BP-DATA-002/015/037. Data review against Device storage, Queue and Searches, BP-STORE-001–034, found no outstanding deviations. The single worker accepts an injected connection. No contended writers or hot queries. The permanent table uses an integer primary key and all per-profile reads use equality on it. Queue writes replace one complete document and history edits share the immediate transaction handle. Zero open findings.
 
 Ready for independent validation. T-003 owns Android linkage, worker integration and hardware verification. The 20-search bound limits the per-profile history read and rewrite.
+
+### Validation 2026-12-12, Codex Astra, PASS
+
+Seven profile-store SQLite tests including restart, isolation and invalid snapshots. Independent scoped Cargo tests and Clippy passed. No blocking scoped findings. Live integration belongs to T-003. Shared cleanup at idle boundary, target/debug 2848708 KiB retained.

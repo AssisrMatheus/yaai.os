@@ -475,6 +475,8 @@ class VideoSurface(
 
     // spec: docs/specs/android-video.spec.md#lifetime-and-playback
     private inner class Session(var startPosition: Long, val broadcast: Boolean) : Player.Listener {
+        private val trace = if (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+            PlaybackTrace(android.os.SystemClock.elapsedRealtime()) else null
         val player = ExoPlayer.Builder(context)
             .setLoadControl(DefaultLoadControl.Builder()
                 .setTargetBufferBytes(sampleTarget(Runtime.getRuntime().maxMemory()))
@@ -572,7 +574,7 @@ class VideoSurface(
                 val library = if (direct && !broadcast && headers.isNotEmpty()) LibraryExtractors() else null
                 if (direct && !broadcast && it === streams.first()) {
                     val uri = inputs.first()
-                    previewSource = { PreviewFrames(data, Uri.parse(uri.toString()), library?.preview) }
+                    previewSource = { PreviewFrames(data, Uri.parse(uri.toString()), library?.preview, trace) }
                 }
                 if (broadcast) HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists()).createMediaSource(it.item)
                 else if (library != null) DefaultMediaSourceFactory(
@@ -591,8 +593,12 @@ class VideoSurface(
             stalled = state == Player.STATE_BUFFERING
             when (state) {
                 Player.STATE_IDLE -> Unit // Failure arrives separately through onPlayerError.
-                Player.STATE_BUFFERING -> onState("buffering")
+                Player.STATE_BUFFERING -> {
+                    trace?.buffering()
+                    onState("buffering")
+                }
                 Player.STATE_READY -> {
+                    trace?.ready(android.os.SystemClock.elapsedRealtime())
                     if (!started && !player.isCurrentMediaItemLive) {
                         started = true
                         sample.run()
@@ -617,6 +623,10 @@ class VideoSurface(
             subtitles?.setCues(emptyList())
         }
 
+        override fun onRenderedFirstFrame() {
+            if (current === this) trace?.picture(android.os.SystemClock.elapsedRealtime())
+        }
+
         private var observedCues = 0
 
         override fun onCues(cueGroup: CueGroup) {
@@ -632,7 +642,7 @@ class VideoSurface(
                     .flatMap { it.getSpans(0, it.length, android.text.style.CharacterStyle::class.java).toList() }
                 val fonts = spans.count { it is android.text.style.TypefaceSpan }
                 val colors = spans.count { it is android.text.style.ForegroundColorSpan }
-                android.util.Log.d("YaaiPlayback", "Text cues=${text.size} fonts=$fonts colors=$colors")
+                trace?.spans(text.size, fonts, colors)
             }
         }
 
@@ -709,6 +719,13 @@ class VideoSurface(
         fun dispose() {
             main.removeCallbacks(sample)
             frame?.removeOnLayoutChangeListener(resize)
+            trace?.let {
+                val counters = player.videoDecoderCounters
+                counters?.ensureUpdated()
+                it.finish(android.os.SystemClock.elapsedRealtime(), player.videoSize.width, player.videoSize.height,
+                    counters?.renderedOutputBufferCount ?: -1, counters?.droppedBufferCount ?: -1,
+                    counters?.maxConsecutiveDroppedBufferCount ?: -1)
+            }
             player.removeListener(this)
             helpers.forEach { it.release() }
             downloads.forEach { it.cancel() }

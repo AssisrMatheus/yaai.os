@@ -58,6 +58,10 @@ Use the native subtitle parser for sample timing, alignment and position. For SS
 - Start at the supplied nonnegative millisecond position, support pause and resume, absolute seek and finite positive speed through 1.75×. Report ready, buffering, ended or failed for the current player.
 - Report playing, position, duration and contiguous buffered end in milliseconds. Unknown times read as zero. Never infer playback time from a byte percentage. A fully cached recording can report its full known duration.
 
+### Playback diagnostics
+
+On debuggable builds record first frame latency from native player open, readiness, subsequent buffering events (including seeks), output dimensions, rendered and dropped buffer counts and longest drop burst on release. Group one player open with a process-local sequence. Use monotonic elapsed milliseconds. Keep unavailable counts distinct from zero. Collect only aggregate measurements, including subtitle span and preview reader counts. Never include content, addresses, grant data, server responses or subscriber identifiers. Follow [[invariants/logging.invariants]].
+
 ### Disk read-ahead
 
 During foreground buffering give playback first access to the link. Pace independent downloads on the non-Pro Shield at 1 MiB/s for 4K or a low buffer and 6 MiB/s otherwise per stream. Reevaluate with the observed buffer, including paused playback. Keep the disk target and continue from the beginning.
@@ -100,3 +104,6 @@ Use an instrumentation-only ASS sample with adjacent four-second lines, an overl
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/VideoSurface.kt`
 - `apps/tv/src/test/kotlin/os/yaai/tv/VideoSurfaceTest.kt`
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackTrace.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/PlaybackTraceTest.kt`

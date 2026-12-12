@@ -29,7 +29,7 @@ internal const val PREVIEW_HEIGHT = 216
  * scrubbing forward.
  */
 @UnstableApi
-internal class PreviewFrames(factory: DataSource.Factory, uri: Uri, private val indexed: IndexedPreview?) : Closeable {
+internal class PreviewFrames(factory: DataSource.Factory, uri: Uri, private val indexed: IndexedPreview?, private val trace: PlaybackTrace?) : Closeable {
     private val bytes = PreviewBytes(SourceWindow(factory, uri))
     private val media = object : MediaDataSource() {
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int) =
@@ -67,7 +67,7 @@ internal class PreviewFrames(factory: DataSource.Factory, uri: Uri, private val 
         }
         // An interrupted read may leave the decoder in a sticky error state, so start a fresh one next time.
         if (bytes.interrupted) {
-            android.util.Log.d("YaaiPlayback", bytes.stats())
+            trace?.let(bytes::report)
             release()
         }
         if (image == null) return null
@@ -88,7 +88,7 @@ internal class PreviewFrames(factory: DataSource.Factory, uri: Uri, private val 
             // Only a complete, uninterrupted read proves the container cannot be decoded here.
             if (!bytes.interrupted) {
                 unsupported = true
-                android.util.Log.d("YaaiPlayback", "Preview frames unsupported")
+                trace?.unsupported()
             }
             null
         }
@@ -171,7 +171,7 @@ internal class PreviewBytes(
     private var jumps = 0L
 
     @Synchronized
-    fun stats() = "Preview bytes=$spent opens=$opens high=$high skipped=$jumps"
+    fun report(trace: PlaybackTrace) = trace.preview(spent, opens, high, jumps)
     private var blockStart = 0L
     private var blockLength = 0
     private var length = -1L

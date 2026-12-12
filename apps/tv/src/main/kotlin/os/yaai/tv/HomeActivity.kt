@@ -590,7 +590,7 @@ class HomeActivity : Activity() {
             }
             if (action.kind == 6) {
                 if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
-                    android.util.Log.d("YaaiPlayback", if (result.optBoolean("reported")) "History acknowledged" else "History unavailable")
+                    PlaybackTrace.history(action.generation, result.optBoolean("reported"))
                 }
                 if (action.generation == playbackGeneration && !isDestroyed && !result.optBoolean("reported")) {
                     status.text = message(R.string.progress_failed)

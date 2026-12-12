@@ -20,6 +20,8 @@ const MAX_FPS: f64 = 60.0;
 const ORIGINAL: i64 = 10;
 /// Provider default when no original track is available.
 const DEFAULT: i64 = 5;
+/// Descriptive audio in the extractor.
+const DESCRIPTIVE: i64 = -10;
 
 /// Signed endpoints for the native worker only.
 /// spec: docs/specs/tv-streams.spec.md#selection
@@ -39,24 +41,15 @@ impl fmt::Debug for Resolved {
 
 /// Why the native worker cannot open this extraction.
 /// spec: docs/specs/tv-streams.spec.md#input
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum ResolveError {
     /// The input is oversized, malformed or for a collection.
+    #[error("invalid stream response, refresh the video")]
     Invalid,
     /// No acceptable complete presentation.
+    #[error("no compatible stream, choose another video")]
     Unavailable,
 }
-
-impl fmt::Display for ResolveError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::Invalid => "invalid stream response, refresh the video",
-            Self::Unavailable => "no compatible stream, choose another video",
-        })
-    }
-}
-
-impl std::error::Error for ResolveError {}
 
 /// A DASH audio track may be paired only within its own manifest.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -99,6 +92,50 @@ fn allowed(row: &Value) -> bool {
         .all(|key| row[*key].is_null() || row[*key].as_array().is_some_and(Vec::is_empty))
 }
 
+/// Inspect separators hidden in signed values without normalising the playback URL.
+/// spec: docs/specs/tv-streams.spec.md#input
+fn safe_path(path: &str) -> bool {
+    /// Reject deeper encodings instead of repeatedly decoding unbounded input.
+    const MAX_LAYERS: usize = 2;
+    let mut current = std::borrow::Cow::Borrowed(path.as_bytes());
+    for layer in 0..=MAX_LAYERS {
+        if current.iter().any(|b| b.is_ascii_control() || *b == b'\\')
+            || current
+                .split(|b| *b == b'/')
+                .any(|part| matches!(part, b"." | b".."))
+        {
+            return false;
+        }
+        if !current.contains(&b'%') {
+            return true;
+        }
+        if layer == MAX_LAYERS {
+            return false;
+        }
+        let mut decoded = Vec::with_capacity(current.len());
+        let mut bytes = current.iter().copied();
+        while let Some(byte) = bytes.next() {
+            if byte == b'%' {
+                let (Some(high), Some(low)) = (bytes.next(), bytes.next()) else {
+                    return false;
+                };
+                let Some(value) = core::str::from_utf8(&[high, low])
+                    .ok()
+                    .filter(|s| s.bytes().all(|b| b.is_ascii_hexdigit()))
+                    .and_then(|s| u8::from_str_radix(s, 16).ok())
+                else {
+                    return false;
+                };
+                decoded.push(value);
+            } else {
+                decoded.push(byte);
+            }
+        }
+        current = std::borrow::Cow::Owned(decoded);
+    }
+    false
+}
+
 /// Accept a strict subset of provider URLs without rewriting signatures.
 /// spec: docs/specs/tv-streams.spec.md#input
 fn trusted_path(url: &str) -> Option<&str> {
@@ -124,10 +161,7 @@ fn trusted_path(url: &str) -> Option<&str> {
         return None;
     }
     let path = rest.split_once('?').map_or(rest, |(path, _)| path);
-    (!path
-        .split('/')
-        .any(|part| matches!(part, "." | "..") || part.to_ascii_lowercase().contains("%2e")))
-    .then_some(path)
+    safe_path(path).then_some(path)
 }
 
 /// Match protocol and endpoint together. Never pass a DASH fragment to the player.
@@ -162,19 +196,38 @@ fn endpoint(row: &Value, live: bool) -> Option<(Delivery<'_>, &str)> {
     }
 }
 
+/// Profile 0, 8-bit SDR, with either default or explicit colour metadata.
+/// spec: docs/specs/tv-streams.spec.md#selection
+fn supported_vp9(code: &str) -> bool {
+    let mut fields = code.split('.');
+    if !matches!(
+        (fields.next(), fields.next(), fields.next(), fields.next()),
+        (
+            Some("vp09"),
+            Some("00"),
+            Some("10" | "11" | "20" | "21" | "30" | "31" | "40" | "41" | "50" | "51"),
+            Some("08")
+        )
+    ) {
+        return false;
+    }
+    let Some(chroma) = fields.next() else {
+        return true;
+    };
+    matches!(chroma, "00" | "01")
+        && matches!(fields.next(), Some("01" | "02" | "05" | "06" | "09"))
+        && matches!(fields.next(), Some("01" | "02" | "06" | "13" | "14" | "15"))
+        && matches!(fields.next(), Some("01" | "02" | "05" | "06" | "09"))
+        && matches!(fields.next(), Some("00" | "01"))
+        && fields.next().is_none()
+}
+
 /// Video preference after delivery and audio-language checks.
 /// spec: docs/specs/tv-streams.spec.md#selection
 fn video(row: &Value) -> Option<(VideoCodec, u64, f64)> {
     let (codec, max_width, max_height) = match row["vcodec"].as_str()? {
         "vp9" | "vp9.0" => (VideoCodec::Vp9, 3840, 2160),
-        code if code.strip_prefix("vp09.00.").is_some_and(|suffix| {
-            suffix.split_once('.').is_some_and(|(level, depth)| {
-                level.len() == 2 && level.bytes().all(|b| b.is_ascii_digit()) && depth == "08"
-            })
-        }) =>
-        {
-            (VideoCodec::Vp9, 3840, 2160)
-        }
+        code if supported_vp9(code) => (VideoCodec::Vp9, 3840, 2160),
         code if code.strip_prefix("avc1.").is_some_and(|profile| {
             profile.len() == 6
                 && profile.bytes().all(|b| b.is_ascii_hexdigit())
@@ -220,10 +273,17 @@ fn audio<'a>(row: &Value, url: &'a str) -> Option<Audio<'a>> {
         .unwrap_or_default()
         .to_ascii_lowercase();
     let preference = match row["language_preference"].as_i64() {
-        _ if note.contains("original") => ORIGINAL,
+        Some(DESCRIPTIVE) => DESCRIPTIVE,
+        _ if note.contains("descriptive") || note.contains("audio description") => DESCRIPTIVE,
+        _ if note.contains("dubbed") => -1,
+        _ if note
+            .split_ascii_whitespace()
+            .any(|word| word.trim_matches(|c: char| !c.is_ascii_alphanumeric()) == "original") =>
+        {
+            ORIGINAL
+        }
         Some(ORIGINAL) => ORIGINAL,
         Some(DEFAULT) => DEFAULT,
-        _ if note.contains("dubbed") || note.contains("descriptive") => -1,
         _ => 0,
     };
     let rate = row["abr"]
@@ -360,6 +420,89 @@ mod tests {
     /// Reject a single item with no usable presentation.
     fn unavailable(data: &Value) {
         assert_eq!(resolve(&data.to_string()), Err(ResolveError::Unavailable));
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#input
+    #[test]
+    fn checks_encoded_manifest_segments_without_rewriting_signed_values() {
+        let signed = HLS.replace("123", "123/mime/video%2Fmp2t/sig/a%2Eb%3D");
+        let mut variant = combined(&signed);
+        variant["protocol"] = json!("m3u8_native");
+        let input = json!({"is_live":true, "formats":[variant]});
+        assert_eq!(
+            resolve(&input.to_string()).expect("signed HLS").video,
+            signed
+        );
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#input
+    #[test]
+    fn rejects_encoded_traversal_in_both_manifest_routes() {
+        let mut variant = combined(HLS);
+        variant["protocol"] = json!("m3u8_native");
+        let mut dash = combined(VIDEO);
+        dash["protocol"] = json!("dash");
+        for path in [
+            "..%2fother",
+            "a%2F..%2Fb",
+            "a%5c..%5Cb",
+            "%252e%252e%252F",
+            "%00",
+            "%gg",
+            "%",
+            "%25252f",
+        ] {
+            variant["url"] = json!(HLS.replace("123", path));
+            unavailable(&json!({"formats":[variant]}));
+            dash["manifest_url"] = json!(DASH.replace("123", path));
+            unavailable(&json!({"formats":[dash]}));
+        }
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#selection
+    #[test]
+    fn accepts_complete_sdr_vp9_labels_and_rejects_hdr_or_partial_fields() {
+        let mut row = combined(VIDEO);
+        for codec in ["vp09.00.51.08", "vp09.00.51.08.01.01.01.01.00"] {
+            row["vcodec"] = json!(codec);
+            let input = json!({"formats":[row]});
+            assert_eq!(resolve(&input.to_string()).expect("SDR VP9").video, VIDEO);
+        }
+        for codec in [
+            "vp09.00.51.08.01.01.16.01.00",
+            "vp09.00.51.08.01",
+            "vp09.00.51.08.01.01.01.01.00.01",
+            "vp09.00.51.08.03.01.01.01.00",
+        ] {
+            row["vcodec"] = json!(codec);
+            unavailable(&json!({"formats":[row]}));
+        }
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#selection
+    #[test]
+    fn ordinary_audio_beats_mislabeled_or_descriptive_audio() {
+        for (note, preference) in [
+            ("", -10),
+            ("original (descriptive)", 10),
+            ("dubbed from original", 5),
+        ] {
+            let mut alternate = combined(LOW);
+            alternate["language_preference"] = json!(preference);
+            alternate["format_note"] = json!(note);
+            let input = json!({"formats":[alternate, combined(VIDEO)]});
+            assert_eq!(
+                resolve(&input.to_string()).expect("ordinary audio").video,
+                VIDEO
+            );
+            let fallback = json!({"formats":[alternate]});
+            assert_eq!(
+                resolve(&fallback.to_string())
+                    .expect("alternate audio")
+                    .video,
+                LOW
+            );
+        }
     }
 
     /// spec: docs/specs/tv-streams.spec.md#selection

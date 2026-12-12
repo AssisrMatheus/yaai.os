@@ -3,7 +3,7 @@
 - Goal: G3
 - Agent: streams worker
 - Oracle: cargo test and clippy for owned package, inspect real implementation and deterministic edge tests
-- Attempts: 1/3
+- Attempts: 2/3
 - Depends on: none
 - Children: none
 
@@ -39,3 +39,23 @@ All final commands exited 0. Fixed initial tuple inference, indexing lint, exten
 Changes review against rust, rust-errors, rust-ownership, module-design, layers, data-boundaries, code-organization, testing and security. Checked BP-RUST-044/045/056/059/062/064/076, BP-MOD-003/006/011/016, BP-LAYER-002, BP-DATA-001/002/013, BP-ORG-004, BP-TEST-002/006/007/013 and BP-SEC-017/019. Fixed BP-DATA-002 by blocking a shared DASH manifest with an excluded representation. BP-RUST-045 justified by the no-dependency brief, with Display and Error implemented locally. Zero open findings.
 
 Ready for independent validation. T-003 owns caller, authorised live checks and Shield output verification. No accounts, server or device accessed.
+
+### Validation 2026-12-12, Antigravity Neon high, attempt 1, FAIL
+
+4195a62. All 37 source tests passed. Gaps in encoded path traversal, extended VP9 SDR strings, thiserror use and audio language preference. Original commands ran before relocation to yaai-youtube-source.
+
+### Attempt 2
+
+Test and fix the above in yaai-youtube-source. Exercise native worker contract, especially real HLS paths with encoded URL components.
+
+2026-12-12 attempt 2, OpenAI GPT-6, streams worker. Changed `packages/youtube-source/src/streams.rs`, `docs/specs/tv-streams.spec.md` and this log. Retained resolve's signature. Check dot segments at each of up to two percent decoding layers, preserve original signed strings, support extended SDR VP9, lower descriptive and dubbed priorities before checking original markers and use the existing thiserror dependency.
+
+Before the fixes, `cargo test -p yaai-youtube-source streams::tests` failed the new signed path, VP9 and language checks. The isolated `cargo test -p yaai-youtube-source rejects_encoded_traversal` returned a presentation for a rejected path. Encoded delimiters require checking segment boundaries after decoding. A blanket ban on encoded characters also rejects valid HLS paths.
+
+Final commands exited 0.
+
+- `cargo fmt -p yaai-youtube-source -- --check`, `cargo check -p yaai-youtube-source --all-targets`, `cargo clippy -p yaai-youtube-source --all-targets -- -D warnings`, `RUSTDOCFLAGS="-D warnings" cargo doc -p yaai-youtube-source --no-deps --document-private-items`
+- `cargo test -p yaai-youtube-source` passed all 41 tests, including 12 stream tests, none ignored.
+- `pnpm exec oxfmt --check docs/specs/tv-streams.spec.md`, `bin/doc-links check docs/specs/tv-streams.spec.md packages/youtube-source/src/streams.rs`, `bin/doc-links check docs/`, `git diff --check -- docs/specs/tv-streams.spec.md packages/youtube-source/src/streams.rs`
+
+Changes review against rust, rust-errors, rust-ownership, module-design, security, code-organization, layers, data-boundaries and testing. Resolved BP-RUST-045/059/062, BP-DATA-002 and BP-SEC-016/017 with regression cases per BP-TEST-005/007. Checked BP-RUST-064, BP-ORG-004, BP-MOD-006 and BP-LAYER-002. Zero open findings. Ready for fresh independent validation. Real device and account checks remain with T-003.

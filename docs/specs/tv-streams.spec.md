@@ -15,12 +15,15 @@ Keep this separate from account metadata in [[specs/youtube-source.spec]] and fo
 - Parse up to 8 MiB of yt-dlp JSON. Request the identity, collection markers, live status, exclusion flags and formats only. Omit unrelated metadata, including storyboard and caption inventories outside the formats array. Inspect only a single video's `formats` array. Ignore top-level download choices, related results, embedded players, headers and cookies.
 - Reject advertised ads, DRM (including uncertain DRM), subtitle burn-in and upcoming broadcasts. Apply the same exclusions per format, dropping ineligible rows. Reject a shared DASH manifest if any of its rows carries such a marker because the player can switch representations. Metadata alone cannot certify that media is ad-free. The caller must enforce INV-PRODUCT-001 before opening it.
 - Only allow HTTPS Google Video subdomains with ordinary ASCII DNS labels, no explicit port, credentials, whitespace, controls, backslash or fragment. Accept direct `/videoplayback` media and HLS or DASH paths under `/api/manifest/`. Never log signed URLs, input or parsing details. The native transport must also restrict redirects and nested requests.
+- Check the original path and up to two layers of percent encoding for dot segments, controls and backslashes. Reject malformed or deeper escapes. An encoded slash inside a signed value such as `video%2Fmp2t` is valid. Pass the untouched URL to the native worker.
 
 ### Selection
 
 - Require SDR AVC (up to 1920 × 1080) or VP9 profile 0 (up to 3840 × 2160), at most 60 fps when given. Accept AAC or Opus audio. Use explicit codec metadata. Skip damaged, AI-upscaled or missing-token formats. Never play a lone adaptive video track.
+- Accept short and extended 8-bit profile 0 VP9 labels. Require all five optional colour fields together for the extended form, with SDR transfer and 4:2:0 chroma.
 - Prefer direct HTTPS video and audio for recordings. Pair video-only with audio-only formats, or use a combined format. For live media use only manifests. HLS opens the selected combined variant. DASH opens the manifest when both eligible tracks belong to that manifest.
 - Rank complete choices by direct delivery, original audio, video height, frame rate, video bitrate and audio bitrate. Prefer unmodified audio over dynamic range compression at equal language priority. Preserve the first row on exact ties.
+- Rank descriptive audio (including language preference −10) and dubbed audio below ordinary tracks even if their notes also say original. Keep them as fallbacks.
 - Validate the selected video with [[specs/player.spec]] and subtitles off. Wrap a separate audio endpoint in the native locator too. Return the original signed endpoint strings to the native worker only. Report malformed input separately from an unavailable presentation.
 
 ### Accepted couplings

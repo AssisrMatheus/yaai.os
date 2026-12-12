@@ -145,7 +145,7 @@ impl Account {
 
     /// Read membership and verify explicit changes against the same account.
     /// spec: docs/specs/youtube-source.spec.md#watch-later-membership
-    fn save_later(&self, action: i32, id: &VideoId) -> Result<Value, SourceError> {
+    fn save_later(&mut self, action: i32, id: &VideoId) -> Result<Value, SourceError> {
         let before = self.client.watch_later_contains(&self.token, id)?;
         let desired = match action {
             7 => before,
@@ -156,7 +156,8 @@ impl Account {
         if before != desired {
             self.client.set_watch_later(&self.token, id, desired)?;
             if self.client.watch_later_contains(&self.token, id)? != desired {
-                return Err(SourceError::InvalidResponse);
+                self.choices = choices::Choices::Later(id.clone(), desired);
+                return Ok(json!({"checking":true}));
             }
         }
         Ok(json!({"saved":desired}))
@@ -208,7 +209,7 @@ impl Account {
                 .id
                 .clone()
         };
-        if matches!(action, 29..=33) {
+        if matches!(action, 29..=34) {
             return self
                 .choices
                 .request(&self.client, &self.token, &id, action, selection);

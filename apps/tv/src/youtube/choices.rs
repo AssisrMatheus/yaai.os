@@ -17,6 +17,10 @@ pub(super) enum Choices {
     Channel(VideoChannel),
     /// Exact ordered rows shown to the viewer.
     Lists(Vec<PlaylistOption>),
+    /// One unconfirmed edit. Polling may only read the picker.
+    Checking(PlaylistOption),
+    /// Watch later uses the same delayed picker, accessed through the dedicated route.
+    Later(VideoId, bool),
 }
 
 impl Choices {
@@ -58,8 +62,33 @@ impl Choices {
                     .and_then(|index| lists.get(index))
                     .filter(|item| item.video() == video)
                     .ok_or(SourceError::InvalidResponse)?;
-                drop(client.set_playlist(token, item, !item.saved)?);
-                Ok(json!({"saved":!item.saved}))
+                match client.set_playlist(token, item, !item.saved) {
+                    Ok(_) => Ok(json!({"saved":!item.saved})),
+                    Err(SourceError::MembershipPending) => {
+                        *self = Self::Checking(item.clone());
+                        Ok(json!({"checking":true}))
+                    }
+                    Err(error) => Err(error),
+                }
+            }
+            (34, Self::Checking(item)) if item.video() == video => {
+                let current = client
+                    .playlists(token, video)?
+                    .into_iter()
+                    .find(|row| row.id() == item.id())
+                    .ok_or(SourceError::InvalidResponse)?;
+                if current.saved == item.saved {
+                    *self = Self::Checking(item);
+                    return Ok(json!({"checking":true}));
+                }
+                Ok(json!({"saved": current.saved}))
+            }
+            (34, Self::Later(id, desired)) if &id == video => {
+                if client.watch_later_contains(token, video)? != desired {
+                    *self = Self::Later(id, desired);
+                    return Ok(json!({"checking":true}));
+                }
+                Ok(json!({"saved":desired}))
             }
             _ => Err(SourceError::InvalidResponse),
         }

@@ -375,6 +375,7 @@ class HomeActivity : Activity() {
     }
 
     private fun resetGrid() {
+        checking = null
         discussion.close()
         findViewById<View>(R.id.feature).visibility = View.GONE
         findViewById<android.widget.ImageView>(R.id.feature_art).setImageDrawable(null)
@@ -488,6 +489,14 @@ class HomeActivity : Activity() {
         }
         runOnUiThread {
             if (action.viewerId != owner || isDestroyed) return@runOnUiThread
+            if (action.kind == 34) {
+                if (checking !== action || !checkCurrent(action)) return@runOnUiThread
+                checking = null
+                if (result.optBoolean("checking")) scheduleCheck(action)
+                else if (result.has("saved")) notifyViewer(if (result.getBoolean("saved")) R.string.yt_in_list else R.string.yt_out_list)
+                else notifyViewer(R.string.yt_change_failed)
+                return@runOnUiThread
+            }
             if (action.kind in 20..27) {
                 discussion.receive(action.generation, action.kind, result)
                 return@runOnUiThread
@@ -532,10 +541,34 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/youtube-home.screen.md#android-account-check
     private var accountPending = false
+    private var checking: Action? = null
+    private var checkAttempt = 0
+    private val checkDelays = longArrayOf(2000, 5000, 10000, 15000)
+
+    private fun checkCurrent(action: Action) = !isDestroyed && action.viewerId == owner &&
+        if (action.index < 0) action.generation == playbackGeneration && action.term == youtubePlaying
+        else action.generation == request && active == 1
+
+    private fun scheduleCheck(action: Action) {
+        if (action.kind != 34) {
+            checkAttempt = 0
+            notifyViewer(R.string.yt_wait_list)
+        }
+        if (checkAttempt >= checkDelays.size) {
+            notifyViewer(R.string.yt_change_failed)
+            return
+        }
+        val read = action.copy(kind = 34, choice = null)
+        checking = read
+        status.postDelayed({
+            if (checking === read && checkCurrent(read)) actions.offer(read)
+        }, checkDelays[checkAttempt++])
+    }
 
     private fun accountAction(kind: Int, index: Int, choice: Int? = null) {
         if (index >= 0) {
             if (busy) return
+            if (kind in 7..9 || kind in 29..33) checking = null
             busy = true
             notifyViewer(R.string.yt_check)
             actions.offer(Action(kind, index, request, "", owner, choice = choice))
@@ -544,6 +577,7 @@ class HomeActivity : Activity() {
         val video = youtubePlaying ?: return
         if (!signedIn) { notifyViewer(R.string.yt_account); return }
         if (accountPending) return
+        if (kind in 7..9 || kind in 29..33) checking = null
         accountPending = true
         notifyViewer(R.string.yt_check)
         actions.offer(Action(kind, -1, playbackGeneration, video, owner, choice = choice))
@@ -558,6 +592,7 @@ class HomeActivity : Activity() {
         when {
             state.optBoolean("signIn") -> notifyViewer(R.string.yt_account)
             state.optBoolean("error") -> notifyViewer(R.string.yt_change_failed)
+            state.optBoolean("checking") -> scheduleCheck(action)
             index >= 0 && selected != index + tabs -> return
             action.kind == 1 -> showActions(index, state)
             action.kind == 29 -> channelMenu(index, state)
@@ -950,6 +985,7 @@ class HomeActivity : Activity() {
     }
 
     private fun closeVideo() {
+        checking = null
         val layer = videoLayer ?: return
         optionsDialog?.dismiss()
         optionsDialog = null

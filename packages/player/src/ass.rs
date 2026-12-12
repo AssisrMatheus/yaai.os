@@ -105,33 +105,45 @@ pub struct Run {
 #[must_use]
 pub fn styled(header: &str, sample: &str) -> Vec<Line> {
     let mut lines = Vec::new();
-    parse_sample(header, sample, |_, line| {
-        lines.extend(line);
+    parse_sample(header, sample, |event| {
+        lines.extend(event.line);
     });
     lines
+}
+
+/// A source event matched against decoded text before native layout.
+/// spec: docs/specs/player.spec.md#styled-dialogue
+#[derive(Debug)]
+pub struct Event<'a> {
+    /// Original dialogue text with inline tags.
+    pub field: &'a str,
+    /// Start and exclusive end in sample-relative milliseconds when both are valid.
+    pub interval: Option<(u32, u32)>,
+    /// No speech for an empty or vector-only event.
+    pub line: Option<Line>,
 }
 
 /// Match original dialogue fields with their speech. Empty or drawing-only fields
 /// have no line. Oversized fields are omitted so native playback retains the full text.
 /// spec: docs/specs/player.spec.md#styled-dialogue
 #[must_use]
-pub fn mapped<'a>(header: &str, sample: &'a str) -> Vec<(&'a str, Option<Line>)> {
+pub fn mapped<'a>(header: &str, sample: &'a str) -> Vec<Event<'a>> {
     let mut entries = Vec::new();
-    parse_sample(header, sample, |field, line| {
-        if field.len() <= MAX_LINE_BYTES {
-            entries.push((field, line));
+    parse_sample(header, sample, |event| {
+        if event.field.len() <= MAX_LINE_BYTES {
+            entries.push(event);
         }
     });
     entries
 }
 
 /// Share the same header state and override budgets between both consumers.
-fn parse_sample<'a>(header: &str, sample: &'a str, emit: impl FnMut(&'a str, Option<Line>)) {
+fn parse_sample<'a>(header: &str, sample: &'a str, emit: impl FnMut(Event<'a>)) {
     if header.len() > MAX_HEADER_BYTES || sample.len() > MAX_SAMPLE_BYTES {
         return;
     }
     let mut state = ParserState::new();
-    parse_document(&mut state, header, false, |_, _| {});
+    parse_document(&mut state, header, false, |_| {});
     state.section = Section::None;
     parse_document(&mut state, sample, true, emit);
 }
@@ -253,6 +265,10 @@ impl StyleFormat {
 struct EventsFormat {
     /// Total columns declared in `Format:`.
     columns: usize,
+    /// Sample-relative start column.
+    start: Option<usize>,
+    /// Exclusive end column.
+    end: Option<usize>,
     /// `Style` column index.
     style: Option<usize>,
     /// `Text` column index.
@@ -264,6 +280,8 @@ impl EventsFormat {
     const fn default_ass() -> Self {
         Self {
             columns: 10,
+            start: Some(1),
+            end: Some(2),
             style: Some(3),
             text: Some(9),
         }
@@ -273,12 +291,18 @@ impl EventsFormat {
     fn parse(columns: &str) -> Self {
         let mut fmt = Self {
             columns: 0,
+            start: None,
+            end: None,
             style: None,
             text: None,
         };
         for (idx, raw) in columns.split(',').take(MAX_FORMAT_COLUMNS).enumerate() {
             let col = raw.trim();
-            if col.eq_ignore_ascii_case("style") {
+            if col.eq_ignore_ascii_case("start") {
+                fmt.start = Some(idx);
+            } else if col.eq_ignore_ascii_case("end") {
+                fmt.end = Some(idx);
+            } else if col.eq_ignore_ascii_case("style") {
                 fmt.style = Some(idx);
             } else if col.eq_ignore_ascii_case("text") {
                 fmt.text = Some(idx);
@@ -560,7 +584,7 @@ fn parse_document<'a>(
     state: &mut ParserState,
     input: &'a str,
     emit_dialogue: bool,
-    mut emit: impl FnMut(&'a str, Option<Line>),
+    mut emit: impl FnMut(Event<'a>),
 ) {
     let mut count = 0_usize;
     for raw_line in input.trim_start_matches('\u{feff}').lines() {
@@ -586,9 +610,9 @@ fn parse_document<'a>(
                         break;
                     }
                     let payload = rest.strip_prefix(' ').unwrap_or(rest);
-                    if let Some((field, line)) = parse_dialogue_line(state, payload) {
+                    if let Some(event) = parse_dialogue_line(state, payload) {
                         count = count.saturating_add(1);
-                        emit(field, line);
+                        emit(event);
                     }
                 }
             }
@@ -691,19 +715,23 @@ fn parse_style_definition(state: &mut ParserState, payload: &str) {
 }
 
 /// Extract the `Style` and `Text` columns from a `Dialogue:` payload and build its styled [`Line`].
-fn parse_dialogue_line<'a>(
-    state: &ParserState,
-    payload: &'a str,
-) -> Option<(&'a str, Option<Line>)> {
+fn parse_dialogue_line<'a>(state: &ParserState, payload: &'a str) -> Option<Event<'a>> {
     let fmt = state.events_format;
     let text_col = fmt.text?;
     if fmt.columns == 0 || text_col >= fmt.columns {
         return None;
     }
 
+    let mut start = None;
+    let mut end = None;
     let mut style_name: Option<&str> = None;
     let mut text: Option<&str> = None;
     for (idx, field) in payload.splitn(fmt.columns, ',').enumerate() {
+        if fmt.start == Some(idx) {
+            start = event_ms(field);
+        } else if fmt.end == Some(idx) {
+            end = event_ms(field);
+        }
         if fmt.style == Some(idx) {
             style_name = Some(field);
         }
@@ -720,7 +748,36 @@ fn parse_dialogue_line<'a>(
 
     let mut builder = LineBuilder::new(&state.styles, base_style, state.hard_soft_break);
     scan_dialogue_text(&mut builder, dialogue_text);
-    Some((dialogue_text, builder.finish()))
+    Some(Event {
+        field: dialogue_text,
+        interval: start.zip(end).filter(|(start, end)| start < end),
+        line: builder.finish(),
+    })
+}
+
+/// ASS uses centiseconds. Matroska's synthetic header uses a colon before them.
+fn event_ms(raw: &str) -> Option<u32> {
+    let (clock, fraction) = raw.trim().rsplit_once(['.', ':'])?;
+    let (hours, rest) = clock.split_once(':')?;
+    let (minutes, seconds) = rest.split_once(':')?;
+    let minutes = minutes.parse::<u32>().ok()?;
+    let seconds = seconds.parse::<u32>().ok()?;
+    if minutes >= 60
+        || seconds >= 60
+        || fraction.len() != 2
+        || !fraction.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    hours
+        .parse::<u32>()
+        .ok()?
+        .checked_mul(60)?
+        .checked_add(minutes)?
+        .checked_mul(60)?
+        .checked_add(seconds)?
+        .checked_mul(1000)?
+        .checked_add(parse_centiseconds_ms(fraction)?)
 }
 
 /// Scan dialogue text in a single linear pass, processing `{...}` override blocks and text escapes.
@@ -1525,8 +1582,23 @@ Dialogue: 0,0:00:00.00,0:00:02.00,Default,,0,0,0,,{\\fs0\\fs-5\\fs99999\\fs65535
         );
         let lines = super::mapped("", &sample);
         assert_eq!(lines.len(), 2);
-        assert_eq!(lines[0].0, mixed);
-        assert_eq!(lines[0].1.as_ref().unwrap().text, "Hello");
-        assert_eq!(lines[1], (drawing, None));
+        assert_eq!(lines[0].field, mixed);
+        assert_eq!(lines[0].line.as_ref().unwrap().text, "Hello");
+        assert_eq!(lines[1].field, drawing);
+        assert!(lines[1].line.is_none());
+    }
+
+    /// Event clocks survive native overlap slicing in either column order.
+    /// spec: docs/specs/player.spec.md#styled-dialogue
+    #[test]
+    fn maps_sample_relative_clocks() {
+        let rows = super::mapped(
+            "",
+            "Format: End, Start, Text\nDialogue: 0:00:04.00,0:00:00:00,a\nDialogue: 0:00:02.01,0:00:01.05,b\nDialogue: 0:00:02.01,0:60:00.01,c",
+        );
+        assert_eq!(rows[0].interval, Some((0, 4000)));
+        assert_eq!(rows[1].interval, Some((1050, 2010)));
+        assert_eq!(rows[2].interval, None);
+        assert_eq!(super::event_ms("99999999:00:00.00"), None);
     }
 }

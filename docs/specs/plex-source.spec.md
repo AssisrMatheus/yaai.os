@@ -45,6 +45,7 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 ### Direct playback
 
 - Read `/library/metadata/{key}` and use the first media version with a part. Return container, size, duration, video codec, dynamic range when present (Dolby Vision, HDR10 or HLG from the stream's colour transfer), audio tracks and text subtitle tracks in provider order. Exclude bitmap and unrecognised subtitle codecs (INV-PLAYBACK-001).
+- When opening by key alone, return the same response's row with the playback. Reject a response whose row lacks a valid key or nonblank title, or answers for another rating key.
 - Build the stream URL on the chosen connection from the part key, accepting only a `/library/parts/` path without traversal, query or fragment. External text subtitles use a `/library/streams/` path the same way. Request no decision, transcode or burn-in. Playback acceptance and buffering belong to the service and player (INV-PLAYBACK-002).
 
 ### Transport

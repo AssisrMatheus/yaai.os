@@ -4,8 +4,9 @@
 
 use super::{Reply, Request, Row, Session, Stream};
 use yaai_plex_source::{
-    AccountToken, ClientIdentity, HttpTransport, Item, ItemKey, ItemKind, Library, LibraryKey,
-    Page, PinCode, PinOutcome, PlexAccount, PlexError, PlexServer, PlexServerClient, Transport,
+    AccountToken, ClientIdentity, DirectPlay, HttpTransport, Item, ItemKey, ItemKind, Library,
+    LibraryKey, Page, PinCode, PinOutcome, PlexAccount, PlexError, PlexServer, PlexServerClient,
+    Transport,
 };
 use yaai_profile_store::{
     ProfileStore,
@@ -32,6 +33,23 @@ impl std::fmt::Debug for Plex {
 }
 
 impl Plex {
+    /// The opaque title key, display title and music flag of a playable row in the current collection.
+    // spec: docs/specs/tv-library.spec.md#queue
+    #[must_use]
+    pub fn queue_item(&self, index: usize) -> Option<(String, String, bool)> {
+        self.worker.as_ref().ok()?.browser()?.queue_item(index)
+    }
+
+    /// Open a saved title by key on the connected server, leaving the browse stack unchanged.
+    // spec: docs/specs/tv-library.spec.md#queue
+    pub fn queue_play(&mut self, key: &str) -> Reply {
+        self.worker
+            .as_mut()
+            .ok()
+            .and_then(Worker::browser_mut)
+            .map_or(Reply::Failed, |browser| browser.queue_play(key))
+    }
+
     /// Only a successful direct open sets the active server key.
     // spec: docs/specs/tv-library.spec.md#timeline
     #[cfg(target_os = "android")]
@@ -218,6 +236,22 @@ impl<T: Transport + Clone> Worker<T> {
                 browser.browse(request).unwrap_or(Reply::Failed)
             }
         }
+    }
+
+    /// The connected server's browser.
+    fn browser(&self) -> Option<&Browser<T>> {
+        let State::Ready(browser) = &self.state else {
+            return None;
+        };
+        Some(browser)
+    }
+
+    /// The connected server's browser, for playback.
+    fn browser_mut(&mut self) -> Option<&mut Browser<T>> {
+        let State::Ready(browser) = &mut self.state else {
+            return None;
+        };
+        Some(browser)
     }
 
     /// Keep account traffic separate from the selected server.
@@ -562,22 +596,10 @@ impl<T: Transport> Browser<T> {
             Entry::Section(section) => Folder::Section(section.key.clone()),
             Entry::Media(item) if playable(item.kind) => {
                 let direct = self.client.direct_play(&item.key)?;
-                let (header, value) = self.client.token().header();
-                let position = u64::try_from(direct.resume.unwrap_or_default().as_millis())
-                    .map_err(|_| PlexError::Malformed("resume position"))?;
+                let stream = stream(&self.client, item, direct)?;
                 self.active = Some(item.key.clone());
                 page.focus = index;
-                return Ok(Reply::Play(Stream {
-                    title: item.title.clone(),
-                    url: direct.url.into(),
-                    header,
-                    value: value.to_owned(),
-                    position,
-                    music: item.kind == ItemKind::Track,
-                    artist: item.grandparent_title.clone(),
-                    album: item.parent_title.clone(),
-                    cover: item.thumb.as_ref().map(ToString::to_string),
-                }));
+                return Ok(Reply::Play(stream));
             }
             Entry::Media(item) => Folder::Children(item.key.clone()),
         };
@@ -588,6 +610,58 @@ impl<T: Transport> Browser<T> {
         self.pages.push(child);
         Ok(self.current())
     }
+
+    /// A playable row of the current collection, by position.
+    fn queue_item(&self, index: usize) -> Option<(String, String, bool)> {
+        match self.pages.last()?.entries.get(index)? {
+            Entry::Media(item) if playable(item.kind) => Some((
+                item.key.as_str().to_owned(),
+                item.title.clone(),
+                item.kind == ItemKind::Track,
+            )),
+            Entry::Section(_) | Entry::Media(_) => None,
+        }
+    }
+
+    /// Fresh metadata decides the stream. Only a verified playable title becomes the timeline key.
+    fn queue_play(&mut self, key: &str) -> Reply {
+        let Ok(key) = ItemKey::new(key) else {
+            return Reply::Failed;
+        };
+        let Ok((item, direct)) = self.client.play_item(&key) else {
+            return Reply::Failed;
+        };
+        if !playable(item.kind) {
+            return Reply::Failed;
+        }
+        let Ok(stream) = stream(&self.client, &item, direct) else {
+            return Reply::Failed;
+        };
+        self.active = Some(item.key);
+        Reply::Play(stream)
+    }
+}
+
+/// The player handoff for a resolved title. The token travels apart from the URL.
+fn stream<T: Transport>(
+    client: &PlexServerClient<T>,
+    item: &Item,
+    direct: DirectPlay,
+) -> Result<Stream, PlexError> {
+    let (header, value) = client.token().header();
+    let position = u64::try_from(direct.resume.unwrap_or_default().as_millis())
+        .map_err(|_| PlexError::Malformed("resume position"))?;
+    Ok(Stream {
+        title: item.title.clone(),
+        url: direct.url.into(),
+        header,
+        value: value.to_owned(),
+        position,
+        music: item.kind == ItemKind::Track,
+        artist: item.grandparent_title.clone(),
+        album: item.parent_title.clone(),
+        cover: item.thumb.as_ref().map(ToString::to_string),
+    })
 }
 
 #[cfg(test)]
@@ -632,6 +706,14 @@ mod tests {
                 _ => Some("server"),
             };
             assert!(header(TOKEN_HEADER).eq(&token), "wrong credential scope");
+            if path == "/:/timeline" {
+                // * The scripted body names the title key the report must carry.
+                let key = request
+                    .url
+                    .query_pairs()
+                    .find(|(name, _)| name == "ratingKey");
+                assert_eq!(key.map(|(_, v)| v.into_owned()).as_deref(), Some(body));
+            }
             if path == "/library/sections/2/all" {
                 let offset = if body.contains("\"offset\":0") {
                     "0"
@@ -798,8 +880,8 @@ mod tests {
                 200,
                 r#"{"MediaContainer":{"Metadata":[{"viewOffset":5200,"Media":[{"Part":[{"key":"/library/parts/6/song"}]}]}]}}"#,
             ),
-            ("/:/timeline", 200, ""),
-            ("/:/timeline", 503, ""),
+            ("/:/timeline", 200, "6"),
+            ("/:/timeline", 503, "6"),
             (
                 "/hubs/search",
                 200,
@@ -847,6 +929,82 @@ mod tests {
             matches!(run(&Request::Root),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Music"))
         );
         assert!(matches!(run(&Request::Back), Reply::Exit));
+        assert!(script.0.borrow().is_empty());
+    }
+
+    /// Queued playback reads current rows, then resolves fresh metadata by key without moving the stack.
+    #[test]
+    fn queue_reads_current_rows_and_plays_verified_fresh_metadata() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProfileStore::open(dir.path()).unwrap();
+        let owner = store.create("One").unwrap().id;
+        store.save_grant(owner, &saved()).unwrap();
+        let script = Script(RefCell::new(VecDeque::from([
+            ("/api/v2/resources", 200, RESOURCES),
+            ("/identity", 200, HOME),
+            ("/library/sections", 200, ROOT),
+            (
+                "/library/sections/2/all",
+                200,
+                r#"{"MediaContainer":{"offset":0,"totalSize":2,"Metadata":[{"ratingKey":"6","title":"Song","type":"track"},{"ratingKey":"5","title":"Album","type":"album"}]}}"#,
+            ),
+            (
+                "/library/metadata/9",
+                200,
+                r#"{"MediaContainer":{"Metadata":[{"ratingKey":"9","title":"Fresh","type":"track","grandparentTitle":"Artist","parentTitle":"Record","thumb":"/library/metadata/9/thumb/1","viewOffset":900,"Media":[{"Part":[{"key":"/library/parts/9/song"}]}]}]}}"#,
+            ),
+            ("/:/timeline", 200, "9"),
+            (
+                "/library/metadata/7",
+                200,
+                r#"{"MediaContainer":{"Metadata":[{"ratingKey":"8","title":"Stale","type":"movie","Media":[{"Part":[{"key":"/library/parts/8/film"}]}]}]}}"#,
+            ),
+            (
+                "/library/metadata/5",
+                200,
+                r#"{"MediaContainer":{"Metadata":[{"ratingKey":"5","title":"Album","type":"album","Media":[{"Part":[{"key":"/library/parts/5/all"}]}]}]}}"#,
+            ),
+            ("/library/metadata/4", 404, ""),
+            ("/library/metadata/3", 401, ""),
+            ("/:/timeline", 200, "9"),
+        ])));
+        let mut worker = Worker::new("tv-test", &script).unwrap();
+        assert!(worker.browser().is_none());
+        assert!(worker.browser_mut().is_none());
+        let mut run = |action| worker.request(&mut store, owner, action);
+        assert!(matches!(run(&Request::Restore), Reply::Page(_, false, 0)));
+        assert!(matches!(run(&Request::Open(0)), Reply::Page(rows, false, 0) if rows.len() == 2));
+        let Some(browser) = worker.browser_mut() else {
+            panic!("not connected")
+        };
+        assert_eq!(
+            browser.queue_item(0),
+            Some(("6".to_owned(), "Song".to_owned(), true))
+        );
+        assert_eq!(browser.queue_item(1), None);
+        assert_eq!(browser.queue_item(2), None);
+        for invalid in ["", "../9", "9?x", "123456789012345678901"] {
+            assert!(matches!(browser.queue_play(invalid), Reply::Failed));
+        }
+        assert!(
+            matches!(browser.queue_play("9"), Reply::Play(stream) if stream.title == "Fresh" && stream.music && stream.position == 900 && stream.artist.as_deref() == Some("Artist") && stream.album.as_deref() == Some("Record") && stream.cover.as_deref() == Some("https://home.invalid/library/metadata/9/thumb/1") && stream.url == "https://home.invalid/library/parts/9/song" && stream.header == TOKEN_HEADER && stream.value == "server")
+        );
+        assert!(worker.report(PlaybackState::Playing, 900, 8000, "session"));
+        let Some(browser) = worker.browser_mut() else {
+            panic!("not connected")
+        };
+        for key in ["7", "5", "4", "3"] {
+            assert!(matches!(browser.queue_play(key), Reply::Failed), "{key}");
+        }
+        assert_eq!(
+            browser.queue_item(0),
+            Some(("6".to_owned(), "Song".to_owned(), true))
+        );
+        assert!(worker.report(PlaybackState::Stopped, 1000, 8000, "session"));
+        let mut run = |action| worker.request(&mut store, owner, action);
+        assert!(matches!(run(&Request::Back), Reply::Page(rows, false, 0) if rows.len() == 1));
+        assert!(matches!(run(&Request::Forget), Reply::Connect));
+        assert!(worker.browser().is_none());
         assert!(script.0.borrow().is_empty());
     }
 

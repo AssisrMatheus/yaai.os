@@ -530,6 +530,55 @@ fn direct_play_rejects_items_without_a_safe_part() {
     ));
 }
 
+/// Opening by key alone returns the fresh row only when the server answers for that exact key.
+#[test]
+fn play_item_returns_the_fresh_row_for_the_requested_key_only() {
+    let track = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"2","title":"Song","type":"track","parentTitle":"Album","grandparentTitle":"Artist","thumb":"/library/metadata/2/thumb/9","viewOffset":4100,"Media":[{"Part":[{"key":"/library/parts/2/3/file.flac"}]}]}]}}"#;
+    let other = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"3","title":"Other","type":"track","Media":[{"Part":[{"key":"/library/parts/3/file.flac"}]}]}]}}"#;
+    let untitled = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"2","title":" ","type":"track","Media":[{"Part":[{"key":"/library/parts/2/file.flac"}]}]}]}}"#;
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, track)
+        .reply(200, other)
+        .reply(200, untitled)
+        .reply(404, "");
+    let client = connected(&fake);
+    let Ok((item, play)) = client.play_item(&key("2")) else {
+        panic!("play item failed")
+    };
+    assert_eq!(fake.request(1).url.path(), "/library/metadata/2");
+    assert_eq!(
+        (item.key.as_str(), item.title.as_str(), item.kind),
+        ("2", "Song", ItemKind::Track)
+    );
+    assert_eq!(
+        (
+            item.grandparent_title.as_deref(),
+            item.parent_title.as_deref()
+        ),
+        (Some("Artist"), Some("Album"))
+    );
+    assert_eq!(
+        item.thumb.as_ref().map(Url::as_str),
+        Some(format!("{LOCAL}/library/metadata/2/thumb/9").as_str())
+    );
+    assert_eq!(play.resume, Some(Duration::from_millis(4100)));
+    assert_eq!(
+        play.url.as_str(),
+        format!("{LOCAL}/library/parts/2/3/file.flac")
+    );
+    for _ in 0..2 {
+        assert!(matches!(
+            client.play_item(&key("2")),
+            Err(PlexError::Malformed("metadata item"))
+        ));
+    }
+    assert!(matches!(
+        client.play_item(&key("2")),
+        Err(PlexError::NotFound)
+    ));
+}
+
 /// Even an unknown duration cannot produce a timeline beyond the supplied end.
 #[test]
 fn zero_duration_clamps_progress() {

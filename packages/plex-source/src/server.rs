@@ -480,14 +480,36 @@ impl<T: Transport> PlexServerClient<T> {
     /// Returns [`PlexError::NoDirectPlay`] when no media version has a valid part, or another [`PlexError`].
     // spec: docs/specs/plex-source.spec.md#direct-playback
     pub fn direct_play(&self, item: &ItemKey) -> Result<DirectPlay, PlexError> {
+        self.resolve(item).map(|(_, play)| play)
+    }
+
+    /// Direct playback for `item` with the fresh catalogue row it belongs to, for opening by key alone.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError::Malformed`] when the response lacks a valid row or answers for another key,
+    /// [`PlexError::NoDirectPlay`] when no media version has a valid part, or another [`PlexError`].
+    // spec: docs/specs/plex-source.spec.md#direct-playback
+    pub fn play_item(&self, item: &ItemKey) -> Result<(Item, DirectPlay), PlexError> {
+        match self.resolve(item)? {
+            (Some(fresh), play) if fresh.key == *item => Ok((fresh, play)),
+            _ => Err(PlexError::Malformed("metadata item")),
+        }
+    }
+
+    /// The item's metadata row, when valid, and its direct playback, from one request.
+    fn resolve(&self, item: &ItemKey) -> Result<(Option<Item>, DirectPlay), PlexError> {
         let container =
             self.container(&self.request(&format!("/library/metadata/{}", item.as_str()))?)?;
         let Some(row) = container.metadata.into_iter().next() else {
             return Err(PlexError::NotFound);
         };
-        let row: Metadata =
+        let mut row: Metadata =
             serde_json::from_value(row).map_err(|_| PlexError::Malformed("metadata"))?;
-        let playable = row.media.into_iter().find_map(|media| {
+        let resume = positive(row.view_offset);
+        let media = std::mem::take(&mut row.media);
+        let fresh = self.item(row);
+        let playable = media.into_iter().find_map(|media| {
             let part = media.parts.into_iter().next()?;
             let url = self.on_server(part.key.as_deref()?, "/library/parts/")?;
             Some((
@@ -533,8 +555,8 @@ impl<T: Transport> PlexServerClient<T> {
             .filter(|s| s.kind == SUBTITLE_STREAM && s.embedded_in_video.is_none())
             .filter_map(|s| self.subtitle(s))
             .collect();
-        Ok(DirectPlay {
-            resume: positive(row.view_offset),
+        let play = DirectPlay {
+            resume,
             url,
             container: part.container.or(container),
             size: part.size,
@@ -543,7 +565,8 @@ impl<T: Transport> PlexServerClient<T> {
             dynamic_range,
             audio,
             subtitles,
-        })
+        };
+        Ok((fresh, play))
     }
 
     /// A text subtitle, or `None` for bitmap, unknown or unsafe external tracks.

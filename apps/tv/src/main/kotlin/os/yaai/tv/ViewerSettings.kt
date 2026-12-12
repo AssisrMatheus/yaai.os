@@ -36,6 +36,7 @@ internal class ViewerSettings(
 ) {
     private var sheet: AlertDialog? = null
     private var generation = 0L
+    private var mainOptions = 0
 
     fun close() {
         generation++
@@ -45,7 +46,7 @@ internal class ViewerSettings(
 
     private class Option(val key: String, val title: Int, val values: List<Any>, val labels: List<String>)
 
-    fun show(viewer: String, prefs: JSONObject?, focus: Int = 0) {
+    fun show(viewer: String, prefs: JSONObject?, focus: Int = 0, youtube: Boolean = false) {
         close()
         val ticket = generation
         val locale = host.resources.configuration.locales[0]
@@ -55,42 +56,54 @@ internal class ViewerSettings(
             Option(key, title, values, values.map(label))
         fun toggle(key: String, title: Int) = Option(key, title, listOf(false, true),
             listOf(host.getString(R.string.track_off), host.getString(R.string.setting_on)))
-        val options = if (prefs == null) emptyList() else listOf(
+        val options = if (prefs == null) emptyList() else if (youtube) listOf(
+            toggle("sponsorblock", R.string.sponsorblock),
+            toggle("dearrow", R.string.dearrow)
+        ) else listOf(
             numbers("scale", R.string.interface_size, listOf(90, 100, 110)) { scale.format(it / 100.0) },
             numbers("columns", R.string.row_size, listOf(4, 5, 6)) { NumberFormat.getIntegerInstance(locale).format(it) },
             numbers("speed", R.string.default_rate, listOf(75, 100, 125, 150, 175)) { speed.format(arrayOf(it / 100.0)) },
             toggle("captions", R.string.default_captions),
-            toggle("sponsorblock", R.string.sponsorblock),
-            toggle("dearrow", R.string.dearrow),
+            toggle("liquid_glass", R.string.liquid_glass),
             toggle("reduced_motion", R.string.reduce_motion)
         )
         fun current(item: Option) = item.values.indexOf(prefs?.get(item.key))
         val rows = options.map { item ->
             host.getString(R.string.setting_summary, host.getString(item.title), item.labels[current(item)])
-        } + (if (prefs == null) emptyList() else listOf(host.getString(R.string.categories))) +
-            host.getString(R.string.device_settings)
-        val title = viewer.ifEmpty { host.getString(R.string.settings) }
-        val menu = AlertDialog.Builder(host).setTitle(title).choices(rows.toTypedArray()) { _, index ->
-            if (index == rows.lastIndex || prefs == null) {
+        } + when {
+            youtube -> emptyList()
+            prefs == null -> listOf(host.getString(R.string.device_settings))
+            else -> listOf(host.getString(R.string.youtube), host.getString(R.string.categories), host.getString(R.string.device_settings))
+        }
+        val title = if (youtube) host.getString(R.string.youtube) else viewer.ifEmpty { host.getString(R.string.settings) }
+        val builder = AlertDialog.Builder(host).setTitle(title)
+        if (youtube) builder.setOnCancelListener { show(viewer, prefs, focus = mainOptions) }
+        else mainOptions = options.size
+        val menu = builder.choices(rows.toTypedArray()) { _, index ->
+            if ((!youtube && index == rows.lastIndex) || prefs == null) {
                 device()
                 return@choices
             }
             if (index == options.size) {
+                show(viewer, prefs, youtube = true)
+                return@choices
+            }
+            if (index == options.size + 1) {
                 manage(viewer, prefs, index, 0)
                 return@choices
             }
             val item = options[index]
             val selected = current(item)
             val picker = AlertDialog.Builder(host).setTitle(item.title)
-                .setOnCancelListener { show(viewer, prefs, index) }
+                .setOnCancelListener { show(viewer, prefs, index, youtube) }
                 .checkedChoices(item.labels.toTypedArray(), selected) { dialog, choice ->
                     dialog.dismiss()
                     if (choice == selected) {
-                        show(viewer, prefs, index)
+                        show(viewer, prefs, index, youtube)
                         return@checkedChoices
                     }
                     val next = JSONObject(prefs.toString()).put(item.key, item.values[choice])
-                    persist(ticket, next) { show(viewer, if (it) next else prefs, index) }
+                    persist(ticket, next) { show(viewer, if (it) next else prefs, index, youtube) }
                 }.show()
             sheet = picker
             picker.listView.setSelection(selected)

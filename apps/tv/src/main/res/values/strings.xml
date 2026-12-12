@@ -121,6 +121,7 @@
     <string name="row_size">Thumbnails per row</string>
     <string name="default_rate">Default video speed</string>
     <string name="default_captions">Show subtitles when available</string>
+    <string name="liquid_glass">Liquid Glass</string>
     <string name="reduce_motion">Reduce motion</string>
     <string name="setting_on">On</string>
     <string name="setting_summary">%1$s   ·   %2$s</string>

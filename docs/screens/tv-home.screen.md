@@ -29,7 +29,7 @@ Select a sole viewer automatically. For multiple viewers, ask before showing per
 
 ### Getting started and recovery
 
-On an empty Home wait for enabled services to settle. If disconnected, offer YouTube, Plex and Jellyfin directly. Start connection only on an explicit selection. If loading failed, offer Try again for the same category. For an empty collection offer Search and a category choice. Preserve the top navigation and allow Back from every action. Never treat recovery actions as titles.
+On an empty Home wait for enabled services to settle. If disconnected, offer YouTube, Plex and Jellyfin directly. Start connection only on an explicit selection. If loading failed, offer Try again for the same category. For an empty collection offer Search and a category choice. Preserve the top navigation and allow Back from every action. Never treat recovery actions as titles. Cancelling setup from Home returns to the selected service.
 
 ### Featured artwork
 
@@ -43,7 +43,11 @@ Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Op
 
 ### Preferences
 
-Use four, five or six columns. Keep remote navigation and nearby artwork aligned with that count. Default to five. Let the viewer adjust interface size to 90, 100 or 110 percent, reduce motion, choose a default video speed and request captions. Let viewers reorder, rename, hide and restore Home categories while keeping at least one visible. For you mixes only visible Continue watching and YouTube sections. If both are hidden, use the first visible category. Offer independent DeArrow and SponsorBlock controls. Community lookups require opt-in. Keep device settings available on failure. Apply saved changes to this viewer only. Restore them on selection and restart.
+Use four, five or six columns. Keep remote navigation and nearby artwork aligned with that count. Default to five. Let the viewer adjust interface size to 90, 100 or 110 percent, reduce motion, choose a default video speed and request captions. Let viewers reorder, rename, hide and restore Home categories while keeping at least one visible. For you mixes only visible Continue watching and YouTube sections. If both are hidden, use the first visible category. Offer independent DeArrow and SponsorBlock controls. Group SponsorBlock and DeArrow under YouTube in Settings. Community lookups require opt-in. Keep device settings available on failure. Apply saved changes to this viewer only. Restore them on selection and restart.
+
+### Liquid Glass
+
+Offer Liquid Glass in Settings independently of Reduce motion. When enabled, keep subtle directional highlights and tinted, translucent backgrounds on floating controls, sheets and preview labels. Sample only the application’s own featured artwork behind the navigation group. Keep the video on its own hardware surface. With Liquid Glass off, use opaque high-contrast surfaces with the same geometry, target order and labels. Keep focus filled in both modes. Apply the choice as soon as it saves without losing the current collection. Restore it per viewer.
 
 ### Queue
 

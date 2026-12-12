@@ -48,6 +48,11 @@
         <item name="android:buttonBarButtonStyle">@style/SheetAction</item>
         <item name="android:colorControlHighlight">@android:color/transparent</item>
     </style>
+    <style name="SolidSheets"><item name="android:alertDialogTheme">@style/SolidSheet</item></style>
+    <style name="GlassSheets"><item name="android:alertDialogTheme">@style/Sheet</item></style>
+    <style name="SolidSheet" parent="Sheet">
+        <item name="android:windowBackground">@drawable/sheet_solid</item>
+    </style>
     <style name="SheetAction" parent="@android:style/Widget.Material.Button.Borderless">
         <item name="android:background">@drawable/sheet_action</item>
         <item name="android:textColor">@color/sheet_action</item>

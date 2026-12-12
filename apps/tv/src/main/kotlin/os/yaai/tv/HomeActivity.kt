@@ -193,7 +193,9 @@ class HomeActivity : Activity() {
         }
         if (active == 0) feature()
         if (selected >= tabs && active != 5) loadNearby()
-        when ((result ushr 32).toInt()) {
+        val command = (result ushr 32).toInt()
+        if (command != 0 && active != 0) setupReturn = null
+        when (command) {
             1 -> { if (active != 5) resetGrid(); active = 5; discover() }
             2 -> settings.show(viewer, preferences)
             3 -> launch(original?.let { Intent.makeMainActivity(it) })
@@ -392,6 +394,7 @@ class HomeActivity : Activity() {
         findViewById<View>(R.id.feature).visibility = View.GONE
         findViewById<android.widget.ImageView>(R.id.feature_art).setImageDrawable(null)
         findViewById<HomeBackdrop>(R.id.backdrop).show(null, false, false)
+        findViewById<NavigationBar>(R.id.navigation).sample(null)
         findViewById<TextView>(R.id.headline).text = ""
         pictured.clear()
         emptyLibrary = false
@@ -439,7 +442,8 @@ class HomeActivity : Activity() {
     private fun connectYouTube() {
         status.text = message(R.string.yt_account)
         dialog = AlertDialog.Builder(this).setTitle(R.string.youtube).setMessage(R.string.yt_account)
-            .setNegativeButton(R.string.cancel, null)
+            .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
+            .setOnCancelListener { if (setupReturn != null) enterHome(category) }
             .setPositiveButton(R.string.connect) { _, _ ->
                 status.text = message(R.string.yt_check)
                 submit(10, 0)
@@ -465,7 +469,7 @@ class HomeActivity : Activity() {
                             request++
                             busy = false
                             actions.offer(Action(12, 0, request, viewerId = owner))
-                            status.text = message(R.string.yt_account)
+                            if (setupReturn != null) enterHome(category) else status.text = message(R.string.yt_account)
                         }
                     }.show()
             }
@@ -476,7 +480,7 @@ class HomeActivity : Activity() {
         }
         dialog?.dismiss()
         when {
-            result.optBoolean("connected") -> { signedIn = true; openFeed() }
+            result.optBoolean("connected") -> { setupReturn = null; signedIn = true; openFeed() }
             result.optBoolean("disconnected") -> {
                 signedIn = false
                 request++
@@ -933,6 +937,20 @@ class HomeActivity : Activity() {
         videoLayer = layer
         addContentView(layer, ViewGroup.LayoutParams(-1, -1))
         layer.keepScreenOn = true
+        if (!glass) {
+            val strip = layer.findViewById<View>(R.id.strip)
+            val left = strip.paddingLeft
+            val top = strip.paddingTop
+            val right = strip.paddingRight
+            val bottom = strip.paddingBottom
+            strip.background = android.graphics.drawable.InsetDrawable(
+                android.graphics.drawable.ColorDrawable(getColor(R.color.background)),
+                0, top - (18 * resources.displayMetrics.density).toInt(), 0, 0
+            )
+            strip.setPadding(left, top, right, bottom)
+            layer.findViewById<View>(R.id.playerTip).setBackgroundResource(R.drawable.player_label_solid)
+            layer.findViewById<View>(R.id.seekPreview).setBackgroundResource(R.drawable.player_label_solid)
+        }
         layer.findViewById<TextView>(R.id.videoTitle).text = local?.getString("title") ?: queued?.getString("title") ?: item?.text
         if (local?.optBoolean("music") == true) {
             musicView = NowPlaying(layer).also { it.show(local, artwork) }
@@ -1531,6 +1549,7 @@ class HomeActivity : Activity() {
         val wide = !video && bitmap != null && bitmap.width.toFloat() / bitmap.height >= 1.45f
         val motion = preferences?.optBoolean("reduced_motion") == false
         findViewById<HomeBackdrop>(R.id.backdrop).show(bitmap, wide, motion)
+        findViewById<NavigationBar>(R.id.navigation).sample(if (wide) (card.compoundDrawables[1] as? TileArt)?.diffusion else null)
         art.clipToOutline = true
         art.visibility = if (bitmap != null && !wide) View.VISIBLE else View.INVISIBLE
         if (art.visibility == View.VISIBLE && bitmap != null) {
@@ -1700,13 +1719,15 @@ class HomeActivity : Activity() {
                 if (!plan.has("cover") || ticket != request) return@execute
                 runOnUiThread enqueue@{
                     if (ticket != request || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@enqueue
+                    val sampleGlass = active == 0 && glass
                     artwork.execute image@{
                         if (ticket != request) return@image
                         val bitmap = loadCardImage(plan) ?: return@image
+                        val sample = if (sampleGlass && bitmap.width >= bitmap.height * 1.45f) diffuse(bitmap) else null
                         runOnUiThread {
                             if (ticket != request || card.parent !== grid || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@runOnUiThread
                             val artWidth = thumbnailWidth(grid)
-                            val drawable = TileArt(resources, bitmap)
+                            val drawable = TileArt(resources, bitmap, sample)
                             drawable.setBounds(0, 0, artWidth, artWidth * 9 / 16)
                             card.setCompoundDrawables(null, drawable, null, null)
                             if (active == 0 && card === featuredCard()) feature()
@@ -1746,6 +1767,10 @@ class HomeActivity : Activity() {
             selected < tabs -> selected
             else -> active
         }
+        if (active == 0 && setupReturn != null && search.feedback() != R.string.find_pending) {
+            selected = controls.indexOfFirst { it.tag == setupReturn }.takeIf { it >= tabs } ?: selected
+            setupReturn = null
+        }
         controls[selected].isSelected = true
         controls[selected].requestFocus()
         loadNearby()
@@ -1769,7 +1794,7 @@ class HomeActivity : Activity() {
         if (action != null) {
             when (action) {
                 HomeAction.RETRY -> enterHome(category)
-                HomeAction.YOUTUBE -> openFeed()
+                HomeAction.YOUTUBE -> { setupReturn = action; openFeed() }
                 HomeAction.PLEX, HomeAction.JELLYFIN -> openLibrary(action == HomeAction.PLEX)
                 HomeAction.SEARCH -> enterSearch()
                 HomeAction.CATEGORIES -> homeMenu()
@@ -1821,9 +1846,15 @@ class HomeActivity : Activity() {
                 if (owner != profile || isDestroyed) return@runOnUiThread
                 val saved = result.optString("kind") == "saved"
                 if (saved) {
-                    resetGrid()
-                    applyPreferences(result.getJSONObject("preferences"))
-                    enterHome()
+                    val savedPreferences = result.getJSONObject("preferences")
+                    if (glass != savedPreferences.getBoolean("liquid_glass")) {
+                        applyPreferences(savedPreferences)
+                        if (active == 0) feature()
+                    } else {
+                        resetGrid()
+                        applyPreferences(savedPreferences)
+                        enterHome()
+                    }
                 }
                 done(saved)
             }
@@ -1832,8 +1863,12 @@ class HomeActivity : Activity() {
     private val sizes = mutableMapOf<TextView, Float>()
     private val scale get() = (preferences?.optInt("scale", 100) ?: 100) / 100f
 
+    private val glass get() = preferences?.optBoolean("liquid_glass", true) != false
+
     private fun applyPreferences(value: JSONObject) {
         preferences = value
+        theme.applyStyle(if (glass) R.style.GlassSheets else R.style.SolidSheets, true)
+        findViewById<NavigationBar>(R.id.navigation).glass = glass
         visibleCategories = categories(this, value).filter { it.visible }
         val grid = findViewById<GridLayout>(R.id.grid)
         grid.columnCount = value.getInt("columns")
@@ -1860,6 +1895,7 @@ class HomeActivity : Activity() {
     private var choosingForHome = false
 
     private fun profilePicker(forYouTube: Boolean = false, forSearch: Boolean = false, forQueue: Boolean = false, forHome: Boolean = false) {
+        setupReturn = null
         choosingForHome = forHome
         choosingForQueue = forQueue
         choosingForSearch = forSearch
@@ -1871,7 +1907,10 @@ class HomeActivity : Activity() {
         libraryRequest("profiles", term = message(R.string.viewer))
     }
 
+    private var setupReturn: HomeAction? = null
+
     private fun openLibrary(plex: Boolean) {
+        setupReturn = controls.getOrNull(selected)?.tag as? HomeAction
         request++
         libraryBusy = false
         focusLibrary()
@@ -1909,7 +1948,9 @@ class HomeActivity : Activity() {
             imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         }
         val surface = AlertDialog.Builder(this).setView(field)
-            .setNegativeButton(R.string.cancel, null).setPositiveButton(submit, null).show()
+            .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
+            .setOnCancelListener { if (label == R.string.address && setupReturn != null) enterHome(category) }
+            .setPositiveButton(submit, null).show()
         dialog = surface
         val confirm = {
             val text = field.text.toString().trim()
@@ -1957,6 +1998,10 @@ class HomeActivity : Activity() {
                 }
                 status.text = if (provider.isEmpty()) message(R.string.library) else
                     message(if (provider == "plex") R.string.plex else R.string.jellyfin)
+                if (action == "cancel" && setupReturn != null) {
+                    enterHome(category)
+                    return@runOnUiThread
+                }
                 when (kind) {
                     "profiles" -> {
                         val rows = reply.getJSONArray("rows")
@@ -1996,7 +2041,8 @@ class HomeActivity : Activity() {
                         val title = if (provider == "plex") R.string.plex else R.string.jellyfin
                         val builder = AlertDialog.Builder(this).setTitle(title)
                         if (kind == "expired") builder.setMessage(R.string.library_expired)
-                        dialog = builder.setNegativeButton(R.string.cancel, null)
+                        dialog = builder.setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
+                            .setOnCancelListener { if (setupReturn != null) enterHome(category) else libraryMenu() }
                             .setPositiveButton(R.string.connect) { _, _ ->
                                 if (provider == "plex") libraryRequest("pair")
                                 else prompt(R.string.address, R.string.connect) { libraryRequest("pair", term = it) }
@@ -2027,7 +2073,7 @@ class HomeActivity : Activity() {
                         else dialog = AlertDialog.Builder(this).setTitle(R.string.server)
                             .choices(Array(names.length()) { names.getString(it) }) { _, choice -> libraryRequest("server", choice) }.show()
                     }
-                    "page" -> bindLibrary(reply)
+                    "page" -> { setupReturn = null; bindLibrary(reply) }
                     "exit" -> { emptyLibrary = false; focusLibrary(); libraryMenu() }
                     "play" -> if (selected == index + tabs) playVideo(index, reply)
                     else -> {

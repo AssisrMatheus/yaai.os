@@ -12,7 +12,7 @@ import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 
 // screen: docs/screens/tv-home.screen.md#featured-artwork
-internal class TileArt(resources: Resources, image: Bitmap) : BitmapDrawable(resources, image) {
+internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitmap? = null) : BitmapDrawable(resources, image) {
     private val radius = 10f * resources.displayMetrics.density
     private val frame = RectF()
     private val pixels = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)

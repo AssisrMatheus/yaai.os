@@ -7,7 +7,11 @@
     "lint": "../../bin/lint apps/tv"
   },
   "dependencies": {
+    "@yaai/jellyfin-source": "workspace:*",
     "@yaai/player": "workspace:*",
+    "@yaai/plex-source": "workspace:*",
+    "@yaai/profile-store": "workspace:*",
+    "@yaai/services": "workspace:*",
     "@yaai/ui-behaviours": "workspace:*",
     "@yaai/ui-kernel": "workspace:*",
     "@yaai/youtube-source": "workspace:*"

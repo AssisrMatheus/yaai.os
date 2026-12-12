@@ -238,9 +238,21 @@ importers:
 
   apps/tv:
     dependencies:
+      '@yaai/jellyfin-source':
+        specifier: workspace:*
+        version: link:../../packages/jellyfin-source
       '@yaai/player':
         specifier: workspace:*
         version: link:../../packages/player
+      '@yaai/plex-source':
+        specifier: workspace:*
+        version: link:../../packages/plex-source
+      '@yaai/profile-store':
+        specifier: workspace:*
+        version: link:../../packages/profile-store
+      '@yaai/services':
+        specifier: workspace:*
+        version: link:../../packages/services
       '@yaai/ui-behaviours':
         specifier: workspace:*
         version: link:../../packages/ui-behaviours

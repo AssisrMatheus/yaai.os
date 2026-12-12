@@ -7853,7 +7853,11 @@ dependencies = [
  "serde_json",
  "ui-behaviours",
  "ui-kernel",
+ "yaai-jellyfin-source",
  "yaai-player",
+ "yaai-plex-source",
+ "yaai-profile-store",
+ "yaai-services",
  "yaai-youtube-source",
 ]
 

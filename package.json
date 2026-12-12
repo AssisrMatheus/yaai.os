@@ -47,6 +47,10 @@
       },
       "apps/tv": {
         "ignoreDependencies": [
+          "@yaai/jellyfin-source",
+          "@yaai/plex-source",
+          "@yaai/profile-store",
+          "@yaai/services",
           "@yaai/player",
           "@yaai/ui-behaviours",
           "@yaai/ui-kernel",

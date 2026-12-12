@@ -29,6 +29,7 @@ changes by decision, yours or the user's, never by drift.
 ## Agent sessions
 
 Start with the [agent runbook](docs/agents.md). Main sessions use `yaai-orchestrate` to recover work and leave a handoff.
+The orchestrator must check and clean Rust build artifacts [between tasks](docs/agents.md#rust-build-cleanup).
 Workers read their assigned task, attempt history and inbox before editing.
 
 ## Commands

@@ -64,3 +64,12 @@ On each completion or message, inspect the result, release resources, update rec
 Update progress on every transition. Count task files from disk per state, excluding placeholders. List objective, goals, owners, running jobs, blockers, owner questions, recent completions and ordered next work. Remove finished jobs. Preserve reusable findings with reproduction and uncertainty in [[research/SKILL]], contracts in [[specs/SKILL]] and qualifying decisions in [[adr/SKILL]]. Keep agent procedures here and in skills.
 
 Before every session ends or context runs low, finish a safe step, save attempts and pending checks, route mail and write `handoff/YYYY-MM-DD-topic.md` with a unique suffix if needed. Link it from progress. Lead with owner actions, then landed IDs and commits, evidence, uncommitted paths and owners, running jobs, ordered next actions, decisions and caveats. Preserve the checkout. A replacement must be able to resume without chat.
+
+## Rust build cleanup
+
+The orchestrator must run a cleanup pass after verifying each task, before starting the next task or handing off. For overlapping tasks, combine pending passes at the next idle boundary. A pass measures disk use and cleans only when the threshold is reached.
+
+1. From the workspace root, confirm with `cargo metadata --no-deps --format-version 1` that the target and build directories resolve to this checkout's private `target/`. Measure `du -sk target/debug`. A missing directory counts as zero.
+2. Below 20 GiB (20,971,520 KiB), keep the warm build. At or above that threshold, cleanup is required at the next idle point. Coordinate exclusive access with other sessions. Wait for builds, tests, tools and jobs using these outputs to finish.
+3. Inspect `cargo clean --profile dev --dry-run -v`. Confirm the affected paths are disposable debug outputs. Preserve any unrelated files before running `cargo clean --profile dev`. Restore preserved files and verify the size afterwards. Keep release builds, captures, downloads and global Cargo caches. Never run an unqualified clean for this procedure.
+4. Record the measured size and outcome in the task log, including the final size after cleanup. If ownership, contents or activity prevent safe cleanup, record the blocker in progress and the handoff and retry at the next safe boundary.

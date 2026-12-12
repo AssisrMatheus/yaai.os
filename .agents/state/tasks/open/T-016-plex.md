@@ -3,7 +3,7 @@
 - Goal: G3
 - Agent: TV library plex
 - Oracle: cargo test -p yaai-tv library::plex and cargo clippy -p yaai-tv --all-targets -- -D warnings
-- Attempts: 1/3
+- Attempts: 2/3
 - Depends on: none
 - Children: none
 
@@ -38,3 +38,11 @@ Implement the typed session in `apps/tv/src/library/plex.rs`. Exercise the exist
 - `rustfmt --edition 2024 --check apps/tv/src/library/plex.rs`, `bin/doc-links check` and `RUSTDOCFLAGS="-D warnings" cargo doc -p yaai-tv --no-deps --document-private-items` exited 0. `cargo fmt --all -- --check` flagged only concurrent T-017's empty jellyfin.rs. Recheck workspace gates after integration.
 - Code review (changes) against Rust, Rust errors and ownership, module design, security, data boundaries, data store and testing. BP-RUST-046 and BP-TEST-007, confidence 100, fixed a retry after successful PIN redemption followed by failed discovery. A repeated Poll now uses the durable grant instead of an exhausted PIN. BP-DATA-019, confidence 100, kept the previous collection on failed rediscovery of an active machine. Two fixed, zero open. Data review against profile-store.spec.md Provider grants, BP-STORE-001/003/020/031 and BP-SEC-019 found no open issues. No schema changes.
 - Selected server is verified before saving its machine ID. Initial restore offers available servers when the saved machine is unavailable. Back restores focus, More selects the first appended row. Active ItemKey stays on the verified server for later progress reporting. Next step is independent validation and integration. No device or live account checks.
+
+### Validation 2026-12-12, Antigravity Neon, attempt 1, BLOCKED
+
+Concurrent Jellyfin compilation prevented full checks. Cancel could drop a ready account, Back could trap an unsaved account. Missing offline restore, Root, machine save and stop coverage.
+
+### Attempt 2, 2026-12-12, Astra
+
+Keep durable and unsaved state on exit, discard the active key on stop even on transport failure. Added scripted regression coverage. All six Plex tests and TV host and ARM library Clippy passed. Ready for independent recheck.

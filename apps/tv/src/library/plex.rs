@@ -31,6 +31,57 @@ impl std::fmt::Debug for Plex {
     }
 }
 
+impl Plex {
+    /// Only a successful direct open sets the active server key.
+    // spec: docs/specs/tv-library.spec.md#timeline
+    #[cfg(target_os = "android")]
+    pub(super) fn report(
+        &mut self,
+        state: yaai_plex_source::PlaybackState,
+        position: u64,
+        duration: u64,
+        session: &str,
+    ) -> bool {
+        self.worker
+            .as_mut()
+            .is_ok_and(|worker| worker.report(state, position, duration, session))
+    }
+}
+
+#[cfg(any(test, target_os = "android"))]
+impl<T: Transport + Clone> Worker<T> {
+    /// Stop invalidates the active key even if the server misses the final write.
+    fn report(
+        &mut self,
+        state: yaai_plex_source::PlaybackState,
+        position: u64,
+        duration: u64,
+        session: &str,
+    ) -> bool {
+        use std::time::Duration;
+        let State::Ready(browser) = &mut self.state else {
+            return false;
+        };
+        let Some(item) = &browser.active else {
+            return false;
+        };
+        let sent = browser
+            .client
+            .report_progress(
+                item,
+                state,
+                Duration::from_millis(position),
+                Duration::from_millis(duration),
+                session,
+            )
+            .is_ok();
+        if state == yaai_plex_source::PlaybackState::Stopped {
+            browser.active = None;
+        }
+        sent
+    }
+}
+
 impl Session for Plex {
     fn new(owner: ProfileId, device: String) -> Self {
         let worker = HttpTransport::new()
@@ -109,7 +160,15 @@ impl<T: Transport + Clone> Worker<T> {
             self.state = State::Idle;
             return forget(store, owner);
         }
+        if matches!(request, Request::Cancel)
+            && !matches!(self.state, State::Pairing(_) | State::Idle)
+        {
+            return Reply::Exit;
+        }
         if let State::Saving(grant) = &self.state {
+            if matches!(request, Request::Back) {
+                return Reply::Exit;
+            }
             if !matches!(
                 request,
                 Request::RetrySave | Request::Restore | Request::Pair(_)
@@ -497,7 +556,9 @@ mod tests {
         Worker,
     };
     use std::{cell::RefCell, collections::VecDeque};
-    use yaai_plex_source::{Request as HttpRequest, Response, TOKEN_HEADER, TransportError};
+    use yaai_plex_source::{
+        PlaybackState, Request as HttpRequest, Response, TOKEN_HEADER, TransportError,
+    };
 
     /// The fake and both clients share one ordered script on the test thread.
     struct Script(RefCell<VecDeque<(&'static str, u16, &'static str)>>);
@@ -620,6 +681,10 @@ mod tests {
             worker.request(&mut store, owner, &Request::Poll),
             Reply::Storage
         ));
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Back),
+            Reply::Exit
+        ));
         assert_eq!(store.create("New").unwrap().id, owner);
         assert!(
             matches!(worker.request(&mut store,owner,&Request::RetrySave),Reply::Servers(names) if names==["Other","Home"])
@@ -691,6 +756,8 @@ mod tests {
                 200,
                 r#"{"MediaContainer":{"Metadata":[{"Media":[{"Part":[{"key":"/library/parts/6/song"}]}]}]}}"#,
             ),
+            ("/:/timeline", 200, ""),
+            ("/:/timeline", 503, ""),
             (
                 "/hubs/search",
                 200,
@@ -701,6 +768,7 @@ mod tests {
                 200,
                 r#"{"MediaContainer":{"Metadata":[{"ratingKey":"8","title":"Pilot","type":"episode"}]}}"#,
             ),
+            ("/library/sections", 200, ROOT),
         ])));
         let mut worker = Worker::new("tv-test", &script).unwrap();
         let mut run = |action| worker.request(&mut store, owner, action);
@@ -719,6 +787,11 @@ mod tests {
         assert!(
             matches!(run(&Request::Open(0)),Reply::Play(stream) if stream.music && stream.title=="Song" && stream.position==5200 && stream.url=="https://home.invalid/library/parts/6/song" && stream.header==TOKEN_HEADER && stream.value=="server")
         );
+        assert!(worker.report(PlaybackState::Playing, 5200, 8000, "session"));
+        assert!(!worker.report(PlaybackState::Stopped, 5300, 8000, "session"));
+        assert!(!worker.report(PlaybackState::Playing, 5400, 8000, "session"));
+        let mut run = |action| worker.request(&mut store, owner, action);
+        assert!(matches!(run(&Request::Cancel), Reply::Exit));
         assert!(matches!(run(&Request::Back),Reply::Page(rows,false,1) if rows.len()==2));
         assert!(matches!(run(&Request::Back), Reply::Page(_, false, 0)));
         assert!(matches!(run(&Request::Back), Reply::Exit));
@@ -728,6 +801,52 @@ mod tests {
         assert!(
             matches!(run(&Request::Resume),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Pilot" && r.playable))
         );
+        assert!(
+            matches!(run(&Request::Root),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Music"))
+        );
+        assert!(matches!(run(&Request::Back), Reply::Exit));
+        assert!(script.0.borrow().is_empty());
+    }
+
+    /// An offline machine remains preferred until a new choice has reached storage.
+    #[test]
+    fn offline_restore_and_failed_machine_save_are_retryable() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProfileStore::open(dir.path()).unwrap();
+        let owner = store.create("One").unwrap().id;
+        store.save_grant(owner, &saved()).unwrap();
+        let script = Script(RefCell::new(VecDeque::from([
+            ("/api/v2/resources", 200, RESOURCES),
+            ("/identity", 503, ""),
+            ("/identity", 200, HOME),
+            ("/library/sections", 200, ROOT),
+            ("/api/v2/resources", 200, RESOURCES),
+            ("/identity", 200, HOME),
+            ("/library/sections", 200, ROOT),
+        ])));
+        let mut worker = Worker::new("tv-test", &script).unwrap();
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Restore),
+            Reply::Servers(_)
+        ));
+        assert_eq!(
+            store.load_grant(owner, Provider::Plex).unwrap(),
+            Some(saved())
+        );
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Cancel),
+            Reply::Exit
+        ));
+        let empty = tempfile::tempdir().unwrap();
+        let mut unavailable = ProfileStore::open(empty.path()).unwrap();
+        assert!(matches!(
+            worker.request(&mut unavailable, owner, &Request::Server(1)),
+            Reply::Storage
+        ));
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::RetrySave),
+            Reply::Page(_, false, 0)
+        ));
         assert!(script.0.borrow().is_empty());
     }
 

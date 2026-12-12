@@ -23,6 +23,10 @@ The Android surface supplies immutable actions, never endpoints for playback.
 - A playable selection prepares a direct stream at its resume position. Only the player bridge may consume the URL and authorization header. Never retain them in presentation data, saved state or logs. Report actual playback progress for the active title only.
 - Never use a failed provider to clear another provider's state. Errors retain the last successfully loaded collection for retry.
 
+### Timeline
+
+Send Plex the observed media clock only after playback starts. Use one new session ID per open, report playing every ten seconds plus pause, resume and stop, and reject a changed owner or stale session. Never infer watched time from read-ahead. Keep network writes off the video and input threads.
+
 ## Covers
 
 - `apps/tv/src/library.rs`

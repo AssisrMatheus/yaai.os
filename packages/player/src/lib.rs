@@ -10,6 +10,9 @@ mod format;
 /// spec: docs/specs/player.spec.md#timed-lyrics
 pub mod lyrics;
 mod plan;
+/// Portable single-frame Matroska clip assembly for seek previews.
+/// spec: docs/specs/player.spec.md#matroska-sync-sample
+pub mod preview;
 mod state;
 /// Remote commands shared by native hosts.
 pub mod transport;

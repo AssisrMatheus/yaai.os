@@ -70,6 +70,16 @@ Decode centisecond karaoke tags (`\k`, `\K`, `\kf`, `\ko`, plus `\kt` clock jump
 
 Enforce bounded budgets on untrusted input: reject headers or samples above 1 MiB, cap parsed styles (512), emitted lines (4,096), line text bytes (16 KiB), runs per line (256), typography overrides per line (512, continuing to suppress drawings beyond this limit) and font names (128 bytes), and process malformed syntax in linear time without panicking.
 
+### Matroska sync sample
+
+Assemble a minimal in-memory Matroska video clip from one exact video `TrackEntry` payload, its matching track number and a prefix of one `Cluster` starting at the `Cluster` element ID, without decoding or I/O. Accept at most 256 KiB for the track entry and 8 MiB for the cluster prefix.
+
+Validate every child element inside the `TrackEntry` payload to its exact end with known EBML sizes. Require a single non-zero `TrackNumber` matching the requested number, `TrackType` equal to video (`1`) and a video `CodecID` (such as AVC, HEVC or VP9), preserving the original `TrackEntry` payload bytes verbatim including codec initialization and colour metadata. Reject non-video tracks, `Audio` track elements, missing or mismatched fields, duplicate required fields and tracks carrying `ContentEncryption` or a non-compression `ContentEncodingType`.
+
+Scan the `Cluster` from its header within the narrower of the provided prefix and any known cluster size, stopping on sibling top-level elements when the cluster size is unknown and rejecting child elements that exceed a known cluster bound. Select the first complete `SimpleBlock` for the requested track that is marked keyframe, visible, unlaced and non-empty, ignoring other tracks, non-keyframe blocks and non-block cluster children. Accept a cluster truncated after that first complete eligible block; reject malformed EBML, invalid bounds or clusters with no complete eligible sample.
+
+Emit an EBML header (`matroska`, version 4, read version 2) and a finite `Segment` containing `Info` with a 1 ms `TimestampScale` (`1_000_000` ns), `MuxingApp` and `WritingApp`, `Tracks` wrapping the original `TrackEntry` payload, and one `Cluster` with `Timestamp` rebased to `0` and one `SimpleBlock` for the track number with relative timestamp `0`, keyframe-only flags (`0x80`) and the original sample bytes preserved verbatim.
+
 ## Covers
 
 - `packages/player/`

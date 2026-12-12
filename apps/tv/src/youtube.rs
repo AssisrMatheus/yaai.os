@@ -18,12 +18,23 @@ struct Account {
     client: YouTubeClient,
     /// Never returned to the presentation layer.
     token: AccessToken,
+    /// Refresh before an expiring grant interrupts a long playback session.
+    issued: std::time::Instant,
     /// Resolve activation against this batch only.
     videos: Vec<Video>,
     /// The cursor is never shared with the platform or another query.
     next: Option<String>,
     /// One progress stream bound to the observed playback session.
     history: Option<([u8; 12], VideoId, PlaybackSession)>,
+}
+
+/// Sample monotonic time at the boundary of the account worker.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "BP-RUST-075: worker samples the token exchange completion time"
+)]
+fn worker_time() -> std::time::Instant {
+    std::time::Instant::now()
 }
 
 impl Account {
@@ -36,6 +47,7 @@ impl Account {
         Ok(Self {
             client,
             token,
+            issued: worker_time(),
             videos: Vec::new(),
             next: None,
             history: None,
@@ -119,6 +131,53 @@ impl Account {
         Ok(json!({"reported":true}))
     }
 
+    /// Renew proactively. Only reads may retry after a provider rejection.
+    /// screen: docs/screens/youtube-home.screen.md#android-account-check
+    fn authorized(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
+        let renewing =
+            self.issued.elapsed().as_secs() >= self.token.expires_in.as_secs().saturating_sub(60);
+        if renewing {
+            self.renew()?;
+        }
+        match self.request(action, index, term) {
+            Err(SourceError::Unauthorized) if !renewing => {
+                self.renew()?;
+                if matches!(action, 0 | 1 | 5 | 7) {
+                    self.request(action, index, term)
+                } else {
+                    Err(SourceError::Unauthorized)
+                }
+            }
+            other => other,
+        }
+    }
+
+    /// A failed exchange leaves the existing grant available for recovery.
+    fn renew(&mut self) -> Result<(), SourceError> {
+        self.token = self.client.refresh(&self.token)?;
+        self.issued = worker_time();
+        Ok(())
+    }
+
+    /// Read membership and verify explicit changes against the same account.
+    /// spec: docs/specs/youtube-source.spec.md#watch-later-membership
+    fn save_later(&self, action: i32, id: &VideoId) -> Result<Value, SourceError> {
+        let before = self.client.watch_later_contains(&self.token, id)?;
+        let desired = match action {
+            7 => before,
+            8 => true,
+            9 => false,
+            _ => return Err(SourceError::InvalidResponse),
+        };
+        if before != desired {
+            self.client.set_watch_later(&self.token, id, desired)?;
+            if self.client.watch_later_contains(&self.token, id)? != desired {
+                return Err(SourceError::InvalidResponse);
+            }
+        }
+        Ok(json!({"saved":desired}))
+    }
+
     /// Load a collection or query and verify an explicit vote.
     fn request(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
         if action == 6 {
@@ -127,11 +186,20 @@ impl Account {
         if matches!(action, 0 | 5) {
             return self.browse(index, term, action == 5);
         }
-        let video = usize::try_from(index)
-            .ok()
-            .and_then(|i| self.videos.get(i))
-            .ok_or(SourceError::InvalidVideoId)?;
-        let before = self.client.rating(&self.token, &video.id)?;
+        let id = if index == -1 {
+            VideoId::try_from(term)?
+        } else {
+            usize::try_from(index)
+                .ok()
+                .and_then(|i| self.videos.get(i))
+                .ok_or(SourceError::InvalidVideoId)?
+                .id
+                .clone()
+        };
+        if matches!(action, 7..=9) {
+            return self.save_later(action, &id);
+        }
+        let before = self.client.rating(&self.token, &id)?;
         let desired = match action {
             1 => before,
             2 => Rating::Like,
@@ -140,9 +208,8 @@ impl Account {
             _ => return Err(SourceError::InvalidResponse),
         };
         if desired != before {
-            self.client
-                .set_rating(&self.token, &video.id, before, desired)?;
-            if self.client.rating(&self.token, &video.id)? != desired {
+            self.client.set_rating(&self.token, &id, before, desired)?;
+            if self.client.rating(&self.token, &id)? != desired {
                 return Err(SourceError::InvalidResponse);
             }
         }
@@ -176,7 +243,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
                 Ok(frame.cast_local::<JString<'_>>(value)?.to_string())
             })?;
             let reply = account.as_mut().map_err(|error| *error)
-                .and_then(|session| session.request(action,index,&query))
+                .and_then(|session| session.authorized(action,index,&query))
                 .unwrap_or_else(|error| json!({"error":true,"signIn":matches!(error, SourceError::Unauthorized | SourceError::Revoked | SourceError::MissingConfiguration)}));
             env.with_local_frame(4, |frame| -> jni::errors::Result<()> {
                 let payload = JString::from_str(frame, reply.to_string())?;
@@ -241,7 +308,7 @@ thread_local! {
 
 /// Fetch the selected recording track. A negative index releases the inventory.
 /// spec: docs/specs/tv-streams.spec.md#recording-captions
-// SAFETY: JVM-owned references are local to this call and match the private declaration.
+/// JVM-owned references are local to this call and match the private declaration.
 #[expect(unsafe_code, reason = "JNI entry point")]
 #[unsafe(no_mangle)]
 extern "system" fn Java_os_yaai_tv_HomeActivity_caption<'local>(

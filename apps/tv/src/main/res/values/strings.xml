@@ -104,4 +104,10 @@
     <string name="home_connect">Open Library to connect a service</string>
     <string name="track_auto">Automatic</string>
     <string name="track_loading">Loading subtitles…</string>
+    <string name="yt_check">Checking YouTube…</string>
+    <string name="yt_change_failed">Couldn’t confirm with YouTube. Try again.</string>
+    <string name="yt_add_later">Add to Watch later</string>
+    <string name="yt_remove_later">Remove from Watch later</string>
+    <string name="yt_added_later">Added to Watch later</string>
+    <string name="yt_removed_later">Removed from Watch later</string>
 </resources>

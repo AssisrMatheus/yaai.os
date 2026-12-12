@@ -65,7 +65,7 @@ Moving the pointer over a playing video reveals [[screens/youtube-playback-contr
 
 ### Android account check
 
-The TV launcher opens the signed-in Home feed on explicit selection. A worker restores the account and returns only video presentation data. Focus a title and open its account actions. Read the current rating before offering a change. Confirm a rating by reading the provider again. Back dismisses actions, then returns to launcher navigation. A failed load offers retry and never shows another user’s rows.
+The TV launcher opens the signed-in Home feed on explicit selection. A worker restores the account and returns only video presentation data. Focus a title and open its account actions. Read the current rating before offering a change. Confirm a rating by reading the provider again. Open Watch later to read membership before offering Add or Remove. Verify the requested state on the provider before claiming success. During playback use the YouTube menu for the current recording regardless of the originating collection. Discard late menus after playback closes or changes. Refresh an expired worker token once before continuing. Never automatically repeat an unconfirmed mutation. Back dismisses actions, then returns to launcher navigation. A failed load offers retry and never shows another user’s rows.
 
 ### TV collections
 

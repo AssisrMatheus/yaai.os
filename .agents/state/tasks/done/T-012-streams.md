@@ -13,8 +13,8 @@ Validate and select YouTube direct media outputs from yt-dlp JSON in Rust. Handl
 
 ## Done when
 
-- [ ] Objective covered by deterministic tests and governing spec
-- [ ] Scoped checks and self-review pass
+- [x] Objective covered by deterministic tests and governing spec
+- [x] Scoped checks and self-review pass
 
 ## Notes / evidence
 
@@ -59,3 +59,7 @@ Final commands exited 0.
 - `pnpm exec oxfmt --check docs/specs/tv-streams.spec.md`, `bin/doc-links check docs/specs/tv-streams.spec.md packages/youtube-source/src/streams.rs`, `bin/doc-links check docs/`, `git diff --check -- docs/specs/tv-streams.spec.md packages/youtube-source/src/streams.rs`
 
 Changes review against rust, rust-errors, rust-ownership, module-design, security, code-organization, layers, data-boundaries and testing. Resolved BP-RUST-045/059/062, BP-DATA-002 and BP-SEC-016/017 with regression cases per BP-TEST-005/007. Checked BP-RUST-064, BP-ORG-004, BP-MOD-006 and BP-LAYER-002. Zero open findings. Ready for fresh independent validation. Real device and account checks remain with T-003.
+
+### Validation 2026-12-12, Antigravity Gemini 4 Neon high, attempt 2, PASS
+
+daab721. All 12 selector tests, clippy, formatting, rustdoc and doc-links passed. Prior four findings resolved. Subsequent public worker in 82c9004 belongs to T-003. Debug build retained at 3189568 KiB.

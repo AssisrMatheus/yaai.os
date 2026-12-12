@@ -359,7 +359,8 @@ class VideoSurface(
     }
 
     val live get() = current?.let { it.broadcast || it.player.isCurrentMediaItemLive } == true
-    val behind get() = live && (current?.player?.currentLiveOffset ?: 0L) > 30000L
+    val liveOffsetMs get() = (current?.player?.currentLiveOffset ?: 0L).coerceAtLeast(0)
+    val behind get() = live && liveOffsetMs > 30000L
     fun jumpLive() {
         if (live) current?.player?.let { it.seekToDefaultPosition(); it.play() }
     }
@@ -633,4 +634,21 @@ internal fun fitVideo(frameWidth: Int, frameHeight: Int, width: Int, height: Int
 internal fun OkHttpClient.closePlayback() {
     dispatcher.executorService.shutdown()
     connectionPool.evictAll()
+}
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+internal fun audioName(codec: String?, mime: String?): String? = when (codec) {
+    "mp4a.40.5", "mp4a.40.29" -> "HE-AAC"
+    "mp4a.40.2" -> "AAC"
+    else -> when (mime) {
+        "audio/mp4a-latm" -> "AAC"
+        "audio/ac3" -> "Dolby Digital"
+        "audio/eac3", "audio/eac3-joc" -> "Dolby Digital Plus"
+        "audio/true-hd" -> "Dolby TrueHD"
+        "audio/vnd.dts" -> "DTS"
+        "audio/vnd.dts.hd" -> "DTS-HD"
+        "audio/opus" -> "Opus"
+        "audio/flac" -> "FLAC"
+        else -> null
+    }
 }

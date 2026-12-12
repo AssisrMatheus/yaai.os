@@ -12,6 +12,13 @@ import org.junit.Test
 /** Offline checks of the decisions used by the Android player host. */
 @androidx.media3.common.util.UnstableApi
 class VideoSurfaceTest {
+    // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+    @Test fun labelAudioWithoutRawCodecIds() {
+        assertEquals("HE-AAC", audioName("mp4a.40.5", "audio/mp4a-latm"))
+        assertEquals("AAC", audioName("mp4a.40.2", null))
+        assertEquals("Dolby Digital Plus", audioName(null, "audio/eac3"))
+        assertNull(audioName("unknown", null))
+    }
     // spec: docs/specs/android-video.spec.md#transport
     @Test fun broadcastCodecsAndLimits() {
         val pair = "avc1.640028,mp4a.40.2"

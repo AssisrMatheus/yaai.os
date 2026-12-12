@@ -135,4 +135,9 @@
     <string name="jump_live">Jump to live</string>
     <string name="quality">Video quality</string>
     <string name="resolution">%1$dp</string>
+    <string name="live_offset">%1$s behind live</string>
+    <string name="mono">Mono</string>
+    <string name="stereo">Stereo</string>
+    <string name="surround_51">5.1 surround</string>
+    <string name="surround_71">7.1 surround</string>
 </resources>

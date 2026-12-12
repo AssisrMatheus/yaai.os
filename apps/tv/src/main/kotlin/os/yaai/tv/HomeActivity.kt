@@ -1010,7 +1010,8 @@ class HomeActivity : Activity() {
             val captions = recordingCaptions
             if (title == R.string.quality) {
                 val tracks = player.choices(C.TRACK_TYPE_VIDEO)
-                    .sortedByDescending { it.format.bitrate }.distinctBy { it.format.height }
+                    .sortedWith(compareByDescending<VideoSurface.Choice> { it.format.frameRate }
+                        .thenByDescending { it.format.bitrate }).distinctBy { it.format.height }.sortedByDescending { it.format.height }
                 val labels = listOf(message(R.string.track_auto)) + tracks.map { getString(R.string.resolution, it.format.height) }
                 val selected = tracks.indexOfFirst { it.override == player.manualVideo } + 1
                 optionSheet(picker.checkedChoices(labels.toTypedArray(), selected) { dialog, index ->
@@ -1058,15 +1059,28 @@ class HomeActivity : Activity() {
                 val text = title == R.string.track_text
                 val type = if (text) C.TRACK_TYPE_TEXT else C.TRACK_TYPE_AUDIO
                 val tracks = player.choices(type)
-                val names = tracks.mapIndexed { index, track ->
+                val descriptions = tracks.map { track ->
                     val format = track.format
                     val language = format.language?.takeUnless { it == "und" }?.let {
                         java.util.Locale.forLanguageTag(it).getDisplayName(locale)
                     }
-                    listOfNotNull(language, format.label, format.codecs?.takeIf { !text })
-                        .filter { it.isNotBlank() }.distinct().joinToString(" · ").ifEmpty {
-                            MessageFormat(getString(R.string.track_number), locale).format(arrayOf(index + 1))
-                        }
+                    val channels = when (format.channelCount) {
+                        1 -> R.string.mono
+                        2 -> R.string.stereo
+                        6 -> R.string.surround_51
+                        8 -> R.string.surround_71
+                        else -> null
+                    }
+                    val codec = if (text) null else audioName(format.codecs, format.sampleMimeType)
+                    listOfNotNull(language, format.label, codec, channels?.let(::message))
+                        .filter { it.isNotBlank() }.distinct().joinToString(" · ")
+                }
+                val counts = descriptions.groupingBy { it }.eachCount()
+                val names = descriptions.mapIndexed { i, label ->
+                    if (label.isNotEmpty() && counts[label] == 1) label else {
+                        val number = MessageFormat(getString(R.string.track_number), locale).format(arrayOf(i + 1))
+                        listOf(label, number).filter(String::isNotEmpty).joinToString(" · ")
+                    }
                 }
                 val offset = if (text) 1 else 0
                 val labels = if (text) listOf(message(R.string.track_off)) + names else names
@@ -1202,7 +1216,11 @@ class HomeActivity : Activity() {
         bar.visibility = if (player.live) View.INVISIBLE else View.VISIBLE
         if (player.live || player.durationMs <= 0) {
             bar.isEnabled = false
-            layer.findViewById<TextView>(R.id.clock).text = if (player.live) message(R.string.live) else ""
+            layer.findViewById<TextView>(R.id.clock).text = when {
+                player.behind -> getString(R.string.live_offset, DateUtils.formatElapsedTime(player.liveOffsetMs / 1000))
+                player.live -> message(R.string.live)
+                else -> ""
+            }
             return
         }
         bar.isEnabled = true

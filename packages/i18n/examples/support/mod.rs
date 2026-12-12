@@ -6,6 +6,7 @@ use yaai_i18n::Message;
 pub(crate) const TV: &[Message<'static>] = &[
     Message::TvAddProfile,
     Message::TvAddress,
+    Message::TvAppearance,
     Message::TvApps,
     Message::TvAudioLoading,
     Message::TvBrand,
@@ -18,6 +19,7 @@ pub(crate) const TV: &[Message<'static>] = &[
     Message::TvCommentsFailed,
     Message::TvCommentsLoading,
     Message::TvConnect,
+    Message::TvConnectedServices,
     Message::TvContinueItem { value: "%1$s" },
     Message::TvConvertAudio,
     Message::TvConvertVideo,
@@ -87,6 +89,7 @@ pub(crate) const TV: &[Message<'static>] = &[
     Message::TvPinLimit,
     Message::TvPlay,
     Message::TvPlayFailed,
+    Message::TvPlayback,
     Message::TvPlaybackChoices,
     Message::TvPlaybackEmpty,
     Message::TvPlaybackLoading,

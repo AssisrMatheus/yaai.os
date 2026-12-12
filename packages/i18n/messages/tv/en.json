@@ -1,6 +1,7 @@
 {
   "add-profile": "Add profile",
   "address": "Server address with http:// or https://",
+  "appearance": "Appearance",
   "apps": "Apps",
   "audio-loading": "Switching audio…",
   "brand": "yaai.os",
@@ -13,6 +14,7 @@
   "comments-failed": "Couldn’t confirm with YouTube. Open Comments to try again.",
   "comments-loading": "Loading discussion…",
   "connect": "Connect",
+  "connected-services": "Connected services",
   "continue-item": "Resume at {value}",
   "convert-audio": "Original video with stereo AAC",
   "convert-video": "Convert video up to 1080p",
@@ -79,6 +81,7 @@
   "pin-limit": "Remove a library in Settings › Home categories to make room.",
   "play": "Play",
   "play-failed": "Couldn’t start this video. Try again or go back.",
+  "playback": "Playback",
   "playback-choices": "Play next",
   "playback-empty": "No other titles here",
   "playback-loading": "Loading queue…",

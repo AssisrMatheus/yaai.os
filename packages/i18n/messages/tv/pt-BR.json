@@ -1,6 +1,7 @@
 {
   "add-profile": "Adicionar perfil",
   "address": "Endereço do servidor com http:// ou https://",
+  "appearance": "Aparência",
   "apps": "Apps",
   "audio-loading": "Trocando o áudio…",
   "brand": "yaai.os",
@@ -13,6 +14,7 @@
   "comments-failed": "Não foi possível confirmar com o YouTube. Abra Comentários para tentar novamente.",
   "comments-loading": "Carregando a conversa…",
   "connect": "Conectar",
+  "connected-services": "Serviços conectados",
   "continue-item": "Retomar em {value}",
   "convert-audio": "Vídeo original com AAC estéreo",
   "convert-video": "Converter vídeo até 1080p",
@@ -79,6 +81,7 @@
   "pin-limit": "Remova uma biblioteca em Ajustes › Categorias do Início para liberar espaço.",
   "play": "Reproduzir",
   "play-failed": "Não foi possível iniciar este vídeo. Tente novamente ou volte.",
+  "playback": "Reprodução",
   "playback-choices": "A seguir",
   "playback-empty": "Nenhum outro título aqui",
   "playback-loading": "Carregando a fila…",

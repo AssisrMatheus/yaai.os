@@ -13,7 +13,7 @@
         </intent>
     </queries>
     <application android:label="@string/brand" android:allowBackup="false"
-        android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen"
+        android:theme="@style/Television"
         android:icon="@drawable/mark" android:banner="@drawable/mark">
         <activity android:name=".HomeActivity" android:exported="true"
             android:launchMode="singleTask" android:screenOrientation="landscape">

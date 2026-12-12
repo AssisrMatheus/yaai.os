@@ -7,10 +7,20 @@
     <color name="surface">@color/slate</color>
     <color name="selected">@color/snow</color>
     <color name="on_selected">@color/ink</color>
+    <style name="Television" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
+        <item name="android:fontFamily">@font/allo</item>
+    </style>
+    <style name="Heading">
+        <item name="android:fontFamily">@font/allo</item>
+        <item name="android:fontVariationSettings">"'wght' 660, 'opsz' 24, 'ROND' 24"</item>
+        <item name="android:letterSpacing">-0.015</item>
+    </style>
     <style name="Control" parent="@android:style/Widget.Material.Button">
         <item name="android:background">@drawable/control</item>
         <item name="android:textColor">@color/label</item>
-        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:fontFamily">@font/allo</item>
+        <item name="android:fontVariationSettings">"'wght' 570, 'opsz' 16, 'ROND' 20"</item>
+        <item name="android:letterSpacing">0</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:textSize">16sp</item>
         <item name="android:paddingHorizontal">16dp</item>

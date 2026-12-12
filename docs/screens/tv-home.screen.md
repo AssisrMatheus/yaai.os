@@ -23,6 +23,10 @@ Start at the main navigation. Installed television applications and device contr
  [icon and name] [icon and name] [icon and name] ...
 ```
 
+### Typography
+
+Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Open Font License. Set the wordmark at weight 820, headings at 660 and interactive labels at 570. Use optical sizes matched to the role with moderate roundness. Keep system glyph fallback for unsupported scripts. Preserve caption styling separately.
+
 ## Data
 
 Read launchable TV activities from the system on entry. Omit this launcher, deduplicate activities by package and sort by display name. Resolve the original Home separately, excluding this app.

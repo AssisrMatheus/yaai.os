@@ -47,3 +47,8 @@ internal class RemuxAvailability {
     }
     fun available(current: Boolean?) = !rejected && (current ?: compatible)
 }
+
+// spec: docs/specs/android-video.spec.md#transport
+internal data class RecordingSelection(val height: Int, val audio: Int = 0) {
+    fun valid(heights: List<Int>, trackCount: Int) = height in heights && audio in 0 until maxOf(1, trackCount)
+}

@@ -147,6 +147,7 @@
     <string name="jump_live">Jump to live</string>
     <string name="quality">Video quality</string>
     <string name="quality_loading">Switching quality…</string>
+    <string name="audio_loading">Switching audio…</string>
     <string name="original_stream">Original file</string>
     <string name="remux_stream">Repackage original video and audio</string>
     <string name="plex_convert_audio">Original video with AAC</string>

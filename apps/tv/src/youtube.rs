@@ -331,18 +331,23 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_streams<'local>(
             RECORDINGS.set(None);
             STORYBOARD.set(None);
             let id = requested.to_string();
-            let plan = yaai_youtube_source::streams::recording_with_previews(&id).ok();
-            let result = plan.map_or_else(String::new, |(p, tracks, choices, storyboard)| {
+            let plan = yaai_youtube_source::streams::recording_inventory(&id).ok();
+            let result = plan.map_or_else(String::new, |inventory| {
+                let yaai_youtube_source::streams::RecordingInventory {
+                    presentation: p, captions: tracks, choices, storyboard, audio,
+                } = inventory;
+                let audio_names = audio.iter().map(|a| a.name.as_str()).collect::<Vec<_>>();
                 STORYBOARD.set(storyboard.map(|board| (id.clone(),board)));
                 let names = tracks.iter().map(|t| json!({"name":t.name(),"language":t.language(),"automatic":t.automatic()})).collect::<Vec<_>>();
                 CAPTIONS.set(tracks);
                 let heights = choices.iter().map(|(height, _)| *height).collect::<Vec<_>>();
                 let selected = choices.iter().find(|(_, plan)| *plan == p).map(|(height,_)| *height);
-                if !p.live && selected.is_some() && choices.len() > 1 {
-                    RECORDINGS.set(Some(RecordingChoices { id, choices }));
+                let result = json!({"video":p.video,"audio":p.audio,"live":p.live,"captions":names,"agent":yaai_youtube_source::streams::RECORDING_AGENT,
+                       "heights":heights,"selected":selected,"audioNames":audio_names}).to_string();
+                if !p.live && selected.is_some() && (choices.len() > 1 || audio.len() > 1) {
+                    RECORDINGS.set(Some(RecordingChoices { id, choices, audio }));
                 }
-                json!({"video":p.video,"audio":p.audio,"live":p.live,"captions":names,"agent":yaai_youtube_source::streams::RECORDING_AGENT,
-                       "heights":heights,"selected":selected}).to_string()
+                result
             });
             JString::from_str(env, result)
         })
@@ -356,6 +361,8 @@ struct RecordingChoices {
     id: String,
     /// One complete native plan for each height.
     choices: Vec<(u32, yaai_youtube_source::streams::Resolved)>,
+    /// Approved direct audio streams for this recording only.
+    audio: Vec<yaai_youtube_source::streams::RecordingAudio>,
 }
 
 /// Return one validated pair without another player request.
@@ -368,6 +375,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_rendition<'local>(
     _host: JObject<'local>,
     requested: JString<'local>,
     height: i32,
+    track: i32,
 ) -> JString<'local> {
     unowned.with_env(|env| {
         let id = requested.to_string();
@@ -375,7 +383,12 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_rendition<'local>(
             let recording = inventory.as_ref().filter(|r| r.id == id)?;
             let wanted = u32::try_from(height).ok()?;
             let (_, pair) = recording.choices.iter().find(|(h,_)| *h == wanted)?;
-            Some(json!({"video":pair.video,"audio":pair.audio,"agent":yaai_youtube_source::streams::RECORDING_AGENT}).to_string())
+            let audio = match (recording.audio.as_slice(), track, pair.audio.as_deref()) {
+                ([], 0, original) => original,
+                (tracks, index, Some(_)) => Some(tracks.get(usize::try_from(index).ok()?)?.url.as_str()),
+                _ => return None,
+            };
+            Some(json!({"video":pair.video,"audio":audio,"agent":yaai_youtube_source::streams::RECORDING_AGENT}).to_string())
         });
         JString::from_str(env, result.unwrap_or_default())
     }).resolve::<ThrowRuntimeExAndDefault>()

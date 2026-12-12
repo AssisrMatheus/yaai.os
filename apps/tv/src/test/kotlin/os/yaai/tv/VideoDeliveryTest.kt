@@ -9,6 +9,18 @@ import org.junit.Test
 
 // spec: docs/specs/android-video.spec.md#transport
 class VideoDeliveryTest {
+    @Test fun recordingAudioAndQualityAreIndependent() {
+        val heights = listOf(1080, 480)
+        val current = RecordingSelection(1080)
+        assertTrue(current.valid(heights, 0))
+        val dubbed = current.copy(audio = 1)
+        assertFalse(dubbed.valid(heights, 0))
+        assertTrue(dubbed.valid(heights, 2))
+        assertFalse(dubbed.copy(audio = -1).valid(heights, 2))
+        assertFalse(dubbed.copy(height = 720).valid(heights, 2))
+        assertEquals(1, dubbed.copy(height = 480).audio)
+    }
+
     @Test fun serverRefusalRetiresOnlyAnIncompatibleRepack() {
         val option = RemuxAvailability()
         val mode = VideoDelivery.REPACK

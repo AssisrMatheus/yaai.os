@@ -861,8 +861,8 @@ class HomeActivity : Activity() {
     // screen: docs/screens/youtube-playback-controls.screen.md
     private external fun streams(requested: String): String
     private external fun previewFrame(requested: String, position: Long, known: Int): ByteArray
-    private external fun rendition(requested: String, height: Int): String
-    private var resolutions: RecordingResolutions? = null
+    private external fun rendition(requested: String, height: Int, track: Int): String
+    private var renditions: RecordingRenditions? = null
     private external fun caption(requested: String, index: Int): ByteArray
     private var recordingCaptions: RecordingCaptions? = null
     private external fun rate(live: Boolean, index: Int): Int
@@ -1124,7 +1124,7 @@ class HomeActivity : Activity() {
                     if (videoLayer !== layer || ticket != playbackGeneration) return@refreshPlan
                     recordingCaptions?.choose(0)
                     recordingCaptions = null
-                    resolutions = null
+                    renditions = null
                     surface?.release()
                     surface = null
                     playerEvent(layer, "opening")
@@ -1138,14 +1138,16 @@ class HomeActivity : Activity() {
                             defaultsPending = false
                             if (prior == null) applyPlaybackDefaults() else surface?.let { prior.restore(it) }
                         }
-                        if (resolutions?.handle(state) != true) playerEvent(layer, state)
+                        if (renditions?.handle(state) != true) playerEvent(layer, state)
                     }
                 }
                 surface = player
                 val heights = result.optJSONArray("heights")
-                if (local == null && heights != null && heights.length() > 1 && result.optInt("selected") > 0) {
-                    resolutions = RecordingResolutions(id, player, List(heights.length()) { heights.getInt(it) },
-                        result.getInt("selected"))
+                val names = result.optJSONArray("audioNames")
+                if (local == null && heights != null && names != null && result.optInt("selected") > 0 &&
+                    (heights.length() > 1 || names.length() > 1)) {
+                    renditions = RecordingRenditions(id, player, List(heights.length()) { heights.getInt(it) },
+                        List(names.length()) { names.getString(it) }, result.getInt("selected"))
                 }
                 val tracks = result.optJSONArray("captions")
                 if (tracks != null && tracks.length() > 0) {
@@ -1341,22 +1343,25 @@ class HomeActivity : Activity() {
     }
 
     // spec: docs/specs/android-video.spec.md#transport
-    private inner class RecordingResolutions(
+    private inner class RecordingRenditions(
         private val video: String, private val player: VideoSurface,
-        val heights: List<Int>, private var selectedHeight: Int
+        val heights: List<Int>, val names: List<String>, initialHeight: Int
     ) {
-        val index get() = heights.indexOf(selectedHeight)
-        private var pending: Int? = null
+        private var selection = RecordingSelection(initialHeight)
+        val index get() = heights.indexOf(selection.height)
+        val audioIndex get() = selection.audio
+        private var pending: RecordingSelection? = null
         private var restore: (() -> Unit)? = null
 
-        fun select(height: Int) {
-            if (pending != null || height == selectedHeight || height !in heights) return
-            pending = height
-            notifyViewer(R.string.quality_loading)
+        fun select(height: Int = selection.height, audio: Int = selection.audio) {
+            val target = RecordingSelection(height, audio)
+            if (pending != null || playbackState != "ready" || target == selection || !target.valid(heights, names.size)) return
+            pending = target
+            notifyViewer(if (audio != audioIndex) R.string.audio_loading else R.string.quality_loading)
             resolver.execute {
-                val next = rendition(video, height)
+                val next = rendition(video, target.height, target.audio)
                 runOnUiThread {
-                    if (resolutions !== this || pending != height) return@runOnUiThread
+                    if (renditions !== this || pending != target) return@runOnUiThread
                     if (next.isEmpty() || playbackState != "ready") {
                         pending = null
                         notifyViewer(R.string.track_failed)
@@ -1371,12 +1376,12 @@ class HomeActivity : Activity() {
                         if (!autoplay) player.toggle()
                         player.speed(speed / 100f)
                     }
-                    val previous = selectedHeight
+                    val previous = selection
                     restore = {
                         resolver.execute {
-                            val old = rendition(video, previous)
+                            val old = rendition(video, previous.height, previous.audio)
                             runOnUiThread recover@{
-                                if (resolutions !== this) return@recover
+                                if (renditions !== this) return@recover
                                 if (old.isEmpty()) videoLayer?.let { playerEvent(it, "failed") }
                                 else open(JSONObject(old))
                             }
@@ -1391,14 +1396,17 @@ class HomeActivity : Activity() {
             val fallback = restore ?: return false
             if (state != "failed" && state != "ready") return false
             restore = null
-            if (state == "ready") pending?.let { selectedHeight = it }
+            val target = pending
             pending = null
-            if (state == "failed") {
-                notifyViewer(R.string.track_failed)
-                fallback()
-                return true
+            if (state == "ready" && target != null && player.hasSelected(C.TRACK_TYPE_VIDEO) &&
+                player.hasSelected(C.TRACK_TYPE_AUDIO)) {
+                selection = target
+                return false
             }
-            return false
+            player.suspendSource()
+            notifyViewer(R.string.track_failed)
+            fallback()
+            return true
         }
     }
 
@@ -1441,7 +1449,7 @@ class HomeActivity : Activity() {
         }
         recordingCaptions?.choose(0)
         recordingCaptions = null
-        resolutions = null
+        renditions = null
         if (reportingProvider == "youtube") resolver.execute { caption("", -1) }
         musicView?.close()
         musicView = null
@@ -1581,9 +1589,9 @@ class HomeActivity : Activity() {
         if (occurrence == 0L && playbackIndex >= 0) add(R.string.queue_add)
         add(R.string.queue)
         if (!fixedRate && !player.live) add(R.string.speed)
-        if (player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
+        if ((renditions?.names?.size ?: 0) > 1 || player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
         if (recordingCaptions != null || player.choices(C.TRACK_TYPE_TEXT).isNotEmpty()) add(R.string.track_text)
-        if (delivery?.ready == true || resolutions != null || player.choices(C.TRACK_TYPE_VIDEO).size > 1) add(R.string.quality)
+        if (delivery?.ready == true || (renditions?.heights?.size ?: 0) > 1 || player.choices(C.TRACK_TYPE_VIDEO).size > 1) add(R.string.quality)
     }
 
     private fun playbackAction(title: Int) {
@@ -1617,9 +1625,14 @@ class HomeActivity : Activity() {
         val picker = AlertDialog.Builder(this).setTitle(title)
         val locale = resources.configuration.locales[0]
         val captions = recordingCaptions
-        val recording = resolutions
+        val recording = renditions
         val libraryVideo = delivery
-        if (title == R.string.quality && libraryVideo != null) {
+        if (title == R.string.track_audio && recording != null && recording.names.size > 1) {
+            optionSheet(picker.checkedChoices(recording.names.toTypedArray(), recording.audioIndex) { menu, index ->
+                menu.dismiss()
+                if (recording === renditions) recording.select(audio = index)
+            })
+        } else if (title == R.string.quality && libraryVideo != null) {
             val modes = libraryVideo.modes
             optionSheet(picker.checkedChoices(modes.map { getString(libraryVideo.label(it)) }.toTypedArray(), modes.indexOf(libraryVideo.mode)) { menu, index ->
                 menu.dismiss()
@@ -1629,7 +1642,7 @@ class HomeActivity : Activity() {
             val labels = recording.heights.map { getString(R.string.resolution, it) }
             optionSheet(picker.checkedChoices(labels.toTypedArray(), recording.index) { dialog, index ->
                 dialog.dismiss()
-                if (recording === resolutions) recording.select(recording.heights[index])
+                if (recording === renditions) recording.select(recording.heights[index])
             })
         } else if (title == R.string.quality) {
             val tracks = player.choices(C.TRACK_TYPE_VIDEO)

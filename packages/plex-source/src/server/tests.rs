@@ -555,3 +555,50 @@ fn zero_duration_clamps_progress() {
             .any(|(k, v)| k == "time" && v == "0")
     );
 }
+
+/// Script by address so request scheduling cannot change the result.
+/// spec: docs/specs/plex-source.spec.md#server-choice
+#[test]
+fn concurrent_identity_checks_keep_priority_and_do_not_cross_tiers() {
+    use crate::{Request, Response, TOKEN_HEADER, Transport};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    struct Probes(AtomicUsize);
+    impl Transport for Probes {
+        fn shared(&self) -> Option<&(dyn Transport + Sync)> {
+            Some(self)
+        }
+        fn send(&self, request: &Request) -> Result<Response, TransportError> {
+            if request
+                .headers
+                .iter()
+                .any(|(name, _)| *name == TOKEN_HEADER)
+                || request.url.path() != "/identity"
+                || request.timeout != Duration::from_secs(4)
+                || request.url.host_str() == Some("remote.invalid")
+            {
+                return Err(TransportError::new(TransportFailure::Other));
+            }
+            let _ = self.0.fetch_add(1, Ordering::Relaxed);
+            let machine = if request.url.host_str() == Some("wrong.invalid") {
+                "foreign"
+            } else {
+                "abc123"
+            };
+            Ok(Response {
+                status: 200,
+                body: identity_reply(machine).into_bytes(),
+            })
+        }
+    }
+    let probes = Probes(AtomicUsize::new(0));
+    let mut machine = server(&[
+        "https://wrong.invalid",
+        LOCAL,
+        "https://second.invalid",
+        "https://remote.invalid",
+    ]);
+    machine.connections.last_mut().expect("remote").local = false;
+    let client = PlexServerClient::select(identity(), &probes, &machine).expect("reachable local");
+    assert_eq!(client.connection(), &url(LOCAL));
+    assert_eq!(probes.0.load(Ordering::Relaxed), 3);
+}

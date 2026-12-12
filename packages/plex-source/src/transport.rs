@@ -123,6 +123,11 @@ impl From<reqwest::Error> for TransportError {
 ///
 /// The adapter's only route to the network. A fake implements it in tests.
 pub trait Transport {
+    /// Share a client only when the transport permits concurrent identity probes.
+    fn shared(&self) -> Option<&(dyn Transport + Sync)> {
+        None
+    }
+
     /// Performs `request` once, without redirects.
     ///
     /// # Errors
@@ -132,6 +137,10 @@ pub trait Transport {
 }
 
 impl<T: Transport + ?Sized> Transport for &T {
+    fn shared(&self) -> Option<&(dyn Transport + Sync)> {
+        (**self).shared()
+    }
+
     fn send(&self, request: &Request) -> Result<Response, TransportError> {
         (**self).send(request)
     }
@@ -162,6 +171,10 @@ impl HttpTransport {
 }
 
 impl Transport for HttpTransport {
+    fn shared(&self) -> Option<&(dyn Transport + Sync)> {
+        Some(self)
+    }
+
     fn send(&self, request: &Request) -> Result<Response, TransportError> {
         let builder = match request.method {
             Method::Get => self.client.get(request.url.clone()),

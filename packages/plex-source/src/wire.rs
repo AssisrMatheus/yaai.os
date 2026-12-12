@@ -12,7 +12,7 @@ use crate::transport::{Request, Transport};
 
 /// Sends `request` and parses a successful body as `R`.
 // spec: docs/specs/plex-source.spec.md#transport
-pub(crate) fn send_json<T: Transport, R: DeserializeOwned>(
+pub(crate) fn send_json<T: Transport + ?Sized, R: DeserializeOwned>(
     transport: &T,
     request: &Request,
 ) -> Result<R, PlexError> {
@@ -21,7 +21,10 @@ pub(crate) fn send_json<T: Transport, R: DeserializeOwned>(
 }
 
 /// Sends `request` and returns a successful body, mapping status codes to errors.
-pub(crate) fn send<T: Transport>(transport: &T, request: &Request) -> Result<Vec<u8>, PlexError> {
+pub(crate) fn send<T: Transport + ?Sized>(
+    transport: &T,
+    request: &Request,
+) -> Result<Vec<u8>, PlexError> {
     let response = transport.send(request)?;
     match response.status {
         200..=299 => Ok(response.body),

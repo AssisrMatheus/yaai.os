@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use url::Url;
 
-use crate::account::PlexServer;
+use crate::account::{Connection, PlexServer};
 use crate::transport::{Method, REQUEST_TIMEOUT, Request, Transport};
 use crate::wire::{self, Container, Envelope, Hub, IdentityEnvelope, Metadata, Section, Stream};
 use crate::{ClientIdentity, ItemKey, LibraryKey, PlexError, ServerToken};
@@ -228,6 +228,73 @@ pub struct DirectPlay {
     pub subtitles: Vec<SubtitleTrack>,
 }
 
+/// One token-free identity check on a candidate address.
+/// spec: docs/specs/plex-source.spec.md#server-choice
+fn verify(
+    identity: &ClientIdentity,
+    transport: &(impl Transport + ?Sized),
+    connection: &Connection,
+    machine: &str,
+) -> bool {
+    let Ok(url) = connection.uri.join("/identity") else {
+        return false;
+    };
+    let request = Request {
+        method: Method::Get,
+        url,
+        headers: identity.headers(),
+        timeout: PROBE_TIMEOUT,
+    };
+    wire::send_json::<_, IdentityEnvelope>(transport, &request)
+        .is_ok_and(|reply| reply.container.machine_identifier == machine)
+}
+
+/// A multi-interface host can publish several unreachable local addresses.
+/// Bound simultaneous TLS work and join the batch before crossing a network tier.
+/// spec: docs/specs/plex-source.spec.md#server-choice
+fn select_shared<'a>(
+    identity: &ClientIdentity,
+    transport: &(dyn Transport + Sync),
+    server: &'a PlexServer,
+) -> Option<&'a Connection> {
+    const PROBES: usize = 6;
+    for tier in server
+        .connections
+        .chunk_by(|a, b| (a.relay, a.local) == (b.relay, b.local))
+    {
+        for batch in tier.chunks(PROBES) {
+            let found = std::thread::scope(|scope| {
+                let jobs = batch
+                    .iter()
+                    .map(|connection| {
+                        let probe =
+                            move || verify(identity, transport, connection, &server.machine_id);
+                        (
+                            connection,
+                            std::thread::Builder::new().spawn_scoped(scope, probe),
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                let mut winner = None;
+                for (connection, job) in jobs {
+                    let matched = match job {
+                        Ok(handle) => handle.join().unwrap_or(false),
+                        Err(_) => verify(identity, transport, connection, &server.machine_id),
+                    };
+                    if matched && winner.is_none() {
+                        winner = Some(connection);
+                    }
+                }
+                winner
+            });
+            if found.is_some() {
+                return found;
+            }
+        }
+    }
+    None
+}
+
 /// A client for one chosen server connection.
 #[derive(Debug)]
 pub struct PlexServerClient<T> {
@@ -253,19 +320,13 @@ impl<T: Transport> PlexServerClient<T> {
         transport: T,
         server: &PlexServer,
     ) -> Result<Self, PlexError> {
-        let reachable = server.connections.iter().find(|connection| {
-            let Ok(url) = connection.uri.join("/identity") else {
-                return false;
-            };
-            let request = Request {
-                method: Method::Get,
-                url,
-                headers: identity.headers(),
-                timeout: PROBE_TIMEOUT,
-            };
-            wire::send_json::<_, IdentityEnvelope>(&transport, &request)
-                .is_ok_and(|reply| reply.container.machine_identifier == server.machine_id)
-        });
+        let reachable = match transport.shared() {
+            Some(client) => select_shared(&identity, client, server),
+            None => server
+                .connections
+                .iter()
+                .find(|connection| verify(&identity, &transport, connection, &server.machine_id)),
+        };
         let Some(connection) = reachable else {
             return Err(PlexError::NoReachableConnection);
         };

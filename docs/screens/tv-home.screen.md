@@ -27,6 +27,10 @@ Start on Home. Combine the selected viewer’s Continue watching from Plex and J
 
 Select a sole viewer automatically. For multiple viewers, ask before showing personal results. Show connected services independently and reuse the source picker, switching, queue and focus rules from [[screens/tv-search.screen]]. Fetch resume lists without recording a search. Reconcile equivalent resume items and alternate them with videos, starting with the featured video. Keep the original order within each list. Down from navigation reaches the featured item. Keep the focused title as other providers arrive. Returning Home refreshes the feed. Activate the Home tab again to choose For you or a visible category. Offer Continue watching, YouTube, Subscriptions, Watch later, Recently added and Music. The Library menu also offers Recently watched. With a category selected, Back from Home returns to For you. Keep the selected category name above its grid and in the featured metadata. Include the series or artist beside the category when available. For a dense video thumbnail, keep the whole image beside the title. Keep navigation available if artwork or a provider fails.
 
+### Featured artwork
+
+Let wide library backdrops extend to the right screen edge behind navigation. Shade the top, title side and lower edge for contrast. Keep portrait covers, square albums and text-heavy video thumbnails whole at their original aspect ratio. Use the image colors behind these contained covers. Preserve space while images arrive, clear stale art and keep title text readable on failure. Fade newly selected artwork briefly unless the viewer has reduced motion enabled. Focus remains immediate. Reserve each card’s image area before artwork loads. Fit imagery without stretching and inset the image corners to follow the tile edge. Use a filled high contrast surface at focus.
+
 ### Typography
 
 Use the same dark rounded surface and filled focus treatment for TV choice lists, including playback and discussion. Keep the current choice marked independently of focus. Separate previews with space and keep full comment text available on selection.

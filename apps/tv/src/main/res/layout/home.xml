@@ -1,5 +1,8 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:orientation="vertical" android:background="@color/background"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:background="@color/background" android:layout_width="match_parent" android:layout_height="match_parent">
+    <os.yaai.tv.HomeBackdrop android:id="@+id/backdrop" android:layout_width="match_parent"
+        android:layout_height="359dp" android:importantForAccessibility="no"/>
+<LinearLayout android:orientation="vertical"
     android:paddingHorizontal="44dp" android:paddingTop="30dp"
     android:layout_width="match_parent" android:layout_height="match_parent">
     <LinearLayout android:id="@+id/navigation" android:gravity="center_vertical"
@@ -24,10 +27,12 @@
                 android:layout_height="wrap_content" android:textColor="@color/credit" android:textSize="16sp" android:maxLines="1" android:ellipsize="end"/>
             <TextView android:id="@+id/headline" style="@style/Heading" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_marginTop="8dp" android:maxLines="3"
-                android:ellipsize="end" android:textColor="@color/foreground" android:textSize="32sp"/>
+                android:ellipsize="end" android:textColor="@color/foreground" android:textSize="34sp" android:lineSpacingMultiplier="0.94"/>
         </LinearLayout>
-        <ImageView android:id="@+id/feature_art" android:layout_width="352dp" android:layout_height="198dp"
-            android:importantForAccessibility="no" android:scaleType="fitCenter" android:background="@drawable/feature"/>
+        <FrameLayout android:layout_width="352dp" android:layout_height="match_parent">
+        <ImageView android:layout_gravity="center" android:id="@+id/feature_art" android:layout_width="352dp" android:layout_height="match_parent"
+            android:importantForAccessibility="no" android:scaleType="fitCenter" android:background="@drawable/feature" android:elevation="7dp"/>
+        </FrameLayout>
     </LinearLayout>
     <TextView android:id="@+id/status" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_marginTop="16dp" android:layout_marginBottom="12dp" android:accessibilityLiveRegion="polite"
@@ -39,3 +44,4 @@
             android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingBottom="24dp"/>
     </ScrollView>
 </LinearLayout>
+</FrameLayout>

@@ -23,7 +23,6 @@ import android.widget.TextView
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
-import android.graphics.drawable.BitmapDrawable
 import android.app.AlertDialog
 import android.content.pm.ApplicationInfo
 import java.io.File
@@ -265,10 +264,21 @@ class HomeActivity : Activity() {
         return (inner / grid.columnCount - (22 * resources.displayMetrics.density).toInt()).coerceAtLeast(1)
     }
 
+    private fun reserveArtwork(grid: GridLayout, card: Button) {
+        val width = thumbnailWidth(grid)
+        val slot = android.graphics.drawable.GradientDrawable().apply {
+            cornerRadius = 10f * resources.displayMetrics.density
+            setColor(getColor(R.color.background))
+            setBounds(0, 0, width, width * 9 / 16)
+        }
+        card.setCompoundDrawables(null, slot, null, null)
+    }
+
     private fun addCard(grid: GridLayout, card: Button) {
         val params = card.layoutParams as GridLayout.LayoutParams
         card.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, card.textSize * scale)
         if (active != 5) {
+            if (card.id != R.id.more) reserveArtwork(grid, card)
             val space = (resources.displayMetrics.density * 68 * scale).toInt()
             params.height = thumbnailWidth(grid) * 9 / 16 + space
         }
@@ -379,6 +389,7 @@ class HomeActivity : Activity() {
         discussion.close()
         findViewById<View>(R.id.feature).visibility = View.GONE
         findViewById<android.widget.ImageView>(R.id.feature_art).setImageDrawable(null)
+        findViewById<HomeBackdrop>(R.id.backdrop).show(null, false, false)
         findViewById<TextView>(R.id.headline).text = ""
         pictured.clear()
         emptyLibrary = false
@@ -697,16 +708,13 @@ class HomeActivity : Activity() {
             } else video.getString("title")
             button.tag = video.getString("id")
             button.setOnClickListener { send(-1, index + offset) }
-            val slot = android.graphics.drawable.ColorDrawable(getColor(R.color.background))
-            slot.setBounds(0, 0, width, height)
-            button.setCompoundDrawables(null, slot, null, null)
             addCard(grid, button)
             if (preferences?.optBoolean("dearrow") == true) {
                 community.replace(video.getString("id")) { title, image ->
                     if (generation == request && button.parent === grid) {
                         if (title != null) button.text = if (active == 3) message(R.string.youtube) + "\n" + title else title
                         if (image != null) {
-                            val frame = BitmapDrawable(resources, image)
+                            val frame = TileArt(resources, image)
                             frame.setBounds(0, 0, width, height)
                             button.setTag(R.id.community_frame, true)
                             button.setCompoundDrawables(null, frame, null, null)
@@ -720,7 +728,7 @@ class HomeActivity : Activity() {
                 if (generation != request) return@execute
                 val bytes = thumbnail(url) ?: return@execute
                 val image = cardBitmap(bytes, 640) ?: return@execute
-                val drawable = BitmapDrawable(resources, image)
+                val drawable = TileArt(resources, image)
                 drawable.setBounds(0, 0, width, height)
                 runOnUiThread {
                     if (generation == request && button.parent === grid && button.getTag(R.id.community_frame) == null) {
@@ -1372,9 +1380,22 @@ class HomeActivity : Activity() {
         val card = featuredCard() ?: return
         val video = card.tag is String
         val art = findViewById<android.widget.ImageView>(R.id.feature_art)
+        val bitmap = (card.compoundDrawables[1] as? TileArt)?.bitmap
+        val wide = !video && bitmap != null && bitmap.width.toFloat() / bitmap.height >= 1.45f
+        val motion = preferences?.optBoolean("reduced_motion") == false
+        findViewById<HomeBackdrop>(R.id.backdrop).show(bitmap, wide, motion)
         art.clipToOutline = true
-        art.visibility = if (card.compoundDrawables[1] is BitmapDrawable) View.VISIBLE else View.INVISIBLE
-        art.setImageBitmap((card.compoundDrawables[1] as? BitmapDrawable)?.bitmap)
+        art.visibility = if (bitmap != null && !wide) View.VISIBLE else View.INVISIBLE
+        if (art.visibility == View.VISIBLE && bitmap != null) {
+            val ratio = bitmap.width.toFloat() / bitmap.height
+            val target = (minOf(352f, 198f * ratio) * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            if (art.layoutParams.width != target) art.layoutParams = art.layoutParams.apply { width = target }
+            art.setImageBitmap(bitmap)
+        } else {
+            art.setImageDrawable(null)
+            val target = (352f * resources.displayMetrics.density).toInt()
+            if (art.layoutParams.width != target) art.layoutParams = art.layoutParams.apply { width = target }
+        }
         val label = visibleCategories
             .firstOrNull { it.key == (featuredCategory ?: if (video) "youtube" else "resume") }?.title
             ?: message(R.string.for_you)
@@ -1481,12 +1502,12 @@ class HomeActivity : Activity() {
         val visible = controls.subList(tabs + maxOf(0, first - width), minOf(tabs + first + 3 * width, controls.size))
         pictured.removeIf { card ->
             if (card in visible) false else {
-                card.setCompoundDrawables(null, null, null, null)
+                reserveArtwork(grid, card)
                 card.setTag(R.id.feature_art, null)
                 true
             }
         }
-        for (index in first until minOf(first + 15, controls.size - tabs)) {
+        for (index in first until minOf(first + 3 * width, controls.size - tabs)) {
             val card = controls[index + tabs]
             if (card.tag != null || card.id == R.id.more || card.getTag(R.id.feature_art) != null) continue
             val choice = if (combined) rendered.getOrNull(index)?.firstOrNull() ?: continue
@@ -1508,11 +1529,9 @@ class HomeActivity : Activity() {
                         val bitmap = loadCardImage(plan) ?: return@image
                         runOnUiThread {
                             if (ticket != request || card.parent !== grid || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@runOnUiThread
-                            val height = thumbnailWidth(grid) * 9 / 16
-                            val ratio = bitmap.width.toFloat() / bitmap.height
-                            val width = minOf((height * ratio).toInt(), height * 16 / 9)
-                            val drawable = BitmapDrawable(resources, bitmap)
-                            drawable.setBounds(0, 0, width, (width / ratio).toInt())
+                            val artWidth = thumbnailWidth(grid)
+                            val drawable = TileArt(resources, bitmap)
+                            drawable.setBounds(0, 0, artWidth, artWidth * 9 / 16)
                             card.setCompoundDrawables(null, drawable, null, null)
                             if (active == 0 && card === featuredCard()) feature()
                         }

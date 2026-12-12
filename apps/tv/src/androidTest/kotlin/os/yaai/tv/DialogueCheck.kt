@@ -168,6 +168,18 @@ class DialogueCheck : Instrumentation() {
             val data = CueEncoder().encode(group.cues, group.durationUs)
             groups.add(CueDecoder().decode(group.startTimeUs, data, 0, data.size))
         }
+        val standalone = StyledParsers().create(Format.Builder().setSampleMimeType(MimeTypes.TEXT_SSA).build())
+        val cursor = CaptionCursor(standalone.parseToLegacySubtitle(sample, 0, sample.size))
+        for (time in listOf(0L, 500L, 1500L, 1100L, 3750L, 4250L, 250L)) {
+            val frame = checkNotNull(cursor.frame(time))
+            check(frame.size == if (time in 1000L until 2000L) 2 else 1)
+            val text = frame.single { it.text.toString() == WORDS }.text as Spanned
+            val mark = text.getSpans(0, text.length, UnderlineSpan::class.java).single()
+            val word = text.subSequence(text.getSpanStart(mark), text.getSpanEnd(mark)).toString().trim()
+            check(word == WORDS.split(' ')[((time % 4000) / 500).toInt()])
+            check(cursor.frame(time + 1) == null)
+        }
+        check(cursor.frame(8000L)?.isEmpty() == true)
         return groups
     }
 

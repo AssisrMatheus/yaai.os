@@ -1,5 +1,6 @@
 package os.yaai.tv
 
+import androidx.media3.common.text.Cue
 import androidx.media3.extractor.text.Subtitle
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -18,8 +19,7 @@ internal class RecordingCaptions(
     private val cancel: () -> Unit = {},
     private val onLoaded: () -> Unit = {}
 ) {
-    private var current: Subtitle? = null
-    private var event = Int.MIN_VALUE
+    private var current: CaptionCursor? = null
     @Volatile private var generation = 0L
     var selected = 0
         private set
@@ -84,20 +84,38 @@ internal class RecordingCaptions(
                 else {
                     onLoaded()
                     selected = index
-                    current = result
-                    event = Int.MIN_VALUE
+                    current = CaptionCursor(result)
                 }
             }
         }
     }
 
     fun update(positionMs: Long) {
-        val text = current ?: return
-        val time = positionMs.coerceIn(0, Long.MAX_VALUE / 1000) * 1000
-        val next = text.getNextEventTimeIndex(time)
-        if (event == next) return
+        current?.frame(positionMs)?.let(view::setCues)
+    }
+}
+
+// A fresh cursor per file owns its word clock, including seeks within one event.
+// spec: docs/specs/android-video.spec.md#styled-dialogue
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal class CaptionCursor(private val track: Subtitle) {
+    private val dialogue = DialogueClock()
+    private var event = Int.MIN_VALUE
+
+    // Null keeps the previous frame. An empty list explicitly clears the display.
+    fun frame(positionMs: Long): List<Cue>? {
+        val position = positionMs.coerceIn(0, Long.MAX_VALUE / 1000)
+        val time = position * 1000
+        val next = track.getNextEventTimeIndex(time)
+        if (event == next) return dialogue.frame(position)
         event = next
-        view.setCues(text.getCues(time).filter { it.text != null && it.bitmap == null })
+        val cues = track.getCues(time).filter { it.text != null && it.bitmap == null }
+        dialogue.clear()
+        if (cues.isEmpty()) return cues
+        val index = (if (next < 0) track.eventTimeCount else next) - 1
+        if (index < 0) return cues
+        dialogue.receive(cues, track.getEventTime(index) / 1000)
+        return dialogue.frame(position) ?: cues
     }
 }
 

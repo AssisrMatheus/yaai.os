@@ -31,20 +31,35 @@ internal fun categories(host: Activity, prefs: JSONObject?): List<HomeCategory> 
     }
 }
 
+// screen: docs/screens/tv-settings.screen.md
 internal class ViewerSettings(
     private val host: Activity,
     private val device: () -> Unit,
+    private val profile: () -> Unit,
+    private val services: () -> Unit,
+    private val restore: () -> Unit,
     private val worker: java.util.concurrent.Executor,
     private val save: (JSONObject, (Boolean) -> Unit) -> Unit
 ) {
     private var sheet: AlertDialog? = null
     private var generation = 0L
-    private var mainOptions = 0
+    private var page: SettingsPage? = null
+    private var scale = 1f
+    var saving = false
+        private set
+    val visible get() = page != null
+    fun returnToParent() = page?.returnToParent()
+    fun focus() = page?.focus()
 
     fun close() {
         generation++
         sheet?.dismiss()
         sheet = null
+        page?.let {
+            page = null
+            it.close()
+            restore()
+        }
     }
 
     private class Option(val key: String, val title: Int, val values: List<Any>, val labels: List<String>)
@@ -61,98 +76,125 @@ internal class ViewerSettings(
         })
     }
 
-    fun show(viewer: String, prefs: JSONObject?, focus: Int = 0, youtube: Boolean = false) {
-        close()
-        val ticket = generation
+    private enum class Group(val title: Int, val icon: Int) {
+        APPEARANCE(R.string.appearance, R.drawable.player_tv),
+        PLAYBACK(R.string.playback, R.drawable.player_play),
+        CATEGORIES(R.string.categories, R.drawable.player_playlist_4),
+        YOUTUBE(R.string.youtube, R.drawable.player_playlist),
+        SERVICES(R.string.connected_services, R.drawable.player_server),
+        PROFILE(R.string.switch_profile, R.drawable.player_queue),
+        DEVICE(R.string.device_settings, R.drawable.player_equalizer)
+    }
+
+    private fun display(title: String, rows: List<SettingRow>, focus: Int, back: () -> Unit,
+                        checked: Int? = null, activate: (Int) -> Unit) {
+        generation++
+        sheet?.dismiss()
+        sheet = null
+        val screen = page ?: SettingsPage(host).also { page = it }
+        screen.display(title, rows, focus, scale, back, checked) { if (!saving) activate(it) }
+    }
+
+    fun show(viewer: String, prefs: JSONObject?, focus: Int = 0) {
+        scale = (prefs?.optInt("scale", 100) ?: 100) / 100f
+        val groups = if (prefs == null) listOf(Group.DEVICE) else Group.entries
+        val rows = groups.map { group ->
+            SettingRow(host.getString(group.title), viewer.takeIf { group == Group.PROFILE }, group.icon)
+        }
+        display(host.getString(R.string.settings), rows, focus, ::close) { index ->
+            when (val group = groups[index]) {
+                Group.DEVICE -> device()
+                Group.PROFILE -> { close(); profile() }
+                Group.SERVICES -> { close(); services() }
+                Group.CATEGORIES -> if (prefs != null) manage(viewer, prefs, index, 0)
+                else -> if (prefs != null) options(viewer, prefs, group, 0)
+            }
+        }
+    }
+
+    private fun options(viewer: String, prefs: JSONObject, group: Group, focus: Int) {
+        scale = prefs.getInt("scale") / 100f
         val locale = host.resources.configuration.locales[0]
-        val scale = NumberFormat.getPercentInstance(locale)
-        val speed = NumberFormat.getNumberInstance(locale)
+        val percent = NumberFormat.getPercentInstance(locale)
+        val number = NumberFormat.getNumberInstance(locale)
         fun numbers(key: String, title: Int, values: List<Int>, label: (Int) -> String) =
             Option(key, title, values, values.map(label))
         fun toggle(key: String, title: Int) = Option(key, title, listOf(false, true),
             listOf(host.getString(R.string.track_off), host.getString(R.string.setting_on)))
-        val options = if (prefs == null) emptyList() else if (youtube) listOf(
-            toggle("sponsorblock", R.string.sponsorblock),
-            toggle("dearrow", R.string.dearrow)
-        ) else listOf(
-            numbers("scale", R.string.interface_size, listOf(90, 100, 110)) { scale.format(it / 100.0) },
-            numbers("columns", R.string.row_size, listOf(4, 5, 6)) { NumberFormat.getIntegerInstance(locale).format(it) },
-            numbers("speed", R.string.default_rate, listOf(75, 100, 125, 150, 175)) { host.getString(R.string.rate_label, speed.format(it / 100.0)) },
-            toggle("captions", R.string.default_captions),
-            toggle("liquid_glass", R.string.liquid_glass),
-            toggle("reduced_motion", R.string.reduce_motion),
-            prefs.getString("subtitle_language").let { code ->
-                val name = if (code.isEmpty()) host.getString(R.string.device_language)
-                    else java.util.Locale.forLanguageTag(code).getDisplayLanguage(locale)
-                Option("subtitle_language", R.string.subtitle_language, listOf(code), listOf(name))
-            },
-            numbers("subtitle_scale", R.string.subtitle_size, listOf(80, 100, 120)) { scale.format(it / 100.0) }
-        )
-        fun current(item: Option) = item.values.indexOf(prefs?.get(item.key))
-        val values = options.map { item -> item.labels[current(item)] }
-        val rows = options.map { host.getString(it.title) } + when {
-            youtube -> emptyList()
-            prefs == null -> listOf(host.getString(R.string.device_settings))
-            else -> listOf(host.getString(R.string.youtube), host.getString(R.string.categories), host.getString(R.string.device_settings))
+        val items = when (group) {
+            Group.APPEARANCE -> listOf(
+                numbers("scale", R.string.interface_size, listOf(90, 100, 110)) { percent.format(it / 100.0) },
+                numbers("columns", R.string.row_size, listOf(4, 5, 6)) { number.format(it) },
+                toggle("liquid_glass", R.string.liquid_glass),
+                toggle("reduced_motion", R.string.reduce_motion)
+            )
+            Group.YOUTUBE -> listOf(toggle("sponsorblock", R.string.sponsorblock), toggle("dearrow", R.string.dearrow))
+            Group.PLAYBACK -> listOf(
+                numbers("speed", R.string.default_rate, listOf(75, 100, 125, 150, 175)) {
+                    host.getString(R.string.rate_label, number.format(it / 100.0))
+                },
+                toggle("captions", R.string.default_captions),
+                prefs.getString("subtitle_language").let { code ->
+                    val name = if (code.isEmpty()) host.getString(R.string.device_language)
+                        else java.util.Locale.forLanguageTag(code).getDisplayLanguage(locale)
+                    Option("subtitle_language", R.string.subtitle_language, listOf(code), listOf(name))
+                },
+                numbers("subtitle_scale", R.string.subtitle_size, listOf(80, 100, 120)) { percent.format(it / 100.0) }
+            )
+            else -> return
         }
-        val title = if (youtube) host.getString(R.string.youtube) else viewer.ifEmpty { host.getString(R.string.settings) }
-        val builder = AlertDialog.Builder(host).setTitle(title)
-        if (youtube) builder.setOnCancelListener { show(viewer, prefs, focus = mainOptions) }
-        else mainOptions = options.size
-        val menu = builder.settingsRows(rows, values) { _, index ->
-            if ((!youtube && index == rows.lastIndex) || prefs == null) {
-                device()
-                return@settingsRows
+        fun current(item: Option) = item.values.indexOf(prefs.get(item.key))
+        val rows = items.map { item ->
+            val icon = when (item.key) {
+                "speed" -> R.drawable.player_speedometer
+                "captions", "subtitle_language", "subtitle_scale" -> R.drawable.player_subtitles
+                "columns" -> R.drawable.player_playlist_4
+                else -> group.icon
             }
-            if (index == options.size) {
-                show(viewer, prefs, youtube = true)
-                return@settingsRows
-            }
-            if (index == options.size + 1) {
-                manage(viewer, prefs, index, 0)
-                return@settingsRows
+            SettingRow(host.getString(item.title), item.labels[current(item)], icon)
+        }
+        display(host.getString(group.title), rows, focus, { show(viewer, prefs, group.ordinal) }) { index ->
+            fun back() = options(viewer, prefs, group, index)
+            fun change(item: Option, choice: Int) {
+                if (choice == current(item)) return back()
+                val next = JSONObject(prefs.toString()).put(item.key, item.values[choice])
+                persist(generation, next) { options(viewer, if (it) next else prefs, group, index) }
             }
             fun pick(item: Option) {
                 val selected = current(item)
-                val picker = AlertDialog.Builder(host).setTitle(item.title)
-                    .setOnCancelListener { show(viewer, prefs, index, youtube) }
-                    .checkedChoices(item.labels.toTypedArray(), selected) { dialog, choice ->
-                        dialog.dismiss()
-                        if (choice == selected) {
-                            show(viewer, prefs, index, youtube)
-                            return@checkedChoices
-                        }
-                        val next = JSONObject(prefs.toString()).put(item.key, item.values[choice])
-                        persist(ticket, next) { show(viewer, if (it) next else prefs, index, youtube) }
-                    }.show()
-                sheet = picker
-                picker.listView.restoreRow(selected)
+                val choices = item.labels.map { SettingRow(it, icon = rows[index].icon) }
+                display(rows[index].title, choices, selected, ::back, selected) { change(item, it) }
             }
-            val item = options[index]
-            if (item.key != "subtitle_language") pick(item)
-            else {
-                val saved = prefs.getString(item.key)
-                val deviceLabel = host.getString(R.string.device_language)
-                sheet = AlertDialog.Builder(host).setMessage(R.string.track_loading)
-                    .setOnCancelListener { show(viewer, prefs, index) }.show()
-                worker.execute {
-                    val choices = subtitleLanguage(saved, locale, deviceLabel)
-                    host.runOnUiThread {
-                        if (ticket == generation && !host.isDestroyed) {
-                            sheet?.dismiss()
-                            pick(choices)
+            val item = items[index]
+            when {
+                item.values.first() is Boolean -> change(item, 1 - current(item))
+                item.key != "subtitle_language" -> pick(item)
+                else -> {
+                    val ticket = generation
+                    val saved = prefs.getString(item.key)
+                    val deviceLabel = host.getString(R.string.device_language)
+                    worker.execute {
+                        val choices = subtitleLanguage(saved, locale, deviceLabel)
+                        host.runOnUiThread {
+                            if (ticket == generation && !host.isDestroyed) pick(choices)
                         }
                     }
                 }
             }
-        }.show()
-        sheet = menu
-        menu.listView.restoreRow(focus)
+        }
     }
 
     private fun persist(ticket: Long, next: JSONObject, done: (Boolean) -> Unit) {
-        sheet = AlertDialog.Builder(host).setMessage(R.string.setting_saving).setCancelable(false).show()
+        val pending = Runnable {
+            if (ticket == generation && !host.isDestroyed) {
+                sheet = AlertDialog.Builder(host).setMessage(R.string.setting_saving).setCancelable(false).show()
+            }
+        }
+        saving = true
+        host.window.decorView.postDelayed(pending, 250)
         save(next) { saved ->
+            host.window.decorView.removeCallbacks(pending)
+            saving = false
             if (ticket == generation) {
                 sheet?.dismiss()
                 if (saved) done(true)
@@ -200,54 +242,51 @@ internal class ViewerSettings(
         val labels = items.map {
             if (it.visible) it.title else host.getString(R.string.setting_summary, it.title, host.getString(R.string.hidden_category))
         }
-        sheet = AlertDialog.Builder(host).setTitle(R.string.categories)
-            .setOnCancelListener { show(viewer, prefs, parent) }
-            .choices(labels.toTypedArray()) { _, index ->
-                val item = items[index]
-                val next = JSONObject(prefs.toString())
-                val rows = next.getJSONArray("categories")
-                val row = rows.getJSONObject(index)
-                val actions = buildList {
-                    if (!item.visible) add(R.string.show_category)
-                    else if (item.library || items.count { it.visible && !it.library } > 1) add(R.string.hide_category)
-                    if (index > 0) add(R.string.queue_up)
-                    if (index < items.lastIndex) add(R.string.queue_down)
-                    add(R.string.rename_category)
-                    if (item.library) add(R.string.unpin_library)
-                    else if (!row.isNull("label")) add(R.string.restore_category)
+        display(host.getString(R.string.categories), labels.map { SettingRow(it, icon = R.drawable.player_playlist_4) },
+            focus, { show(viewer, prefs, parent) }) { index ->
+            val item = items[index]
+            val next = JSONObject(prefs.toString())
+            val rows = next.getJSONArray("categories")
+            val row = rows.getJSONObject(index)
+            val actions = buildList {
+                if (!item.visible) add(R.string.show_category)
+                else if (item.library || items.count { it.visible && !it.library } > 1) add(R.string.hide_category)
+                if (index > 0) add(R.string.queue_up)
+                if (index < items.lastIndex) add(R.string.queue_down)
+                add(R.string.rename_category)
+                if (item.library) add(R.string.unpin_library)
+                else if (!row.isNull("label")) add(R.string.restore_category)
+            }
+            fun back() = manage(viewer, prefs, parent, index)
+            fun commit(position: Int = index) = persist(generation, next) {
+                if (it) manage(viewer, next, parent, position) else back()
+            }
+            display(item.title, actions.map { SettingRow(host.getString(it)) }, 0, ::back) { choice ->
+                when (val action = actions[choice]) {
+                    R.string.queue_up, R.string.queue_down -> {
+                        val to = if (action == R.string.queue_up) index - 1 else index + 1
+                        rows.put(index, rows.getJSONObject(to)).put(to, row)
+                        commit(to)
+                    }
+                    R.string.rename_category -> rename(item.title, ::back) {
+                        row.put("label", it)
+                        commit()
+                    }
+                    R.string.unpin_library -> {
+                        rows.remove(index)
+                        commit(index.coerceAtMost(rows.length() - 1))
+                    }
+                    R.string.restore_category -> {
+                        row.put("label", JSONObject.NULL)
+                        commit()
+                    }
+                    else -> {
+                        row.put("visible", !item.visible)
+                        commit()
+                    }
                 }
-                fun back() = manage(viewer, prefs, parent, index)
-                fun commit(position: Int = index) = persist(generation, next) {
-                    if (it) manage(viewer, next, parent, position) else back()
-                }
-                sheet = AlertDialog.Builder(host).setTitle(item.title)
-                    .setOnCancelListener { back() }
-                    .choices(actions.map { host.getString(it) }.toTypedArray()) { _, choice ->
-                        when (val action = actions[choice]) {
-                            R.string.queue_up, R.string.queue_down -> {
-                                val to = if (action == R.string.queue_up) index - 1 else index + 1
-                                rows.put(index, rows.getJSONObject(to)).put(to, row)
-                                commit(to)
-                            }
-                            R.string.rename_category -> rename(item.title, ::back) {
-                                row.put("label", it)
-                                commit()
-                            }
-                            R.string.unpin_library -> {
-                                rows.remove(index)
-                                commit(index.coerceAtMost(rows.length() - 1))
-                            }
-                            R.string.restore_category -> {
-                                row.put("label", JSONObject.NULL)
-                                commit()
-                            }
-                            else -> {
-                                row.put("visible", !item.visible)
-                                commit()
-                            }
-                        }
-                    }.show()
-            }.show().also { it.listView.restoreRow(focus) }
+            }
+        }
     }
 
     private fun rename(title: String, back: () -> Unit, accept: (String) -> Unit) {

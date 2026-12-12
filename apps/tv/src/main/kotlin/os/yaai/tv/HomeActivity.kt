@@ -139,7 +139,8 @@ class HomeActivity : Activity() {
     }
 
     private fun restoreRemote() {
-        if (videoLayer != null) playerStrip?.resumeRemote()
+        if (settings.visible) settings.focus()
+        else if (videoLayer != null) playerStrip?.resumeRemote()
         else controls.getOrNull(selected)?.takeIf { it.isShown && it.isInTouchMode }?.requestFocusFromTouch()
     }
 
@@ -153,6 +154,14 @@ class HomeActivity : Activity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
+        if (settings.visible) {
+            if (settings.saving) return true
+            if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_DPAD_LEFT) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) settings.returnToParent()
+                return true
+            }
+            return super.dispatchKeyEvent(event)
+        }
         if (videoLayer != null) {
             if (handleMediaKey(event)) return true
             if (key !in 19..23 && key != 4 && key != 66 && key != KeyEvent.KEYCODE_MENU) return super.dispatchKeyEvent(event)
@@ -393,10 +402,14 @@ class HomeActivity : Activity() {
 
     private fun addCard(grid: GridLayout, card: Button, attach: Boolean = true) {
         val params = card.layoutParams as GridLayout.LayoutParams
-        card.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, card.textSize * scale)
+        val baseSize = card.getTag(R.id.base_text_size) as? Float ?: card.textSize.also { card.setTag(R.id.base_text_size, it) }
+        card.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, baseSize * scale)
+        params.rowSpec = GridLayout.spec(GridLayout.UNDEFINED)
         if (grid.columnCount == 1) {
             card.setBackgroundResource(R.drawable.tile)
             card.gravity = android.view.Gravity.CENTER_VERTICAL or android.view.Gravity.START
+            val inset = (resources.displayMetrics.density * 18).toInt()
+            card.setPaddingRelative(inset, 0, inset, 0)
             card.textSize = 18f * scale
             card.maxLines = 2
             params.height = (resources.displayMetrics.density * 54 * scale).toInt()
@@ -417,7 +430,15 @@ class HomeActivity : Activity() {
                 card.setPadding(pad, pad, pad, pad)
                 card.textSize = 14f * scale
             }
-            if (card.id != R.id.more) reserveArtwork(grid, card)
+            if (card.id != R.id.more) {
+                val existing = card.compoundDrawables[1] as? TileArt
+                if (existing == null) reserveArtwork(grid, card)
+                else {
+                    val width = thumbnailWidth(grid)
+                    existing.setBounds(0, 0, width, width * 9 / 16)
+                    card.setCompoundDrawables(null, existing, null, null)
+                }
+            }
             val space = (resources.displayMetrics.density * (if (compact) 54 else 68) * scale).toInt()
             params.height = thumbnailWidth(grid) * 9 / 16 + space
         }
@@ -2420,18 +2441,20 @@ class HomeActivity : Activity() {
         card.parent === grid || (active == 0 && card.parent == null && card in pictured && card in controls)
 
     private fun loadVideoArt(grid: GridLayout, button: Button, id: String, mark: ArtworkRequest) {
-        val width = thumbnailWidth(grid)
-        val height = width * 9 / 16
+        fun bind(image: android.graphics.Bitmap) {
+            val width = thumbnailWidth(grid)
+            val drawable = TileArt(resources, image)
+            drawable.setBounds(0, 0, width, width * 9 / 16)
+            button.setCompoundDrawables(null, drawable, null, null)
+        }
         fun current() = !mark.cancelled && mark.ticket == request
         if (preferences?.optBoolean("dearrow") == true) {
             community.replace(id, ::current) { title, image ->
                 if (current() && ownsCard(grid, button)) {
                     if (title != null) button.text = if (active == 3) message(R.string.youtube) + "\n" + title else title
                     if (image != null) {
-                        val frame = TileArt(resources, image)
-                        frame.setBounds(0, 0, width, height)
                         button.setTag(R.id.community_frame, true)
-                        button.setCompoundDrawables(null, frame, null, null)
+                        bind(image)
                     }
                     if (active == 0 && button === featuredCard()) feature()
                 }
@@ -2443,11 +2466,9 @@ class HomeActivity : Activity() {
             val bytes = thumbnail(url) ?: return@execute
             if (!current()) return@execute
             val image = cardBitmap(bytes, 640) ?: return@execute
-            val drawable = TileArt(resources, image)
-            drawable.setBounds(0, 0, width, height)
             runOnUiThread {
                 if (current() && ownsCard(grid, button) && button.getTag(R.id.community_frame) == null) {
-                    button.setCompoundDrawables(null, drawable, null, null)
+                    bind(image)
                     if (active == 0 && button === featuredCard()) feature()
                 }
             }
@@ -2710,7 +2731,8 @@ class HomeActivity : Activity() {
     private var libraryBusy = false
     // screen: docs/screens/tv-home.screen.md#preferences
     private var preferences: JSONObject? = null
-    private val settings = ViewerSettings(this, { launch(Intent(Settings.ACTION_SETTINGS)) }, libraryThread) { next, done ->
+    private val settings = ViewerSettings(this, { launch(Intent(Settings.ACTION_SETTINGS)) },
+        { profilePicker() }, { libraryMenu() }, { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread) { next, done ->
         val profile = owner
         val payload = JSONObject().put("action", "preferences").put("owner", profile)
             .put("term", "").put("preferences", next).toString()
@@ -2721,13 +2743,22 @@ class HomeActivity : Activity() {
                 val saved = result.optString("kind") == "saved"
                 if (saved) {
                     val savedPreferences = result.getJSONObject("preferences")
-                    if (glass != savedPreferences.getBoolean("liquid_glass")) {
-                        applyPreferences(savedPreferences)
+                    val old = preferences
+                    val resize = old?.optInt("scale") != savedPreferences.optInt("scale") ||
+                        old.optInt("columns") != savedPreferences.optInt("columns")
+                    val refresh = active == 0 && old?.optJSONArray("categories").toString() !=
+                        savedPreferences.getJSONArray("categories").toString()
+                    val grid = findViewById<GridLayout>(R.id.grid)
+                    val attached = grid.childCount
+                    if (resize) grid.removeAllViews()
+                    applyPreferences(savedPreferences)
+                    if (refresh) enterHome()
+                    else {
+                        if (resize) {
+                            controls.drop(tabs).forEachIndexed { index, card -> addCard(grid, card, index < attached) }
+                            loadNearby()
+                        }
                         if (active == 0) feature()
-                    } else {
-                        resetGrid()
-                        applyPreferences(savedPreferences)
-                        enterHome()
                     }
                 }
                 done(saved)

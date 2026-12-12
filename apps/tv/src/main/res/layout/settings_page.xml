@@ -1,0 +1,21 @@
+<!-- screen: docs/screens/tv-settings.screen.md -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="horizontal" android:gravity="center_vertical"
+    android:background="@drawable/settings_canvas" android:paddingHorizontal="52dp"
+    android:paddingVertical="36dp" android:clickable="true">
+    <LinearLayout android:layout_width="0dp" android:layout_weight="42"
+        android:layout_height="wrap_content" android:orientation="vertical"
+        android:gravity="center" android:paddingEnd="32dp">
+        <ImageView android:id="@+id/setting_art" android:layout_width="108dp" android:layout_height="108dp"
+            android:importantForAccessibility="no" android:tint="@color/played"/>
+        <TextView android:id="@+id/setting_heading" style="@style/VisionDisplay"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:gravity="center" android:layout_marginTop="24dp" android:accessibilityHeading="true"
+            android:textColor="@color/foreground" android:textSize="34sp"/>
+    </LinearLayout>
+    <ListView android:id="@+id/setting_rows" android:layout_width="0dp" android:layout_weight="58"
+        android:layout_height="wrap_content" android:divider="@android:color/transparent"
+        android:dividerHeight="4dp" android:listSelector="@android:color/transparent"
+        android:scrollbars="none" android:overScrollMode="never"/>
+</LinearLayout>

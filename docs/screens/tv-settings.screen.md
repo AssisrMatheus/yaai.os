@@ -65,3 +65,10 @@ then to the originating group, then to the calling screen. Device settings opens
 Up and Down move within the current list. OK activates the focused row. Back or Left returns one level.
 Pointer input invokes the same action. Announce section changes, names, values and checked state.
 Keep underlying content out of focus and accessibility traversal.
+
+## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/SettingsPage.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/ViewerSettings.kt`
+- `apps/tv/src/main/res/layout/settings_page.xml`
+- `apps/tv/src/main/res/layout/setting.xml`

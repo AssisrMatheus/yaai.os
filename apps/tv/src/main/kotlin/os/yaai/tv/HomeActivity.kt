@@ -359,9 +359,8 @@ class HomeActivity : Activity() {
 
     private fun reserveArtwork(grid: GridLayout, card: Button) {
         val width = thumbnailWidth(grid)
-        val slot = android.graphics.drawable.GradientDrawable().apply {
-            cornerRadius = 10f * resources.displayMetrics.density
-            setColor(getColor(R.color.background))
+        val slot = (getDrawable(R.drawable.artwork_waiting)?.mutate() as android.graphics.drawable.LayerDrawable).apply {
+            getDrawable(1).alpha = 108
             setBounds(0, 0, width, width * 9 / 16)
         }
         card.setCompoundDrawables(null, slot, null, null)
@@ -2172,7 +2171,7 @@ class HomeActivity : Activity() {
                     val sampleGlass = active == 0 && glass
                     artwork.execute image@{
                         if (mark.cancelled || ticket != request) return@image
-                        val bitmap = loadCardImage(plan) ?: return@image
+                        val bitmap = loadCardImage(plan) { !mark.cancelled && ticket == request } ?: return@image
                         val sample = if (sampleGlass && bitmap.width >= bitmap.height * 1.45f) diffuse(bitmap) else null
                         runOnUiThread {
                             if (ticket != request || card.parent !== grid || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@runOnUiThread

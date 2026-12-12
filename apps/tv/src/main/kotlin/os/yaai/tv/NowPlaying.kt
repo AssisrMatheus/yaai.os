@@ -36,7 +36,8 @@ internal fun sleeveRequest(media: String, image: String, header: String, value: 
     val path = target.encodedPath
     val url = when (header) {
         "Authorization" -> {
-            if (!path.contains("/Items/") || !path.endsWith("/Images/Primary")) return null
+            if (!path.contains("/Items/") ||
+                !(path.endsWith("/Images/Primary") || path.endsWith("/Images/Backdrop/0"))) return null
             target.newBuilder().addQueryParameter("maxWidth", "768").build()
         }
         "X-Plex-Token" -> if (path.startsWith("/library/metadata/")) target else return null
@@ -192,15 +193,20 @@ internal fun cardBitmap(data: ByteArray, limit: Int): Bitmap? = try {
 }
 
 // spec: docs/specs/tv-library.spec.md#browse
-internal fun loadCardImage(plan: JSONObject): Bitmap? {
-    if (!plan.has("cover")) return null
-    val request = sleeveRequest(plan.getString("origin"), plan.getString("cover"),
-        plan.getString("header"), plan.getString("value")) ?: return null
-    return try {
-        decode(sleeves.newCall(request), 640)
-    } catch (_: IOException) {
-        null
-    } catch (_: IllegalArgumentException) {
-        null
+internal fun loadCardImage(plan: JSONObject, current: () -> Boolean): Bitmap? {
+    for (field in listOf("cover", "fallback")) {
+        if (!current()) return null
+        val address = plan.opt(field) as? String ?: continue
+        val request = sleeveRequest(plan.getString("origin"), address,
+            plan.getString("header"), plan.getString("value")) ?: continue
+        val image = try {
+            decode(sleeves.newCall(request), 640)
+        } catch (_: IOException) {
+            null
+        } catch (_: IllegalArgumentException) {
+            null
+        }
+        if (image != null) return image
     }
+    return null
 }

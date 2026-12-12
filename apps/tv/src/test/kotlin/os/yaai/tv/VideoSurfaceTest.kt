@@ -79,6 +79,10 @@ class VideoSurfaceTest {
         val origin = "https://home.invalid/media/Audio/one/stream"
         val image = "https://home.invalid/media/Items/id/Images/Primary?tag=abc"
         val valid = sleeveRequest(origin, image, "Authorization", "test")
+        val landscape = image.replace("Primary", "Backdrop/0")
+        assertEquals("abc", sleeveRequest(origin, landscape, "Authorization", "test")?.url?.queryParameter("tag"))
+        assertNull(sleeveRequest(origin, landscape.replace("home.", "foreign."), "Authorization", "test"))
+        assertNull(sleeveRequest(origin, landscape.replace("Backdrop/0", "Backdrop/1"), "Authorization", "test"))
         assertEquals("768", valid?.url?.queryParameter("maxWidth"))
         assertEquals("abc", valid?.url?.queryParameter("tag"))
         assertEquals("test", valid?.header("Authorization"))

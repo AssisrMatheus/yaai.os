@@ -18,7 +18,7 @@ On explicit playback, the worker fetches the public watch page and uses its tran
 
 ### Recording captions
 
-On request, discover separate text tracks from the matched public recording response, independently of stream selection. Retain the provider's order, stable track ID, language, label and automatic speech recognition flag. Skip unsupported or unsafe rows and withhold ambiguous IDs. An absent inventory means no tracks. Limit discovery to 256 rows. Never persist or expose the signed addresses to the interface or diagnostics.
+During playback resolution, discover separate text tracks from the matched public recording response, independently of stream selection. Retain the provider's order, stable track ID, language, label and automatic speech recognition flag. Skip unsupported or unsafe rows and withhold ambiguous IDs. An absent or invalid inventory must not prevent playback. On TV reuse the recording response and retain only the current recording’s inventory on the serial resolver. Fetch bytes only after explicit selection. Limit discovery to 256 rows. Never persist or expose the signed addresses to the interface or diagnostics.
 
 Accept only the exact HTTPS endpoint `www.youtube.com/api/timedtext` with one matching video ID and source language. Reject translated tracks, conflicting kinds, duplicate query fields and keys outside lowercase ASCII letters, digits and underscores. Request only WebVTT and retain all other signed parameters. Recheck the current video before fetching a selected track through the same anonymous transport and five-second, 8 MiB limits. Require UTF-8 with a WebVTT header and no NUL. Give the native text decoder the original bytes, including cue positioning, styles, markup and overlaps, per INV-PLAYBACK-001.
 

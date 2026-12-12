@@ -221,11 +221,45 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_streams<'local>(
 ) -> JString<'local> {
     unowned
         .with_env(|env| {
-            let plan = yaai_youtube_source::streams::recording(&requested.to_string()).ok();
-            let result = plan.map_or_else(String::new, |p| {
-                json!({"video":p.video,"audio":p.audio,"agent":yaai_youtube_source::streams::RECORDING_AGENT}).to_string()
+            CAPTIONS.set(Vec::new());
+            let plan = yaai_youtube_source::streams::recording_with_captions(&requested.to_string()).ok();
+            let result = plan.map_or_else(String::new, |(p, tracks)| {
+                let names = tracks.iter().map(|t| json!({"name":t.name(),"language":t.language(),"automatic":t.automatic()})).collect::<Vec<_>>();
+                CAPTIONS.set(tracks);
+                json!({"video":p.video,"audio":p.audio,"captions":names,"agent":yaai_youtube_source::streams::RECORDING_AGENT}).to_string()
             });
             JString::from_str(env, result)
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
+thread_local! {
+    /// Signed addresses live only on the serial playback resolver, outside view state.
+    static CAPTIONS: std::cell::RefCell<Vec<yaai_youtube_source::streams::CaptionTrack>> =
+        const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Fetch the selected recording track. A negative index releases the inventory.
+/// spec: docs/specs/tv-streams.spec.md#recording-captions
+// SAFETY: JVM-owned references are local to this call and match the private declaration.
+#[expect(unsafe_code, reason = "JNI entry point")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_os_yaai_tv_HomeActivity_caption<'local>(
+    mut unowned: EnvUnowned<'local>,
+    _host: JObject<'local>,
+    requested: JString<'local>,
+    index: i32,
+) -> jni::objects::JByteArray<'local> {
+    unowned
+        .with_env(|env| {
+            let bytes = if let Ok(index) = usize::try_from(index) {
+                let video = requested.to_string();
+                CAPTIONS.with_borrow(|tracks| tracks.get(index)?.webvtt(&video).ok())
+            } else {
+                CAPTIONS.set(Vec::new());
+                None
+            };
+            env.byte_array_from_slice(bytes.as_deref().unwrap_or_default())
         })
         .resolve::<ThrowRuntimeExAndDefault>()
 }

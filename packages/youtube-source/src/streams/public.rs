@@ -23,6 +23,18 @@ pub fn recording(id: &str) -> Result<Resolved, ResolveError> {
     presentation(&player_response(id)?, id)
 }
 
+/// Resolve playable streams and optional text metadata in a single request sequence.
+///
+/// # Errors
+/// Returns a redacted failure when the recording cannot be played.
+/// spec: docs/specs/tv-streams.spec.md#recording-captions
+pub fn recording_with_captions(id: &str) -> Result<(Resolved, Vec<CaptionTrack>), ResolveError> {
+    let player = player_response(id)?;
+    let media = presentation(&player, id)?;
+    let tracks = captions::inventory(&player, id).unwrap_or_default();
+    Ok((media, tracks))
+}
+
 /// Fetch a matched public player response without using an account credential.
 pub(crate) fn player_response(id: &str) -> Result<Value, ResolveError> {
     if id.len() != 11 || VideoId::try_from(id).is_err() {

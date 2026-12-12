@@ -90,7 +90,7 @@ pub fn caption_tracks(video: &str) -> Result<Vec<CaptionTrack>, ResolveError> {
 }
 
 /// Preserve provider order while refusing mismatched or ambiguous selections.
-fn inventory(player: &Value, video: &str) -> Result<Vec<CaptionTrack>, ResolveError> {
+pub(super) fn inventory(player: &Value, video: &str) -> Result<Vec<CaptionTrack>, ResolveError> {
     let details = &player["videoDetails"];
     if details["videoId"] != video
         || details["isLive"] == true

@@ -22,7 +22,7 @@ flowchart LR
 ```
 
 1. **Sources.** `messages/catalogue.json` declares the locales, default first (`en`, `fr-CA`, `pt-BR`), and each
-   bundle with its owner: `core` (host), `hearth` and `orbit` (themes), `sample` (plugin). Each bundle has one file
+   bundle with its owner: `core` (host), `vision` (theme), `sample` (plugin). Each bundle has one file
    per locale, `messages/<bundle>/<locale>.json`, holding `key: "ICU message"`, so an owner edits only its own files.
 2. **Generation (build time).** `build.rs` reads the files and calls the pure generator in `build/generate.rs`. ICU
    syntax is parsed only by `formatjs_icu_messageformat_parser`, FormatJS's Rust parser, used as a crates.io
@@ -77,7 +77,7 @@ descriptions shown by the system are content, in the content's own language (`BP
 
 - `yaai-i18n` depends on ICU4X only at run time; it knows no screen, theme or plugin types. Callers pass `Message`
   values.
-- Themes keep their own design systems; their names and modes live in their own bundles (`hearth`, `orbit`).
+- Themes keep their own design systems; their names and modes live in their own bundles (`vision`).
 - Plugins contribute strings under their plugin id. Until plugins ship their own catalogues, this crate holds every
   bundle, and each bundle's files belong to its owner.
 

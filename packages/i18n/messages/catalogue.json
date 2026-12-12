@@ -2,8 +2,7 @@
   "locales": ["en", "fr-CA", "pt-BR"],
   "bundles": {
     "core": "host",
-    "hearth": "theme",
-    "orbit": "theme",
+    "vision": "theme",
     "sample": "plugin",
     "you-tube": "host"
   }

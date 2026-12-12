@@ -161,34 +161,34 @@ fn disabling_and_reenabling_preserves_both_dependencies_and_visible_contribution
 #[test]
 fn disabling_a_theme_changes_which_bundled_program_can_run() {
     let mut registry = Registry::default();
-    let hearth = Manifest::theme("hearth".parse().unwrap(), Version::new(1, 2, 0));
-    let orbit = Manifest::theme("orbit".parse().unwrap(), Version::new(2, 1, 0));
+    let vision = Manifest::theme("vision".parse().unwrap(), Version::new(1, 2, 0));
+    let fixture = Manifest::theme("fixture".parse().unwrap(), Version::new(2, 1, 0));
     let sample = plugin("sample").unwrap();
     let mut dependent = plugin("dependent").unwrap();
-    dependent.dependencies = [(hearth.id.clone(), VersionReq::STAR)].into();
+    dependent.dependencies = [(vision.id.clone(), VersionReq::STAR)].into();
     assert_eq!(
-        registry.register([dependent, hearth.clone()]),
-        Err(RegistrationError::ThemeDependency(hearth.id.clone()))
+        registry.register([dependent, vision.clone()]),
+        Err(RegistrationError::ThemeDependency(vision.id.clone()))
     );
     assert_eq!(
-        registry.register([with_library(hearth.clone()).unwrap()]),
-        Err(RegistrationError::ThemeContributions(hearth.id.clone()))
+        registry.register([with_library(vision.clone()).unwrap()]),
+        Err(RegistrationError::ThemeContributions(vision.id.clone()))
     );
     registry
-        .register([orbit.clone(), sample.clone(), hearth.clone()])
+        .register([fixture.clone(), sample.clone(), vision.clone()])
         .unwrap();
     assert_eq!(
         registry.select_theme(&sample.id),
         Err(RegistrationError::UnknownTheme(sample.id))
     );
-    assert_eq!(registry.select_theme(&orbit.id), Ok(&orbit));
-    registry.set_enabled(&orbit.id, false).unwrap();
-    assert_eq!(registry.select_theme(&orbit.id), Ok(&hearth));
-    registry.set_enabled(&hearth.id, false).unwrap();
+    assert_eq!(registry.select_theme(&fixture.id), Ok(&fixture));
+    registry.set_enabled(&fixture.id, false).unwrap();
+    assert_eq!(registry.select_theme(&fixture.id), Ok(&vision));
+    registry.set_enabled(&vision.id, false).unwrap();
     assert_eq!(
-        registry.select_theme(&hearth.id),
+        registry.select_theme(&vision.id),
         Err(RegistrationError::NoEnabledTheme)
     );
-    registry.set_enabled(&orbit.id, true).unwrap();
-    assert_eq!(registry.select_theme(&hearth.id), Ok(&orbit));
+    registry.set_enabled(&fixture.id, true).unwrap();
+    assert_eq!(registry.select_theme(&vision.id), Ok(&fixture));
 }

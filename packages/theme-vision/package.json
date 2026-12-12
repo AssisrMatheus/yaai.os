@@ -1,0 +1,14 @@
+{
+  "name": "@yaai/theme-vision",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --locked --release -p theme-vision",
+    "test": "cargo test --locked -p theme-vision",
+    "lint": "../../bin/lint packages/theme-vision"
+  },
+  "dependencies": {
+    "@yaai/core": "workspace:*",
+    "@yaai/token-kit": "workspace:*"
+  }
+}

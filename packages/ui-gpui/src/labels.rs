@@ -1,8 +1,8 @@
 //! Localised strings for the GPUI window.
 //! spec: docs/specs/message-catalogue.spec.md
 
-use crate::launch::Theme;
 use gpui::SharedString;
+use vision_components::Mode;
 use yaai_i18n::{Formatters, Locale, Message, RenderError};
 use yaai_sample_library::{Language, Task};
 
@@ -23,7 +23,7 @@ pub(super) enum Page {
     /// Registered library.
     Library,
     /// Theme home.
-    Home(Theme),
+    Home,
 }
 
 /// Both titles for one route in one locale.
@@ -38,21 +38,18 @@ pub(super) struct Titles {
 pub(super) struct ThemeLabels {
     /// Display and native window titles.
     home: Titles,
-    /// Full theme setting including its current value.
-    pub(super) name: SharedString,
-    /// Full mode setting in the default mode.
-    mode: SharedString,
-    /// Full mode setting in the alternate mode.
-    alternate: SharedString,
+    /// Full setting for translucent panels.
+    glass: SharedString,
+    /// Full setting for solid panels.
+    opaque: SharedString,
 }
 
 impl ThemeLabels {
-    /// Select the preformatted setting matching the theme's active mode.
-    pub(super) fn mode(&self, alternate: bool) -> SharedString {
-        if alternate {
-            &self.alternate
-        } else {
-            &self.mode
+    /// Select the preformatted setting matching the active mode.
+    pub(super) fn mode(&self, mode: Mode) -> SharedString {
+        match mode {
+            Mode::Glass => &self.glass,
+            Mode::Opaque => &self.opaque,
         }
         .clone()
     }
@@ -78,10 +75,8 @@ pub(super) struct Strings {
     gallery: Titles,
     /// Title pair for the contributed screen.
     library: Titles,
-    /// Hearth labels in this locale.
-    hearth: ThemeLabels,
-    /// Orbit labels in this locale.
-    orbit: ThemeLabels,
+    /// Vision labels in this locale.
+    pub(super) vision: ThemeLabels,
     /// Translated task states in the order destructured by `status`.
     statuses: [SharedString; 6],
 }
@@ -106,21 +101,13 @@ impl Localiser<'_> {
         Ok(Titles { page, window })
     }
     /// Resolve a theme's own catalogue first, then pass the names into the shell's sentences.
-    fn theme(
-        &mut self,
-        app: &str,
-        name: Message<'_>,
-        mode: Message<'_>,
-        alternate: Message<'_>,
-    ) -> Result<ThemeLabels, RenderError> {
-        let home = self.titles(name, app)?;
-        let mode = self.text(mode)?;
-        let alternate = self.text(alternate)?;
+    fn theme(&mut self, app: &str) -> Result<ThemeLabels, RenderError> {
+        let glass = self.text(Message::VisionGlass)?;
+        let opaque = self.text(Message::VisionOpaque)?;
         Ok(ThemeLabels {
-            name: self.text(Message::CoreThemeSetting { name: &home.page })?,
-            mode: self.text(Message::CoreModeSetting { name: &mode })?,
-            alternate: self.text(Message::CoreModeSetting { name: &alternate })?,
-            home,
+            home: self.titles(Message::VisionName, app)?,
+            glass: self.text(Message::CoreModeSetting { name: &glass })?,
+            opaque: self.text(Message::CoreModeSetting { name: &opaque })?,
         })
     }
 }
@@ -151,18 +138,7 @@ impl Strings {
             language_setting: render.text(Message::SampleLanguageSetting { name: &name })?,
             gallery: render.titles(Message::CoreGallery, &app)?,
             library: render.titles(Message::SampleLibrary, &app)?,
-            hearth: render.theme(
-                &app,
-                Message::HearthName,
-                Message::HearthDark,
-                Message::HearthLight,
-            )?,
-            orbit: render.theme(
-                &app,
-                Message::OrbitName,
-                Message::OrbitNight,
-                Message::OrbitDawn,
-            )?,
+            vision: render.theme(&app)?,
         })
     }
     /// Look up a title pair by its exhaustive route type.
@@ -170,14 +146,7 @@ impl Strings {
         match page {
             Page::Gallery => &self.gallery,
             Page::Library => &self.library,
-            Page::Home(theme) => &self.theme(theme).home,
-        }
-    }
-    /// Borrow the labels contributed by the selected theme.
-    pub(super) fn theme(&self, theme: Theme) -> &ThemeLabels {
-        match theme {
-            Theme::Hearth => &self.hearth,
-            Theme::Orbit => &self.orbit,
+            Page::Home => &self.vision.home,
         }
     }
     /// Borrow the translated branch for the exact current task state.

@@ -242,14 +242,9 @@ impl<'ast> Visit<'ast> for Inspector {
         {
             let root = first.ident.to_string();
             if root == "Launch"
-                || root == "Theme"
-                    && !path
-                        .segments
-                        .last()
-                        .is_some_and(|s| s.ident == "Hearth" || s.ident == "Orbit")
                 || root.starts_with(char::is_lowercase)
                     && !host_unit(&root)
-                    && !matches!(root.as_str(), "hearth" | "orbit" | "usize" | "u64" | "u32")
+                    && !matches!(root.as_str(), "usize" | "u64" | "u32")
             {
                 self.record("yaai::pure-source", path.span());
             }
@@ -423,16 +418,11 @@ fn literal_copy(expr: &Expr, scopes: &[BTreeMap<String, bool>]) -> bool {
 fn host_unit(name: &str) -> bool {
     matches!(
         name,
-        "core"
-            | "alloc"
-            | "ui_primitives"
-            | "yaai_sample_library"
-            | "hearth_components"
-            | "orbit_components"
+        "core" | "alloc" | "ui_primitives" | "yaai_sample_library" | "vision_components"
     )
 }
 
-/// Walk grouped and renamed imports. The two launch types are plain configuration data.
+/// Walk grouped and renamed imports. Launch carries plain configuration data.
 fn host_import(tree: &syn::UseTree, prefix: &[String]) -> bool {
     match tree {
         syn::UseTree::Path(path) => {
@@ -446,7 +436,7 @@ fn host_import(tree: &syn::UseTree, prefix: &[String]) -> bool {
             prefix
                 .first()
                 .map_or_else(|| host_unit(&name), |root| host_unit(root))
-                || prefix == ["crate", "launch"] && matches!(name.as_str(), "Launch" | "Theme")
+                || prefix == ["crate", "launch"] && name == "Launch"
         }
         syn::UseTree::Rename(rename) => prefix.first().map_or_else(
             || host_unit(&rename.ident.to_string()),

@@ -1,0 +1,13 @@
+[package]
+name = "theme-vision"
+version = "0.1.0"
+edition.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+token-kit = { version = "0.1.0", path = "../token-kit" }
+yaai-core = { version = "0.1.0", path = "../core" }

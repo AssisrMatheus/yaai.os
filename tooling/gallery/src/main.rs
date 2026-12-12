@@ -66,13 +66,13 @@ fn run() -> io::Result<ExitCode> {
             &mut err,
         ),
         (Some("--help" | "-h"), None) => {
-            writeln!(out, "bin/gallery check | open hearth | open orbit")?;
+            writeln!(out, "bin/gallery check | open vision")?;
             Ok(ExitCode::SUCCESS)
         }
         _ => {
             writeln!(
                 err,
-                "E_USAGE run bin/gallery check or bin/gallery open hearth|orbit"
+                "E_USAGE run bin/gallery check or bin/gallery open vision"
             )?;
             Ok(ExitCode::from(2))
         }
@@ -95,7 +95,7 @@ mod tests {
     /// spec: docs/tooling/gallery.tool.md#commands
     #[test]
     fn new_document_and_deleted_document_report_separate_repairs() {
-        let docs = BTreeSet::from(["hearth-choice.component.md", "new.component.md"]);
+        let docs = BTreeSet::from(["new.component.md"]);
         let mut out = Vec::new();
         let mut err = Vec::new();
         assert_eq!(
@@ -103,6 +103,6 @@ mod tests {
             Some(ExitCode::from(2))
         );
         assert_eq!(out, b"");
-        assert_eq!(err, b"E_GALLERY add an example for new.component.md\nE_DOCUMENT add the component document orbit-station.component.md\n");
+        assert_eq!(err, b"E_GALLERY add an example for new.component.md\nE_DOCUMENT add the component document vision-choice.component.md\n");
     }
 }

@@ -4,7 +4,7 @@ set -eu
 root=$(CDPATH='' cd -P -- "$(dirname -- "$0")/.." && pwd)
 if [ "$#" -eq 2 ] && [ "$1" = open ]; then
     case "$2" in
-        hearth|orbit)
+        vision)
             cargo build --manifest-path "$root/Cargo.toml" --locked --quiet --release -p yaai-native --target-dir "$root/target" || exit 1
             exec "$root/target/release/yaai-native" --gallery --theme "$2"
             ;;

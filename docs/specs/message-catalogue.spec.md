@@ -34,7 +34,7 @@ ICU4X. Design: [[architecture/localisation]]. Survey: [[research/localisation]].
 ### Bundles
 
 - `messages/catalogue.json` declares each bundle and its owner: `host`, `theme` or `plugin`. The bundles are `core`
-  (host), `hearth` and `orbit` (themes) and `sample` (plugin, named by its plugin id). The standalone YouTube screen uses the host-owned `you-tube` bundle.
+  (host), `vision` (theme) and `sample` (plugin, named by its plugin id). The standalone YouTube screen uses the host-owned `you-tube` bundle.
 - Each bundle has one file per declared locale, `messages/<bundle>/<locale>.json`, holding an object of
   `key: "message"`; its keys are addressed as `bundle.key`. An owner changes only its own bundle's files.
 - The build generates `Bundle` (one variant per bundle, `ALL`, `name()`, `owner()` returning `Owner`) and

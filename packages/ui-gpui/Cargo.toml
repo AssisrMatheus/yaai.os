@@ -20,8 +20,7 @@ platform = { package = "gpui-pre-platform", version = "=0.3.14", default-feature
 yaai-command-runner = { path = "../command-runner", version = "0.1.0" }
 yaai-i18n = { path = "../i18n", version = "0.1.0" }
 async-channel = "2.5.0"
-hearth-components = { path = "../hearth-components", version = "0.1.0" }
-orbit-components = { path = "../orbit-components", version = "0.1.0" }
+vision-components = { path = "../vision-components", version = "0.1.0" }
 token-kit = { path = "../token-kit", version = "0.1.0" }
 ui-primitives = { path = "../ui-primitives", version = "0.1.0" }
 yaai-sample-library = { path = "../sample-library", version = "0.1.0" }

@@ -2,7 +2,7 @@
 //! spec: docs/specs/plugin-registry.spec.md#rules
 
 use std::{error::Error, io};
-use yaai_core::{BundleKind, Registry};
+use yaai_core::Registry;
 use yaai_ui_gpui::Launch;
 
 /// Validate the bundled releases as one batch and select an enabled renderer program.
@@ -10,12 +10,9 @@ pub(super) fn configure(
     mut args: impl Iterator<Item = String>,
 ) -> Result<(Registry, Launch), Box<dyn Error>> {
     let mut registry = Registry::default();
-    registry.register([
-        plugin_sample::manifest()?,
-        theme_hearth::manifest()?,
-        theme_orbit::manifest()?,
-    ])?;
-    let mut preferred = "hearth".parse()?;
+    let vision = theme_vision::manifest()?;
+    let mut preferred = vision.id.clone();
+    registry.register([plugin_sample::manifest()?, vision])?;
     let mut gallery = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -46,10 +43,7 @@ pub(super) fn configure(
         }
     }
     let selected = registry.select_theme(&preferred)?;
-    let can_switch = registry
-        .active()
-        .any(|item| item.kind == BundleKind::Theme && item.id != selected.id);
-    let launch = Launch::bundled(&selected.id.to_string(), gallery, can_switch)?;
+    let launch = Launch::bundled(&selected.id.to_string(), gallery)?;
     Ok((registry, launch))
 }
 
@@ -57,20 +51,19 @@ pub(super) fn configure(
 mod tests {
     use super::{Launch, configure};
 
-    /// Launch applies enablement in order and passes the final fallback to the renderer.
+    /// Only an enabled Vision can launch and the last enablement operation wins.
     #[test]
-    fn disabled_requested_theme_launches_the_remaining_enabled_program() {
-        let args = [
-            "--theme",
-            "hearth",
-            "--disable",
-            "orbit",
-            "--enable",
-            "orbit",
-            "--disable",
-            "hearth",
-        ];
-        let (_, launch) = configure(args.into_iter().map(str::to_owned)).unwrap();
-        assert_eq!(launch, Launch::bundled("orbit", false, false).unwrap());
+    fn launch_requires_the_bundled_theme() {
+        for args in [
+            ["--theme", "missing"],
+            ["--disable", "vision"],
+            ["--theme", "sample"],
+        ] {
+            assert!(configure(args.into_iter().map(str::to_owned)).is_err());
+        }
+        let args = ["--disable", "vision", "--enable", "vision", "--gallery"];
+        let (registry, launch) = configure(args.into_iter().map(str::to_owned)).unwrap();
+        assert_eq!(registry.active().count(), 2);
+        assert_eq!(launch, Launch::bundled("vision", true).unwrap());
     }
 }

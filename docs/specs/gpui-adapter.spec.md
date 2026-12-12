@@ -1,11 +1,11 @@
 ---
-description: Bind the sample library and theme projections to a Linux GPUI window.
-tags: [specs, ui, linux]
+description: Bind the sample library and theme projections to the Linux and macOS GPUI window.
+tags: [specs, ui, linux, macos]
 ---
 
 # GPUI adapter
 
-The Linux shell composes the fixture service and opens [[screens/sample-library.screen]] using the paired renderer and platform in [[research/gpui]].
+The desktop shell composes the fixture service and opens [[screens/sample-library.screen]] using the paired renderer and platform in [[research/gpui]].
 
 ## Rules
 
@@ -15,6 +15,12 @@ The Linux shell composes the fixture service and opens [[screens/sample-library.
 - Resolve theme-owned typography, outline widths, selection marker and disabled appearance when the active theme or mode changes. The renderer translates the resolved values to GPUI units. Keep rem-based type responsive to the viewing-distance class.
 
 - Opening the app with no arguments launches the YouTube MVP proof of concept (`cargo run -p yaai-native` or `pnpm --filter @yaai/native dev`); no `--youtube` flag is required. Explicit sample theme or gallery arguments retain the sample-library tools. The default app reads Google TV OAuth client configuration from the environment. Device verification uses the system link handler; video activation uses the native playback adapter described below.
+
+### Vision presentation
+
+- The default YouTube app, sample library (`--theme vision`) and gallery (`--gallery`) use [[components/vision-choice.component]] and the same [[specs/token-machinery.spec#Vision roles]]. Keep content on a deep canvas with a single bold heading, quieter status text and a warm filled focus target. Reserve the accent for persistent state and playback progress. Separate names and values with space or layout. Use the same translated quality label with the confirmed resolution for display and accessibility.
+- Glass uses a lighter upper edge and a graduated translucent backing on panels, without reading video pixels. Opaque removes transparency without moving any controls. The standalone YouTube app starts in Glass. Launch it with `--opaque` to use the solid material. Keep artwork at its native aspect inside the slot. Focus and mode changes are immediate, including with reduced motion.
+- Keep the moving title and its selection mark together in the cached focus layer. The underlying visible list stays cached on ordinary focus changes.
 
 ### YouTube native playback POC
 
@@ -42,12 +48,12 @@ Report confirmed native playback positions to the signed-in account while the vi
 
 ### Sample library
 
-- When launched explicitly with sample-library arguments, open Hearth with the first item focused. Orbit opens at its category rail. Route keyboard arrows, Enter and Escape through the same message dispatcher as control activation.
+- When launched explicitly with sample-library arguments, open Vision with the first item focused. Back restores the category alongside the mode setting. Route keyboard arrows, Enter and Escape through the same message dispatcher as control activation.
 - Use the active theme's component projection and the catalogue for visible text. Changing locale or mode refreshes visible content.
 - Retain separate cached collection and focus entities. A focus move within the viewport updates its decoration. Materialise the visible subset of the 10,000-title fixture.
 - Scale the base type, controls and viewport together on TV-sized displays. At 720p, 1080p and 2160p, the default layout shows 12 titles. At 800 × 480 it shows seven.
 - On a narrow portrait window, give the collection and settings the full safe width, place settings below the list, and reserve space for a wrapped language label, status and task actions. Retain the language action’s six-button route after reflow.
-- Bind cursor feedback at the native control hit target for both themes. Buttons and actionable options show a pointing hand, editable text controls use the text cursor, and unavailable controls expose their disabled state and suppress activation. Library options are unavailable while a save or cancellation is settling (INV-UI-008).
+- Bind cursor feedback at the native control hit target. Buttons and actionable options show a pointing hand, editable text controls use the text cursor, and unavailable controls expose their disabled state and suppress activation. Library options are unavailable while a save or cancellation is settling (INV-UI-008).
 - Submit selection commands to the command runner and return each terminal result to its issuing screen.
 - With `YAAI_BENCH_TRACE=1`, report cumulative render counts and the current visible row, logical item and live element counts to standard error outside render.
 

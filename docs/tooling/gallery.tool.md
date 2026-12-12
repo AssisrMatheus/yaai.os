@@ -7,17 +7,17 @@ tags: [tooling, ui]
 
 ## Synopsis
 
-`bin/gallery check` checks the component document registry. `bin/gallery open hearth` or `bin/gallery open orbit` opens the Linux renderer's gallery.
+`bin/gallery check` checks the component document registry. `bin/gallery open vision` opens the native GPUI gallery on Linux and macOS.
 
 ## Commands
 
-`check` compares the registered gallery components with the component documents, excluding the template. The canonical matrix crosses two variants, three exclusive interaction states and both selection values for every supported mode and locale. Hearth uses Evening and Daylight. Orbit uses Night and Dawn. The 144 cases include selected unavailable options, because a saved choice may become unavailable. The viewer uses the same option descriptors as the product.
+`check` compares the registered gallery components with the component documents, excluding the template. The canonical matrix crosses two variants, three exclusive interaction states and both selection values for every supported mode and locale. Vision uses Glass and Opaque. The 72 cases include selected unavailable options, because a saved choice may become unavailable. The viewer and the checker use the same iterator from Vision, with locale varying fastest. The viewer uses the same option descriptors as the product.
 
-`open` starts the selected theme in gallery mode. See [[components/hearth-choice.component]] and [[components/orbit-station.component]] for the parts and actions.
+`open` starts the selected theme in gallery mode. See [[components/vision-choice.component]] for the parts and actions.
 
 ## Options
 
-The gallery covers English, Canadian French and Brazilian Portuguese. The theme argument to `open` selects the initial collection.
+The gallery covers English, Canadian French and Brazilian Portuguese. Use directions to inspect cases, OK to compare modes and Back to return to the sample app.
 
 ## Exit codes
 

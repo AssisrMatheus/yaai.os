@@ -1,4 +1,4 @@
-//! Separate cache boundaries for the visible options and the moving focus ring.
+//! Cache the visible options separately from the single moving focus target.
 //! screen: docs/screens/sample-library.screen.md
 
 use crate::{
@@ -41,13 +41,10 @@ impl Render for Collection {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let count = self.view.end.saturating_sub(self.view.first);
         let visible = self.view.first..self.view.end;
-        let marked = usize::from(self.view.selected.is_some_and(|id| visible.contains(&id)));
         let accessible = window.is_a11y_active();
         self.trace.built(
             Boundary::Collection(count),
-            1usize
-                .saturating_add(count.saturating_mul(2))
-                .saturating_add(marked),
+            1usize.saturating_add(count.saturating_mul(3)),
             window,
             cx,
         );
@@ -58,6 +55,8 @@ impl Render for Collection {
             .text_size(self.appearance.metrics.body.size)
             .font_weight(self.appearance.metrics.body.weight)
             .id("titles")
+            .bg(self.appearance.panel)
+            .rounded(self.appearance.metrics.panel)
             .children(
                 self.rows
                     .iter()
@@ -83,19 +82,9 @@ impl Render for Collection {
                             .h(gpui::rems(f32::from(ROW)))
                             .flex_shrink_0()
                             .px_4()
-                            .bg(paint.surface)
                             .text_color(paint.text)
-                            .rounded(px(paint.radius))
-                            .border(self.appearance.metrics.rest)
-                            .border_color(paint.edge)
-                            .when(selected, |row| {
-                                row.child(
-                                    div()
-                                        .size(self.appearance.metrics.marker)
-                                        .rounded(self.appearance.metrics.marker_radius)
-                                        .bg(paint.text),
-                                )
-                            })
+                            .border(self.appearance.metrics.control)
+                            .child(self.appearance.metrics.selection_mark(selected, paint.mark))
                             .child(row.title.clone())
                             .when(!accessible, |row| {
                                 row.activate(
@@ -117,7 +106,7 @@ impl Render for Collection {
     }
 }
 
-/// Focus outline over the currently visible stop.
+/// Filled focus target over the currently visible stop.
 pub(super) struct Indicator {
     /// Materialised labels shared with the visual list.
     pub(super) collection: Entity<Collection>,
@@ -189,24 +178,43 @@ impl Render for Indicator {
                     }),
             );
         }
+        let list = self.collection.read(cx);
+        let focused = self.offset.and_then(|offset| {
+            let index = list.view.first.checked_add(usize::from(offset))?;
+            let start = list.rows.first()?.index;
+            Some((offset, list.rows.get(index.checked_sub(start)?)?))
+        });
+        let selected = focused.is_some_and(|(_, row)| list.view.selected == Some(row.index));
+        let metrics = list.appearance.metrics;
+        let focused = focused.map(|(i, row)| (i, row.title.clone()));
         self.trace.built(
             Boundary::Focus,
             1usize
-                .saturating_add(usize::from(self.offset.is_some()))
+                .saturating_add(usize::from(focused.is_some()).saturating_mul(3))
                 .saturating_add(accessible_rows),
             window,
             cx,
         );
-        root.when_some(self.offset, |el, i| {
+        root.when_some(focused, |el, (i, title)| {
             el.child(
                 div()
                     .absolute()
                     .top(gpui::rems(f32::from(i.saturating_mul(ROW))))
                     .w_full()
                     .h(gpui::rems(f32::from(ROW)))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_4()
+                    .text_size(metrics.body.size)
+                    .font_weight(metrics.body.weight)
                     .rounded(px(self.paint.radius))
-                    .border(self.collection.read(cx).appearance.metrics.control)
-                    .border_color(self.paint.edge),
+                    .border(metrics.control)
+                    .border_color(self.paint.edge)
+                    .bg(self.paint.surface)
+                    .text_color(self.paint.text)
+                    .child(metrics.selection_mark(selected, self.paint.mark))
+                    .child(title),
             )
         })
     }

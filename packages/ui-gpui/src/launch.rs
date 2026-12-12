@@ -3,37 +3,9 @@
 
 use std::io::{Error, ErrorKind};
 
-/// Theme requested for the first frame.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum Theme {
-    /// Start directly in the library.
-    #[default]
-    Hearth,
-    /// Start at the category rail.
-    Orbit,
-}
-
-impl Theme {
-    /// Select a renderer linked into this build.
-    fn named(name: &str) -> Result<Self, Error> {
-        match name {
-            "hearth" => Ok(Self::Hearth),
-            "orbit" => Ok(Self::Orbit),
-            _ => Err(Error::new(
-                ErrorKind::InvalidInput,
-                "expected theme hearth|orbit",
-            )),
-        }
-    }
-}
-
 /// Parsed application entry point.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Launch {
-    /// Initial theme.
-    pub(crate) theme: Theme,
-    /// The bundled registry has disabled every alternate theme.
-    pub(crate) single_theme: bool,
     /// Open the component gallery.
     pub(crate) gallery: bool,
 }
@@ -43,12 +15,11 @@ impl Launch {
     ///
     /// # Errors
     /// Returns an invalid-input error if the selected bundle has no linked renderer.
-    pub fn bundled(selected: &str, gallery: bool, can_switch: bool) -> Result<Self, Error> {
-        Ok(Self {
-            theme: Theme::named(selected)?,
-            gallery,
-            single_theme: !can_switch,
-        })
+    pub fn bundled(selected: &str, gallery: bool) -> Result<Self, Error> {
+        if selected != "vision" {
+            return Err(Error::new(ErrorKind::InvalidInput, "expected theme vision"));
+        }
+        Ok(Self { gallery })
     }
 
     /// Parse the native app arguments, excluding the executable name.
@@ -61,7 +32,8 @@ impl Launch {
         while let Some(arg) = args.next() {
             match arg.as_str() {
                 "--theme" => {
-                    launch.theme = Theme::named(args.next().as_deref().unwrap_or_default())?;
+                    launch =
+                        Self::bundled(args.next().as_deref().unwrap_or_default(), launch.gallery)?;
                 }
                 "--gallery" => launch.gallery = true,
                 _ => {

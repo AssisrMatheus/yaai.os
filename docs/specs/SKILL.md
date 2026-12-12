@@ -42,7 +42,7 @@ Use the contracts indexed below.
 | Token machinery                                 | [[specs/token-machinery.spec]]           |
 | Check pure layers and design-system constraints | [[specs/architecture-checks.spec]]       |
 
-| Theme entry and return | [[specs/hearth-flow.spec]], [[specs/orbit-flow.spec]] |
+| Theme entry and return | [[specs/vision-flow.spec]] |
 
 | Device store | [[specs/device-store.spec]] |
 | Profile queue | [[specs/queue.spec]] |

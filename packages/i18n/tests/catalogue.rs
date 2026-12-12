@@ -5,6 +5,10 @@ use yaai_i18n::{Bundle, Formatters, Locale, Message, Negotiation, Owner, negotia
 
 /// Keys whose text is intentionally the same as English in a locale: names, and true cognates.
 const COGNATES: &[(Locale, &str)] = &[
+    (Locale::FrCa, "you-tube.resolution"),
+    (Locale::PtBr, "you-tube.resolution"),
+    (Locale::FrCa, "you-tube.resolution-check"),
+    (Locale::PtBr, "you-tube.resolution-check"),
     (Locale::FrCa, "you-tube.timeline"),
     (Locale::PtBr, "you-tube.timeline"),
     (Locale::PtBr, "you-tube.volume-value"),
@@ -15,10 +19,9 @@ const COGNATES: &[(Locale, &str)] = &[
     (Locale::FrCa, "core.mode"),
     (Locale::FrCa, "core.window-title"),
     (Locale::PtBr, "core.window-title"),
-    (Locale::FrCa, "hearth.name"),
-    (Locale::PtBr, "hearth.name"),
-    (Locale::FrCa, "orbit.name"),
-    (Locale::PtBr, "orbit.name"),
+    (Locale::FrCa, "vision.name"),
+    (Locale::FrCa, "vision.opaque"),
+    (Locale::PtBr, "vision.name"),
     (Locale::FrCa, "sample.actions"),
 ];
 
@@ -45,21 +48,15 @@ fn every_message(due: Date<Iso>) -> Vec<Message<'static>> {
         Message::CoreGallery,
         Locale::FrCa.name_message(),
         Message::CoreMode,
-        Message::CoreModeSetting { name: "Night" },
+        Message::CoreModeSetting { name: "Glass" },
         Message::CoreRetry,
         Message::CoreSelected,
         Message::CoreTheme,
-        Message::CoreThemeSetting { name: "Orbit" },
+        Message::CoreThemeSetting { name: "Vision" },
         Message::CoreWindowTitle {
             app: "yaai.os",
-            page: "Orbit",
+            page: "Vision",
         },
-        Message::HearthDark,
-        Message::HearthLight,
-        Message::HearthName,
-        Message::OrbitDawn,
-        Message::OrbitName,
-        Message::OrbitNight,
         Message::SampleActions,
         Message::SampleGalleryLongName,
         Message::SampleInterfaceLanguage,
@@ -75,6 +72,9 @@ fn every_message(due: Date<Iso>) -> Vec<Message<'static>> {
         Message::SampleTaskRank { rank: 2 },
         Message::SampleTaskTitle { title: "Rescan" },
         Message::SampleTitle,
+        Message::VisionGlass,
+        Message::VisionName,
+        Message::VisionOpaque,
         Message::YouTubeAccountFailed,
         Message::YouTubeAuthorizing,
         Message::YouTubeCode {
@@ -113,6 +113,9 @@ fn every_message(due: Date<Iso>) -> Vec<Message<'static>> {
         Message::YouTubePlaybackFailed,
         Message::YouTubePlaying,
         Message::YouTubeQuality,
+        Message::YouTubeQualityValue { resolution: "720" },
+        Message::YouTubeResolution { resolution: "720" },
+        Message::YouTubeResolutionCheck,
         Message::YouTubeRetry,
         Message::YouTubeSeek,
         Message::YouTubeService {
@@ -204,9 +207,8 @@ fn every_key_belongs_to_its_declared_bundle() {
         owners,
         [
             (Bundle::Core, Owner::Host),
-            (Bundle::Hearth, Owner::Theme),
-            (Bundle::Orbit, Owner::Theme),
             (Bundle::Sample, Owner::Plugin),
+            (Bundle::Vision, Owner::Theme),
             (Bundle::YouTube, Owner::Host),
         ]
     );
@@ -241,8 +243,8 @@ fn the_requested_labels_are_translated() {
         all(Message::CoreSelected),
         ["Selected", "Sélectionné", "Selecionado"]
     );
-    assert_eq!(all(Message::HearthLight), ["Light", "Clair", "Claro"]);
-    assert_eq!(all(Message::HearthDark), ["Dark", "Sombre", "Escuro"]);
+    assert_eq!(all(Message::VisionOpaque), ["Opaque", "Opaque", "Opaco"]);
+    assert_eq!(all(Message::VisionGlass), ["Glass", "Verre", "Vidro"]);
 }
 
 #[test]

@@ -9,8 +9,7 @@
     "start": "../../bin/gallery"
   },
   "dependencies": {
-    "@yaai/hearth-components": "workspace:*",
     "@yaai/i18n": "workspace:*",
-    "@yaai/orbit-components": "workspace:*"
+    "@yaai/vision-components": "workspace:*"
   }
 }

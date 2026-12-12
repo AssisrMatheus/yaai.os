@@ -1,0 +1,15 @@
+{
+  "name": "@yaai/vision-components",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --locked --release -p vision-components",
+    "test": "cargo test --locked -p vision-components",
+    "lint": "../../bin/lint packages/vision-components"
+  },
+  "dependencies": {
+    "@yaai/theme-vision": "workspace:*",
+    "@yaai/token-kit": "workspace:*",
+    "@yaai/ui-primitives": "workspace:*"
+  }
+}

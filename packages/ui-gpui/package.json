@@ -9,11 +9,10 @@
   },
   "dependencies": {
     "@yaai/command-runner": "workspace:*",
-    "@yaai/hearth-components": "workspace:*",
     "@yaai/i18n": "workspace:*",
-    "@yaai/orbit-components": "workspace:*",
     "@yaai/sample-library": "workspace:*",
     "@yaai/token-kit": "workspace:*",
-    "@yaai/ui-primitives": "workspace:*"
+    "@yaai/ui-primitives": "workspace:*",
+    "@yaai/vision-components": "workspace:*"
   }
 }

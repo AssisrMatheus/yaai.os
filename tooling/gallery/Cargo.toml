@@ -10,6 +10,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
-hearth-components = { version = "0.1.0", path = "../../packages/hearth-components" }
-orbit-components = { version = "0.1.0", path = "../../packages/orbit-components" }
+vision-components = { version = "0.1.0", path = "../../packages/vision-components" }
 yaai-i18n = { version = "0.1.0", path = "../../packages/i18n" }

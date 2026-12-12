@@ -1,29 +1,29 @@
 //! Convert resolved theme components to GPUI paint values at the last boundary.
-//! spec: docs/specs/gpui-adapter.spec.md
+//! spec: docs/specs/gpui-adapter.spec.md#vision-presentation
 
-use crate::launch::Theme;
-use gpui::{FontWeight, Hsla, Pixels, Rems, px, rems, rgb};
-use hearth_components as hearth;
-use orbit_components as orbit;
+use gpui::{
+    Background, FontWeight, Hsla, Pixels, Rems, div, linear_color_stop, linear_gradient,
+    prelude::*, px, rems, rgb,
+};
 use token_kit::kind::{Srgb, Typography};
 use ui_primitives::Position;
+use vision_components as vision;
 
 /// Active visual program with its semantic values resolved for the current mode.
 #[derive(Clone, Copy)]
 pub(super) struct Appearance {
     /// Active theme's component contract.
-    set: Set,
+    set: vision::Semantics,
+    /// Background behind all controls.
+    pub(super) canvas: Hsla,
+    /// Supporting copy on the canvas.
+    pub(super) secondary: Hsla,
+    /// Playback progress and persistent selection.
+    pub(super) accent: Hsla,
+    /// Panel backing, kept separate from its opaque children.
+    pub(super) panel: Background,
     /// Native values shared by the shell and its component projections.
     pub(super) metrics: Metrics,
-}
-
-/// Only one theme's token types can populate its component props.
-#[derive(Clone, Copy)]
-enum Set {
-    /// Hearth's selected mode.
-    Hearth(hearth::Semantics),
-    /// Orbit's selected mode.
-    Orbit(orbit::Semantics),
 }
 
 /// A theme-owned type scale entry expressed in GPUI units.
@@ -59,6 +59,10 @@ pub(super) struct Metrics {
     pub(super) marker: Rems,
     /// Selection marker's corner radius.
     pub(super) marker_radius: Pixels,
+    /// Artwork clip.
+    pub(super) artwork: Pixels,
+    /// Floating group corners.
+    pub(super) panel: Pixels,
     /// Disabled option opacity.
     pub(super) disabled_opacity: f32,
 }
@@ -70,23 +74,27 @@ pub(super) struct Paint {
     pub(super) surface: Hsla,
     /// Paired text.
     pub(super) text: Hsla,
+    /// Leading indicator colour.
+    pub(super) mark: Hsla,
     /// Focus or resting outline.
     pub(super) edge: Hsla,
     /// Semantic corner size.
     pub(super) radius: f32,
 }
 
-/// Mutually exclusive option interaction states.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum Interaction {
-    /// Available and unfocused.
-    #[default]
-    Ready,
-    /// Receives remote activation.
-    Focused,
-    /// Excluded from activation.
-    Disabled,
+pub(super) use vision::State as Interaction;
+
+impl Metrics {
+    /// Reserve the same space for a persistent selection in every state.
+    pub(super) fn selection_mark(self, selected: bool, colour: Hsla) -> impl IntoElement {
+        div()
+            .size(self.marker)
+            .rounded(self.marker_radius)
+            .flex_none()
+            .when(selected, |mark| mark.bg(colour))
+    }
 }
+
 /// Option availability, focus and selection in renderer-neutral form.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Item {
@@ -98,8 +106,8 @@ pub(super) struct Item {
     pub(super) interaction: Interaction,
     /// Independently selected.
     pub(super) selected: bool,
-    /// Theme's second variant.
-    pub(super) variant: bool,
+    /// Presentation density.
+    pub(super) variant: vision::Variant,
 }
 
 /// Convert the theme's opaque sRGB token without reinterpreting colour space.
@@ -114,129 +122,55 @@ fn colour(value: Srgb) -> Hsla {
 }
 
 impl Appearance {
-    /// Resolve a mode once, keeping the two theme namespaces separate.
-    pub(super) fn new(theme: Theme, alternate: bool) -> Self {
-        let (set, metrics) = match theme {
-            Theme::Hearth => {
-                let set = hearth::semantics(if alternate {
-                    hearth::Mode::Daylight
-                } else {
-                    hearth::Mode::Evening
-                });
-                (
-                    Set::Hearth(set),
-                    Metrics {
-                        body: set.type_choice().resolve().into(),
-                        heading: set.type_heading().resolve().into(),
-                        rest: px(f32::from(set.width_option().resolve().get())),
-                        control: px(f32::from(set.width_action().resolve().get())),
-                        marker: rems(set.size_choice_mark().resolve()),
-                        marker_radius: px(f32::from(set.radius_choice_mark().resolve().get())),
-                        disabled_opacity: set.opacity_unavailable().resolve(),
-                    },
-                )
-            }
-            Theme::Orbit => {
-                let set = orbit::semantics(if alternate {
-                    orbit::Mode::Dawn
-                } else {
-                    orbit::Mode::Night
-                });
-                (
-                    Set::Orbit(set),
-                    Metrics {
-                        body: set.type_signal().resolve().into(),
-                        heading: set.type_rail_title().resolve().into(),
-                        rest: px(f32::from(set.width_station().resolve().get())),
-                        control: px(f32::from(set.width_halo().resolve().get())),
-                        marker: rems(set.size_signal_mark().resolve()),
-                        marker_radius: px(f32::from(set.radius_signal_mark().resolve().get())),
-                        disabled_opacity: set.opacity_offline().resolve(),
-                    },
-                )
-            }
-        };
-        Self { set, metrics }
-    }
-
-    /// Theme owning the current presentation.
-    pub(super) const fn theme(self) -> Theme {
-        match self.set {
-            Set::Hearth(_) => Theme::Hearth,
-            Set::Orbit(_) => Theme::Orbit,
+    /// Resolve panel material and native metrics together on a mode change.
+    pub(super) fn new(mode: vision::Mode) -> Self {
+        let set = vision::semantics(mode);
+        let surface = colour(set.colour_content().surface().resolve());
+        let alpha = set.opacity_panel().resolve();
+        Self {
+            set,
+            canvas: colour(set.colour_canvas().surface().resolve()),
+            secondary: colour(set.colour_secondary().resolve()),
+            accent: colour(set.colour_accent().resolve()),
+            panel: linear_gradient(
+                180.,
+                linear_color_stop(colour(set.colour_panel_top().surface().resolve()), 0.),
+                linear_color_stop(surface.opacity(alpha), 1.),
+            ),
+            metrics: Metrics {
+                body: set.type_choice().resolve().into(),
+                heading: set.type_heading().resolve().into(),
+                rest: px(f32::from(set.width_option().resolve().get())),
+                control: px(f32::from(set.width_action().resolve().get())),
+                marker: rems(set.size_choice_mark().resolve()),
+                marker_radius: px(f32::from(set.radius_choice_mark().resolve().get())),
+                disabled_opacity: set.opacity_unavailable().resolve(),
+                panel: px(f32::from(set.radius_panel().resolve().get())),
+                artwork: px(f32::from(set.radius_artwork().resolve().get())),
+            },
         }
     }
-    /// Ask the owning component to resolve its own variant, mode and semantics.
+
+    /// Resolve appearance through the same component projection as the gallery.
     pub(super) fn paint(self, name: &str, item: Item) -> Paint {
-        match self.set {
-            Set::Hearth(set) => {
-                let part = hearth::OptionPart {
-                    name,
-                    position: Position(item.index),
-                    count: item.count,
-                    state: if item.interaction == Interaction::Disabled {
-                        hearth::State::Unavailable
-                    } else if item.interaction == Interaction::Focused {
-                        hearth::State::Focused
-                    } else {
-                        hearth::State::Enabled
-                    },
-                    selection: if item.selected {
-                        hearth::Selection::Selected
-                    } else {
-                        hearth::Selection::Unselected
-                    },
-                };
-                let row = hearth::describe(
-                    if item.variant {
-                        hearth::Variant::Compact
-                    } else {
-                        hearth::Variant::Standard
-                    },
-                    part,
-                    set,
-                );
-                Paint {
-                    surface: colour(row.colours.surface().resolve()),
-                    text: colour(row.colours.foreground().resolve()),
-                    edge: colour(row.edge.resolve()),
-                    radius: f32::from(row.radius.resolve().get()),
-                }
-            }
-            Set::Orbit(set) => {
-                let part = orbit::OptionPart {
-                    name,
-                    position: Position(item.index),
-                    count: item.count,
-                    state: if item.interaction == Interaction::Disabled {
-                        orbit::State::Unavailable
-                    } else if item.interaction == Interaction::Focused {
-                        orbit::State::Focused
-                    } else {
-                        orbit::State::Enabled
-                    },
-                    selection: if item.selected {
-                        orbit::Selection::Selected
-                    } else {
-                        orbit::Selection::Unselected
-                    },
-                };
-                let station = orbit::describe(
-                    if item.variant {
-                        orbit::Variant::Destination
-                    } else {
-                        orbit::Variant::Station
-                    },
-                    part,
-                    set,
-                );
-                Paint {
-                    surface: colour(station.colours.surface().resolve()),
-                    text: colour(station.colours.foreground().resolve()),
-                    edge: colour(station.halo.resolve()),
-                    radius: f32::from(station.radius.resolve().get()),
-                }
-            }
+        let part = vision::OptionPart {
+            name,
+            position: Position(item.index),
+            count: item.count,
+            state: item.interaction,
+            selection: if item.selected {
+                vision::Selection::Selected
+            } else {
+                vision::Selection::Unselected
+            },
+        };
+        let row = vision::describe(item.variant, part, self.set);
+        Paint {
+            surface: colour(row.colours.surface().resolve()),
+            text: colour(row.colours.foreground().resolve()),
+            edge: colour(row.edge.resolve()),
+            mark: colour(row.mark.resolve()),
+            radius: f32::from(row.radius.resolve().get()),
         }
     }
 }

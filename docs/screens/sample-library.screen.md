@@ -20,7 +20,7 @@ Browse the household's sample collection. OK saves a selected title through the 
                  Next option
     Task status                          Cancel / Retry
 
-The alternate theme places categories on a rail, then enters titles with OK. Both hosts expose the same selection and task state.
+Expose selection and task state independently of focus.
 
 ## Data
 
@@ -63,7 +63,7 @@ The theme opens the contribution from its registered category. Back returns to t
 | Gamepad           | D-pad, primary, secondary                           |
 | Touch and pointer | Target an option, tap or click, visible Back action |
 
-Use up/down for the vertical collection and left/right for adjacent controls. The rail uses left/right within the rail and enters the collection with OK. Stop at edges. Announce the localised title, position and selection. Announce task completion once. The host consumes the selection and language changes through [[specs/theme-contract.spec]]. Focus and selection remain distinguishable across the room.
+Use up/down for the vertical collection and left/right for adjacent controls. Stop at edges. Announce the localised title, position and selection. Announce task completion once. The host consumes the selection and language changes through [[specs/theme-contract.spec]]. Focus and selection remain distinguishable across the room.
 
 ## Covers
 

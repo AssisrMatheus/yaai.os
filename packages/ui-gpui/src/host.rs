@@ -1,68 +1,13 @@
 //! Theme-owned routes and the single input boundary of the window.
 //! screen: docs/screens/sample-library.screen.md
 
-use crate::launch::{Launch, Theme};
-use hearth_components as hearth;
-use orbit_components as orbit;
+use crate::launch::Launch;
 use ui_primitives::{
     Controlled, Direction, Edge, Input, Listbox, ListboxMsg, ListboxState, Orientation, Position,
     ReadingDirection, RovingFocusOptions, listbox,
 };
+use vision_components::{Mode, Route, RouteMsg};
 use yaai_sample_library::{Effect, Key, Model, Msg, Region};
-
-/// Theme route carrying its private navigation state.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Route {
-    /// Hearth home or library.
-    Hearth(hearth::Route),
-    /// Orbit rail or library.
-    Orbit(orbit::Route),
-}
-
-impl Route {
-    /// Resolve the theme entry using the registered contribution.
-    fn entry(theme: Theme, available: bool) -> Self {
-        match theme {
-            Theme::Hearth => Self::Hearth(hearth::Route::entry(available)),
-            Theme::Orbit => Self::Orbit(orbit::Route::entry(available)),
-        }
-    }
-    /// Which theme owns this location.
-    pub(super) fn theme(self) -> Theme {
-        match self {
-            Self::Hearth(_) => Theme::Hearth,
-            Self::Orbit(_) => Theme::Orbit,
-        }
-    }
-    /// Whether the active theme hosts the library at this location.
-    pub(super) fn collection(self) -> bool {
-        matches!(
-            self,
-            Self::Hearth(hearth::Route::Collection) | Self::Orbit(orbit::Route::Collection)
-        )
-    }
-    /// Delegate entry and return to the owning theme.
-    fn navigate(self, open: bool, available: bool) -> Self {
-        match self {
-            Self::Hearth(route) => Self::Hearth(route.update(
-                if open {
-                    hearth::RouteMsg::Open
-                } else {
-                    hearth::RouteMsg::Return
-                },
-                available,
-            )),
-            Self::Orbit(route) => Self::Orbit(route.update(
-                if open {
-                    orbit::RouteMsg::Open
-                } else {
-                    orbit::RouteMsg::Return
-                },
-                available,
-            )),
-        }
-    }
-}
 
 /// Message consumed by the host update.
 #[derive(Clone, Copy)]
@@ -91,32 +36,29 @@ pub(super) enum Command {
 pub(super) enum MenuItem {
     /// Open the contributed library.
     Category,
-    /// Activate the alternate enabled theme.
-    Theme,
     /// Change the active theme's mode.
     Mode,
 }
 
 impl MenuItem {
-    /// Compact focus order for the currently registered category and theme programs.
-    fn enabled(category: bool, single_theme: bool) -> &'static [Self] {
-        match (category, single_theme) {
-            (true, false) => &[Self::Category, Self::Theme, Self::Mode],
-            (true, true) => &[Self::Category, Self::Mode],
-            (false, false) => &[Self::Theme, Self::Mode],
-            (false, true) => &[Self::Mode],
+    /// Compact focus order for the available category and mode.
+    fn enabled(category: bool) -> &'static [Self] {
+        if category {
+            &[Self::Category, Self::Mode]
+        } else {
+            &[Self::Mode]
         }
     }
 }
 
-/// State retained when changing theme or temporarily leaving a screen.
+/// State retained when changing mode or temporarily leaving a screen.
 pub(super) struct Host {
     /// Screen instance, kept alive while hidden.
     pub(super) screen: Model,
     /// Active theme’s current location.
     pub(super) route: Route,
-    /// Use the alternate mode in the active theme.
-    pub(super) alternate: bool,
+    /// Active panel material.
+    pub(super) mode: Mode,
     /// Launch the component gallery.
     pub(super) gallery: bool,
     /// Gallery case currently on display.
@@ -131,29 +73,35 @@ pub(super) struct Host {
     menu: ListboxState,
 }
 
+/// Initialise focus through the listbox without retaining selection on a repeatable action.
+fn menu_at(count: usize, focus: Option<Position>) -> (Listbox, ListboxState) {
+    let menu = listbox(
+        count,
+        Controlled::Value(focus),
+        RovingFocusOptions {
+            orientation: Orientation::Horizontal,
+            reading: ReadingDirection::LeftToRight,
+            edge: Edge::Yield,
+        },
+    );
+    (menu.api, menu.state.restore_selection(None))
+}
+
 impl Host {
     /// Initialise the theme menu and retained screen.
     pub(super) fn new(launch: Launch, screen: Model, available: bool) -> Self {
-        let menu_items = MenuItem::enabled(available, launch.single_theme);
-        let menu = listbox(
-            menu_items.len(),
-            Controlled::Value(None),
-            RovingFocusOptions {
-                orientation: Orientation::Horizontal,
-                reading: ReadingDirection::LeftToRight,
-                edge: Edge::Yield,
-            },
-        );
+        let menu_items = MenuItem::enabled(available);
+        let (navigation, menu) = menu_at(menu_items.len(), None);
         Self {
             screen,
-            route: Route::entry(launch.theme, available),
-            alternate: false,
+            route: Route::entry(available),
+            mode: Mode::Glass,
             gallery: launch.gallery,
             menu_items,
             case: 0,
             available,
-            navigation: menu.api,
-            menu: menu.state,
+            navigation,
+            menu,
         }
     }
     /// Menu items in the primitive's focus and activation order.
@@ -175,7 +123,10 @@ impl Host {
                 Msg::Remote(Key::Ok)
             }
             Event::Menu(position) => {
-                self.menu_input(Input::Press(position));
+                if self.menu_items.get(position.0).is_some() {
+                    self.menu = menu_at(self.menu_items.len(), Some(position)).1;
+                    self.menu_input(Input::Press(position));
+                }
                 return None;
             }
             Event::Remote(key) if self.gallery => {
@@ -183,7 +134,7 @@ impl Host {
                     Key::Back => self.gallery = false,
                     Key::Up | Key::Left => self.case = self.case.saturating_sub(1),
                     Key::Down | Key::Right => self.case = self.case.saturating_add(1),
-                    Key::Ok => self.alternate = !self.alternate,
+                    Key::Ok => self.mode = self.mode.toggled(),
                 }
                 return None;
             }
@@ -200,7 +151,7 @@ impl Host {
         };
         match self.screen.update(message)? {
             Effect::Return => {
-                self.route = self.route.navigate(false, self.available);
+                self.route = self.route.update(RouteMsg::Return, self.available);
                 None
             }
             Effect::SetLanguage(_) => None,
@@ -218,17 +169,10 @@ impl Host {
         match message {
             ListboxMsg::Focus(_) => self.menu = self.menu.update(message),
             ListboxMsg::Select(change) => match self.menu_items().get(change.value.0) {
-                Some(MenuItem::Category) => self.route = self.route.navigate(true, self.available),
-                Some(MenuItem::Theme) => {
-                    self.route = Route::entry(
-                        match self.route.theme() {
-                            Theme::Hearth => Theme::Orbit,
-                            Theme::Orbit => Theme::Hearth,
-                        },
-                        self.available,
-                    );
+                Some(MenuItem::Category) => {
+                    self.route = self.route.update(RouteMsg::Open, self.available);
                 }
-                Some(MenuItem::Mode) => self.alternate = !self.alternate,
+                Some(MenuItem::Mode) => self.mode = self.mode.toggled(),
                 None => {}
             },
         }
@@ -237,21 +181,25 @@ impl Host {
 
 #[cfg(test)]
 mod bundled_theme_tests {
-    use super::{Event, Host, Launch, MenuItem, Model, Position, Theme};
+    use super::{Event, Host, Launch, MenuItem, Mode, Model, Position};
     use std::num::NonZeroUsize;
     use yaai_sample_library::Language;
 
-    /// A sole enabled theme offers only its current mode at the second menu stop.
+    /// No inactive category or alternate theme can retain focus.
     #[test]
-    fn a_disabled_alternate_has_no_focus_or_activation_target() {
-        let start = Launch::bundled("orbit", false, false).unwrap();
-        let mut host = Host::new(
-            start,
-            Model::new(16, NonZeroUsize::MIN, Language::English),
-            true,
-        );
-        assert_eq!(host.menu_items(), &[MenuItem::Category, MenuItem::Mode]);
-        let _ = host.update(Event::Menu(Position(1)));
-        assert!(host.route.theme() == Theme::Orbit && host.alternate);
+    fn mode_is_available_with_or_without_the_category() {
+        for available in [false, true] {
+            let mut host = Host::new(
+                Launch::default(),
+                Model::new(16, NonZeroUsize::MIN, Language::English),
+                available,
+            );
+            let index = usize::from(available);
+            assert_eq!(host.menu_items().len(), index + 1);
+            assert_eq!(host.menu_items().get(index), Some(&MenuItem::Mode));
+            let _ = host.update(Event::Menu(Position(index)));
+            assert_eq!(host.mode, Mode::Opaque);
+            assert_eq!(host.route.collection(), available);
+        }
     }
 }

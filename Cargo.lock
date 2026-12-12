@@ -2011,8 +2011,7 @@ dependencies = [
 name = "gallery"
 version = "0.1.0"
 dependencies = [
- "hearth-components",
- "orbit-components",
+ "vision-components",
  "yaai-i18n",
 ]
 
@@ -2663,15 +2662,6 @@ checksum = "411fdef4df93751117bd9ef8caa0e7f99c65dafec5bd84313eb8e2fdd75e32f2"
 dependencies = [
  "hash32",
  "stable_deref_trait",
-]
-
-[[package]]
-name = "hearth-components"
-version = "0.1.0"
-dependencies = [
- "theme-hearth",
- "token-kit",
- "ui-primitives",
 ]
 
 [[package]]
@@ -4516,15 +4506,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "04744f49eae99ab78e0d5c0b603ab218f515ea8cfe5a456d7629ad883a3b6e7d"
 
 [[package]]
-name = "orbit-components"
-version = "0.1.0"
-dependencies = [
- "theme-orbit",
- "token-kit",
- "ui-primitives",
-]
-
-[[package]]
 name = "ordered-float"
 version = "5.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6005,15 +5986,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "theme-hearth"
-version = "0.1.0"
-dependencies = [
- "token-kit",
- "yaai-core",
-]
-
-[[package]]
-name = "theme-orbit"
+name = "theme-vision"
 version = "0.1.0"
 dependencies = [
  "token-kit",
@@ -6637,6 +6610,15 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "vision-components"
+version = "0.1.0"
+dependencies = [
+ "theme-vision",
+ "token-kit",
+ "ui-primitives",
+]
 
 [[package]]
 name = "vswhom"
@@ -7786,8 +7768,7 @@ dependencies = [
  "libsqlite3-sys",
  "plugin-sample",
  "tempfile",
- "theme-hearth",
- "theme-orbit",
+ "theme-vision",
  "yaai-adapter-memory",
  "yaai-core",
  "yaai-services",
@@ -7877,11 +7858,10 @@ dependencies = [
  "async-channel",
  "gpui-pre",
  "gpui-pre-platform",
- "hearth-components",
  "image",
- "orbit-components",
  "token-kit",
  "ui-primitives",
+ "vision-components",
  "yaai-command-runner",
  "yaai-i18n",
  "yaai-sample-library",

@@ -64,8 +64,7 @@
           "@yaai/core",
           "@yaai/plugin-sample",
           "@yaai/services",
-          "@yaai/theme-hearth",
-          "@yaai/theme-orbit",
+          "@yaai/theme-vision",
           "@yaai/ui-gpui",
           "@yaai/youtube-source"
         ]
@@ -82,22 +81,15 @@
           "@yaai/ui-kernel"
         ]
       },
-      "packages/hearth-components": {
+      "packages/vision-components": {
         "ignoreDependencies": [
-          "@yaai/theme-hearth",
+          "@yaai/theme-vision",
           "@yaai/token-kit",
           "@yaai/ui-primitives"
         ]
       },
       "packages/library-control": {
         "ignoreDependencies": [
-          "@yaai/ui-primitives"
-        ]
-      },
-      "packages/orbit-components": {
-        "ignoreDependencies": [
-          "@yaai/theme-orbit",
-          "@yaai/token-kit",
           "@yaai/ui-primitives"
         ]
       },
@@ -118,13 +110,7 @@
           "@yaai/repositories"
         ]
       },
-      "packages/theme-hearth": {
-        "ignoreDependencies": [
-          "@yaai/core",
-          "@yaai/token-kit"
-        ]
-      },
-      "packages/theme-orbit": {
+      "packages/theme-vision": {
         "ignoreDependencies": [
           "@yaai/core",
           "@yaai/token-kit"
@@ -138,9 +124,8 @@
       "packages/ui-gpui": {
         "ignoreDependencies": [
           "@yaai/command-runner",
-          "@yaai/hearth-components",
+          "@yaai/vision-components",
           "@yaai/i18n",
-          "@yaai/orbit-components",
           "@yaai/sample-library",
           "@yaai/token-kit",
           "@yaai/ui-primitives"
@@ -154,9 +139,8 @@
       },
       "tooling/gallery": {
         "ignoreDependencies": [
-          "@yaai/hearth-components",
-          "@yaai/i18n",
-          "@yaai/orbit-components"
+          "@yaai/vision-components",
+          "@yaai/i18n"
         ]
       },
       "tooling/lint": {

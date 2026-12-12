@@ -1,8 +1,8 @@
 # Native app
 
-Build with `pnpm --filter @yaai/native build` and run `target/release/yaai-native` on macOS or Linux (X11 or Wayland). Distribute it with the sibling `playback/` directory. Opening the app without arguments starts the YouTube MVP described below. Launch the sample library with `--theme hearth`; its arrow keys move, Enter activates and Escape returns to the theme menu. The menu provides the theme and mode settings. From a title, Right enters the language setting.
+Build with `pnpm --filter @yaai/native build` and run `target/release/yaai-native` on macOS or Linux (X11 or Wayland). Distribute it with the sibling `playback/` directory. Opening the app without arguments starts the YouTube MVP described below in Glass mode. Use `--opaque` for solid panels. Launch the sample library with `--theme vision`; its arrow keys move, Enter activates and Escape returns to the theme menu. The menu provides the Glass and Opaque modes. From a title, Right enters the language setting.
 
-Use `--theme orbit` to open the category rail or `--gallery` for component cases. Use `--disable <bundle-id>` or `--enable <bundle-id>` to change availability in argument order. Disabling the preferred theme selects the first enabled theme by ID. The launcher reports an error if every theme is disabled. Set `YAAI_BENCH_TRACE=1` to report cumulative GPUI render counts.
+Use `--gallery` for component cases. Use `--disable <bundle-id>` or `--enable <bundle-id>` to change availability in argument order. The launcher reports an error if Vision is disabled. Set `YAAI_BENCH_TRACE=1` to report cumulative GPUI render counts.
 
 ## YouTube proof of concept
 

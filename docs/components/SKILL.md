@@ -13,5 +13,4 @@ Review the parts and interaction contract of a theme-owned component before impl
 | You want to          | Read                                   |
 | -------------------- | -------------------------------------- |
 | Document a component | [[components/_template.component]]     |
-| Hearth Choice        | [[components/hearth-choice.component]] |
-| Orbit Station        | [[components/orbit-station.component]] |
+| Vision Choice        | [[components/vision-choice.component]] |

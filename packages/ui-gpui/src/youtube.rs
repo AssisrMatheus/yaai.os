@@ -12,11 +12,8 @@ pub use playback::{
     YouTubeTransportState,
 };
 
+use crate::appearance::{Appearance, Interaction, Item};
 use crate::control::NativeControl as _;
-use crate::{
-    appearance::{Appearance, Interaction, Item},
-    launch::Theme,
-};
 use gpui::{
     AnyElement, Bounds, Context, FocusHandle, Image, ImageFormat, Render, Role, ScrollHandle,
     ScrollStrategy, SharedString, Toggled, UniformListScrollHandle, Window, WindowBounds,
@@ -40,6 +37,7 @@ use std::{
     },
     time::Instant,
 };
+use vision_components::Mode;
 use yaai_i18n::{Formatters, Locale, Message};
 use yaai_sample_library::Key;
 
@@ -233,7 +231,7 @@ impl YouTube {
         div()
             .id("youtube-playback")
             .aria_label(title.clone())
-            .bg(paint.surface)
+            .bg(self.appearance.canvas)
             .text_color(paint.text)
             .track_focus(&self.focus)
             .size_full()
@@ -411,11 +409,11 @@ impl YouTube {
                 index: position.map_or(0, |position| position.column),
                 count: 1,
                 interaction: if face.disabled {
-                    Interaction::Disabled
+                    Interaction::Unavailable
                 } else if focused {
                     Interaction::Focused
                 } else {
-                    Interaction::Ready
+                    Interaction::Enabled
                 },
                 selected: face.selected.or(face.toggled).unwrap_or_default(),
                 ..Item::default()
@@ -442,6 +440,15 @@ impl YouTube {
             })
             .border_color(paint.edge)
             .rounded(px(paint.radius))
+            .flex()
+            .items_center()
+            .gap_2()
+            .when(face.disabled, |el| {
+                el.opacity(self.appearance.metrics.disabled_opacity)
+            })
+            .when_some(face.selected.or(face.toggled), |el, selected| {
+                el.child(self.appearance.metrics.selection_mark(selected, paint.mark))
+            })
             .child(face.label)
             .activate(
                 face.role,
@@ -535,7 +542,7 @@ impl YouTube {
             column: 0,
         };
         div()
-            .h(gpui::rems(5.))
+            .h(gpui::rems(9.))
             .flex()
             .items_center()
             .child(self.positioned(("youtube-line", index), face, position, cx))
@@ -571,7 +578,7 @@ impl YouTube {
                 interaction: if focused {
                     Interaction::Focused
                 } else {
-                    Interaction::Ready
+                    Interaction::Enabled
                 },
                 ..Item::default()
             },
@@ -671,6 +678,17 @@ impl YouTube {
                 cx,
             ));
         }
+        self.video_row(video, title, artwork, controls)
+    }
+
+    /// Keep the artwork's footprint stable while the thumbnail loads.
+    fn video_row(
+        &self,
+        video: usize,
+        title: String,
+        artwork: Option<Arc<Image>>,
+        controls: Vec<AnyElement>,
+    ) -> AnyElement {
         div()
             .id(("youtube-video", video))
             .control(Role::Group)
@@ -678,21 +696,37 @@ impl YouTube {
             .flex()
             .w_full()
             .items_center()
-            .gap_2()
-            .h(gpui::rems(5.))
+            .gap_4()
+            .h(gpui::rems(9.))
             .child(
                 div()
                     .flex_none()
-                    .w(gpui::rems(7.))
-                    .h(gpui::rems(4.))
+                    .w(gpui::rems(14.))
+                    .h(gpui::rems(7.875))
+                    .rounded(self.appearance.metrics.artwork)
+                    .overflow_hidden()
+                    .bg(self.appearance.panel)
                     .children(
                         artwork.map(|image| {
                             img(image).size_full().object_fit(gpui::ObjectFit::Contain)
                         }),
                     ),
             )
-            .child(div().flex_1().min_w_0().truncate().child(title))
-            .children(controls)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(self.appearance.metrics.body.size)
+                            .child(title),
+                    )
+                    .child(div().flex().gap_2().children(controls)),
+            )
             .into_any_element()
     }
 
@@ -780,6 +814,7 @@ impl YouTube {
                 .aria_label(collections)
                 .flex()
                 .gap_2()
+                .flex_wrap()
                 .children(tabs)
                 .into_any_element(),
             div()
@@ -788,6 +823,7 @@ impl YouTube {
                 .aria_label(services)
                 .flex()
                 .gap_2()
+                .flex_wrap()
                 .children(switches)
                 .into_any_element(),
         ]
@@ -827,12 +863,44 @@ impl YouTube {
             cx,
         ))
     }
+    /// Project either the comment thread or the virtualised video collection.
+    fn body(&mut self, lines: usize, thread: bool, cx: &mut Context<'_, Self>) -> AnyElement {
+        let owner = cx.entity();
+        if thread {
+            let rows: Vec<AnyElement> = (0..lines).map(|index| self.line(index, cx)).collect();
+            div()
+                .id("youtube-comments")
+                .control(Role::List)
+                .flex()
+                .flex_col()
+                .gap_2()
+                .flex_1()
+                .overflow_y_scroll()
+                .track_scroll(&self.comments_scroll)
+                .children(rows)
+                .into_any_element()
+        } else {
+            uniform_list(
+                "youtube-videos",
+                lines.saturating_sub(FIXED_LINES),
+                move |range, _, cx| {
+                    owner.update(cx, |this, cx| {
+                        range
+                            .map(|index| this.line(index.saturating_add(FIXED_LINES), cx))
+                            .collect()
+                    })
+                },
+            )
+            .track_scroll(&self.scroll)
+            .flex_1()
+            .into_any_element()
+        }
+    }
 }
 
 impl Render for YouTube {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let paint = self.appearance.paint("", Item::default());
-        let owner = cx.entity();
         let window_title = self.text(&match self.session.screen {
             Screen::Library(_) => Message::YouTubeTitle,
             Screen::Home(_) => Message::YouTubeHomeTitle,
@@ -866,44 +934,21 @@ impl Render for YouTube {
         };
         let header = if thread { Vec::new() } else { self.header(cx) };
         let sign_in = self.sign_in(cx);
-        let body: AnyElement = if thread {
-            let rows: Vec<AnyElement> = (0..lines).map(|index| self.line(index, cx)).collect();
-            div()
-                .id("youtube-comments")
-                .control(Role::List)
-                .flex()
-                .flex_col()
-                .gap_2()
-                .flex_1()
-                .overflow_y_scroll()
-                .track_scroll(&self.comments_scroll)
-                .children(rows)
-                .into_any_element()
-        } else {
-            uniform_list(
-                "youtube-videos",
-                lines.saturating_sub(FIXED_LINES),
-                move |range, _, cx| {
-                    owner.update(cx, |this, cx| {
-                        range
-                            .map(|index| this.line(index.saturating_add(FIXED_LINES), cx))
-                            .collect()
-                    })
-                },
-            )
-            .track_scroll(&self.scroll)
-            .flex_1()
-            .into_any_element()
-        };
+        let body =
+            matches!(self.session.screen, Screen::Home(_)).then(|| self.body(lines, thread, cx));
         div()
             .id("youtube")
             .track_focus(&self.focus)
             .size_full()
             .flex()
             .flex_col()
-            .p_6()
-            .gap_2()
-            .bg(paint.surface)
+            .px(px(f32::from(window.viewport_size().width) * 0.05))
+            .py(px(f32::from(window.viewport_size().height) * 0.05))
+            .gap_3()
+            .when(matches!(self.session.screen, Screen::Library(_)), |root| {
+                root.justify_center().items_start()
+            })
+            .bg(self.appearance.canvas)
             .text_color(paint.text)
             .on_key_down(cx.listener(|this, key: &gpui::KeyDownEvent, window, cx| {
                 if let Some(key) = crate::view::remote(&key.keystroke.key) {
@@ -917,16 +962,18 @@ impl Render for YouTube {
                     .control(Role::Heading)
                     .aria_level(1)
                     .text_size(self.appearance.metrics.heading.size)
+                    .font_weight(self.appearance.metrics.heading.weight)
                     .child(heading),
             )
             .children(self.status().map(|status| {
                 div()
                     .id("youtube-status")
                     .control(Role::Status)
+                    .text_color(self.appearance.secondary)
                     .child(status)
             }))
             .children(sign_in)
-            .child(body)
+            .children(body)
             .into_any_element()
     }
 }
@@ -1089,6 +1136,7 @@ fn home_status(home: &Home) -> Option<Message<'static>> {
 /// # Errors
 /// Returns a worker startup or native window creation failure.
 pub fn run_youtube(
+    mode: Mode,
     playback: YouTubePlayback,
     worker: impl FnMut(YouTubeRequest, &AtomicBool) -> YouTubeReply + Send + 'static,
     thumbnail: impl Fn(&str) -> Option<Vec<u8>> + Send + Sync + 'static,
@@ -1170,7 +1218,7 @@ pub fn run_youtube(
                     comments_scroll: ScrollHandle::new(),
                     images: HashMap::new(),
                     thumbnail: Arc::new(thumbnail),
-                    appearance: Appearance::new(Theme::Hearth, false),
+                    appearance: Appearance::new(mode),
                     window_title: String::new(),
                 };
                 let effects = youtube.session.restore();

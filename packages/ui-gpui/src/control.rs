@@ -1,4 +1,4 @@
-//! Native control semantics shared by both theme projections.
+//! Native control semantics shared by the native surfaces.
 //! spec: docs/specs/gpui-adapter.spec.md
 
 use gpui::{App, ClickEvent, CursorStyle, Role, Window, prelude::*};

@@ -5,7 +5,7 @@ tags: [specs, ui, design]
 
 # Token machinery
 
-`token-kit` holds the tier machinery every theme shares. Each theme crate (`theme-hearth`, `theme-orbit`) owns a
+`token-kit` holds the tier machinery every theme shares. The bundled theme crate (`theme-vision`) owns a
 complete three-tier token set built with it ([[architecture/design-system]], INV-UI-003). The compiler rejects
 misuse; tests check contrast and modes.
 
@@ -73,6 +73,22 @@ misuse; tests check contrast and modes.
   `radius_option`); primitive names carry the scale (`UMBER_900`, `RADIUS_12`) (BP-TOKEN-010).
 - Values are proposed for owner review together with the components that use them.
 
+### Vision roles
+
+Linux, macOS and Android composition roots share the renderer-free `theme_vision::semantics` API.
+Call `semantics(Mode::Glass)` or `semantics(Mode::Opaque)`. Resolve a pair's `surface()` and
+`foreground()` together. Colours resolve to eight-bit sRGB channels and lengths to logical pixels.
+The upper edge uses `colour_panel_top()` and the lower edge uses the content pair. Only the panel backing takes `opacity_panel()`. Keep text, artwork and focus opaque.
+
+| Purpose                            | Semantic accessor                                       | Value               |
+| ---------------------------------- | ------------------------------------------------------- | ------------------- |
+| Canvas and primary                 | `colour_canvas()`                                       | #090D14 and #FAF8F2 |
+| Surface and primary                | `colour_content()`                                      | #19232E and #FAF8F2 |
+| Focus and ink                      | `colour_focused()`                                      | #FAF8F2 and #090D14 |
+| Secondary text                     | `colour_secondary()`                                    | #C2CED7             |
+| Accent                             | `colour_accent()`                                       | #8BE4CF             |
+| Control, artwork and panel corners | `radius_option()`, `radius_artwork()`, `radius_panel()` | 12, 8 and 24        |
+
 ### Compile-fail examples
 
 - Each rejection above is a `compile_fail` doctest beside a compiling twin that differs in one place, so the
@@ -85,5 +101,4 @@ misuse; tests check contrast and modes.
 ## Covers
 
 - `packages/token-kit/`
-- `packages/theme-hearth/`
-- `packages/theme-orbit/`
+- `packages/theme-vision/`

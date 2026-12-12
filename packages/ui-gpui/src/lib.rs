@@ -1,4 +1,4 @@
-//! Linux GPUI host for a renderer-independent sample library.
+//! Desktop GPUI host for a renderer-independent sample library.
 //! spec: docs/specs/gpui-adapter.spec.md
 //! screen: docs/screens/sample-library.screen.md
 
@@ -191,7 +191,7 @@ impl WindowView {
         let view = host.screen.view();
         let (mut formats, strings, trace) = catalogues;
         update_title(&host, &strings, window);
-        let appearance = Appearance::new(host.route.theme(), host.alternate);
+        let appearance = Appearance::new(host.mode);
         let rows = materialise(view, &mut formats, &strings[0], &[]);
         let owner = cx.weak_entity();
         let collection = cx.new(|_| Collection {
@@ -263,7 +263,7 @@ impl WindowView {
         let previous = self.host.screen.view();
         let shell = (
             self.host.route,
-            self.host.alternate,
+            self.host.mode,
             self.host.stop(),
             self.host.gallery,
             self.host.case,
@@ -276,14 +276,14 @@ impl WindowView {
         let current = self.host.screen.view();
         let next_shell = (
             self.host.route,
-            self.host.alternate,
+            self.host.mode,
             self.host.stop(),
             self.host.gallery,
             self.host.case,
         );
-        let appearance_changed = shell.0.theme() != next_shell.0.theme() || shell.1 != next_shell.1;
+        let appearance_changed = shell.1 != next_shell.1;
         let appearance = if appearance_changed {
-            Appearance::new(self.host.route.theme(), self.host.alternate)
+            Appearance::new(self.host.mode)
         } else {
             self.collection.read(cx).appearance
         };
@@ -314,6 +314,9 @@ impl WindowView {
             });
         }
         if appearance_changed
+            || current.selected != previous.selected
+            || current.first != previous.first
+            || current.locale != previous.locale
             || Indicator::offset(current) != Indicator::offset(previous)
             || (window.is_a11y_active() && current != previous)
         {

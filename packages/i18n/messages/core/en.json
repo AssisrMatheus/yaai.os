@@ -10,5 +10,5 @@
   "selected": "Selected",
   "theme": "Theme",
   "theme-setting": "Theme: {name}",
-  "window-title": "{app} · {page}"
+  "window-title": "{page} — {app}"
 }

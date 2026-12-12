@@ -13,8 +13,7 @@
     "@yaai/core": "workspace:*",
     "@yaai/plugin-sample": "workspace:*",
     "@yaai/services": "workspace:*",
-    "@yaai/theme-hearth": "workspace:*",
-    "@yaai/theme-orbit": "workspace:*",
+    "@yaai/theme-vision": "workspace:*",
     "@yaai/ui-gpui": "workspace:*",
     "@yaai/youtube-source": "workspace:*"
   }

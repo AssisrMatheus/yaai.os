@@ -7,14 +7,17 @@ use crate::{
     control::NativeControl,
     host::Event,
     labels::{Page, locale},
-    launch::Theme,
     trace::Boundary,
     translations,
 };
 use gpui::{Context, Render, Role, SharedString, Window, div, prelude::*, px};
 use ui_primitives::Position;
+use vision_components::{self as vision, Example, Mode, Selection, Variant};
 use yaai_i18n::Locale;
 use yaai_sample_library::{Key, Region, Task};
+
+/// Each gallery example repeats once for each catalogue locale.
+const LOCALES: usize = Locale::ALL.len();
 
 /// Map native key names to the remote vocabulary at the boundary.
 pub(super) fn remote(key: &str) -> Option<Key> {
@@ -44,7 +47,7 @@ fn action(
             interaction: if focused {
                 Interaction::Focused
             } else {
-                Interaction::Ready
+                Interaction::Enabled
             },
             ..Item::default()
         },
@@ -71,12 +74,12 @@ fn action(
 impl Render for WindowView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
         let view = self.host.screen.view();
-        let theme = self.host.route.theme();
-        let case = self.host.case % 72;
+        let case = self.host.gallery_example();
         let (active_locale, title_key) = self.host.title_context();
         let strings = translations(&self.strings, active_locale);
-        let appearance = if self.host.gallery && case >= 36 {
-            Appearance::new(theme, !self.host.alternate)
+        let compare = case.is_some_and(|example| example.mode == Mode::Opaque);
+        let appearance = if compare {
+            Appearance::new(self.host.mode.toggled())
         } else {
             self.collection.read(cx).appearance
         };
@@ -90,36 +93,30 @@ impl Render for WindowView {
             .py(px(f32::from(window.viewport_size().height) * 0.05))
             .gap_3()
             .overflow_hidden()
-            .bg(base.surface)
+            .bg(appearance.canvas)
             .text_color(base.text)
             .text_size(appearance.metrics.body.size)
             .font_weight(appearance.metrics.body.weight)
-            .child(
-                div()
-                    .id("heading")
-                    .control(Role::Heading)
-                    .aria_level(1)
-                    .aria_label(title.clone())
-                    .text_size(appearance.metrics.heading.size)
-                    .font_weight(appearance.metrics.heading.weight)
-                    .child(title),
-            );
-        if self.host.gallery {
+            .child(heading(title, appearance));
+        if let Some(case) = case {
+            let mode = if compare {
+                self.host.mode.toggled()
+            } else {
+                self.host.mode
+            };
             let sample = gallery_sample(case, appearance, strings.gallery_long_name.clone());
-            self.trace.built(
-                Boundary::Root { library: false },
-                8usize.saturating_add(usize::from((case / 3) % 2 == 1)),
-                window,
-                cx,
-            );
-            return root.child(sample).child(action(
-                strings.back.clone(),
-                Event::Remote(Key::Back),
-                false,
-                "back",
-                appearance,
-                cx,
-            ));
+            self.trace
+                .built(Boundary::Root { library: false }, 13, window, cx);
+            return root
+                .child(gallery_panel(strings.vision.mode(mode), appearance, sample))
+                .child(action(
+                    strings.back.clone(),
+                    Event::Remote(Key::Back),
+                    false,
+                    "back",
+                    appearance,
+                    cx,
+                ));
         }
         if !self.host.route.collection() {
             let rail = menu(&self.host, strings, appearance, cx);
@@ -160,27 +157,54 @@ impl Render for WindowView {
             );
         }
         root.child(
-            div()
-                .flex()
-                .justify_end()
-                .child(settings.w(gpui::relative(0.36))),
+            div().flex().justify_end().child(
+                settings
+                    .w(gpui::relative(0.36))
+                    .p_3()
+                    .rounded(appearance.metrics.panel)
+                    .bg(appearance.panel),
+            ),
         )
     }
 }
 
+/// Give each route a single visible and spoken heading.
+fn heading(title: SharedString, appearance: Appearance) -> impl IntoElement {
+    div()
+        .id("heading")
+        .control(Role::Heading)
+        .aria_level(1)
+        .aria_label(title.clone())
+        .text_size(appearance.metrics.heading.size)
+        .font_weight(appearance.metrics.heading.weight)
+        .child(title)
+}
+
+/// Keep the active material visible while comparing the same long label.
+fn gallery_panel(
+    mode: SharedString,
+    appearance: Appearance,
+    sample: impl IntoElement,
+) -> gpui::Div {
+    div()
+        .bg(appearance.panel)
+        .rounded(appearance.metrics.panel)
+        .p_3()
+        .flex()
+        .flex_col()
+        .gap_3()
+        .child(div().text_color(appearance.secondary).child(mode))
+        .child(sample)
+}
+
 /// Project one theme gallery case.
-fn gallery_sample(case: usize, appearance: Appearance, name: SharedString) -> impl IntoElement {
+fn gallery_sample(case: Example, appearance: Appearance, name: SharedString) -> impl IntoElement {
     let item = Item {
         index: 0,
         count: 1,
-        variant: (case / 18) % 2 == 1,
-        interaction: match (case / 6) % 3 {
-            0 => Interaction::Ready,
-            1 => Interaction::Focused,
-            _ => Interaction::Disabled,
-        },
-
-        selected: (case / 3) % 2 == 1,
+        variant: case.variant,
+        interaction: case.state,
+        selected: case.selection == Selection::Selected,
     };
 
     let paint = appearance.paint(&name, item);
@@ -200,24 +224,17 @@ fn gallery_sample(case: usize, appearance: Appearance, name: SharedString) -> im
         .when(item.interaction != Interaction::Focused, |el| {
             el.border(appearance.metrics.rest)
         })
-        .when(item.interaction == Interaction::Disabled, |el| {
+        .when(item.interaction == Interaction::Unavailable, |el| {
             el.opacity(appearance.metrics.disabled_opacity)
                 .unavailable()
         })
-        .when(item.variant, Styled::p_2)
-        .when(!item.variant, Styled::p_4)
+        .when(item.variant == Variant::Compact, Styled::p_2)
+        .when(item.variant == Variant::Standard, Styled::p_4)
         .flex()
         .items_center()
         .gap_2()
-        .when(item.selected, |sample| {
-            sample.child(
-                div()
-                    .size(appearance.metrics.marker)
-                    .rounded(appearance.metrics.marker_radius)
-                    .bg(paint.text),
-            )
-        })
-        .child(name)
+        .child(appearance.metrics.selection_mark(item.selected, paint.mark))
+        .child(div().flex_1().min_w_0().child(name))
 }
 
 /// Theme-owned category and environment controls.
@@ -227,19 +244,19 @@ fn menu(
     appearance: Appearance,
     cx: &Context<'_, WindowView>,
 ) -> gpui::Div {
-    let theme = appearance.theme();
-    let settings = strings.theme(theme);
     div()
         .flex()
+        .flex_wrap()
+        .rounded(appearance.metrics.panel)
+        .bg(appearance.panel)
+        .p_3()
         .gap_2()
-        .when(theme == Theme::Hearth, Styled::flex_col)
         .children(host.menu_items().iter().enumerate().map(|(index, item)| {
             let (id, label) = match item {
                 crate::host::MenuItem::Category => {
                     ("category", strings.titles(Page::Library).page.clone())
                 }
-                crate::host::MenuItem::Theme => ("theme", settings.name.clone()),
-                crate::host::MenuItem::Mode => ("mode", settings.mode(host.alternate)),
+                crate::host::MenuItem::Mode => ("mode", strings.vision.mode(host.mode)),
             };
             let position = Position(index);
             action(
@@ -276,6 +293,7 @@ fn settings(
             el.child(
                 div()
                     .id("task-status")
+                    .text_color(appearance.secondary)
                     .control(Role::Status)
                     .aria_label(strings.status(view.task).clone())
                     .child(strings.status(view.task).clone()),
@@ -306,20 +324,28 @@ fn settings(
 }
 
 impl crate::host::Host {
+    /// Use the registry's order with locale as the fastest-changing axis.
+    pub(super) fn gallery_example(&self) -> Option<Example> {
+        if !self.gallery {
+            return None;
+        }
+        let index = self.case / LOCALES % vision::EXAMPLE_COUNT;
+        vision::examples(Mode::ALL, Variant::ALL, vision::State::ALL, Selection::ALL).nth(index)
+    }
+
     /// Resolve the locale and title for the retained native route.
     pub(super) fn title_context(&self) -> (Locale, Page) {
         if self.gallery {
-            let language = match self.case % 3 {
-                0 => Locale::En,
-                1 => Locale::FrCa,
-                _ => Locale::PtBr,
-            };
+            let language = Locale::ALL
+                .get(self.case % LOCALES)
+                .copied()
+                .unwrap_or(Locale::DEFAULT);
             (language, Page::Gallery)
         } else {
             let title = if self.route.collection() {
                 Page::Library
             } else {
-                Page::Home(self.route.theme())
+                Page::Home
             };
             (locale(self.screen.view().locale), title)
         }

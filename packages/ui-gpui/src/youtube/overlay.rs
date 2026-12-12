@@ -10,6 +10,24 @@ use gpui::{
 use std::time::{Duration, Instant};
 use yaai_i18n::Message;
 
+/// The button announces the same confirmed resolution as its visible caption.
+fn quality_label(
+    active: Option<u32>,
+    locale: yaai_i18n::Locale,
+    formats: &mut yaai_i18n::Formatters,
+    label: &str,
+) -> String {
+    active
+        .and_then(|size| {
+            Message::YouTubeQualityValue {
+                resolution: &size.to_string(),
+            }
+            .render(locale, formats)
+            .ok()
+        })
+        .unwrap_or_else(|| label.to_owned())
+}
+
 /// Pointer state belongs to a single video.
 #[derive(Default)]
 pub(super) struct Overlay {
@@ -209,12 +227,13 @@ impl YouTube {
             .iter()
             .find(|(id, _)| Some(*id) == state.selected_track)
             .map(|(_, h)| *h);
+        let quality = quality_label(active, self.locale, &mut self.formats, &label);
         let button = div()
             .id("quality")
             .px_2()
-            .aria_label(label.clone())
+            .aria_label(quality.clone())
             .aria_expanded(self.overlay.quality.is_some())
-            .child(active.map_or_else(|| label.clone(), |size| format!("{label} · {size}p")))
+            .child(quality)
             .activate(
                 Role::Button,
                 !state.qualities.is_empty(),
@@ -225,12 +244,22 @@ impl YouTube {
             );
         let mut row = div().flex().flex_wrap().child(button);
         if let Some(highlight) = self.overlay.quality {
+            let focus = self.appearance.paint(
+                "",
+                Item {
+                    interaction: crate::appearance::Interaction::Focused,
+                    ..Item::default()
+                },
+            );
             let mut options = div()
                 .id("quality-options")
                 .control(Role::ListBox)
                 .aria_label(label)
                 .flex()
                 .flex_wrap();
+            let check = Message::YouTubeResolutionCheck
+                .render(self.locale, &mut self.formats)
+                .unwrap_or_default();
             let mut previous = None;
             for &(_, size) in state.qualities.iter() {
                 if previous == Some(size) {
@@ -238,19 +267,38 @@ impl YouTube {
                 }
                 previous = Some(size);
                 let selected = active == Some(size);
+                let resolution = Message::YouTubeResolution {
+                    resolution: &size.to_string(),
+                }
+                .render(self.locale, &mut self.formats)
+                .unwrap_or_default();
                 options = options.child(
                     div()
                         .id(("quality-resolution", u64::from(size)))
                         .px_2()
+                        .aria_label(resolution.clone())
                         .aria_selected(selected)
+                        .border(self.appearance.metrics.control)
+                        .flex()
+                        .items_center()
+                        .gap_1()
                         .when(size == highlight, |option| {
-                            option.border_1().aria_active_descendant()
+                            option
+                                .border_color(focus.edge)
+                                .rounded(gpui::px(focus.radius))
+                                .bg(focus.surface)
+                                .text_color(focus.text)
+                                .aria_active_descendant()
                         })
-                        .child(if selected {
-                            format!("✓ {size}p")
-                        } else {
-                            format!("{size}p")
-                        })
+                        .child(div().w_5().flex_none().when(selected, |mark| {
+                            mark.text_color(if size == highlight {
+                                focus.mark
+                            } else {
+                                self.appearance.accent
+                            })
+                            .child(check.clone())
+                        }))
+                        .child(resolution)
                         .activate(
                             Role::ListBoxOption,
                             true,
@@ -322,7 +370,7 @@ impl YouTube {
                     .relative()
                     .h_full()
                     .w(relative(progress as f32))
-                    .bg(paint.text)
+                    .bg(self.appearance.accent)
                     .child(div().absolute().right_0().h_full().w_1().bg(paint.surface)),
             )
         } else {
@@ -368,7 +416,7 @@ impl YouTube {
             .absolute()
             .bottom_0()
             .w_full()
-            .bg(paint.surface)
+            .bg(self.appearance.panel)
             .text_color(paint.text)
             .block_mouse_except_scroll()
             .on_mouse_move(

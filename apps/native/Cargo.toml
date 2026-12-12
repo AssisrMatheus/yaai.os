@@ -28,8 +28,7 @@ yaai-services = { path = "../../packages/services", version = "0.1.0" }
 yaai-adapter-memory = { path = "../../packages/adapter-memory", version = "0.1.0" }
 yaai-core = { path = "../../packages/core", version = "0.1.0" }
 plugin-sample = { path = "../../packages/plugin-sample", version = "0.1.0" }
-theme-hearth = { version = "0.1.0", path = "../../packages/theme-hearth" }
-theme-orbit = { version = "0.1.0", path = "../../packages/theme-orbit" }
+theme-vision = { version = "0.1.0", path = "../../packages/theme-vision" }
 yaai-youtube-source = { path = "../../packages/youtube-source", version = "0.1.0" }
 
 [dev-dependencies]

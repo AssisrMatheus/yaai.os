@@ -223,12 +223,9 @@ importers:
       '@yaai/services':
         specifier: workspace:*
         version: link:../../packages/services
-      '@yaai/theme-hearth':
+      '@yaai/theme-vision':
         specifier: workspace:*
-        version: link:../../packages/theme-hearth
-      '@yaai/theme-orbit':
-        specifier: workspace:*
-        version: link:../../packages/theme-orbit
+        version: link:../../packages/theme-vision
       '@yaai/ui-gpui':
         specifier: workspace:*
         version: link:../../packages/ui-gpui
@@ -287,18 +284,6 @@ importers:
 
   packages/core: {}
 
-  packages/hearth-components:
-    dependencies:
-      '@yaai/theme-hearth':
-        specifier: workspace:*
-        version: link:../theme-hearth
-      '@yaai/token-kit':
-        specifier: workspace:*
-        version: link:../token-kit
-      '@yaai/ui-primitives':
-        specifier: workspace:*
-        version: link:../ui-primitives
-
   packages/i18n: {}
 
   packages/jellyfin-source: {}
@@ -310,18 +295,6 @@ importers:
         version: link:../ui-primitives
 
   packages/lints: {}
-
-  packages/orbit-components:
-    dependencies:
-      '@yaai/theme-orbit':
-        specifier: workspace:*
-        version: link:../theme-orbit
-      '@yaai/token-kit':
-        specifier: workspace:*
-        version: link:../token-kit
-      '@yaai/ui-primitives':
-        specifier: workspace:*
-        version: link:../ui-primitives
 
   packages/oxlint-config:
     dependencies:
@@ -381,16 +354,7 @@ importers:
 
   packages/tea: {}
 
-  packages/theme-hearth:
-    dependencies:
-      '@yaai/core':
-        specifier: workspace:*
-        version: link:../core
-      '@yaai/token-kit':
-        specifier: workspace:*
-        version: link:../token-kit
-
-  packages/theme-orbit:
+  packages/theme-vision:
     dependencies:
       '@yaai/core':
         specifier: workspace:*
@@ -412,15 +376,9 @@ importers:
       '@yaai/command-runner':
         specifier: workspace:*
         version: link:../command-runner
-      '@yaai/hearth-components':
-        specifier: workspace:*
-        version: link:../hearth-components
       '@yaai/i18n':
         specifier: workspace:*
         version: link:../i18n
-      '@yaai/orbit-components':
-        specifier: workspace:*
-        version: link:../orbit-components
       '@yaai/sample-library':
         specifier: workspace:*
         version: link:../sample-library
@@ -430,6 +388,9 @@ importers:
       '@yaai/ui-primitives':
         specifier: workspace:*
         version: link:../ui-primitives
+      '@yaai/vision-components':
+        specifier: workspace:*
+        version: link:../vision-components
 
   packages/ui-kernel: {}
 
@@ -441,6 +402,18 @@ importers:
       '@yaai/ui-kernel':
         specifier: workspace:*
         version: link:../ui-kernel
+
+  packages/vision-components:
+    dependencies:
+      '@yaai/theme-vision':
+        specifier: workspace:*
+        version: link:../theme-vision
+      '@yaai/token-kit':
+        specifier: workspace:*
+        version: link:../token-kit
+      '@yaai/ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
 
   packages/youtube-source:
     dependencies:
@@ -454,15 +427,12 @@ importers:
 
   tooling/gallery:
     dependencies:
-      '@yaai/hearth-components':
-        specifier: workspace:*
-        version: link:../../packages/hearth-components
       '@yaai/i18n':
         specifier: workspace:*
         version: link:../../packages/i18n
-      '@yaai/orbit-components':
+      '@yaai/vision-components':
         specifier: workspace:*
-        version: link:../../packages/orbit-components
+        version: link:../../packages/vision-components
 
   tooling/lint:
     dependencies:

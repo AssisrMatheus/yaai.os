@@ -1,5 +1,5 @@
 ---
-description: Plex PIN sign-in, server choice, library pages, search, resume points, direct playback metadata and server video alternatives.
+description: Plex PIN sign-in, server choice, library pages, search, resume points, direct playback metadata, timed lyrics and server video alternatives.
 tags: [specs, sources]
 ---
 
@@ -54,6 +54,14 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 - When opening by key alone, return the same response's row with the playback. Reject a response whose row lacks a valid key or nonblank title, or answers for another rating key.
 - Build the stream URL on the chosen connection from the part key, accepting only a `/library/parts/` path without traversal, query or fragment. External text subtitles use a `/library/streams/` path the same way. Direct playback requests no decision, transcode or burn-in. Playback acceptance and buffering belong to the service and player (INV-PLAYBACK-002).
 
+### Timed lyrics
+
+- `PlexServerClient::timed_lyrics(item)` returns a track's lyric lines as millisecond offsets with plain text, in server order. An empty list means the track has no timed lyrics. Never fabricate or estimate a timing.
+- Read `/library/metadata/{key}` fresh. Require a first row answering the requested rating key with type `track`, otherwise the response is malformed. Use the part direct playback chooses, and report no direct playback when none exists.
+- Take that part's first stream of `streamType` 4. No such stream means no lyrics. Its key must be exactly `/library/streams/{id}` for the stream's own decimal identifier, on the chosen server, otherwise the response is malformed. Request only that path, with the server token header and JSON accepted. A 404 means no lyrics, because Plex lists provider lyrics it cannot serve.
+- Read the first `Lyrics` entry. Without one, or unless `timed` is `true`, return no lines. Each `Line` needs a `startOffset`; offsets never decrease and never exceed the track's positive duration when known. Concatenate a line's `Span` texts, remove control characters and trim. Blank lines stay as timed gaps. Reject more than 5,000 lines or a line over 1,000 characters as malformed. Any violation rejects the whole response; never return partial timings.
+- Keep lyric text, stream keys and tokens out of logs and error text.
+
 ### Server alternatives
 
 - `PlexServerClient::alternative(item, session, delivery)` asks the chosen server for an HLS alternative only after the caller has tried direct playback or the viewer requested a conversion. `Delivery::Remux` copies the original video and audio into new segments, `Delivery::ConvertAudio` copies the video and converts the audio to AAC, and `Delivery::ConvertVideo` is the last resort that converts the video to H.264 and the audio to AAC. The caller tries them in that order and owns the player, manifests and attempt cancellation.
@@ -76,6 +84,8 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 - Cross-library listings depend on Plex's comma-separated type filter, watched filter and descending sort fields as used by Moonfin's Plex items API. The server orders rows before paging.
 
 - Server alternatives depend on the universal transcoder's decision, `start.m3u8` and `stop` routes, its `directPlay`, `directStream`, `directStreamAudio`, `subtitles` and `session` parameters, the `X-Plex-Client-Profile-Extra` `add-transcode-target` directive, and the decision's per-part and per-stream `decision` and `codec` fields as used by Moonfin's Plex playback API and Rivulet's network manager. Device verification of the copied streams and the absent burn-in belongs to the player task.
+
+- Timed lyrics depend on Plex listing a track's lyrics as stream type 4 under `/library/streams/` and answering that route with JSON `Lyrics`, `timed`, `Line`, `startOffset` and `Span` text when JSON is accepted, as used by Moonfin's Plex items API and Rivulet's music network manager.
 
 - The PIN, resources, sections, hub search, continue watching, timeline and part routes, the `MediaContainer` JSON shape, millisecond times and `X-Plex-Container-*` paging follow the Plex Media Server API and the Moonfin and Rivulet clients in the local checkouts described by [[research/media-sources]]. Use the platform trust roots via native-tls. Android builds bundle OpenSSL and load the device certificate directory. Keep hostname and chain verification enabled.
 

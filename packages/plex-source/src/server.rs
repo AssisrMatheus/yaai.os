@@ -12,6 +12,7 @@ use crate::wire::{self, Container, Envelope, Hub, IdentityEnvelope, Metadata, Se
 use crate::{ClientIdentity, ItemKey, LibraryKey, PlexError, ServerToken};
 
 mod alternative;
+mod lyrics;
 
 pub use alternative::Delivery;
 

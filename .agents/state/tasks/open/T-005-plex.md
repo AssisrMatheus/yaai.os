@@ -3,7 +3,7 @@
 - Goal: G3
 - Agent: plex worker
 - Oracle: cargo test and clippy for owned package, inspect real implementation and deterministic edge tests
-- Attempts: 2/3
+- Attempts: 3/3
 - Depends on: none
 - Children: none
 
@@ -39,3 +39,12 @@ Fresh review vs c8775ec found missing ownership check, normalization of controls
 ### Attempt 2, 2026-12-12 Codex Astra
 
 Reject missing or false ownership, validate controls before normalization, recheck the normalized part prefix and clamp progress including zero. Regression inputs in account fixtures and server and identity tests. cargo test -p yaai-plex-source passed 22, cargo clippy -p yaai-plex-source --all-targets -- -D warnings passed. Changed TLS to native-tls with vendored Android OpenSSL and verified platform roots. No account or hardware exercised in this scope.
+
+### Validation 2026-12-12 Codex Astra attempt 2 FAIL
+
+BP-TEST-005. Tab traversal was the second part of an already rejected version. Only the first part of each version is inspected.
+
+### Attempt 3, 2026-12-12 Codex Astra
+
+Move the tab traversal into a separate media version. Run cargo test --locked -p yaai-plex-source with both normalization guards removed temporarily, then again with them restored. See work/plex-red and work/plex-green.
+Before guards, direct_play_rejects_items_without_a_safe_part failed and 21 passed. After restoration all 22 passed.

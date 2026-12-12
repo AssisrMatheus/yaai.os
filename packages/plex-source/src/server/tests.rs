@@ -438,7 +438,7 @@ fn direct_play_detects_dolby_vision_and_audio_only_media() {
 
 #[test]
 fn direct_play_rejects_items_without_a_safe_part() {
-    let unsafe_part = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":"A","Media":[{"Part":[{"key":"https://evil.example/file.mkv"}]},{"Part":[{"key":"/library/parts/../../x"},{"key":"/library/parts/.\t./x"}]}]}]}}"#;
+    let unsafe_part = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":"A","Media":[{"Part":[{"key":"https://evil.example/file.mkv"}]},{"Part":[{"key":"/library/parts/../../x"}]},{"Part":[{"key":"/library/parts/.\t./x"}]}]}]}}"#;
     let fake = FakeTransport::default()
         .reply(200, &identity_reply("abc123"))
         .reply(200, unsafe_part)

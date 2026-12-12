@@ -25,7 +25,7 @@ internal const val PREVIEW_HEIGHT = 216
  * The `current` check of [frame] is also polled from decoder binder threads between reads, so it must be cheap and
  * thread-safe. Each request reads at most 24 MiB within 4 s and the source at most 256 MiB over its life; those limits
  * apply between upstream reads, so one stalled read is bounded by the factory's own timeouts. A container that fails
- * an uninterrupted setup stays unavailable until replaced. Reads reuse one connection and one 64 KiB block while
+ * an uninterrupted setup stays unavailable until replaced. Reads reuse one connection and up to 64 recent 64 KiB blocks while
  * scrubbing forward.
  */
 @UnstableApi
@@ -58,7 +58,10 @@ internal class PreviewFrames(factory: DataSource.Factory, uri: Uri) : Closeable 
             null
         }
         // An interrupted read may leave the decoder in a sticky error state, so start a fresh one next time.
-        if (bytes.interrupted) release()
+        if (bytes.interrupted) {
+            android.util.Log.d("YaaiPlayback", bytes.stats())
+            release()
+        }
         if (image == null) return null
         if (!current()) {
             image.recycle()
@@ -146,13 +149,21 @@ internal class PreviewBytes(
 ) : Closeable {
     data class Limits(
         val block: Int = 64 * 1024,
-        val skip: Long = 256L * 1024,
+        val skip: Long = 16L * 1024,
         val frameBytes: Long = 24L * 1024 * 1024,
         val totalBytes: Long = 256L * 1024 * 1024,
         val frameNanos: Long = 4_000_000_000L,
     )
 
-    private val block = ByteArray(limits.block)
+    private class Block(val data: ByteArray, var start: Long = 0L, var length: Int = 0)
+    private val recent = ArrayDeque<Block>()
+    private var block = ByteArray(limits.block)
+    private var opens = 0
+    private var high = 0L
+    private var jumps = 0L
+
+    @Synchronized
+    fun stats() = "Preview bytes=$spent opens=$opens high=$high skipped=$jumps"
     private var blockStart = 0L
     private var blockLength = 0
     private var length = -1L
@@ -173,6 +184,9 @@ internal class PreviewBytes(
     @Synchronized
     fun begin(current: () -> Boolean) {
         this.current = current
+        opens = 0
+        high = 0L
+        jumps = 0L
         spent = 0
         deadline = clock() + limits.frameNanos
         interrupted = false
@@ -193,7 +207,15 @@ internal class PreviewBytes(
         if (size == 0) return@guarded 0
         if (size() < 0) throw Refused("Unknown length")
         if (position >= length) return@guarded -1
-        if (position < blockStart || position >= blockStart + blockLength) fill(position)
+        high = maxOf(high, position)
+        if (position < blockStart || position >= blockStart + blockLength) {
+            val hit = recent.lastOrNull { position >= it.start && position - it.start < it.length }
+            if (hit == null) fill(position) else {
+                block = hit.data
+                blockStart = hit.start
+                blockLength = hit.length
+            }
+        }
         val count = minOf(size.toLong(), blockStart + blockLength - position).toInt()
         System.arraycopy(block, (position - blockStart).toInt(), buffer, offset, count)
         count
@@ -201,10 +223,16 @@ internal class PreviewBytes(
 
     private fun fill(position: Long) {
         blockLength = 0
+        val next = if (recent.size == 64) recent.removeFirst() else Block(ByteArray(limits.block))
+        block = next.data
         if (cursor < 0 || position < cursor || position - cursor > limits.skip) reopen(position)
+        jumps += position - cursor
         while (cursor < position) pull(minOf(block.size.toLong(), position - cursor).toInt())
         blockStart = position
         blockLength = pull(minOf(block.size.toLong(), length - position).toInt())
+        next.start = blockStart
+        next.length = blockLength
+        recent.addLast(next)
     }
 
     /** Reads up to [want] bytes into the block, counting them against both budgets. */
@@ -224,6 +252,7 @@ internal class PreviewBytes(
         guard()
         drop()
         cursor = position
+        opens++
         val remaining = window.open(position)
         if (!probed) length = if (remaining >= 0) position + remaining else -1
         probed = true
@@ -247,6 +276,7 @@ internal class PreviewBytes(
     } catch (e: Exception) {
         // Any failure leaves the window at an unknown offset and must not escape onto a decoder thread unchecked.
         interrupted = true
+        recent.clear()
         drop()
         blockLength = 0
         throw e as? Refused ?: Refused("Read failed")
@@ -258,6 +288,7 @@ internal class PreviewBytes(
     @Synchronized
     override fun close() {
         closed = true
+        recent.clear()
         drop()
         blockLength = 0
     }

@@ -89,6 +89,16 @@ class PreviewFramesTest {
         assertFalse(bytes.interrupted)
     }
 
+    @Test fun probingDistantMetadataKeepsThePlaybackWindowOpen() {
+        val window = Window(data)
+        val bytes = bytes(window)
+        bytes.at(0, 8)
+        bytes.at(2000, 8)
+        assertArrayEquals(data.copyOfRange(4, 12), bytes.at(4, 8))
+        assertArrayEquals(data.copyOfRange(2064, 2072), bytes.at(2064, 8))
+        assertEquals(listOf(0L, 2000L), window.opens)
+    }
+
     @Test fun shortReadsStopAtTheKnownEnd() {
         val bytes = bytes(Window(data))
         val buffer = ByteArray(32)

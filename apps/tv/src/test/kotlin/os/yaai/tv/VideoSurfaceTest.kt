@@ -12,6 +12,24 @@ import org.junit.Test
 /** Offline checks of the decisions used by the Android player host. */
 @androidx.media3.common.util.UnstableApi
 class VideoSurfaceTest {
+    // spec: docs/specs/tv-library.spec.md#browse
+    @Test fun coversRequireTheVerifiedPlaybackOriginAndProviderPath() {
+        val origin = "https://home.invalid/media/Audio/one/stream"
+        val image = "https://home.invalid/media/Items/id/Images/Primary?tag=abc"
+        val valid = sleeveRequest(origin, image, "Authorization", "test")
+        assertEquals("768", valid?.url?.queryParameter("maxWidth"))
+        assertEquals("abc", valid?.url?.queryParameter("tag"))
+        assertEquals("test", valid?.header("Authorization"))
+        assertNull(sleeveRequest(origin, image.replace("home.", "other."), "Authorization", "test"))
+        assertNull(sleeveRequest(origin, image.replace("https:", "http:"), "Authorization", "test"))
+        assertNull(sleeveRequest(origin, image, "X-Plex-Token", "test"))
+        assertNull(sleeveRequest(origin, image, "Host", "test"))
+        assertNull(sleeveRequest(origin, image, "Authorization", "bad\nvalue"))
+        assertNull(sleeveRequest(origin, origin, "Authorization", "test"))
+        val plex = sleeveRequest(origin, "https://home.invalid/library/metadata/1/thumb/1", "X-Plex-Token", "test")
+        assertEquals("test", plex?.header("X-Plex-Token"))
+    }
+
     // spec: docs/specs/android-video.spec.md#lifetime-and-playback
     @Test fun sampleQueuesLeaveRoomForArtworkAndDecoding() {
         val mib = 1024 * 1024

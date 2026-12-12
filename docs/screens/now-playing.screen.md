@@ -1,0 +1,69 @@
+---
+description: Listen to a library track, read its credits and control playback from the remote.
+tags: [screens, music, tv]
+---
+
+# Now Playing
+
+## Name
+
+Now Playing, a full-screen subview of TV Home.
+
+## Description
+
+Keep the record sleeve and track credits in view while music plays. Use a quiet backdrop drawn from the sleeve, a large title and a persistent playback clock.
+
+## View
+
+```text
+|                               |
+|   +----------+    artist      |
+|   |  sleeve  |    track title |
+|   |          |    album       |
+|   +----------+                |
+|   ======------------------    |
+|   Pause    0:25 / 3:47    Up  |
+```
+
+## Data
+
+Use the selected recording, album, credited performers and artwork from the active library. Keep private artwork within this playback. Use only the engine clock for elapsed and buffered time.
+
+## States
+
+Show title and opening status immediately. Reserve the square before the image arrives. A missing cover uses a typographic initial. Missing credits take no space. Playback errors offer Retry and Back.
+
+## Lifecycle
+
+Show on a music selection, including resume. Keep transport visible. Closing playback releases artwork, cancels pending work and restores the selected recording.
+
+## Props
+
+Receive an active track and the current viewer's playback session. Return the focused recording when closed.
+
+## Events
+
+Listen for playback state, position, and cover arrival. Send playback and cancellation requests. Ignore updates for any replaced session.
+
+## Hooks and callbacks
+
+Report observed playback to the library. Load the sleeve separately so it cannot delay sound.
+
+## Behaviours
+
+**Listen**  
+OK plays, pauses or retries. Left and Right seek five seconds. Up opens playback options. Back closes options before leaving playback.
+
+## Navigation
+
+- Reached from and returns to [[screens/tv-home.screen]].
+- Uses the shared transport described by [[screens/youtube-playback-controls.screen]].
+
+## Input and accessibility
+
+Keep text readable independent of artwork. Expose the current title, artist, album, transport action and clock. The decorative sleeve does not add another focus stop.
+
+## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/NowPlaying.kt`
+- `apps/tv/src/main/res/layout/recording.xml`

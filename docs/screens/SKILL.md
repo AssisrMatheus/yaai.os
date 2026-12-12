@@ -30,3 +30,4 @@ The shared screen contract is rendered through each supporting theme's flow. See
 | YouTube Home                      | [[screens/youtube-home.screen]]              |
 | YouTube playback controls         | [[screens/youtube-playback-controls.screen]] |
 | TV Home                           | [[screens/tv-home.screen]]                   |
+| Now Playing                       | [[screens/now-playing.screen]]               |

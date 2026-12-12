@@ -421,6 +421,7 @@ class HomeActivity : Activity() {
     private external fun transport(key: Int, position: Long, duration: Long, failed: Boolean): Long
     private val resolver = Executors.newSingleThreadExecutor()
     private var videoLayer: View? = null
+    private var musicView: NowPlaying? = null
     private var surface: VideoSurface? = null
     @Volatile private var playbackGeneration = 0L
     private var playbackIndex = 0
@@ -442,6 +443,9 @@ class HomeActivity : Activity() {
         addContentView(layer, ViewGroup.LayoutParams(-1, -1))
         layer.keepScreenOn = true
         layer.findViewById<TextView>(R.id.videoTitle).text = local?.getString("title") ?: item.text
+        if (local?.optBoolean("music") == true) {
+            musicView = NowPlaying(layer).also { it.show(local, artwork) }
+        }
         layer.findViewById<Button>(R.id.options).setOnClickListener { control(KeyEvent.KEYCODE_MENU) }
         layer.findViewById<Button>(R.id.toggle).apply {
             setOnClickListener { control(KeyEvent.KEYCODE_DPAD_CENTER) }
@@ -496,6 +500,8 @@ class HomeActivity : Activity() {
         optionsDialog?.dismiss()
         optionsDialog = null
         reportClock(true)
+        musicView?.close()
+        musicView = null
         timeline = null
         lastTransport = ""
         playbackGeneration++
@@ -650,7 +656,7 @@ class HomeActivity : Activity() {
     private fun renderPlayback(layer: View) {
         val player = surface
         val strip = layer.findViewById<View>(R.id.strip)
-        val hide = optionsDialog?.isShowing != true && !dragging && player?.playing == true && SystemClock.uptimeMillis() > revealUntil
+        val hide = musicView == null && optionsDialog?.isShowing != true && !dragging && player?.playing == true && SystemClock.uptimeMillis() > revealUntil
         strip.visibility = if (hide) View.INVISIBLE else View.VISIBLE
         if (hide) return
         val feedback = layer.findViewById<TextView>(R.id.feedback)

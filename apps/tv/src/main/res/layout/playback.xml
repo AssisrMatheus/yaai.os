@@ -2,6 +2,8 @@
     android:background="@android:color/black" android:layout_width="match_parent" android:layout_height="match_parent">
     <SurfaceView android:id="@+id/picture" android:layout_gravity="center"
         android:layout_width="match_parent" android:layout_height="match_parent"/>
+    <ViewStub android:id="@+id/musicStub" android:layout="@layout/recording"
+        android:layout_width="match_parent" android:layout_height="match_parent"/>
     <androidx.media3.ui.SubtitleView android:id="@+id/captions"
         android:layout_width="match_parent" android:layout_height="match_parent"/>
     <LinearLayout android:id="@+id/strip" android:layout_gravity="bottom"

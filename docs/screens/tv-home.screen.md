@@ -77,7 +77,7 @@ YouTube opens [[screens/youtube-home.screen]] for the configured account and ret
 - Reached from: system Home or app launcher.
 - Leads to: installed apps, device settings or the original system launcher.
 - Parent: none.
-- Child subviews: none.
+- Child subviews: [[screens/now-playing.screen]] for a selected music track.
 
 ## Input and accessibility
 

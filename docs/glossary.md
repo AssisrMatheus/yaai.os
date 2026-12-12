@@ -10,6 +10,8 @@ or fuzzy term here before using it.
 
 ## Product
 
+**Now Playing**: The music view for the current recording, its artwork, credits and transport.
+
 **Home OS**: The software a household runs on the screen of its media center as its starting point. yaai.os is a home
 OS.
 _Avoid_: launcher, dashboard

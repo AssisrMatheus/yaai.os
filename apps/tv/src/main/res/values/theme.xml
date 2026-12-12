@@ -5,6 +5,7 @@
     <color name="slate">#222630</color>
     <color name="background">@color/ink</color>
     <color name="foreground">@color/snow</color>
+    <color name="credit">#D6D8E0</color>
     <color name="surface">@color/slate</color>
     <color name="selected">@color/snow</color>
     <color name="on_selected">@color/ink</color>

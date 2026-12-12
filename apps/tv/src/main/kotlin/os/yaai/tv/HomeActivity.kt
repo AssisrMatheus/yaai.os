@@ -1713,6 +1713,13 @@ class HomeActivity : Activity() {
             }
         })
         val sheet = optionsDialog ?: return
+        choicesSheet = sheet
+        sheet.window?.apply {
+            setGravity(android.view.Gravity.BOTTOM)
+            val display = resources.displayMetrics
+            setLayout((display.widthPixels * 0.86f).toInt(), (display.heightPixels * 0.46f).toInt())
+        }
+        renderPlayback(layer)
         libraryThread.execute {
             val payload = JSONObject().put("action", "queue").put("owner", profile).put("term", "").put("verb", "list")
             val rows = if (profile == 0L) org.json.JSONArray()
@@ -1727,10 +1734,9 @@ class HomeActivity : Activity() {
                 val sources = mapOf("plex" to message(R.string.plex), "jellyfin" to message(R.string.jellyfin),
                     "youtube" to message(R.string.youtube))
                 val next = message(R.string.queue_next)
-                val queued = message(R.string.queue)
                 val separator = getString(R.string.metadata_separator)
                 val items = queue.items.mapIndexed { index, item ->
-                    val label = if (queue.next == index) next else queued
+                    val label = if (queue.next == index) next else null
                     PlaybackChoice(item.title, listOfNotNull(label, sources[item.provider]).joinToString(separator), item.entry)
                 } + if (controls === collection) relatedChoices() else emptyList()
                 val empty = if (rows == null) R.string.playback_queue_error else R.string.playback_empty
@@ -1747,12 +1753,14 @@ class HomeActivity : Activity() {
 
     private var fixedRate = false
     private var rateChange = 0L
+    private var choicesSheet: AlertDialog? = null
     private var optionsDialog: AlertDialog? = null
 
     private fun optionSheet(builder: AlertDialog.Builder) {
         val sheet = builder.create()
         optionsDialog = sheet
         sheet.setOnDismissListener {
+            if (choicesSheet === sheet) choicesSheet = null
             if (optionsDialog === sheet) {
                 optionsDialog = null
                 playerStrip?.restore()
@@ -2050,13 +2058,17 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun shouldHidePlayback() = musicView == null && optionsDialog?.isShowing != true &&
+    private fun shouldHidePlayback() = choicesSheet?.isShowing == true || musicView == null && optionsDialog?.isShowing != true &&
         !dragging && surface?.playing == true && SystemClock.uptimeMillis() > revealUntil
 
     private fun positionCaptions(layer: View, strip: View) {
         val captions = layer.findViewById<View>(R.id.captions)
         val bounds = captions.layoutParams as android.widget.FrameLayout.LayoutParams
-        val safeBottom = maxOf(bounds.topMargin, if (strip.visibility == View.VISIBLE) strip.height else 0)
+        val safeBottom = maxOf(bounds.topMargin, when {
+            choicesSheet?.isShowing == true -> choicesSheet?.window?.attributes?.height ?: 0
+            strip.visibility == View.VISIBLE -> strip.height
+            else -> 0
+        })
         if (bounds.bottomMargin != safeBottom) {
             bounds.bottomMargin = safeBottom
             captions.layoutParams = bounds
@@ -2071,7 +2083,10 @@ class HomeActivity : Activity() {
         showingLiveJump = player?.behind == true
         strip.visibility = if (hide) View.INVISIBLE else View.VISIBLE
         positionCaptions(layer, strip)
-        if (hide) { playerStrip?.hide(); return }
+        if (hide) {
+            if (choicesSheet?.isShowing != true) playerStrip?.hide()
+            return
+        }
         val feedback = layer.findViewById<TextView>(R.id.feedback)
         feedback.text = when (playbackState) {
             "opening" -> message(R.string.preparing)

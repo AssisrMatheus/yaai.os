@@ -87,7 +87,7 @@ internal class PlayerStrip(private val layer: View, private val activate: (Int) 
         buttons.forEachIndexed { i, button -> button.isSelected = !timeline && i == index }
         if (timeline) return
         if (buttons[index].isInTouchMode) resumeRemote() else buttons[index].requestFocus()
-        if (hint) tip.postDelayed(describe, 700)
+        if (hint && labels[index] != R.string.play && labels[index] != R.string.pause) tip.postDelayed(describe, 700)
     }
 
     fun show(actions: List<Int>) {

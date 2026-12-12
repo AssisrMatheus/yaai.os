@@ -58,11 +58,9 @@ internal class PlaybackChoices(
         }
         val art = row.index?.let(artwork)
         view.findViewById<ImageView>(R.id.playbackChoiceImage).apply {
-            if (art != null) setImageBitmap(art.bitmap)
-            else setImageResource(if (row.entry != 0L) R.drawable.player_queue else R.drawable.player_play)
-            scaleType = if (art != null) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_INSIDE
-            imageTintList = if (art == null) context.getColorStateList(R.color.label) else null
-            visibility = if (isEnabled(position)) View.VISIBLE else View.GONE
+            setImageBitmap(art?.bitmap)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            visibility = if (art == null) View.GONE else View.VISIBLE
         }
         view.pointerIcon = android.view.PointerIcon.getSystemIcon(view.context,
             if (isEnabled(position)) android.view.PointerIcon.TYPE_HAND else android.view.PointerIcon.TYPE_ARROW)

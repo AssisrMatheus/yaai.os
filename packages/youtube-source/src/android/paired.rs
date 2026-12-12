@@ -55,7 +55,7 @@ struct Pairing {
     client_id: String,
     /// Certificate authority dedicated to this installation.
     ca: String,
-    /// Device certificate chain and PKCS8 key in PEM format.
+    /// Device leaf certificate and PKCS8 key in PEM format.
     identity: String,
 }
 

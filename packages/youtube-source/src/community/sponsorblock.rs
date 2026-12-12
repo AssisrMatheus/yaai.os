@@ -149,6 +149,17 @@ mod tests {
     //! Segment parsing and skip decisions, offline.
     use super::*;
 
+    /// Reject malformed IDs before evaluating the cancellation token or opening a connection.
+    #[test]
+    fn invalid_selection() {
+        for id in ["", "too-short", "abcdefghij/", "abcdefghij%"] {
+            assert_eq!(
+                segments(id, &|| true),
+                Err(CommunityError::InvalidSelection)
+            );
+        }
+    }
+
     /// Two sponsor segments of the selected video, one too short, one another category.
     const ANSWER: &[u8] = br#"[
         {"videoID": "Other123456", "segments": [{"segment": [0, 50], "category": "sponsor", "actionType": "skip"}]},

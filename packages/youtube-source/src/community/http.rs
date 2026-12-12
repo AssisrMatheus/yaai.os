@@ -17,13 +17,16 @@ const ALLOWED_HOSTS: [&str; 2] = ["sponsor.ajay.app", "dearrow-thumb.ajay.app"];
 const USER_AGENT: &str = "yaai.os";
 
 /// Recoverable community-service failures with no URL, body or transport detail attached.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum CommunityError {
     /// The selected URL does not identify exactly one `YouTube` video.
+    #[error("select a YouTube video")]
     InvalidSelection,
     /// The service could not be reached or returned an unusable answer.
+    #[error("community information is unavailable")]
     Unavailable,
     /// The caller cancelled the request.
+    #[error("request cancelled")]
     Cancelled,
 }
 

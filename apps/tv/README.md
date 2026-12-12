@@ -55,6 +55,6 @@ The player icons use the licensed Nucleo UI Fill Duo collection at 18 units. The
 ## Preview Vision controls
 
 Only a debug APK includes the gallery. On a development TV run
-`adb shell am start -n os.yaai.tv/.VisionGallery --es case music`.
+`adb shell am start -S -n os.yaai.tv/.VisionGallery --es case music --es locale fr-CA`.
 Use `navigation`, `choices`, `music` or `playback`. Add `--ez opaque true` for solid navigation.
 The gallery never opens a viewer session. Back exits a specimen.

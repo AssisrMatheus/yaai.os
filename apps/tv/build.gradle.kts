@@ -22,6 +22,7 @@ android {
         versionName = "0.1"
     }
     sourceSets["household"].kotlin.srcDir("src/release/kotlin")
+    sourceSets["main"].res.srcDir("build/generated/tvResources")
     sourceSets["main"].jniLibs.srcDir("build/native")
 }
 
@@ -46,7 +47,17 @@ val stageRust = tasks.register<Copy>("stageRust") {
     into(layout.buildDirectory.dir("native/armeabi-v7a"))
 }
 
-tasks.named("preBuild") { dependsOn(stageRust) }
+// spec: docs/architecture/platforms.md#tv-home-surface
+val tvResources = tasks.register<Exec>("tvResources") {
+    val output = layout.buildDirectory.dir("generated/tvResources").get().asFile
+    inputs.dir("../../packages/i18n")
+    inputs.file("../../Cargo.lock")
+    outputs.dir(output)
+    doFirst { output.deleteRecursively() }
+    commandLine("cargo", "run", "--locked", "--quiet", "-p", "yaai-i18n", "--example", "tv_resources", "--", output)
+}
+
+tasks.named("preBuild") { dependsOn(stageRust, tvResources) }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")

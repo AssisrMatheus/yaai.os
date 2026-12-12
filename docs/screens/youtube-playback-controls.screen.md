@@ -87,7 +87,6 @@ On TV open a bottom sheet in place of the strip. Keep the control position for d
 - `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackChoices.kt`
 - `apps/tv/src/test/kotlin/os/yaai/tv/PlaybackControlsTest.kt`
 - `apps/tv/src/main/res/layout/playback_choice.xml`
-- `apps/tv/src/main/res/values/playback.xml`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/PlayerStrip.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/SeekPreview.kt`

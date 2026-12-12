@@ -10,9 +10,17 @@ import android.widget.TextView
 
 // screen: docs/screens/vision-gallery.screen.md
 internal class VisionGallery : Activity() {
+    private val specimen by lazy {
+        val requested = intent.getStringExtra("locale")?.let(java.util.Locale::forLanguageTag)
+            ?: resources.configuration.locales[0]
+        android.view.ContextThemeWrapper(this, R.style.vision).apply {
+            applyOverrideConfiguration(tvConfiguration(this@VisionGallery, requested))
+        }
+    }
     private var strip: PlayerStrip? = null
     private var playing = false
     private var selected = 1
+
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -24,7 +32,7 @@ internal class VisionGallery : Activity() {
 
     // screen: docs/screens/tv-home.screen.md
     private fun navigation(open: Boolean) {
-        setContentView(R.layout.home)
+        setContentView(layoutInflater.cloneInContext(specimen).inflate(R.layout.home, findViewById(android.R.id.content), false))
         val bar = findViewById<NavigationBar>(R.id.navigation)
         bar.glass = !intent.getBooleanExtra("opaque", false)
         findViewById<TextView>(R.id.status).setText(R.string.settings)
@@ -38,9 +46,9 @@ internal class VisionGallery : Activity() {
     }
 
     private fun choices() {
-        val sizes = java.text.NumberFormat.getPercentInstance(resources.configuration.locales[0])
+        val sizes = java.text.NumberFormat.getPercentInstance(specimen.resources.configuration.locales[0])
         val labels = listOf(90, 100, 110).map { sizes.format(it / 100.0) }
-        AlertDialog.Builder(this).setTitle(R.string.interface_size)
+        AlertDialog.Builder(specimen).setTitle(R.string.interface_size)
             .checkedChoices(labels.toTypedArray(), selected) { dialog, index ->
                 selected = index
                 dialog.dismiss()
@@ -50,7 +58,7 @@ internal class VisionGallery : Activity() {
     // screen: docs/screens/now-playing.screen.md
     // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
     private fun transport(music: Boolean) {
-        val layer = layoutInflater.inflate(R.layout.playback, findViewById(android.R.id.content), false)
+        val layer = layoutInflater.cloneInContext(specimen).inflate(R.layout.playback, findViewById(android.R.id.content), false)
         setContentView(layer)
         val title = layer.findViewById<TextView>(R.id.videoTitle)
         if (music) {
@@ -63,9 +71,9 @@ internal class VisionGallery : Activity() {
             progress = 75
             secondaryProgress = 118
         }
-        layer.findViewById<TextView>(R.id.clock).text = "01:15 / 04:00"
+        layer.findViewById<TextView>(R.id.clock).text = specimen.getString(R.string.time_pair, "01:15", "04:00")
         strip = PlayerStrip(layer, { action ->
-            if (action == R.string.queue) AlertDialog.Builder(this).setTitle(R.string.queue).setMessage(R.string.queue_empty).show()
+            if (action == R.string.queue) AlertDialog.Builder(specimen).setTitle(R.string.queue).setMessage(R.string.queue_empty).show()
             else {
                 playing = !playing
                 renderActions()

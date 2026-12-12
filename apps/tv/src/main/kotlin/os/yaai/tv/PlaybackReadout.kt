@@ -1,6 +1,5 @@
 package os.yaai.tv
 
-import android.icu.text.MessageFormat
 import android.text.format.DateUtils
 import android.view.View
 import android.widget.SeekBar
@@ -31,8 +30,6 @@ internal fun playbackRefreshNeeded(visible: Boolean, hide: Boolean, jumpShown: B
 internal class PlaybackClock(private val layer: View, private val source: () -> VideoSurface?) {
     private val bar = layer.findViewById<SeekBar>(R.id.timeline)
     private val clock = layer.findViewById<TextView>(R.id.clock)
-    private val locale = layer.resources.configuration.locales[0]
-    private val pair = MessageFormat(layer.resources.getString(R.string.time_pair), locale)
     private var last: PlaybackTime? = null
     private val sample = Runnable { refresh() }
 
@@ -65,8 +62,8 @@ internal class PlaybackClock(private val layer: View, private val source: () -> 
                 value.time.behind -> layer.resources.getString(R.string.live_offset, DateUtils.formatElapsedTime(value.time.position))
                 value.time.live -> layer.resources.getString(R.string.live)
                 value.maximum == 0 -> ""
-                else -> pair.format(arrayOf(DateUtils.formatElapsedTime(value.time.position),
-                    DateUtils.formatElapsedTime(value.time.duration)))
+                else -> layer.resources.getString(R.string.time_pair, DateUtils.formatElapsedTime(value.time.position),
+                    DateUtils.formatElapsedTime(value.time.duration))
             }
         }
         layer.postDelayed(sample, if (player.playing && !value.time.live) 100L else 350L)

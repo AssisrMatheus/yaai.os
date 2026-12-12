@@ -2,7 +2,6 @@ package os.yaai.tv
 
 import android.app.Activity
 import android.app.AlertDialog
-import android.icu.text.MessageFormat
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.icu.text.NumberFormat
@@ -67,7 +66,7 @@ internal class ViewerSettings(
         val ticket = generation
         val locale = host.resources.configuration.locales[0]
         val scale = NumberFormat.getPercentInstance(locale)
-        val speed = MessageFormat(host.getString(R.string.rate_label), locale)
+        val speed = NumberFormat.getNumberInstance(locale)
         fun numbers(key: String, title: Int, values: List<Int>, label: (Int) -> String) =
             Option(key, title, values, values.map(label))
         fun toggle(key: String, title: Int) = Option(key, title, listOf(false, true),
@@ -78,7 +77,7 @@ internal class ViewerSettings(
         ) else listOf(
             numbers("scale", R.string.interface_size, listOf(90, 100, 110)) { scale.format(it / 100.0) },
             numbers("columns", R.string.row_size, listOf(4, 5, 6)) { NumberFormat.getIntegerInstance(locale).format(it) },
-            numbers("speed", R.string.default_rate, listOf(75, 100, 125, 150, 175)) { speed.format(arrayOf(it / 100.0)) },
+            numbers("speed", R.string.default_rate, listOf(75, 100, 125, 150, 175)) { host.getString(R.string.rate_label, speed.format(it / 100.0)) },
             toggle("captions", R.string.default_captions),
             toggle("liquid_glass", R.string.liquid_glass),
             toggle("reduced_motion", R.string.reduce_motion),

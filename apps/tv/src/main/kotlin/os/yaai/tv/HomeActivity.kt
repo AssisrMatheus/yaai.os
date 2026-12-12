@@ -9,7 +9,6 @@ import android.media.AudioManager
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.drawable.Drawable
-import android.icu.text.MessageFormat
 import android.os.Bundle
 import android.provider.Settings
 import android.view.KeyEvent
@@ -42,6 +41,10 @@ class HomeActivity : Activity() {
     private val tabs = 8
     private val combined get() = active == 0 || active == 3
     private var selected = 0
+
+    override fun attachBaseContext(base: android.content.Context) {
+        super.attachBaseContext(tvContext(base))
+    }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -330,8 +333,7 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun message(id: Int): String =
-        MessageFormat(getString(id), resources.configuration.locales[0]).format(emptyArray<Any>())
+    private fun message(id: Int): String = getString(id)
 
     private fun launch(target: Intent?) {
         if (target == null || runCatching { startActivity(target) }.isFailure) {
@@ -597,8 +599,7 @@ class HomeActivity : Activity() {
         val ticket = action.generation
         if (result.has("delay")) {
             if (result.has("code")) {
-                val body = MessageFormat(getString(R.string.link_youtube), resources.configuration.locales[0])
-                    .format(arrayOf(result.getString("url"), result.getString("code")))
+                val body = getString(R.string.link_youtube, result.getString("url"), result.getString("code"))
                 dialog = AlertDialog.Builder(this).setTitle(R.string.youtube).setMessage(body)
                     .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
                     .setOnCancelListener {
@@ -1523,7 +1524,7 @@ class HomeActivity : Activity() {
         if (!prefs.getBoolean("captions")) return
         val captions = recordingCaptions
         val language = prefs.getString("subtitle_language")
-        val device = resources.configuration.locales[0]
+        val device = applicationContext.resources.configuration.locales[0]
         if (captions != null && delivery?.mode != VideoDelivery.ORIGINAL) captions.chooseDefault(language, device)
         else {
             val tracks = player.choices(C.TRACK_TYPE_TEXT)
@@ -1906,8 +1907,8 @@ class HomeActivity : Activity() {
                 }
             })
         } else if (title == R.string.speed) {
-            val format = MessageFormat(getString(R.string.rate_label), locale)
-            val labels = rates.map { format.format(arrayOf(it / 100.0)) }.toTypedArray()
+            val format = android.icu.text.NumberFormat.getNumberInstance(locale)
+            val labels = rates.map { getString(R.string.rate_label, format.format(it / 100.0)) }.toTypedArray()
             optionSheet(picker.checkedChoices(labels, rates.indexOf(player.ratePercent)) { d, index ->
                 if (surface === player && !player.live) {
                     val change = ++rateChange
@@ -1946,7 +1947,7 @@ class HomeActivity : Activity() {
             val counts = descriptions.groupingBy { it }.eachCount()
             val names = descriptions.mapIndexed { i, label ->
                 if (label.isNotEmpty() && counts[label] == 1) label else {
-                    val number = MessageFormat(getString(R.string.track_number), locale).format(arrayOf(i + 1))
+                    val number = getString(R.string.track_number, i + 1)
                     listOf(label, number).filter(String::isNotEmpty).joinToString(getString(R.string.metadata_separator))
                 }
             }

@@ -54,6 +54,9 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
+        val brand = getChildAt(0) as android.widget.TextView
+        val fits = brand.width >= brand.paint.measureText(brand.text.toString()) + 16 * density
+        brand.visibility = if (fits) VISIBLE else INVISIBLE
         val first = findViewById<android.view.View>(R.id.feed)
         val last = findViewById<android.view.View>(R.id.original)
         bounds.set(minOf(first.left, last.left) - 4 * density, density / 2,

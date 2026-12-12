@@ -8,7 +8,7 @@
     <os.yaai.tv.NavigationBar android:paddingVertical="4dp" android:paddingStart="0dp" android:paddingEnd="4dp" android:id="@+id/navigation" android:gravity="center_vertical"
         android:layout_width="match_parent" android:layout_height="wrap_content">
         <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-            android:text="@string/brand" android:textColor="@color/foreground" android:textSize="26sp"
+            android:maxLines="1" android:text="@string/brand" android:textColor="@color/foreground" android:textSize="26sp"
             android:fontFamily="@font/allo" android:fontVariationSettings="'wght' 820, 'ROND' 50, 'opsz' 26" android:letterSpacing="-0.04"/>
         <Button style="@style/Navigation" android:id="@+id/feed" android:text="@string/yt_home"/>
         <Button style="@style/Navigation" android:id="@+id/youtube" android:text="@string/youtube"/>

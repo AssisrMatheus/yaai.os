@@ -18,7 +18,7 @@ reaches the right edge. Video uses the whole 16:9 frame, with title outside. Mus
 square sleeve and the right column for credits or lyrics. Never repeat a generic help line.
 Use the named app and its own artwork in Apps. Keep device settings and Original Home reachable offline.
 
-Keep the wordmark distinct from the destination group. A warm light fill with dark text means
+Keep the wordmark on one line. Omit it when it would touch the destinations. A warm light fill with dark text means
 the remote would act here. A saved choice keeps its indicator as focus moves. The active route
 can use a shorter baseline mark while focus is in the grid. Back restores the calling target.
 Use menus for finite choices, a stack for collections and a confirmation for destructive actions.

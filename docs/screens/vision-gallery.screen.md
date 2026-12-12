@@ -27,7 +27,8 @@ Navigation focus, selected choice with independent focus, paused or playing acti
 
 ## Lifecycle
 
-Start at the requested case. Destroy the specimen on exit. No work survives the activity.
+Launch a fresh activity at the requested case. Destroy the specimen on exit. No work survives the activity.
+A development launch can override the interface locale for this activity alone.
 
 ## Props
 

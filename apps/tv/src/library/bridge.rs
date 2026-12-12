@@ -143,7 +143,7 @@ impl Worker {
                 }
                 viewer.plex.poll(generation, text, &self.directory);
                 viewer.jellyfin.poll(generation, text, &self.directory);
-                return Some(results(viewer, generation));
+                return Some(results(viewer, generation, text));
             }
             _ => {}
         }
@@ -189,7 +189,7 @@ impl Worker {
 
 /// Reconcile only completed pages of this query. No server handles leave Rust.
 /// spec: docs/specs/tv-library.spec.md#search
-fn results(viewer: &Viewer, generation: u64) -> Value {
+fn results(viewer: &Viewer, generation: u64, term: &str) -> Value {
     let replies = [
         viewer.plex.page(generation),
         viewer.jellyfin.page(generation),
@@ -201,10 +201,13 @@ fn results(viewer: &Viewer, generation: u64) -> Value {
     let rows = groups(plex, jellyfin)
         .into_iter()
         .filter_map(|choices| {
-            let row = match choices.first()? {
-                Choice::Plex(i) => plex.get(*i)?,
-                Choice::Jellyfin(i) => jellyfin.get(*i)?,
-            };
+            let row = choices
+                .iter()
+                .filter_map(|choice| match choice {
+                    Choice::Plex(i) => plex.get(*i),
+                    Choice::Jellyfin(i) => jellyfin.get(*i),
+                })
+                .find(|row| super::search::relevant(row, term))?;
             let sources = choices
                 .iter()
                 .map(|choice| match choice {

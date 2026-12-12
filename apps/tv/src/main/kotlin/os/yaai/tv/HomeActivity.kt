@@ -395,7 +395,10 @@ class HomeActivity : Activity() {
         val buttons = List(videos.length()) { index ->
             val video = videos.getJSONObject(index)
             val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
-            button.text = video.getString("title")
+            button.text = if (active == 3) {
+                button.maxLines = 3
+                message(R.string.youtube) + "\n" + video.getString("title")
+            } else video.getString("title")
             button.tag = video.getString("id")
             button.setOnClickListener { send(-1, index + offset) }
             val slot = android.graphics.drawable.ColorDrawable(getColor(R.color.background))

@@ -18,6 +18,31 @@ pub(super) fn episode(season: Option<u32>, first: Option<u32>, last: Option<u32>
     }))
 }
 
+/// Exclude fuzzy household matches unrelated to the visible text. Preserve
+/// non-Latin letters and numbers, and accept punctuation in place of spaces.
+/// screen: docs/screens/tv-search.screen.md
+#[must_use]
+pub fn relevant(row: &Row, term: &str) -> bool {
+    let visible = [&row.title, &row.detail].map(|field| {
+        field
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>()
+    });
+    let mut words = term
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .peekable();
+    if words.peek().is_none() {
+        return row.title.contains(term) || row.detail.contains(term);
+    }
+    words.all(|word| {
+        let lower = word.to_lowercase();
+        visible.iter().any(|field| field.contains(&lower))
+    })
+}
+
 /// Index in the original server response, independent of visual order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Choice {
@@ -213,6 +238,19 @@ mod tests {
                 version: None,
             }),
         }
+    }
+
+    /// screen: docs/screens/tv-search.screen.md
+    #[test]
+    fn filter_fuzzy_artist_matches_but_keep_credited_and_multilingual_titles() {
+        let mut row = movie(1, 2020);
+        row.title = "MONTERO".into();
+        row.detail = "Lil Nas X".into();
+        assert!(!relevant(&row, "NASA"));
+        assert!(relevant(&row, "nas montero"));
+        row.title = "東京 – Part II".into();
+        assert!(relevant(&row, "東京 part-ii"));
+        assert!(!relevant(&row, "!!!"));
     }
 
     /// spec: docs/specs/tv-library.spec.md#search

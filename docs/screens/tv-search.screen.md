@@ -23,7 +23,7 @@ Enter a title once. Browse matching household media and YouTube videos as each s
 
 ## Data
 
-Search only the active profile’s connections. Remember the most recent twenty distinct searches per viewer. Reconcile matching household titles using [[specs/identity.spec]]. Preserve each source choice. Never merge by title alone.
+Search only the active profile’s connections. Remember the most recent twenty distinct searches per viewer. Reconcile matching household titles using [[specs/identity.spec]]. Preserve each source choice. Never merge by title alone. Require each query word to occur in the displayed title or credits of at least one household source in the group. Ignore punctuation, spacing and letter case. Leave full provider-specific fuzzy matches available in Library. Identify YouTube videos by their thumbnail and service label.
 
 ## States
 

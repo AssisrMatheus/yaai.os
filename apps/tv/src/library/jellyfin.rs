@@ -1181,6 +1181,15 @@ impl Jellyfin {
 }
 
 impl Session for Jellyfin {
+    fn library_key(&self, index: usize) -> Option<&str> {
+        let State::Connected(connected) = &self.core.state else {
+            return None;
+        };
+        let view = connected.browse.current.as_ref()?;
+        let item = view.items.get(index)?;
+        (matches!(view.query, Query::Root) && item.kind == Kind::Folder).then_some(item.id.as_ref())
+    }
+
     fn connected(&self) -> bool {
         matches!(self.core.state, State::Connected(_))
     }

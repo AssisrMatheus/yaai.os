@@ -11,6 +11,8 @@ pub mod lineup;
 pub mod plex;
 /// Cross-library search and source selection.
 pub mod search;
+/// Home shortcuts to server libraries.
+pub mod shortcuts;
 
 /// A viewer-scoped discovery query, kept separate from typed search terms.
 /// spec: docs/specs/tv-library.spec.md#discovery
@@ -228,6 +230,10 @@ pub enum Reply {
 
 /// Platform-independent, worker-owned protocol state.
 pub trait Session {
+    /// Only navigable library roots provide keys. Never expose one to presentation.
+    /// spec: docs/specs/tv-library.spec.md#discovery
+    fn library_key(&self, index: usize) -> Option<&str>;
+
     /// Discard redundant navigation history after a top-level combined query.
     fn retain_current(&mut self) {}
 

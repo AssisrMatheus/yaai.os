@@ -192,6 +192,14 @@ impl<T: Transport + Clone> Worker<T> {
 }
 
 impl Session for Plex {
+    fn library_key(&self, index: usize) -> Option<&str> {
+        let browser = self.worker.as_ref().ok()?.browser()?;
+        let Entry::Section(section) = browser.pages.last()?.entries.get(index)? else {
+            return None;
+        };
+        Some(section.key.as_str())
+    }
+
     fn retain_current(&mut self) {
         if let Ok(worker) = &mut self.worker
             && let Some(browser) = worker.browser_mut()

@@ -3,6 +3,7 @@
 mod queue;
 use super::search::{Choice, Slot, groups};
 use super::{Reply, Request, Session, Shelf, jellyfin::Jellyfin, plex::Plex};
+use super::{lineup::Origin, shortcuts};
 use jni::{
     EnvUnowned,
     errors::ThrowRuntimeExAndDefault,
@@ -167,6 +168,7 @@ impl Worker {
                 self.store.save_preferences(owner, &preferences).ok()?;
                 return Some(json!({"kind":"saved","preferences":preferences}));
             }
+            "shortcut" => return open_shortcut(viewer, &mut self.store, term),
             "queue" => return queue::handle(viewer, &mut self.store, input),
             "recent" | "clearRecent" => {
                 if action == "clearRecent" {
@@ -227,24 +229,60 @@ impl Worker {
                 .and_then(Value::as_str)
                 .map(|id| (provider.to_owned(), id.to_owned()));
         }
-        Some(encode_collection(viewer, provider, reply))
+        Some(encode_collection(viewer, &mut self.store, provider, reply))
     }
+}
+
+/// spec: docs/specs/tv-library.spec.md#discovery
+fn open_shortcut(viewer: &mut Viewer, store: &mut ProfileStore, token: &str) -> Option<Value> {
+    let (provider, _) = token.split_once(':')?;
+    viewer.query = None;
+    let reply = match provider {
+        "plex" => viewer.plex.browse().map_or(Reply::Failed, |session| {
+            shortcuts::open(session, Origin::Plex, store, viewer.id, token)
+        }),
+        "jellyfin" => viewer.jellyfin.browse().map_or(Reply::Failed, |session| {
+            shortcuts::open(session, Origin::Jellyfin, store, viewer.id, token)
+        }),
+        _ => return None,
+    };
+    Some(encode_collection(viewer, store, provider, reply))
 }
 
 /// Attach display context without exposing the navigation stack.
 /// spec: docs/specs/tv-library.spec.md#browse
-fn encode_collection(viewer: &mut Viewer, provider: &str, reply: Reply) -> Value {
-    if !matches!(reply, Reply::Page(..)) {
+fn encode_collection(
+    viewer: &mut Viewer,
+    store: &mut ProfileStore,
+    provider: &str,
+    reply: Reply,
+) -> Value {
+    let Reply::Page(rows, ..) = &reply else {
         return encode(reply);
-    }
-    let heading = match provider {
-        "plex" => viewer.plex.transport().and_then(|s| s.heading()),
-        "jellyfin" => viewer.jellyfin.transport().and_then(|s| s.heading()),
+    };
+    let context = match provider {
+        "plex" => viewer.plex.transport().map(|s| {
+            (
+                s.heading(),
+                shortcuts::keys(s, Origin::Plex, store, viewer.id, rows.len()),
+            )
+        }),
+        "jellyfin" => viewer.jellyfin.transport().map(|s| {
+            (
+                s.heading(),
+                shortcuts::keys(s, Origin::Jellyfin, store, viewer.id, rows.len()),
+            )
+        }),
         _ => None,
     };
     let mut value = encode(reply);
-    if let (Some(heading), Some(fields)) = (heading, value.as_object_mut()) {
-        drop(fields.insert("heading".into(), json!(heading)));
+    if let (Some((heading, pins)), Some(fields)) = (context, value.as_object_mut()) {
+        if let Some(title) = heading {
+            drop(fields.insert("heading".into(), json!(title)));
+        }
+        if let Some(keys) = pins {
+            drop(fields.insert("shortcuts".into(), json!(keys)));
+        }
     }
     value
 }

@@ -23,6 +23,8 @@ Return the active viewer’s validated preferences with selection. Save a whole 
 
 The active viewer can open Continue watching, Recently added, Recently watched or Music on either server. Keep the collection kind with its pagination state. A Home request specifies Continue watching, Recently added, Recently watched or Music for both servers, independently returning each first page under a fresh generation. Reuse the search identity and source rules, but never write collection names into search history. After reconciliation on Home, place Jellyfin-only rows preceding a shared title before it while retaining Plex order. Keep the already presented lead stable across partial updates. A changed category invalidates previous row indices. A library request can page through the same collection without switching the query on More.
 
+Home library shortcuts use a SHA-256 digest of a domain tag, the profile’s current queue source binding and the root library identifier. Expose only the provider and digest at the root. Before opening a saved, visible shortcut, reload the root under the current grant and require exactly one matching library. Never open a library by a stale offset, name or another profile’s binding. Hand off the chosen library to normal paged browsing. A missing or ambiguous match is unavailable.
+
 ### Browse
 
 Expose the Plex library kind on section rows only. Group unknown and photo sections under a generic library symbol. Never infer the section from its name.

@@ -1,6 +1,6 @@
 # yaai.os on Android TV
 
-Build on Linux or macOS with Gradle 9.4.1, Android SDK 35, build tools 36, NDK 27.2.12479018 and the pinned Rust toolchain.
+Build on Linux or macOS with Gradle 9.4.1, Android SDK 36, build tools 36, NDK 27.2.12479018 and the pinned Rust toolchain.
 Set ANDROID_HOME to the SDK root and install the Rust target with `rustup target add armv7-linux-androideabi`.
 From the repository root run `gradle -p apps/tv assembleDebug`. The APK under `apps/tv/build/outputs/apk/debug/`
 includes the Rust library for the 32-bit Shield.

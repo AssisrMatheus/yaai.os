@@ -62,6 +62,17 @@ Shown over playback in [[screens/youtube-library.screen]]. Back returns to the s
 
 OK or Enter toggles playback, Left and Right seek five seconds, and Up and Down adjust volume. Transport input reveals the controls. Buttons expose action names and a pointing cursor. The seek bar exposes its current value and gives drag feedback through release.
 
+### Android TV
+
+Show the selected title and opening status immediately, then reveal transport on the first frame and each input. While playing, hide the transport after three seconds without input. Pause keeps the overlay visible. Back cancels startup or stops playback and restores focus. Show a retry action for failure. The resolution worker receives only a validated public video ID. It must never receive account tokens, browser cookies or user configuration.
+
 ## Covers
+
+- `apps/tv/src/android.rs`
+- `apps/tv/src/youtube.rs`
+
+- `packages/player/src/transport.rs`
+- `apps/tv/src/main/res/layout/playback.xml`
+- `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
 
 - `packages/ui-gpui/src/youtube/overlay.rs`

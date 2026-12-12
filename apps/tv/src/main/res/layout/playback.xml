@@ -1,0 +1,28 @@
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:background="@android:color/black" android:layout_width="match_parent" android:layout_height="match_parent">
+    <SurfaceView android:id="@+id/picture" android:layout_gravity="center"
+        android:layout_width="match_parent" android:layout_height="match_parent"/>
+    <androidx.media3.ui.SubtitleView android:id="@+id/captions"
+        android:layout_width="match_parent" android:layout_height="match_parent"/>
+    <LinearLayout android:id="@+id/strip" android:layout_gravity="bottom"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:paddingHorizontal="42dp" android:paddingVertical="24dp"
+        android:orientation="vertical" android:background="@drawable/scrim">
+        <TextView android:id="@+id/videoTitle" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:fontFamily="sans-serif-medium"
+            android:textSize="23sp" android:maxLines="2" android:ellipsize="end"
+            android:textColor="@color/foreground"/>
+        <TextView android:id="@+id/feedback" android:accessibilityLiveRegion="polite"
+            android:layout_marginTop="8dp" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:textSize="16sp" android:textColor="@color/foreground"/>
+        <SeekBar android:id="@+id/timeline" android:layout_width="match_parent"
+            android:layout_height="40dp" android:contentDescription="@string/seek"
+            android:progressTint="@color/foreground" android:thumbTint="@color/foreground"
+            android:paddingHorizontal="8dp" android:focusable="false"/>
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
+            <Button android:id="@+id/toggle" style="@style/Control" android:text="@string/pause"/>
+            <TextView android:id="@+id/clock" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginStart="14dp" android:textSize="16sp" android:textColor="@color/foreground"/>
+        </LinearLayout>
+    </LinearLayout>
+</FrameLayout>

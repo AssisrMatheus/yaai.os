@@ -1,6 +1,14 @@
 package os.yaai.tv
 
 import android.app.Activity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.SeekBar
+import android.os.SystemClock
+import android.text.format.DateUtils
+import android.media.AudioManager
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
 import android.content.ComponentName
 import android.content.Intent
 import android.graphics.drawable.Drawable
@@ -22,6 +30,7 @@ import org.json.JSONObject
 
 // Native surface and lifecycle bridge. Rust owns the selection and command decisions.
 // screen: docs/screens/tv-home.screen.md
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class HomeActivity : Activity() {
     private external fun input(current: Int, active: Int, count: Int, key: Int, index: Int, restored: Int): Long
 
@@ -48,6 +57,7 @@ class HomeActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        closeVideo()
         dialog?.dismiss()
         active = 0
         request++
@@ -60,6 +70,11 @@ class HomeActivity : Activity() {
         if (active == 0) discover()
     }
 
+    override fun onStop() {
+        closeVideo()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         request++
         worker.shutdownNow()
@@ -67,11 +82,17 @@ class HomeActivity : Activity() {
         actions.offer(Action(-1, 0, 0))
         accountWorker.shutdown()
         artwork.shutdownNow()
+        resolver.shutdownNow()
         super.onDestroy()
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
+        if (videoLayer != null) {
+            if (key !in 19..23 && key != 4 && key != 66 && key != 85) return super.dispatchKeyEvent(event)
+            if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || key in 19..22)) control(key)
+            return true
+        }
         if (key != KeyEvent.KEYCODE_BACK && key !in 19..23 && key != KeyEvent.KEYCODE_ENTER) {
             return super.dispatchKeyEvent(event)
         }
@@ -232,12 +253,12 @@ class HomeActivity : Activity() {
     private fun showActions(index: Int, state: JSONObject) {
         val liked = state.getBoolean("liked")
         val disliked = state.getBoolean("disliked")
-        val labels = arrayOf(message(if (liked) R.string.yt_unlike else R.string.yt_like),
+        val labels = arrayOf(message(R.string.play), message(if (liked) R.string.yt_unlike else R.string.yt_like),
             message(if (disliked) R.string.yt_undislike else R.string.yt_dislike))
         dialog = AlertDialog.Builder(this)
             .setTitle(controls[index + 4].text)
             .setItems(labels) { _, choice ->
-                submit(if (choice == 0) { if (liked) 3 else 2 } else { if (disliked) 3 else 4 }, index)
+                if (choice == 0) playVideo(index) else submit(if (choice == 1) { if (liked) 3 else 2 } else { if (disliked) 3 else 4 }, index)
             }.show()
     }
 
@@ -250,6 +271,7 @@ class HomeActivity : Activity() {
             val video = videos.getJSONObject(index)
             val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
             button.text = video.getString("title")
+            button.tag = video.getString("id")
             button.setOnClickListener { send(-1, index + 4) }
             val slot = android.graphics.drawable.ColorDrawable(getColor(R.color.background))
             slot.setBounds(0, 0, width, height)
@@ -270,5 +292,152 @@ class HomeActivity : Activity() {
         }
         controls = controls.take(4) + buttons
         status.text = message(if (buttons.isEmpty()) R.string.yt_empty else R.string.youtube)
+    }
+
+    // screen: docs/screens/youtube-playback-controls.screen.md
+    private external fun streams(input: String, requested: String): String
+    private external fun transport(key: Int, position: Long, duration: Long, failed: Boolean): Long
+    private val resolver = Executors.newSingleThreadExecutor()
+    private var videoLayer: View? = null
+    private var surface: VideoSurface? = null
+    private var playbackGeneration = 0L
+    private var playbackIndex = 0
+    private var playbackState = "opening"
+    private var revealUntil = 0L
+    private var dragging = false
+
+    private fun playVideo(index: Int) {
+        closeVideo()
+        val item = controls.getOrNull(index + 4) ?: return
+        val id = item.tag as? String ?: return
+        val ticket = ++playbackGeneration
+        playbackIndex = index
+        playbackState = "opening"
+        val layer = layoutInflater.inflate(R.layout.playback, null)
+        videoLayer = layer
+        addContentView(layer, ViewGroup.LayoutParams(-1, -1))
+        layer.keepScreenOn = true
+        layer.findViewById<TextView>(R.id.videoTitle).text = item.text
+        layer.findViewById<Button>(R.id.toggle).apply {
+            setOnClickListener { control(KeyEvent.KEYCODE_DPAD_CENTER) }
+            isSelected = true
+            requestFocus()
+        }
+        layer.findViewById<SeekBar>(R.id.timeline).setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(bar: SeekBar) { dragging = true }
+            override fun onStopTrackingTouch(bar: SeekBar) {
+                dragging = false
+                surface?.seekTo(bar.progress.toLong())
+                reveal()
+            }
+            override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
+                if (fromUser) time(layer, progress.toLong(), bar.max.toLong())
+            }
+        })
+        layer.setOnClickListener { control(KeyEvent.KEYCODE_DPAD_CENTER) }
+        reveal()
+        layer.post(tick)
+        resolver.execute {
+            val result = runCatching {
+                YoutubeDL.init(applicationContext)
+                val request = YoutubeDLRequest("https://www.youtube.com/watch?v=$id")
+                    .addOption("--ignore-config").addOption("--no-playlist")
+                    .addOption("--no-warnings").addOption("--skip-download")
+                    .addOption("--print", "%(.{id,_type,entries,formats,is_live,live_status,has_drm,is_drm,is_ad,has_ads,is_ssai,has_ssai,is_advertisement,has_embedded_ads,burn_in,has_burned_in_subtitles,adPlacements,playerAds,adSlots,ad_slots,ads,drmFamilies})j")
+                    .addOption("--socket-timeout", 10).addOption("--retries", 1)
+                val output = YoutubeDL.execute(request, ticket.toString()).out
+                JSONObject(streams(output, id))
+            }.getOrNull()
+            runOnUiThread {
+                if (videoLayer !== layer || ticket != playbackGeneration) return@runOnUiThread
+                if (result == null) {
+                    playbackState = "failed"
+                    reveal()
+                    return@runOnUiThread
+                }
+                val player = VideoSurface(this, layer.findViewById(R.id.picture)) { state ->
+                    if (ticket == playbackGeneration) {
+                        playbackState = state
+                        if (state == "ended") closeVideo() else reveal()
+                    }
+                }
+                surface = player
+                player.bindSubtitles(layer.findViewById(R.id.captions))
+                player.open(result.getString("video"), if (result.isNull("audio")) null else result.getString("audio"), emptyMap(), 0L)
+            }
+        }
+    }
+
+    private fun closeVideo() {
+        val layer = videoLayer ?: return
+        val ticket = playbackGeneration++
+        videoLayer = null
+        layer.removeCallbacks(tick)
+        if (playbackState == "opening") worker.execute { YoutubeDL.destroyProcessById(ticket.toString()) }
+        surface?.release()
+        surface = null
+        dragging = false
+        (layer.parent as? ViewGroup)?.removeView(layer)
+        controls.getOrNull(selected)?.requestFocus()
+    }
+
+    private fun control(key: Int) {
+        val player = surface
+        when (val command = transport(key, player?.positionMs ?: 0, player?.durationMs ?: 0, playbackState == "failed")) {
+            -1L -> closeVideo()
+            -2L -> playVideo(playbackIndex)
+            -3L -> player?.toggle()
+            -4L, -5L -> getSystemService(AudioManager::class.java).adjustStreamVolume(
+                AudioManager.STREAM_MUSIC, if (command == -4L) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
+            else -> if (command >= 0) player?.seekTo(command)
+        }
+        reveal()
+    }
+
+    private fun reveal() {
+        revealUntil = SystemClock.uptimeMillis() + 3000
+        videoLayer?.let { renderPlayback(it) }
+    }
+
+    private val tick = object : Runnable {
+        override fun run() {
+            val layer = videoLayer ?: return
+            renderPlayback(layer)
+            layer.postDelayed(this, 350)
+        }
+    }
+
+    private fun time(layer: View, position: Long, duration: Long) {
+        layer.findViewById<TextView>(R.id.clock).text =
+            MessageFormat(getString(R.string.time_pair), resources.configuration.locales[0])
+                .format(arrayOf(DateUtils.formatElapsedTime(position / 1000), DateUtils.formatElapsedTime(duration / 1000)))
+    }
+
+    private fun renderPlayback(layer: View) {
+        val player = surface
+        val strip = layer.findViewById<View>(R.id.strip)
+        val hide = !dragging && player?.playing == true && SystemClock.uptimeMillis() > revealUntil
+        strip.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+        if (hide) return
+        val feedback = layer.findViewById<TextView>(R.id.feedback)
+        val toggle = layer.findViewById<Button>(R.id.toggle)
+        feedback.text = when (playbackState) {
+            "opening" -> message(R.string.preparing)
+            "failed" -> message(R.string.play_failed)
+            "buffering" -> message(R.string.buffering)
+            else -> ""
+        }
+        toggle.text = message(when {
+            playbackState == "failed" -> R.string.retry
+            player?.playing == true -> R.string.pause
+            else -> R.string.play
+        })
+        toggle.visibility = if (playbackState == "opening") View.GONE else View.VISIBLE
+        if (player == null || dragging) return
+        val bar = layer.findViewById<SeekBar>(R.id.timeline)
+        bar.max = player.durationMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+        bar.progress = player.positionMs.coerceAtMost(bar.max.toLong()).toInt()
+        bar.secondaryProgress = player.bufferedMs.coerceAtMost(bar.max.toLong()).toInt()
+        time(layer, player.positionMs, player.durationMs)
     }
 }

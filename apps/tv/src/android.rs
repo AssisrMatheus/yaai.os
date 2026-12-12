@@ -70,3 +70,39 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
         (i64::from(effect) << 32) | i64::try_from(home.focus().0).unwrap_or_default()
     }
 }
+
+// screen: docs/screens/youtube-playback-controls.screen.md
+/// Nonnegative results are absolute seek positions. Negative results identify native
+/// commands. All inputs are JVM scalars and the two opaque handles stay borrowed.
+/// The sole definition matches the instance method with this JVM name.
+#[expect(unsafe_code, reason = "JVM entry point")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_os_yaai_tv_HomeActivity_transport(
+    _env: *mut JNIEnv,
+    _activity: jobject,
+    key: i32,
+    position: i64,
+    duration: i64,
+    failed: jni_sys::jboolean,
+) -> jlong {
+    use yaai_player::transport::{Action, Input};
+    let key = match key {
+        4 => Input::Back,
+        19 => Input::Louder,
+        20 => Input::Quieter,
+        21 => Input::Rewind,
+        22 => Input::Forward,
+        23 | 66 => Input::Activate,
+        85 => Input::PlayPause,
+        _ => Input::Reveal,
+    };
+    match yaai_player::transport::press(key, position, duration, failed) {
+        Action::Exit => -1,
+        Action::Retry => -2,
+        Action::Toggle => -3,
+        Action::Volume(true) => -4,
+        Action::Volume(false) => -5,
+        Action::Reveal => -6,
+        Action::Seek(ms) => ms,
+    }
+}

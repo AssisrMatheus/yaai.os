@@ -19,4 +19,12 @@
     <string name="yt_undislike">Remove dislike</string>
     <string name="yt_saved">Rating saved</string>
     <string name="yt_error">Couldn’t confirm the rating. Try again.</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="seek">Playback position</string>
+    <string name="preparing">Opening video…</string>
+    <string name="buffering">Buffering…</string>
+    <string name="retry">Try again</string>
+    <string name="play_failed">Couldn’t start this video. Try again or go back.</string>
+    <string name="time_pair">{0}  /  {1}</string>
 </resources>

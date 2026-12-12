@@ -116,7 +116,7 @@ internal class ChannelPage(
         }
         val recommended = state.optJSONArray("recommended") ?: JSONArray()
         if (recommended.length() > 0) {
-            val line = shelf(R.string.for_you)
+            val line = shelf()
             for (i in 0 until recommended.length()) tile(line, recommended.getJSONObject(i))
         }
         if (state.optJSONArray("videos")?.length() != 0) shelf(R.string.channel_videos, uploads)
@@ -125,8 +125,8 @@ internal class ChannelPage(
         subscribe.requestFocusFromTouch()
     }
 
-    private fun shelf(title: Int, line: LinearLayout = LinearLayout(context)): LinearLayout {
-        stack.addView(label(host.getString(title), 20))
+    private fun shelf(title: Int? = null, line: LinearLayout = LinearLayout(context)): LinearLayout {
+        if (title != null) stack.addView(label(host.getString(title), 20))
         stack.addView(HorizontalScrollView(context).apply {
             isSmoothScrollingEnabled = motion
             isHorizontalScrollBarEnabled = false

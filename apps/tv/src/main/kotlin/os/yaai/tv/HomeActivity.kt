@@ -155,6 +155,13 @@ class HomeActivity : Activity() {
             }
         }
         status = findViewById(R.id.status)
+        status.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: android.text.Editable?) {
+                status.visibility = if (s.isNullOrEmpty()) View.GONE else View.VISIBLE
+            }
+        })
         val grid = findViewById<GridLayout>(R.id.grid)
         val scroll = grid.parent as android.widget.ScrollView
         val bottom = grid.paddingBottom
@@ -1251,7 +1258,7 @@ class HomeActivity : Activity() {
         status.text = when {
             controls.size == tabs -> message(R.string.yt_empty)
             term.isNotEmpty() -> term
-            section == 0 -> message(R.string.for_you)
+            section == 0 -> ""
             else -> message(sections[section])
         }
     }
@@ -3278,11 +3285,11 @@ class HomeActivity : Activity() {
                 search.rows.forEachIndexed { index, row ->
                     val key = row.optString("shelf", "resume")
                     val title = when (key) {
-                        "recent" -> R.string.recent
-                        "resume" -> R.string.resume
-                        else -> R.string.for_you
+                        "recent" -> message(R.string.recent)
+                        "resume" -> message(R.string.resume)
+                        else -> ""
                     }
-                    controls[tabs + index].setTag(R.id.browse_shelf, Shelf("library:$key", message(title)))
+                    controls[tabs + index].setTag(R.id.browse_shelf, Shelf("library:$key", title))
                 }
                 rendered = rendered + List(controls.size - tabs - rendered.size) { emptyList<SearchChoice>() }
                 mountShelves()
@@ -3326,15 +3333,14 @@ class HomeActivity : Activity() {
         if (active == 0) {
             feature()
             focusPrimary()
-            val feedback = when (search.feedback()) {
-                R.string.find_empty -> R.string.home_empty
-                R.string.find_pending -> if (controls.size == tabs) R.string.home_pending else R.string.for_you
-                R.string.find_offline -> R.string.home_connect
-                R.string.find_failed -> if (rendered.isEmpty()) R.string.find_failed else R.string.for_you
-                else -> R.string.for_you
+            val heading = visibleCategories.firstOrNull { it.key == category }?.title.orEmpty()
+            status.text = when (search.feedback()) {
+                R.string.find_empty -> message(R.string.home_empty)
+                R.string.find_pending -> if (controls.size == tabs) message(R.string.home_pending) else heading
+                R.string.find_offline -> message(R.string.home_connect)
+                R.string.find_failed -> if (rendered.isEmpty()) message(R.string.find_failed) else heading
+                else -> heading
             }
-            status.text = if (feedback == R.string.for_you) visibleCategories.firstOrNull { it.key == category }?.title
-                ?: message(feedback) else message(feedback)
         }
         val failed = search.failedServices()
         val label = if (search.feedback() == R.string.find_failed && failed.isNotEmpty()) {
@@ -3343,7 +3349,7 @@ class HomeActivity : Activity() {
         if (active == 3) {
             status.text = listOfNotNull(search.text, label ?: search.feedback()?.let { message(it) }).joinToString(getString(R.string.metadata_separator))
         } else if (label != null) {
-            status.text = if (rendered.isEmpty()) label else getString(R.string.setting_summary, status.text, label)
+            status.text = if (rendered.isEmpty() || status.text.isEmpty()) label else getString(R.string.setting_summary, status.text, label)
         }
     }
 

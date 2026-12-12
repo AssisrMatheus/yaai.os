@@ -49,6 +49,12 @@ pub struct Preferences {
     pub liquid_glass: bool,
     /// Show captions when available.
     pub captions: bool,
+    /// Preferred subtitle language, or empty to follow the device.
+    #[serde(default)]
+    pub subtitle_language: String,
+    /// Subtitle text size as a percentage of the default size.
+    #[serde(default = "subtitle_default")]
+    pub subtitle_scale: u16,
     /// Playback speed in percent, one of [`SPEEDS`].
     pub speed: u16,
     /// Home categories in display order, each key from [`CATEGORY_KEYS`] once.
@@ -58,6 +64,11 @@ pub struct Preferences {
 /// Preserve the default appearance of profiles saved before the glass switch.
 const fn glass_default() -> bool {
     true
+}
+
+/// Preserve normal text size for older viewers.
+const fn subtitle_default() -> u16 {
+    100
 }
 
 impl Default for Preferences {
@@ -70,6 +81,8 @@ impl Default for Preferences {
             reduced_motion: false,
             liquid_glass: glass_default(),
             captions: false,
+            subtitle_language: String::new(),
+            subtitle_scale: subtitle_default(),
             speed: 100,
             categories: CATEGORY_KEYS
                 .iter()
@@ -102,6 +115,13 @@ fn valid(preferences: &Preferences) -> bool {
     SCALES.contains(&preferences.scale)
         && COLUMNS.contains(&preferences.columns)
         && SPEEDS.contains(&preferences.speed)
+        && matches!(preferences.subtitle_scale, 80 | 100 | 120)
+        && (preferences.subtitle_language.is_empty()
+            || (preferences.subtitle_language.len() == 2
+                && preferences
+                    .subtitle_language
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase())))
         && preferences.categories.len() == CATEGORY_KEYS.len()
         && preferences.categories.iter().all(|category| {
             CATEGORY_KEYS.contains(&category.key.as_str())
@@ -187,6 +207,8 @@ mod tests {
             reduced_motion: true,
             liquid_glass: false,
             captions: true,
+            subtitle_scale: 120,
+            subtitle_language: "pt".to_owned(),
             speed: 175,
             ..Preferences::default()
         };
@@ -245,15 +267,16 @@ mod tests {
         assert_eq!(store.preferences(a).expect("unsaved A"), defaults);
         assert!(defaults.liquid_glass);
         let mut legacy = serde_json::to_value(stored()).expect("encode");
-        let _ = legacy
-            .as_object_mut()
-            .expect("object")
-            .remove("liquid_glass");
+        for key in ["liquid_glass", "subtitle_scale", "subtitle_language"] {
+            let _ = legacy.as_object_mut().expect("object").remove(key);
+        }
         assert!(write_raw(dir.path(), a, &legacy.to_string()));
         assert_eq!(
             store.preferences(a).expect("legacy"),
             Preferences {
                 liquid_glass: true,
+                subtitle_scale: 100,
+                subtitle_language: String::new(),
                 ..stored()
             }
         );
@@ -314,6 +337,9 @@ mod tests {
             change(&|p| p.scale = 95),
             change(&|p| p.columns = 7),
             change(&|p| p.speed = 200),
+            change(&|p| p.subtitle_scale = 200),
+            change(&|p| p.subtitle_language = "en-US".to_owned()),
+            change(&|p| p.subtitle_language = "é".to_owned()),
             change(&|p| p.categories.iter_mut().for_each(|c| c.visible = false)),
             change(&|p| drop(p.categories.pop())),
             change(&|p| p.categories.push(p.categories[0].clone())),

@@ -29,7 +29,7 @@ Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Op
 
 ### Queue
 
-Open [[screens/tv-queue.screen]] for the current viewer. Menu on a media tile opens actions for the focused item.
+Open [[screens/tv-queue.screen]] for the current viewer. Hold OK on a media tile to add it to the queue. Menu and Info provide shortcuts on remotes that deliver these keys.
 
 ### Library
 

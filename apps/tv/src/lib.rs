@@ -7,7 +7,7 @@ use ui_behaviours::roving_focus::{
 use ui_kernel::Position;
 
 /// Navigation destinations preceding the application grid.
-pub const TABS: usize = 6;
+pub const TABS: usize = 7;
 /// Number of application tiles in a complete row.
 pub const COLUMNS: usize = 5;
 
@@ -35,6 +35,8 @@ pub enum Command {
     Library,
     /// Find media across the selected viewer’s connections.
     Search,
+    /// Open the viewer’s mixed playback queue.
+    Queue,
     /// Open the device settings.
     Settings,
     /// Return to the previous launcher without changing defaults.
@@ -107,8 +109,9 @@ impl Home {
                 self.active = 3;
                 Command::Search
             }
-            4 => Command::Settings,
-            5 => Command::Original,
+            4 => Command::Queue,
+            5 => Command::Settings,
+            6 => Command::Original,
             index => Command::Launch(Position(index.saturating_sub(TABS))),
         }
     }
@@ -190,9 +193,11 @@ mod tests {
         assert_eq!(model.update(Input::Move(Direction::Right)), None);
         assert_eq!(model.update(Input::Activate), Some(Command::Search));
         assert_eq!(model.update(Input::Move(Direction::Right)), None);
+        assert_eq!(model.update(Input::Activate), Some(Command::Queue));
+        assert_eq!(model.update(Input::Move(Direction::Right)), None);
         assert_eq!(model.update(Input::Activate), Some(Command::Settings));
         assert_eq!(
-            model.update(Input::Click(Position(5))),
+            model.update(Input::Click(Position(6))),
             Some(Command::Original)
         );
         assert_eq!(model.update(Input::Click(Position(TABS))), None);

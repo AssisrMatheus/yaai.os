@@ -42,14 +42,14 @@ class HomeActivity : Activity() {
     private var original: ComponentName? = null
     private lateinit var controls: List<Button>
     private lateinit var status: TextView
-    private val tabs = 6
+    private val tabs = 7
     private var selected = 0
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         System.loadLibrary("yaai_tv")
         setContentView(R.layout.home)
-        controls = listOf(R.id.apps, R.id.youtube, R.id.library, R.id.find, R.id.settings, R.id.original).map { findViewById<Button>(it) }
+        controls = listOf(R.id.apps, R.id.youtube, R.id.library, R.id.find, R.id.queue, R.id.settings, R.id.original).map { findViewById<Button>(it) }
         controls.forEachIndexed { index, button ->
             button.setOnClickListener { send(-1, index) }
         }
@@ -59,6 +59,7 @@ class HomeActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        cancelQueue()
         closeVideo()
         dialog?.dismiss()
         pairing = null
@@ -76,6 +77,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onStop() {
+        cancelQueue()
         closeVideo()
         super.onStop()
     }
@@ -99,6 +101,34 @@ class HomeActivity : Activity() {
             if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || key in 21..22)) control(key)
             return true
         }
+        if (queueBusy) {
+            if (key == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN) {
+                cancelQueue()
+                status.text = message(R.string.queue)
+            }
+            return true
+        }
+        if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
+            val held = pressedCard
+            if (event.action == KeyEvent.ACTION_UP && held != null) {
+                cancelPress()
+                if (!event.isCanceled && held === controls.getOrNull(selected)) send(key)
+                return true
+            }
+            if (active != 0 && selected >= tabs && event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0) {
+                    cancelPress()
+                    pressedCard = controls[selected]
+                    pressedCard?.isPressed = true
+                    status.postDelayed(holdCard, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                } else if (event.isLongPress) holdCard.run()
+                return true
+            }
+        }
+        if ((key == KeyEvent.KEYCODE_MENU || key == KeyEvent.KEYCODE_INFO) && active != 0 && selected >= tabs) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) addToQueue(selected - tabs)
+            return true
+        }
         if (key == KeyEvent.KEYCODE_SEARCH) {
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) enterSearch()
             return true
@@ -110,7 +140,21 @@ class HomeActivity : Activity() {
         return true
     }
 
+    private var pressedCard: Button? = null
+    private val holdCard = Runnable {
+        val held = pressedCard
+        cancelPress()
+        if (held != null && held === controls.getOrNull(selected) && hasWindowFocus()) addToQueue(selected - tabs)
+    }
+
+    private fun cancelPress() {
+        status.removeCallbacks(holdCard)
+        pressedCard?.isPressed = false
+        pressedCard = null
+    }
+
     private fun send(key: Int, index: Int = -1, restored: Int = -1) {
+        cancelPress()
         if (active == 3 && libraryBusy) {
             if (key == KeyEvent.KEYCODE_BACK) { opening++; libraryBusy = false; page?.let { renderSearch(it) } }
             return
@@ -148,6 +192,7 @@ class HomeActivity : Activity() {
             }
             6 -> if (active == 2 && owner != 0L) libraryMenu() else profilePicker()
             7 -> enterSearch()
+            8 -> showQueue()
             4 -> if (active == 3) activateSearch(selected - tabs) else if (active == 2) {
                 if (controls[selected].id == R.id.more) libraryRequest("more")
                 else libraryRequest("open", selected - tabs)
@@ -455,10 +500,110 @@ class HomeActivity : Activity() {
     private var revealUntil = 0L
     private var dragging = false
 
-    private fun playVideo(index: Int, local: JSONObject? = null) {
+    // screen: docs/screens/tv-queue.screen.md
+    private var choosingForQueue = false
+    private var queueTicket = 0L
+    private var queueBusy = false
+    private var occurrence = 0L
+    private var reportingProvider = ""
+    private val queueMenu = QueueMenu(this) { verb, entry, index -> queueAction(verb, entry, index) }
+
+    private fun notifyViewer(text: Int) {
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
+    }
+
+    private fun cancelQueue() {
+        cancelPress()
+        queueTicket++
+        queueBusy = false
+        queueMenu.dismiss()
+    }
+
+    private fun showQueue() {
+        if (owner == 0L) profilePicker(forQueue = true) else queueAction("list")
+    }
+
+    private fun addToQueue(index: Int) {
+        val card = controls.getOrNull(index + tabs) ?: return
+        if (card.id == R.id.more || owner == 0L || active == 0 || libraryBusy) return
+        val video = card.tag as? String
+        val choices = if (active == 3) rendered.getOrNull(index) else null
+        fun append(source: SearchChoice) {
+            val data = JSONObject().put("provider", source.provider)
+            if (active == 3) data.put("query", page?.ticket)
+            if (video != null) data.put("video", video).put("title", card.text.toString().removePrefix(message(R.string.youtube) + "\n"))
+            queueAction("add", index = source.index, data = data)
+        }
+        when {
+            video != null -> append(SearchChoice("youtube", index))
+            choices == null -> append(SearchChoice(provider, index))
+            videoLayer != null -> choices.firstOrNull { it.provider == reportingProvider }?.let { append(it) }
+            choices.size == 1 -> append(choices.first())
+            else -> dialog = AlertDialog.Builder(this).setTitle(R.string.queue_add)
+                .setItems(choices.map { sourceName(it) }.toTypedArray()) { _, i -> append(choices[i]) }.show()
+        }
+    }
+
+    private fun queueAction(verb: String, entry: Long = 0, index: Int = 0, data: JSONObject = JSONObject()) {
+        if (queueBusy || owner == 0L || isDestroyed) return
+        val starting = verb in listOf("play", "next", "previous", "failed")
+        if (starting) {
+            closeVideo()
+            queueMenu.dismiss()
+            status.text = message(R.string.library_busy)
+        }
+        queueBusy = true
+        val identity = owner
+        val ticket = ++queueTicket
+        val payload = data.put("action", "queue").put("owner", identity).put("term", "")
+            .put("verb", verb).put("entry", entry).put("index", index)
+            .put("session", java.util.UUID.randomUUID().toString()).toString()
+        libraryThread.execute {
+            val result = JSONObject(library(filesDir.absolutePath, "", payload))
+            runOnUiThread {
+                if (ticket != queueTicket || identity != owner || isDestroyed) return@runOnUiThread
+                queueBusy = false
+                if (starting) status.text = message(R.string.queue)
+                when (result.optString("kind")) {
+                    "added" -> {
+                        if (videoLayer == null) status.text = message(R.string.queue_added)
+                        else notifyViewer(R.string.queue_added)
+                    }
+                    "notPlayable" -> notifyViewer(R.string.queue_not_playable)
+                    "edited" -> showQueue()
+                    "queue" -> queueMenu.show(result.getJSONArray("rows"))
+                    "play" -> playVideo(-1, local = result)
+                    "queued" -> playVideo(-1, queued = result)
+                    "unavailable" -> {
+                        notifyViewer(R.string.queue_skipped)
+                        queueAction("failed", result.getLong("entry"))
+                    }
+                    "boundary" -> if (verb != "failed") notifyViewer(R.string.queue_boundary)
+                    else -> notifyViewer(R.string.storage_error)
+                }
+            }
+        }
+    }
+
+    private fun playerEvent(layer: View, state: String) {
+        playbackState = state
+        val entry = occurrence
+        if (entry != 0L && (state == "ended" || state == "failed")) {
+            layer.post {
+                if (videoLayer === layer && occurrence == entry && playbackState == state) {
+                    if (state == "failed") notifyViewer(R.string.queue_skipped)
+                    queueAction(if (state == "failed") "failed" else "next", entry)
+                }
+            }
+        } else if (state == "ended") closeVideo() else reveal()
+    }
+
+    private fun playVideo(index: Int, local: JSONObject? = null, queued: JSONObject? = null) {
         closeVideo()
-        val item = controls.getOrNull(index + tabs) ?: return
-        val id = item.tag as? String ?: if (local != null) "" else return
+        val item = if (index >= 0) controls.getOrNull(index + tabs) else null
+        val id = queued?.getString("video") ?: (item?.tag as? String) ?: if (local != null) "" else return
+        occurrence = (queued ?: local)?.optLong("entry") ?: 0L
+        reportingProvider = local?.optString("provider", provider) ?: "youtube"
         val ticket = ++playbackGeneration
         if (local != null) timeline = local.getString("session")
         fixedRate = false
@@ -468,7 +613,7 @@ class HomeActivity : Activity() {
         videoLayer = layer
         addContentView(layer, ViewGroup.LayoutParams(-1, -1))
         layer.keepScreenOn = true
-        layer.findViewById<TextView>(R.id.videoTitle).text = local?.getString("title") ?: item.text
+        layer.findViewById<TextView>(R.id.videoTitle).text = local?.getString("title") ?: queued?.getString("title") ?: item?.text
         if (local?.optBoolean("music") == true) {
             musicView = NowPlaying(layer).also { it.show(local, artwork) }
             layer.findViewById<Button>(R.id.lyrics).apply {
@@ -506,14 +651,12 @@ class HomeActivity : Activity() {
             runOnUiThread {
                 if (videoLayer !== layer || ticket != playbackGeneration) return@runOnUiThread
                 if (result == null) {
-                    playbackState = "failed"
-                    reveal()
+                    playerEvent(layer, "failed")
                     return@runOnUiThread
                 }
                 val player = VideoSurface(this, layer.findViewById(R.id.picture)) { state ->
                     if (ticket == playbackGeneration) {
-                        playbackState = state
-                        if (state == "ended") closeVideo() else reveal()
+                        playerEvent(layer, state)
                     }
                 }
                 surface = player
@@ -535,6 +678,7 @@ class HomeActivity : Activity() {
         musicView?.close()
         musicView = null
         timeline = null
+        occurrence = 0L
         lastTransport = ""
         playbackGeneration++
         videoLayer = null
@@ -588,10 +732,15 @@ class HomeActivity : Activity() {
     private fun playbackOptions(player: VideoSurface) {
         val rates = if (fixedRate) emptyList() else generateSequence(0) { it + 1 }.map { rate(player.live, it) }.takeWhile { it > 0 }.toList()
         val items = buildList {
-            if (active == 3 && (rendered.getOrNull(playbackIndex)?.size ?: 0) > 1) add(R.string.find_source)
+            if (occurrence == 0L && active == 3 && (rendered.getOrNull(playbackIndex)?.size ?: 0) > 1) add(R.string.find_source)
             if (rates.isNotEmpty()) add(R.string.speed)
             if (player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
             if (player.choices(C.TRACK_TYPE_TEXT).isNotEmpty()) add(R.string.track_text)
+            if (occurrence == 0L) add(R.string.queue_add) else {
+                add(R.string.queue_next)
+                add(R.string.queue_previous)
+            }
+            add(R.string.queue)
         }
         val menu = AlertDialog.Builder(this)
         if (items.isEmpty()) {
@@ -601,6 +750,12 @@ class HomeActivity : Activity() {
         optionSheet(menu.setItems(items.map { message(it) }.toTypedArray()) { _, item ->
             if (surface !== player) return@setItems
             val title = items[item]
+            when (title) {
+                R.string.queue_add -> { addToQueue(playbackIndex); return@setItems }
+                R.string.queue -> { showQueue(); return@setItems }
+                R.string.queue_next -> { queueAction("next", occurrence); return@setItems }
+                R.string.queue_previous -> { queueAction("previous", occurrence); return@setItems }
+            }
             val picker = AlertDialog.Builder(this).setTitle(title)
             val locale = resources.configuration.locales[0]
             if (title == R.string.find_source) {
@@ -669,7 +824,7 @@ class HomeActivity : Activity() {
     private fun updateLyrics() {
         val session = timeline ?: return
         val player = surface ?: return
-        val source = provider
+        val source = reportingProvider
         val profile = owner
         musicView?.updateLyrics(libraryThread, player.positionMs, player.durationMs) { action, position, duration ->
             val payload = JSONObject().put("action", action).put("owner", profile).put("term", "")
@@ -705,7 +860,7 @@ class HomeActivity : Activity() {
         nextReport = now + 10000
         lastTransport = state
         val payload = JSONObject().put("action", "timeline").put("owner", owner).put("term", "")
-            .put("provider", provider).put("session", session).put("state", state)
+            .put("provider", reportingProvider).put("session", session).put("state", state)
             .put("position", player.positionMs).put("duration", player.durationMs).toString()
         libraryThread.execute {
             val result = JSONObject(library(filesDir.absolutePath, "", payload))
@@ -903,7 +1058,8 @@ class HomeActivity : Activity() {
 
     private var choosingForYouTube = false
 
-    private fun profilePicker(forYouTube: Boolean = false, forSearch: Boolean = false) {
+    private fun profilePicker(forYouTube: Boolean = false, forSearch: Boolean = false, forQueue: Boolean = false) {
+        choosingForQueue = forQueue
         choosingForSearch = forSearch
         choosingForYouTube = forYouTube
         request++
@@ -997,7 +1153,7 @@ class HomeActivity : Activity() {
                 when (kind) {
                     "profiles" -> {
                         val rows = reply.getJSONArray("rows")
-                        if ((choosingForSearch || choosingForYouTube) && rows.length() == 1) {
+                        if ((choosingForQueue || choosingForSearch || choosingForYouTube) && rows.length() == 1) {
                             libraryRequest("select", profile = rows.getJSONObject(0).getLong("id"))
                             return@runOnUiThread
                         }
@@ -1014,7 +1170,8 @@ class HomeActivity : Activity() {
                         viewer = reply.getString("name")
                         provider = ""
                         clearProfilePresentation()
-                        if (choosingForSearch) enterSearch() else if (choosingForYouTube) openFeed() else libraryMenu()
+                        if (choosingForQueue) showQueue() else if (choosingForSearch) enterSearch() else if (choosingForYouTube) openFeed() else libraryMenu()
+                        choosingForQueue = false
                         choosingForSearch = false
                         choosingForYouTube = false
                     }
@@ -1072,6 +1229,7 @@ class HomeActivity : Activity() {
     }
 
     private fun clearProfilePresentation() {
+        cancelQueue()
         page = null
         rendered = emptyList()
         term = ""

@@ -85,4 +85,17 @@
     <string name="find_empty">No matches</string>
     <string name="find_offline">Connect a service to search</string>
     <string name="find_source">Choose source</string>
+    <string name="queue">Queue</string>
+    <string name="queue_add">Add to queue</string>
+    <string name="queue_added">Added to queue</string>
+    <string name="queue_empty">Your queue is empty. Hold OK on a video or track to add it.</string>
+    <string name="queue_up">Move up</string>
+    <string name="queue_down">Move down</string>
+    <string name="queue_remove">Remove from queue</string>
+    <string name="queue_next">Next in queue</string>
+    <string name="queue_previous">Previous in queue</string>
+    <string name="queue_failed">Unavailable</string>
+    <string name="queue_skipped">Couldn’t play this item</string>
+    <string name="queue_boundary">No more items in this direction</string>
+    <string name="queue_not_playable">Choose a video or track first</string>
 </resources>

@@ -68,6 +68,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
             Some(Command::YouTube) => 5,
             Some(Command::Library) => 6,
             Some(Command::Search) => 7,
+            Some(Command::Queue) => 8,
             Some(Command::Settings) => 2,
             Some(Command::Original) => 3,
             Some(Command::Launch(_)) => 4,

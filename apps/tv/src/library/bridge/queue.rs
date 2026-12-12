@@ -1,0 +1,162 @@
+//! Queue messages on the serialized library worker.
+//! spec: docs/specs/tv-library.spec.md#queue
+use super::{Viewer, encode};
+use crate::library::{
+    Reply, Request, Session,
+    lineup::{Change, Lineup, Origin},
+    search::Slot,
+};
+use serde_json::{Value, json};
+use yaai_profile_store::ProfileStore;
+use yaai_services::queue::{Action, Availability, Entry, EntryId, MediaKind};
+
+/// Read a provider only when its current rows still belong to this search.
+fn selected<S: Session + Send + 'static>(
+    slot: &mut Slot<S>,
+    query: Option<u64>,
+    index: usize,
+) -> Option<&mut S> {
+    match query {
+        Some(id) => slot.selection(id, index),
+        None => slot.transport(),
+    }
+}
+
+/// Resolve a discovery action without retaining any playable URLs.
+fn add(
+    viewer: &mut Viewer,
+    store: &mut ProfileStore,
+    queue: Lineup,
+    input: &Value,
+) -> Option<Value> {
+    let index = usize::try_from(input.get("index")?.as_u64()?).ok()?;
+    let query = input.get("query").and_then(Value::as_u64);
+    if query.is_some() && viewer.query.as_ref().map(|q| q.0) != query {
+        return None;
+    }
+    let (origin, item) = match input.get("provider")?.as_str()? {
+        "plex" => (
+            Origin::Plex,
+            selected(&mut viewer.plex, query, index)?.queue_item(index),
+        ),
+        "jellyfin" => (
+            Origin::Jellyfin,
+            selected(&mut viewer.jellyfin, query, index)?.queue_item(index),
+        ),
+        "youtube" if viewer.id.0 == 1 => {
+            let id = yaai_youtube_source::VideoId::try_from(input.get("video")?.as_str()?).ok()?;
+            (
+                Origin::YouTube,
+                Some((
+                    id.as_str().to_owned(),
+                    input.get("title")?.as_str()?.to_owned(),
+                    false,
+                )),
+            )
+        }
+        _ => return None,
+    };
+    let Some((key, title, music)) = item else {
+        return Some(json!({"kind":"notPlayable"}));
+    };
+    let _ = queue.append(store, origin, &key, &title, music)?;
+    Some(json!({"kind":"added"}))
+}
+
+/// Restore only when necessary. A session loaned to a search cannot be reused.
+fn ready<'a, S: Session + Send + 'static>(
+    slot: &'a mut Slot<S>,
+    store: &mut ProfileStore,
+) -> Option<&'a mut S> {
+    let session = slot.transport()?;
+    if session.connected() || matches!(session.request(store, Request::Restore), Reply::Page(..)) {
+        Some(session)
+    } else {
+        None
+    }
+}
+
+/// Token-free IDs identify the original grant scope. A changed machine or
+/// profile cannot supply playback for a previous server's local numeric key.
+fn resolve(
+    viewer: &mut Viewer,
+    store: &mut ProfileStore,
+    entry: &Entry,
+    session: &str,
+    label: &str,
+) -> Option<Value> {
+    let origin = Origin::decode(entry.media.source)?;
+    if origin.source(store, viewer.id)? != entry.media.source {
+        return None;
+    }
+    let key = entry.media.title.as_str();
+    let reply = match origin {
+        Origin::Plex => ready(&mut viewer.plex, store)?.queue_play(key),
+        Origin::Jellyfin => ready(&mut viewer.jellyfin, store)?.queue_play(key),
+        Origin::YouTube => {
+            if viewer.id.0 != 1 || entry.media.kind != MediaKind::Video {
+                return None;
+            }
+            return Some(
+                json!({"kind":"queued","video":key,"title":label,"provider":"youtube","entry":entry.id.0}),
+            );
+        }
+    };
+    let Reply::Play(stream) = reply else {
+        return None;
+    };
+    if stream.music != (entry.media.kind == MediaKind::Music) {
+        return None;
+    }
+    viewer.timeline = Some((origin.name().to_owned(), session.to_owned()));
+    viewer.lyrics = None;
+    let mut response = encode(Reply::Play(stream));
+    let fields = response.as_object_mut()?;
+    let _ = fields.insert("provider".into(), json!(origin.name()));
+    let _ = fields.insert("session".into(), json!(session));
+    let _ = fields.insert("entry".into(), json!(entry.id.0));
+    Some(response)
+}
+
+/// One request performs at most one network resolution. The host schedules
+/// the next failure action separately so Back can cancel a sequence of failures.
+pub(super) fn handle(
+    viewer: &mut Viewer,
+    store: &mut ProfileStore,
+    input: &Value,
+) -> Option<Value> {
+    let queue = Lineup::load(store, viewer.id)?;
+    let snapshot = queue.snapshot()?;
+    let verb = input.get("verb")?.as_str()?;
+    let id = input.get("entry").and_then(Value::as_u64).map(EntryId);
+    let action = match verb {
+        "list" => {
+            let rows=snapshot.entries.iter().map(|entry|json!({
+                "entry":entry.id.0,"title":queue.label(entry),"selected":Some(entry.id)==snapshot.selected,
+                "failed":entry.availability==Availability::Failed,
+                "provider":Origin::decode(entry.media.source).map(Origin::name)
+            })).collect::<Vec<_>>();
+            return Some(json!({"kind":"queue","rows":rows}));
+        }
+        "add" => return add(viewer, store, queue, input),
+        "remove" => Action::Remove(id?),
+        "move" => Action::Move(id?, usize::try_from(input.get("index")?.as_u64()?).ok()?),
+        "play" => Action::Select(id?),
+        "next" if id.is_some() && id == snapshot.selected => Action::Next,
+        "previous" if id.is_some() && id == snapshot.selected => Action::Previous,
+        "failed" => Action::Failed(id?),
+        _ => return None,
+    };
+    match queue.edit(store, action)? {
+        Change::Edited => Some(json!({"kind":"edited"})),
+        Change::Boundary => Some(json!({"kind":"boundary"})),
+        Change::Play(entry) => {
+            let label = Lineup::load(store, viewer.id)?;
+            let session = input.get("session")?.as_str()?;
+            Some(
+                resolve(viewer, store, &entry, session, label.label(&entry))
+                    .unwrap_or_else(|| json!({"kind":"unavailable","entry":entry.id.0})),
+            )
+        }
+    }
+}

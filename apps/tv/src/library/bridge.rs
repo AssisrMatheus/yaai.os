@@ -1,5 +1,6 @@
 //! The Android library executor owns one connection and drops all providers on a profile change.
 //! spec: docs/specs/tv-library.spec.md#sessions
+mod queue;
 use super::search::{Choice, Slot, groups};
 use super::{Reply, Request, Session, jellyfin::Jellyfin, plex::Plex};
 use jni::{
@@ -125,6 +126,7 @@ impl Worker {
         }
         let viewer = self.active.as_mut().filter(|v| v.id == owner)?;
         match action {
+            "queue" => return queue::handle(viewer, &mut self.store, input),
             "recent" | "clearRecent" => {
                 if action == "clearRecent" {
                     self.store.clear_searches(owner).ok()?;

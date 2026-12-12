@@ -25,6 +25,8 @@ The active viewer can open Continue watching, Recently added, Recently watched o
 
 ### Browse
 
+Expose the Plex library kind on section rows only. Group unknown and photo sections under a generic library symbol. Never infer the section from its name.
+
 Return display details with the visible card request even without an image. Keep only plain text synopsis (up to 2,048 Unicode scalars), running time, resume point and playability alongside the card. Never retain the transport plan on the card.
 
 For visible cards, the artwork worker requests a short-lived image plan by viewer, source and row index. On Home and Search also require the current query generation. Resolve the image from the server item only. Prefer a Plex landscape background, otherwise the primary thumbnail. Use the same origin checks, byte limit and redirect policy as music sleeves. Keep credentials out of the row model. Release obsolete images on navigation.

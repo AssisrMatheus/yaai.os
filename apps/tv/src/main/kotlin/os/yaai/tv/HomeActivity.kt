@@ -250,7 +250,7 @@ class HomeActivity : Activity() {
                 active == 1 && signedIn -> collections()
                 else -> openFeed()
             }
-            6 -> if (active == 2 && owner != 0L) libraryMenu() else profilePicker()
+            6 -> if (owner != 0L) libraryMenu() else profilePicker()
             7 -> enterSearch()
             8 -> showQueue()
             9 -> if (active == 0 && preferences != null) homeMenu() else enterHome()
@@ -325,7 +325,9 @@ class HomeActivity : Activity() {
     private fun addCard(grid: GridLayout, card: Button) {
         val params = card.layoutParams as GridLayout.LayoutParams
         card.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, card.textSize * scale)
-        if (card.tag is HomeAction) {
+        if (card.getTag(R.id.library_section) != null) {
+            params.height = (resources.displayMetrics.density * 104 * scale).toInt()
+        } else if (card.tag is HomeAction) {
             params.height = (resources.displayMetrics.density * 58 * scale).toInt()
         } else if (active != 5) {
             if (card.id != R.id.more) reserveArtwork(grid, card)
@@ -1803,7 +1805,7 @@ class HomeActivity : Activity() {
         }
         for (index in first until minOf(first + 3 * width, controls.size - tabs)) {
             val card = controls[index + tabs]
-            if (card.tag != null || card.id == R.id.more || card.getTag(R.id.feature_art) != null) continue
+            if (card.tag != null || card.id == R.id.more || card.getTag(R.id.library_section) != null || card.getTag(R.id.feature_art) != null) continue
             val choice = if (combined) rendered.getOrNull(index)?.firstOrNull() ?: continue
                 else SearchChoice(provider, index)
             pictured.add(card)
@@ -2039,7 +2041,7 @@ class HomeActivity : Activity() {
 
     private fun libraryMenu() {
         val choices = mutableListOf(R.string.plex, R.string.jellyfin, R.string.switch_profile)
-        if (provider.isNotEmpty()) choices.addAll(listOf(R.string.libraries, R.string.resume, R.string.recent, R.string.watched, R.string.music, R.string.search, R.string.disconnect))
+        if (active == 2 && provider.isNotEmpty()) choices.addAll(listOf(R.string.libraries, R.string.resume, R.string.recent, R.string.watched, R.string.music, R.string.search, R.string.disconnect))
         dialog = AlertDialog.Builder(this).setTitle(viewer)
             .choices(choices.map { message(it) }.toTypedArray()) { _, index ->
                 when (choices[index]) {
@@ -2236,6 +2238,22 @@ class HomeActivity : Activity() {
                 button.text = message(R.string.yt_more)
             } else {
                 val row = rows.getJSONObject(index)
+                if (!row.isNull("section")) {
+                    val symbol = when (row.getString("section")) {
+                        "movie" -> R.drawable.player_play
+                        "show" -> R.drawable.player_tv
+                        "music" -> R.drawable.player_music_note
+                        else -> R.drawable.player_server
+                    }
+                    button.setTag(R.id.library_section, symbol)
+                    button.setPadding(button.paddingLeft, (18 * resources.displayMetrics.density * scale).toInt(), button.paddingRight, button.paddingBottom)
+                    button.gravity = android.view.Gravity.CENTER
+                    button.textSize = 17f
+                    button.maxLines = 2
+                    val icon = getDrawable(symbol)?.mutate()
+                    icon?.setTintList(getColorStateList(R.color.label))
+                    button.setCompoundDrawablesWithIntrinsicBounds(null, icon, null, null)
+                }
                 button.setTag(R.id.detail_summary, JSONObject().put("playable", row.getBoolean("playable")))
                 button.text = listOf(row.getString("title"), row.getString("detail"))
                     .filter { it.isNotBlank() }.joinToString("\n")

@@ -5,8 +5,8 @@
 use super::{Reply, Request, Row, Session, Shelf, Stream};
 use yaai_plex_source::{
     AccountToken, ClientIdentity, DirectPlay, HttpTransport, Item, ItemKey, ItemKind, Library,
-    LibraryKey, Page, PinCode, PinOutcome, PlexAccount, PlexError, PlexServer, PlexServerClient,
-    Transport,
+    LibraryKey, LibraryKind, Page, PinCode, PinOutcome, PlexAccount, PlexError, PlexServer,
+    PlexServerClient, Transport,
 };
 use yaai_profile_store::{
     ProfileStore,
@@ -537,11 +537,18 @@ impl From<&Entry> for Row {
         match entry {
             Entry::Section(section) => Self {
                 candidate: None,
+                section: Some(match section.kind {
+                    LibraryKind::Movie => "movie",
+                    LibraryKind::Show => "show",
+                    LibraryKind::Artist => "music",
+                    LibraryKind::Photo | LibraryKind::Other => "library",
+                }),
                 title: section.title.clone(),
                 detail: String::new(),
                 playable: false,
             },
             Entry::Media(item) => Self {
+                section: None,
                 candidate: candidate(item),
                 title: item.title.clone(),
                 detail: item
@@ -944,7 +951,7 @@ mod tests {
         let mut worker = Worker::new("tv-test", &script).unwrap();
         let mut run = |action| worker.request(&mut store, owner, action);
         assert!(
-            matches!(run(&Request::Restore),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Music"))
+            matches!(run(&Request::Restore),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Music" && r.section==Some("music")))
         );
         assert!(matches!(run(&Request::Open(0)),Reply::Page(rows,true,0) if rows.len()==1));
         assert!(matches!(run(&Request::More), Reply::Failed));
@@ -973,7 +980,7 @@ mod tests {
             matches!(run(&Request::Collection(super::Shelf::Resume)),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Pilot" && r.playable))
         );
         assert!(
-            matches!(run(&Request::Root),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Music"))
+            matches!(run(&Request::Root),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Music" && r.section==Some("music")))
         );
         assert!(matches!(run(&Request::Back), Reply::Exit));
         assert!(script.0.borrow().is_empty());

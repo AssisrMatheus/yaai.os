@@ -233,6 +233,7 @@ mod tests {
     /// Matching keys may be identical across two servers.
     fn movie(source: u64, year: u16) -> Row {
         Row {
+            section: None,
             title: "Film".into(),
             detail: String::new(),
             playable: true,

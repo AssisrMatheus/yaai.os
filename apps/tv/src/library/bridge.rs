@@ -89,7 +89,7 @@ fn encode(message: Reply) -> Value {
         Reply::Expired => json!({"kind":"expired"}),
         Reply::Servers(servers) => json!({"kind":"servers","servers":servers}),
         Reply::Page(rows, more, focus) => json!({"kind":"page","more":more,"focus":focus,
-            "rows":rows.into_iter().map(|row|json!({"title":row.title,"detail":row.detail,"playable":row.playable})).collect::<Vec<_>>()}),
+            "rows":rows.into_iter().map(|row|json!({"title":row.title,"detail":row.detail,"playable":row.playable,"section":row.section})).collect::<Vec<_>>()}),
         Reply::Play(stream) => json!({"kind":"play","title":stream.title,"video":stream.url,
             "header":stream.header,"value":stream.value,"position":stream.position,"music":stream.music,
             "artist":stream.artist,"album":stream.album,"cover":stream.cover}),

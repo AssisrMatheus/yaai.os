@@ -99,6 +99,8 @@ pub struct Row {
     pub title: String,
     /// Context such as artist, show or year.
     pub detail: String,
+    /// Plex section icon, absent on media.
+    pub section: Option<&'static str>,
     /// Activating this row opens playback.
     pub playable: bool,
 }

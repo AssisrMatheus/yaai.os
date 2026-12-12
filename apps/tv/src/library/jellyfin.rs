@@ -1095,6 +1095,7 @@ fn candidate(item: &Item) -> Option<yaai_services::identity::Candidate> {
 /// spec: docs/specs/tv-library.spec.md#browse
 fn row(item: &Item) -> Row {
     Row {
+        section: None,
         candidate: candidate(item),
         title: item.title.clone(),
         detail: detail(item),

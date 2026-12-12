@@ -9,6 +9,10 @@ use crate::transport::{Method, REQUEST_TIMEOUT, Request, Transport};
 use crate::wire::{self, Container, Envelope, Hub, IdentityEnvelope, Metadata, Section, Stream};
 use crate::{ClientIdentity, ItemKey, LibraryKey, PlexError, ServerToken};
 
+mod alternative;
+
+pub use alternative::Delivery;
+
 /// Rows requested per page.
 // spec: docs/specs/plex-source.spec.md#library-pages
 const PAGE_SIZE: u32 = 50;

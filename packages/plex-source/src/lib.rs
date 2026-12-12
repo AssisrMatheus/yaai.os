@@ -1,4 +1,5 @@
-//! Plex adapter: PIN sign-in, server choice, library pages, search, resume points and direct playback metadata.
+//! Plex adapter: PIN sign-in, server choice, library pages, search, resume points, direct playback metadata and
+//! server video alternatives.
 //!
 //! Every call blocks on HTTPS and belongs on a worker thread, never the UI thread. Tokens travel only in headers.
 // spec: docs/specs/plex-source.spec.md
@@ -12,7 +13,7 @@ use std::fmt;
 
 pub use account::{Connection, PinCode, PinOutcome, PlexAccount, PlexServer};
 pub use server::{
-    AudioTrack, DirectPlay, DynamicRange, Item, ItemKind, Library, LibraryKind, Page,
+    AudioTrack, Delivery, DirectPlay, DynamicRange, Item, ItemKind, Library, LibraryKind, Page,
     PlaybackState, PlexServerClient, SubtitleTrack,
 };
 pub use transport::{
@@ -54,6 +55,9 @@ pub enum PlexError {
     /// The item has no part that can play directly.
     #[error("plex item has no direct playback part")]
     NoDirectPlay,
+    /// The server offered no alternative matching the requested delivery.
+    #[error("plex offered no matching alternative")]
+    NoAlternative,
 }
 
 /// How this device introduces itself to Plex.

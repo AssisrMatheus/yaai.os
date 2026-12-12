@@ -1,5 +1,5 @@
 ---
-description: Plex PIN sign-in, server choice, library pages, search, resume points and direct playback metadata.
+description: Plex PIN sign-in, server choice, library pages, search, resume points, direct playback metadata and server video alternatives.
 tags: [specs, sources]
 ---
 
@@ -52,17 +52,30 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 
 - Read `/library/metadata/{key}` and use the first media version with a part. Return container, size, duration, video codec, dynamic range when present (Dolby Vision, HDR10 or HLG from the stream's colour transfer), audio tracks and text subtitle tracks in provider order. Exclude bitmap and unrecognised subtitle codecs (INV-PLAYBACK-001).
 - When opening by key alone, return the same response's row with the playback. Reject a response whose row lacks a valid key or nonblank title, or answers for another rating key.
-- Build the stream URL on the chosen connection from the part key, accepting only a `/library/parts/` path without traversal, query or fragment. External text subtitles use a `/library/streams/` path the same way. Request no decision, transcode or burn-in. Playback acceptance and buffering belong to the service and player (INV-PLAYBACK-002).
+- Build the stream URL on the chosen connection from the part key, accepting only a `/library/parts/` path without traversal, query or fragment. External text subtitles use a `/library/streams/` path the same way. Direct playback requests no decision, transcode or burn-in. Playback acceptance and buffering belong to the service and player (INV-PLAYBACK-002).
+
+### Server alternatives
+
+- `PlexServerClient::alternative(item, session, delivery)` asks the chosen server for an HLS alternative only after the caller has tried direct playback or the viewer requested a conversion. `Delivery::Remux` copies the original video and audio into new segments, `Delivery::ConvertAudio` copies the video and converts the audio to AAC, and `Delivery::ConvertVideo` is the last resort that converts the video to H.264 and the audio to AAC. The caller tries them in that order and owns the player, manifests and attempt cancellation.
+- The session is a hyphenated hexadecimal UUID, `8-4-4-4-12`, sent exactly as given. Reject a malformed session before any request.
+- Read `/library/metadata/{key}` fresh. Require a row for the requested rating key whose first media version's first part is a safe `/library/parts/` path, which is the part direct playback chooses, and a video track in that part. Otherwise report no alternative without a decision. Never address another media or part index.
+- Build one query for `/video/:/transcode/universal/decision` and `/video/:/transcode/universal/start.m3u8`: `path=/library/metadata/{key}`, `mediaIndex=0`, `partIndex=0`, `protocol=hls`, `fastSeek=1`, `directPlay=0`, `directStream` (1 except for `ConvertVideo`), `directStreamAudio` (1 only for `Remux`), `subtitles=none`, `session`, `X-Plex-Session-Identifier`, the identity fields with `X-Plex-Platform=Generic`, and `X-Plex-Client-Profile-Extra` with one MPEG-TS HLS video transcode target. The target names the part's video codec for copied video or `h264`, and the part's audio codecs for `Remux` or `aac`. Percent-encode every reserved byte, spaces as `%20`, because Plex reads `+` as a profile separator. The query holds no token.
+- Send the decision with the server token header and the session header. Require all original stream rows to decode before sending a decision. Accept it only when the general decision code is 1000 or 1001, its first row answers the requested rating key and its first part's decision is `transcode` with a video stream and no subtitle stream. The decision carries audio exactly when the part has an audio track. `Remux` requires copied video and audio; `ConvertAudio` requires copied video and audio converted to `aac`; `ConvertVideo` requires video converted to `h264` and audio converted to `aac`. Every stream needs a known decision, and a converted one names its codec. Anything else is no alternative. After a sent decision that is rejected, malformed or failed, stop that session once, ignoring the stop's outcome, and return the original failure.
+- On acceptance return the `start.m3u8` address on the chosen connection with the same query. The player attaches the server token header and buffers the playlist (INV-PLAYBACK-002).
+- Never pass a subtitle selection, request burn-in, change the user's per-part audio or subtitle selection, or alter any other server-wide setting. Text tracks keep their direct endpoints (INV-PLAYBACK-001).
+- `PlexServerClient::stop_encoding(session)` sends `GET /video/:/transcode/universal/stop` with `session` set to the exact validated UUID and the server token header, discarding the transport’s bounded reply without decoding it. The caller stops every abandoned or finished alternative session.
 
 ### Transport
 
 - Use HTTPS with verified TLS, no redirects and no plaintext fallback. Bound each request to 15 seconds and each response body to 4 MiB.
 - Carry tokens only in the `X-Plex-Token` header, never in a URL (BP-SEC-019). Send the account token only to `plex.tv` and `clients.plex.tv`, and a server token only to the chosen connection. The player receives the stream URL and the token header separately.
-- Distinguish rejected tokens, missing items, other HTTP failures, transport failures, malformed responses, invalid inputs, unreachable servers and unavailable direct playback. Keep tokens, URLs and response bodies out of error text.
+- Distinguish rejected tokens, missing items, other HTTP failures, transport failures, malformed responses, invalid inputs, unreachable servers, unavailable direct playback and unavailable alternatives. Keep tokens, URLs and response bodies out of error text.
 
 ### Accepted couplings
 
 - Cross-library listings depend on Plex's comma-separated type filter, watched filter and descending sort fields as used by Moonfin's Plex items API. The server orders rows before paging.
+
+- Server alternatives depend on the universal transcoder's decision, `start.m3u8` and `stop` routes, its `directPlay`, `directStream`, `directStreamAudio`, `subtitles` and `session` parameters, the `X-Plex-Client-Profile-Extra` `add-transcode-target` directive, and the decision's per-part and per-stream `decision` and `codec` fields as used by Moonfin's Plex playback API and Rivulet's network manager. Device verification of the copied streams and the absent burn-in belongs to the player task.
 
 - The PIN, resources, sections, hub search, continue watching, timeline and part routes, the `MediaContainer` JSON shape, millisecond times and `X-Plex-Container-*` paging follow the Plex Media Server API and the Moonfin and Rivulet clients in the local checkouts described by [[research/media-sources]]. Use the platform trust roots via native-tls. Android builds bundle OpenSSL and load the device certificate directory. Keep hostname and chain verification enabled.
 

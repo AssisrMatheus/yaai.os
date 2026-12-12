@@ -11,9 +11,9 @@ use crate::transport::{TransportError, TransportFailure};
 use crate::{ClientIdentity, ItemKey, LibraryKey, PlexError, ServerToken};
 
 /// The server's local origin.
-const LOCAL: &str = "https://10-0-0-2.abc123.plex.direct:32400";
+pub(super) const LOCAL: &str = "https://10-0-0-2.abc123.plex.direct:32400";
 
-fn identity() -> ClientIdentity {
+pub(super) fn identity() -> ClientIdentity {
     let Ok(identity) =
         ClientIdentity::new("yaai.os", "0.1.0", "device-1", "Living room", "Android")
     else {
@@ -50,19 +50,19 @@ fn server(uris: &[&str]) -> PlexServer {
     }
 }
 
-fn identity_reply(machine: &str) -> String {
+pub(super) fn identity_reply(machine: &str) -> String {
     format!(r#"{{"MediaContainer":{{"machineIdentifier":"{machine}"}}}}"#)
 }
 
 /// A client already connected to [`LOCAL`]; the first scripted reply answers the probe.
-fn connected(fake: &FakeTransport) -> PlexServerClient<&FakeTransport> {
+pub(super) fn connected(fake: &FakeTransport) -> PlexServerClient<&FakeTransport> {
     let Ok(client) = PlexServerClient::select(identity(), fake, &server(&[LOCAL])) else {
         panic!("selection failed");
     };
     client
 }
 
-fn key(raw: &str) -> ItemKey {
+pub(super) fn key(raw: &str) -> ItemKey {
     let Ok(key) = ItemKey::new(raw) else {
         panic!("bad key")
     };

@@ -307,3 +307,68 @@ pub(crate) struct Stream {
     #[serde(default)]
     pub(crate) embedded_in_video: Option<Value>,
 }
+
+/// The universal transcoder's decision envelope.
+// spec: docs/specs/plex-source.spec.md#server-alternatives
+#[derive(Debug, Deserialize)]
+pub(crate) struct DecisionEnvelope {
+    /// The container.
+    #[serde(rename = "MediaContainer")]
+    pub(crate) container: DecisionContainer,
+}
+
+/// A decision container. Rows parse strictly: a malformed decision is rejected whole.
+#[derive(Debug, Deserialize)]
+pub(crate) struct DecisionContainer {
+    /// A general refusal overrides any per-stream instructions.
+    #[serde(default, rename = "generalDecisionCode")]
+    pub(crate) code: Option<u32>,
+    /// Decided rows; the first answers the request.
+    #[serde(default, rename = "Metadata")]
+    pub(crate) metadata: Vec<DecisionRow>,
+}
+
+/// One decided metadata row.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct DecisionRow {
+    /// Rating key the decision answers for.
+    #[serde(default)]
+    pub(crate) rating_key: Option<String>,
+    /// Decided media versions.
+    #[serde(default, rename = "Media")]
+    pub(crate) media: Vec<DecisionMedia>,
+}
+
+/// One decided media version.
+#[derive(Debug, Deserialize)]
+pub(crate) struct DecisionMedia {
+    /// Decided parts.
+    #[serde(default, rename = "Part")]
+    pub(crate) parts: Vec<DecisionPart>,
+}
+
+/// One decided part.
+#[derive(Debug, Deserialize)]
+pub(crate) struct DecisionPart {
+    /// `transcode`, `directplay` or another value.
+    #[serde(default)]
+    pub(crate) decision: Option<String>,
+    /// Delivered streams.
+    #[serde(default, rename = "Stream")]
+    pub(crate) streams: Vec<DecisionStream>,
+}
+
+/// One delivered stream.
+#[derive(Debug, Deserialize)]
+pub(crate) struct DecisionStream {
+    /// 1 video, 2 audio, 3 subtitle.
+    #[serde(rename = "streamType")]
+    pub(crate) kind: u8,
+    /// `copy`, `transcode`, `burn` or another value.
+    #[serde(default)]
+    pub(crate) decision: Option<String>,
+    /// Delivered codec.
+    #[serde(default)]
+    pub(crate) codec: Option<String>,
+}

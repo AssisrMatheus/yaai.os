@@ -489,29 +489,35 @@ impl<T: Transport> PlexServerClient<T> {
             .query_pairs_mut()
             .append_pair("query", query)
             .append_pair("limit", &limit.to_string());
-        let container = match self.container(&request) {
+        let container = self.discovery_container(&request)?;
+        Ok(wire::rows::<Hub>(container.hub)
+            .flat_map(|hub| wire::rows::<Metadata>(hub.metadata))
+            .filter(|row| row.reason.is_none())
+            .filter_map(|row| self.item(row))
+            .collect())
+    }
+
+    /// Allow one fresh connection for interrupted, read-only discovery requests.
+    // spec: docs/specs/plex-source.spec.md#library-pages
+    fn discovery_container(&self, request: &Request) -> Result<Container, PlexError> {
+        match self.container(request) {
             Err(PlexError::Transport(error))
                 if matches!(
                     error.kind,
                     TransportFailure::Other | TransportFailure::Connect
                 ) =>
             {
-                // * Spread retries across devices without passing the search text to a scheduler.
+                // * Spread retries across devices without passing query data to a scheduler.
                 const MIN_MS: u64 = 40;
                 const SPREAD_MS: u64 = 81;
                 let seed = self.identity.client_identifier.bytes().fold(0_u64, |h, b| {
                     h.wrapping_mul(31).wrapping_add(u64::from(b)) % SPREAD_MS
                 });
                 std::thread::sleep(Duration::from_millis(MIN_MS.saturating_add(seed)));
-                self.container(&request)?
+                self.container(request)
             }
-            result => result?,
-        };
-        Ok(wire::rows::<Hub>(container.hub)
-            .flat_map(|hub| wire::rows::<Metadata>(hub.metadata))
-            .filter(|row| row.reason.is_none())
-            .filter_map(|row| self.item(row))
-            .collect())
+            result => result,
+        }
     }
 
     /// The user's resume list.
@@ -521,7 +527,8 @@ impl<T: Transport> PlexServerClient<T> {
     /// Returns [`PlexError`] when the server fails or answers malformed.
     // spec: docs/specs/plex-source.spec.md#library-pages
     pub fn continue_watching(&self) -> Result<Vec<Item>, PlexError> {
-        let container = self.container(&self.listing_request("/hubs/continueWatching/items")?)?;
+        let container =
+            self.discovery_container(&self.listing_request("/hubs/continueWatching/items")?)?;
         Ok(wire::rows::<Metadata>(container.metadata)
             .filter_map(|row| self.item(row))
             .collect())

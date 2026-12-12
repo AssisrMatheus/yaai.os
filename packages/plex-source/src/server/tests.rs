@@ -422,6 +422,28 @@ fn search_rejects_bad_input_before_any_request() {
     assert_eq!(fake.sent.borrow().len(), 1, "only the probe was sent");
 }
 
+/// A broken connection must not empty Home when an immediate reread succeeds.
+// spec: docs/specs/plex-source.spec.md#library-pages
+#[test]
+fn interrupted_resume_retries_once_but_a_refusal_is_final() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .fail(TransportError::new(TransportFailure::Other))
+        .reply(
+            200,
+            include_str!("../../tests/fixtures/continue-watching.json"),
+        )
+        .reply(401, "");
+    let client = connected(&fake);
+    assert_eq!(client.continue_watching().unwrap().len(), 2);
+    assert_eq!(fake.request(1).url, fake.request(2).url);
+    assert!(matches!(
+        client.continue_watching(),
+        Err(PlexError::Unauthorized)
+    ));
+    assert_eq!(fake.sent.borrow().len(), 4);
+}
+
 #[test]
 fn continue_watching_returns_resume_positions_in_order() {
     let fake = FakeTransport::default()

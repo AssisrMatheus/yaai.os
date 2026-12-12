@@ -120,9 +120,9 @@ fn resolve(
 fn artwork(viewer: &mut Viewer, store: &mut ProfileStore, id: EntryId) -> Option<Value> {
     let (origin, media) = Lineup::artwork(store, viewer.id, id)?;
     let key = media.title.as_str();
-    match origin {
-        Origin::Plex => viewer.plex.transport()?.queue_artwork(key),
-        Origin::Jellyfin => viewer.jellyfin.transport()?.queue_artwork(key),
+    let mut plan = match origin {
+        Origin::Plex => viewer.plex.transport()?.queue_artwork(key, media.kind),
+        Origin::Jellyfin => viewer.jellyfin.transport()?.queue_artwork(key, media.kind),
         Origin::YouTube => {
             if media.kind != MediaKind::Video {
                 return None;
@@ -130,7 +130,12 @@ fn artwork(viewer: &mut Viewer, store: &mut ProfileStore, id: EntryId) -> Option
             let video = yaai_youtube_source::VideoId::try_from(key).ok()?;
             Some(json!({"image":format!("https://i.ytimg.com/vi/{video}/hqdefault.jpg")}))
         }
-    }
+    }?;
+    drop(
+        plan.as_object_mut()?
+            .insert("music".into(), json!(media.kind == MediaKind::Music)),
+    );
+    Some(plan)
 }
 
 /// One request performs at most one network resolution. The host schedules

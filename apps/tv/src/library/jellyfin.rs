@@ -366,9 +366,13 @@ struct Connected<C: ClientApi> {
 
 #[cfg(any(target_os = "android", test))]
 impl Connected<SourceClient> {
-    /// Prefer a tagged image, including parent album art. Retain the server's path prefix.
+    /// Prefer video stills or tagged album art. Retain the server's path prefix.
     /// spec: docs/specs/tv-library.spec.md#queue
-    fn queue_artwork(&self, key: &str) -> Option<serde_json::Value> {
+    fn queue_artwork(
+        &self,
+        key: &str,
+        kind: yaai_services::queue::MediaKind,
+    ) -> Option<serde_json::Value> {
         let id = key.parse::<ItemId>().ok()?;
         let origin = self.client.server_root();
         let thumb = format!("{origin}Items/{}/Images/Primary", id.as_ref());
@@ -380,6 +384,17 @@ impl Connected<SourceClient> {
             .flat_map(|view| &view.items)
             .find(|item| item.id == id && is_playable(item.kind))
             .and_then(|item| item.artwork.as_deref().or(item.backdrop.as_deref()));
+        if kind == yaai_services::queue::MediaKind::Video {
+            let still = format!("{origin}Items/{}/Images/Backdrop/0", id.as_ref());
+            return Some(super::artwork_plan(
+                &serde_json::Value::Null,
+                origin,
+                (AUTH_HEADER, self.client.authorization()),
+                Some(&still),
+                known.or(Some(&thumb)),
+                None,
+            ));
+        }
         Some(super::artwork_plan(
             &serde_json::Value::Null,
             origin,
@@ -1205,11 +1220,15 @@ impl Jellyfin {
     /// Resolve a thumbnail without requesting a new session or disturbing playback.
     /// spec: docs/specs/tv-library.spec.md#queue
     #[cfg(target_os = "android")]
-    pub(super) fn queue_artwork(&self, key: &str) -> Option<serde_json::Value> {
+    pub(super) fn queue_artwork(
+        &self,
+        key: &str,
+        kind: yaai_services::queue::MediaKind,
+    ) -> Option<serde_json::Value> {
         let State::Connected(connection) = &self.core.state else {
             return None;
         };
-        connection.queue_artwork(key)
+        connection.queue_artwork(key, kind)
     }
 
     /// Open a fresh item without moving focus or replacing the current page.
@@ -1815,7 +1834,9 @@ mod tests {
             next: None,
             focus: 0,
         });
-        let known = connected.queue_artwork("two").expect("visible album art");
+        let known = connected
+            .queue_artwork("two", yaai_services::queue::MediaKind::Music)
+            .expect("visible album art");
         assert_eq!(
             known["cover"],
             "https://media.invalid/jf/Items/two/Images/Primary?tag=t"
@@ -1825,14 +1846,31 @@ mod tests {
             "https://media.invalid/jf/Items/two/Images/Primary"
         );
         assert_eq!(known["header"], AUTH_HEADER);
-        let other = connected.queue_artwork("three").expect("off-page item");
+        let video = connected
+            .queue_artwork("three", yaai_services::queue::MediaKind::Video)
+            .expect("video still");
+        assert_eq!(
+            video["cover"],
+            "https://media.invalid/jf/Items/three/Images/Backdrop/0"
+        );
+        assert_eq!(
+            video["fallback"],
+            "https://media.invalid/jf/Items/three/Images/Primary"
+        );
+        let other = connected
+            .queue_artwork("three", yaai_services::queue::MediaKind::Music)
+            .expect("off-page item");
         assert_eq!(
             other["cover"],
             "https://media.invalid/jf/Items/three/Images/Primary"
         );
         assert!(other["fallback"].is_null());
         for bad in ["", "..", "../one", "two?tag=t", "https://other.invalid"] {
-            assert!(connected.queue_artwork(bad).is_none());
+            assert!(
+                connected
+                    .queue_artwork(bad, yaai_services::queue::MediaKind::Music)
+                    .is_none()
+            );
         }
     }
 

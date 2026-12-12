@@ -1217,6 +1217,7 @@ class HomeActivity : Activity() {
     private fun queueArtwork(entry: Long, image: android.widget.ImageView) = resolveThumbnail(entry, image, true)
 
     private fun resolveThumbnail(entry: Long, image: android.widget.ImageView, retry: Boolean) {
+        image.clipToOutline = true
         val viewerId = owner
         val binding = Any()
         image.tag = binding
@@ -1232,8 +1233,11 @@ class HomeActivity : Activity() {
                     if (!current()) return@runOnUiThread
                     val url = plan.opt("image") as? String
                     artwork.execute {
-                        val bitmap = if (url == null) loadCardImage(plan) { !isDestroyed }
-                            else thumbnail(url)?.let { videoBitmap(it, 320) }
+                        val bitmap = if (url == null) {
+                            loadCardImage(plan) { !isDestroyed }?.let {
+                                if (plan.optBoolean("music")) framedVideo(it) else homeThumbnail(it)
+                            }
+                        } else thumbnail(url)?.let { videoBitmap(it, 320) }?.let(::framedVideo)
                         runOnUiThread {
                             if (current()) {
                                 if (bitmap != null) image.setImageBitmap(bitmap)
@@ -1993,7 +1997,7 @@ class HomeActivity : Activity() {
             item.index?.let { image.setImageBitmap((collection[it].compoundDrawables[1] as? TileArt)?.bitmap) }
             item.thumbnail?.let { url ->
                 artwork.execute {
-                    val bitmap = thumbnail(url)?.let { videoBitmap(it, 320) } ?: return@execute
+                    val bitmap = thumbnail(url)?.let { videoBitmap(it, 320) }?.let(::framedVideo) ?: return@execute
                     runOnUiThread {
                         if (valid() && image.tag === item) image.setImageBitmap(bitmap)
                     }

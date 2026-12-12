@@ -118,6 +118,7 @@ internal class PlaybackChoices(
                 holder.detail.text = item.detail
                 holder.detail.textSize = 14 * scale
                 holder.detail.visibility = if (item.detail.isBlank()) View.GONE else View.VISIBLE
+                holder.image.clipToOutline = true
                 holder.image.tag = item
                 holder.image.setImageDrawable(null)
                 artwork(item, holder.image)

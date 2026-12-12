@@ -109,8 +109,16 @@ impl Plex {
     /// Resolve a thumbnail from the connected machine without restoring or changing the session.
     /// spec: docs/specs/tv-library.spec.md#queue
     #[cfg(target_os = "android")]
-    pub(super) fn queue_artwork(&self, key: &str) -> Option<serde_json::Value> {
-        self.worker.as_ref().ok()?.browser()?.queue_artwork(key)
+    pub(super) fn queue_artwork(
+        &self,
+        key: &str,
+        kind: yaai_services::queue::MediaKind,
+    ) -> Option<serde_json::Value> {
+        self.worker
+            .as_ref()
+            .ok()?
+            .browser()?
+            .queue_artwork(key, kind)
     }
 
     /// Open a saved title by key on the connected server, leaving the browse stack unchanged.
@@ -882,10 +890,14 @@ impl<T: Transport> Browser<T> {
         }
     }
 
-    /// Use album art or a known thumbnail first. Generate only canonical same-machine paths.
+    /// Prefer video stills or known music covers. Generate only canonical same-machine paths.
     /// spec: docs/specs/tv-library.spec.md#queue
     #[cfg(any(target_os = "android", test))]
-    fn queue_artwork(&self, key: &str) -> Option<serde_json::Value> {
+    fn queue_artwork(
+        &self,
+        key: &str,
+        kind: yaai_services::queue::MediaKind,
+    ) -> Option<serde_json::Value> {
         let key = ItemKey::new(key).ok()?;
         let origin = self.client.connection();
         let thumb = origin
@@ -905,6 +917,16 @@ impl<T: Transport> Browser<T> {
                 }
                 Entry::Section(_) | Entry::Media(_) => None,
             });
+        if kind == yaai_services::queue::MediaKind::Video {
+            return Some(super::artwork_plan(
+                &serde_json::Value::Null,
+                origin.as_str(),
+                self.client.token().header(),
+                Some(art.as_str()),
+                known.or(Some(thumb.as_str())),
+                None,
+            ));
+        }
         Some(super::artwork_plan(
             &serde_json::Value::Null,
             origin.as_str(),
@@ -1356,7 +1378,11 @@ mod tests {
         assert_eq!(browser.queue_item(1), None);
         assert_eq!(browser.queue_item(2), None);
         for invalid in ["", "../9", "9?x", "123456789012345678901"] {
-            assert!(browser.queue_artwork(invalid).is_none());
+            assert!(
+                browser
+                    .queue_artwork(invalid, yaai_services::queue::MediaKind::Music)
+                    .is_none()
+            );
             assert!(matches!(browser.queue_play(invalid), Reply::Failed));
         }
         assert!(
@@ -1366,7 +1392,20 @@ mod tests {
         let Some(browser) = worker.browser_mut() else {
             panic!("not connected")
         };
-        let art = browser.queue_artwork("8").expect("different queued item");
+        let video = browser
+            .queue_artwork("8", yaai_services::queue::MediaKind::Video)
+            .expect("video still");
+        assert_eq!(
+            video["cover"],
+            "https://home.invalid/library/metadata/8/art"
+        );
+        assert_eq!(
+            video["fallback"],
+            "https://home.invalid/library/metadata/8/thumb"
+        );
+        let art = browser
+            .queue_artwork("8", yaai_services::queue::MediaKind::Music)
+            .expect("different queued item");
         assert_eq!(
             art["cover"],
             "https://home.invalid/library/metadata/8/thumb"

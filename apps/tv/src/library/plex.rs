@@ -1,0 +1,792 @@
+//! One profile's blocking Plex worker. Only a persisted grant can enter discovery.
+//! A failed fetch leaves the current collection and its next offset available for retry.
+//! spec: docs/specs/tv-library.spec.md
+
+use super::{Reply, Request, Row, Session, Stream};
+use yaai_plex_source::{
+    AccountToken, ClientIdentity, HttpTransport, Item, ItemKey, ItemKind, Library, LibraryKey,
+    Page, PinCode, PinOutcome, PlexAccount, PlexError, PlexServer, PlexServerClient, Transport,
+};
+use yaai_profile_store::{
+    ProfileStore,
+    grants::{Grant, MachineId, Provider, Secret},
+};
+use yaai_services::queue::ProfileId;
+
+/// Keep search to one full Plex page per hub.
+const SEARCH_LIMIT: u32 = 50;
+
+/// A worker-bound Plex session. Its diagnostics never expose account or player data.
+// spec: docs/specs/tv-library.spec.md#sessions
+pub struct Plex {
+    /// Immutable owner, also needed to forget an account if initialization fails.
+    owner: ProfileId,
+    /// The identity or TLS client may fail to initialize.
+    worker: Result<Worker<HttpTransport>, PlexError>,
+}
+
+impl std::fmt::Debug for Plex {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Plex([redacted])")
+    }
+}
+
+impl Session for Plex {
+    fn new(owner: ProfileId, device: String) -> Self {
+        let worker = HttpTransport::new()
+            .map_err(PlexError::from)
+            .and_then(|transport| Worker::new(&device, transport));
+        Self { owner, worker }
+    }
+
+    fn request(&mut self, store: &mut ProfileStore, request: Request<'_>) -> Reply {
+        match &mut self.worker {
+            Ok(worker) => worker.request(store, self.owner, &request),
+            Err(_) if matches!(request, Request::Forget) => forget(store, self.owner),
+            Err(_) => Reply::Failed,
+        }
+    }
+}
+
+/// Remove just the profile's Plex grant.
+fn forget(store: &mut ProfileStore, owner: ProfileId) -> Reply {
+    store
+        .remove_grant(owner, Provider::Plex)
+        .map_or(Reply::Failed, |()| Reply::Connect)
+}
+
+/// Protocol state for the lifetime of one device identity.
+struct Worker<T> {
+    /// Shared identity for the account and its servers.
+    identity: ClientIdentity,
+    /// Shared connection pool.
+    transport: T,
+    /// Current authentication stage.
+    state: State<T>,
+}
+
+/// Only an authenticated server owns a navigation stack.
+enum State<T> {
+    /// No outstanding requests.
+    Idle,
+    /// Awaiting authorization.
+    Pairing(PinCode),
+    /// Retain the grant until saved or explicitly forgotten.
+    Saving(Grant),
+    /// Authorization succeeded, but discovery may need another attempt.
+    Discovering,
+    /// The server index is meaningful only within these results.
+    Choosing(AccountToken, Vec<PlexServer>),
+    /// Connected to the verified machine.
+    Ready(Box<Browser<T>>),
+}
+
+impl<T: Transport + Clone> Worker<T> {
+    /// Validate the device identity before starting any requests.
+    fn new(device: &str, transport: T) -> Result<Self, PlexError> {
+        Ok(Self {
+            identity: ClientIdentity::new(
+                "yaai.os",
+                env!("CARGO_PKG_VERSION"),
+                device,
+                "TV",
+                "Android",
+            )?,
+            transport,
+            state: State::Idle,
+        })
+    }
+
+    /// Dispatch only actions valid in the current authentication stage.
+    // spec: docs/specs/tv-library.spec.md#sessions
+    fn request(
+        &mut self,
+        store: &mut ProfileStore,
+        owner: ProfileId,
+        request: &Request<'_>,
+    ) -> Reply {
+        if matches!(request, Request::Forget) {
+            self.state = State::Idle;
+            return forget(store, owner);
+        }
+        if let State::Saving(grant) = &self.state {
+            if !matches!(
+                request,
+                Request::RetrySave | Request::Restore | Request::Pair(_)
+            ) || store.save_grant(owner, grant).is_err()
+            {
+                return Reply::Storage;
+            }
+            self.state = State::Idle;
+            return self.restore(store, owner);
+        }
+        match request {
+            Request::Restore | Request::RetrySave => self.restore(store, owner),
+            Request::Pair(_) => {
+                self.state = State::Idle;
+                let Ok(pin) = self.account().start_pin() else {
+                    return Reply::Failed;
+                };
+                let code = pin.code.clone();
+                self.state = State::Pairing(pin);
+                Reply::Code(code)
+            }
+            Request::Cancel | Request::Forget => {
+                self.state = State::Idle;
+                Reply::Connect
+            }
+            Request::Poll if matches!(self.state, State::Discovering) => self.restore(store, owner),
+            Request::Poll => self.poll(store, owner),
+            Request::Server(index) => self.choose(store, owner, *index),
+            Request::Back
+            | Request::Root
+            | Request::Search(_)
+            | Request::Resume
+            | Request::More
+            | Request::Open(_) => {
+                let State::Ready(browser) = &mut self.state else {
+                    return if matches!(request, Request::Back) {
+                        Reply::Exit
+                    } else {
+                        Reply::Failed
+                    };
+                };
+                browser.browse(request).unwrap_or(Reply::Failed)
+            }
+        }
+    }
+
+    /// Keep account traffic separate from the selected server.
+    fn account(&self) -> PlexAccount<&T> {
+        PlexAccount::new(self.identity.clone(), &self.transport)
+    }
+
+    /// Poll once. A transport failure leaves the challenge retryable.
+    fn poll(&mut self, store: &mut ProfileStore, owner: ProfileId) -> Reply {
+        let State::Pairing(pin) = &self.state else {
+            return Reply::Failed;
+        };
+        match self.account().poll_pin(pin) {
+            Ok(PinOutcome::Pending) => Reply::Pending,
+            Ok(PinOutcome::Expired) | Err(PlexError::Unauthorized) => {
+                self.state = State::Idle;
+                Reply::Expired
+            }
+            Err(_) => Reply::Failed,
+            Ok(PinOutcome::Authorized(token)) => {
+                let grant = grant_for(&token, None);
+                if store.save_grant(owner, &grant).is_err() {
+                    self.state = State::Saving(grant);
+                    return Reply::Storage;
+                }
+                self.state = State::Discovering;
+                self.discover(store, owner, token, None)
+            }
+        }
+    }
+
+    /// Never reuse a server token or connection after restore.
+    fn restore(&mut self, store: &mut ProfileStore, owner: ProfileId) -> Reply {
+        match store.load_grant(owner, Provider::Plex) {
+            Ok(None) => {
+                self.state = State::Idle;
+                Reply::Connect
+            }
+            Ok(Some(Grant::Plex {
+                account_token,
+                machine_id,
+            })) => {
+                let Ok(token) = AccountToken::new(&account_token.0) else {
+                    return Reply::Failed;
+                };
+                self.discover(store, owner, token, machine_id.as_ref())
+            }
+            Ok(Some(Grant::YouTube { .. } | Grant::Jellyfin { .. })) | Err(_) => Reply::Failed,
+        }
+    }
+
+    /// Only account rejection invalidates a durable grant. A server may simply be offline.
+    fn discover(
+        &mut self,
+        store: &mut ProfileStore,
+        owner: ProfileId,
+        token: AccountToken,
+        machine: Option<&MachineId>,
+    ) -> Reply {
+        let servers = match self.account().servers(&token) {
+            Ok(servers) => servers,
+            Err(PlexError::Unauthorized) => {
+                self.state = State::Idle;
+                return forget(store, owner);
+            }
+            Err(_) => return Reply::Failed,
+        };
+        if let Some(id) = machine
+            && let Some(server) = servers.iter().find(|s| s.machine_id == id.0)
+        {
+            match self.connect(server) {
+                Ok(browser) => return self.enter(browser),
+                Err(_) if matches!(self.state, State::Ready(_)) => return Reply::Failed,
+                Err(_) => {}
+            }
+        }
+        let names = servers.iter().map(|s| s.name.clone()).collect();
+        self.state = State::Choosing(token, servers);
+        Reply::Servers(names)
+    }
+
+    /// Verify the requested machine before persisting the selection.
+    fn choose(&mut self, store: &mut ProfileStore, owner: ProfileId, index: usize) -> Reply {
+        let State::Choosing(token, servers) = &self.state else {
+            return Reply::Failed;
+        };
+        let Some(server) = servers.get(index) else {
+            return Reply::Failed;
+        };
+        let Ok(browser) = self.connect(server) else {
+            return Reply::Failed;
+        };
+        let grant = grant_for(token, Some(MachineId(server.machine_id.clone())));
+        if store.save_grant(owner, &grant).is_err() {
+            self.state = State::Saving(grant);
+            return Reply::Storage;
+        }
+        self.enter(browser)
+    }
+
+    /// Build the new root separately, so children never outlive their server.
+    fn connect(&self, server: &PlexServer) -> Result<Browser<T>, PlexError> {
+        let client =
+            PlexServerClient::select(self.identity.clone(), self.transport.clone(), server)?;
+        let root = Collection::libraries(client.libraries()?);
+        Ok(Browser {
+            client,
+            pages: vec![root],
+            active: None,
+        })
+    }
+
+    /// Publish the prepared root after the choice is durable.
+    fn enter(&mut self, browser: Browser<T>) -> Reply {
+        let reply = browser.current();
+        self.state = State::Ready(Box::new(browser));
+        reply
+    }
+}
+
+/// Only the account credential and the chosen machine are durable.
+fn grant_for(token: &AccountToken, machine_id: Option<MachineId>) -> Grant {
+    Grant::Plex {
+        account_token: Secret(token.expose().to_owned()),
+        machine_id,
+    }
+}
+
+/// An ordered collection retains its cursor and selected row across descent.
+struct Collection {
+    /// Typed source rows, never presentation indexes alone.
+    entries: Vec<Entry>,
+    /// Next source offset and the collection to which it belongs.
+    next: Option<(Folder, u32)>,
+    /// Selected row when restoring this collection.
+    focus: usize,
+}
+
+/// A row is either a library section or a catalogue item.
+enum Entry {
+    /// A library root.
+    Section(Library),
+    /// A media item or collection.
+    Media(Box<Item>),
+}
+
+/// Only these collections have a continuation.
+enum Folder {
+    /// All titles in one section.
+    Section(LibraryKey),
+    /// Children of one item.
+    Children(ItemKey),
+}
+
+impl Folder {
+    /// Fetch one page using the adapter's raw offset.
+    fn fetch(
+        &self,
+        client: &PlexServerClient<impl Transport>,
+        offset: u32,
+    ) -> Result<Page, PlexError> {
+        match self {
+            Self::Section(key) => client.library_page(key, offset),
+            Self::Children(key) => client.children(key, offset),
+        }
+    }
+}
+
+impl Collection {
+    /// Libraries form a single page.
+    fn libraries(libraries: Vec<Library>) -> Self {
+        Self {
+            entries: libraries.into_iter().map(Entry::Section).collect(),
+            next: None,
+            focus: 0,
+        }
+    }
+
+    /// Search and resume results have no cursor.
+    fn items(items: Vec<Item>) -> Self {
+        Self {
+            entries: items.into_iter().map(Entry::from).collect(),
+            next: None,
+            focus: 0,
+        }
+    }
+
+    /// Project the entire collection without exposing keys, credentials or URLs.
+    fn reply(&self) -> Reply {
+        Reply::Page(
+            self.entries.iter().map(Row::from).collect(),
+            self.next.is_some(),
+            self.focus,
+        )
+    }
+}
+
+impl From<Item> for Entry {
+    fn from(item: Item) -> Self {
+        Self::Media(Box::new(item))
+    }
+}
+
+/// Only these kinds may open the native player.
+fn playable(kind: ItemKind) -> bool {
+    matches!(kind, ItemKind::Movie | ItemKind::Episode | ItemKind::Track)
+}
+
+impl From<&Entry> for Row {
+    fn from(entry: &Entry) -> Self {
+        match entry {
+            Entry::Section(section) => Self {
+                title: section.title.clone(),
+                detail: String::new(),
+                playable: false,
+            },
+            Entry::Media(item) => Self {
+                title: item.title.clone(),
+                detail: item
+                    .grandparent_title
+                    .as_ref()
+                    .or(item.parent_title.as_ref())
+                    .cloned()
+                    .or_else(|| item.year.map(|year| year.to_string()))
+                    .unwrap_or_default(),
+                playable: playable(item.kind),
+            },
+        }
+    }
+}
+
+/// Browsing and playback handles are scoped to one verified server.
+struct Browser<T> {
+    /// The selected machine and its server token.
+    client: PlexServerClient<T>,
+    /// Root first, current collection last.
+    pages: Vec<Collection>,
+    /// Last successfully resolved title for timeline reporting.
+    active: Option<ItemKey>,
+}
+
+impl<T: Transport> Browser<T> {
+    /// Restore the focused row or leave the source.
+    fn current(&self) -> Reply {
+        self.pages.last().map_or(Reply::Exit, Collection::reply)
+    }
+
+    /// Commit navigation only after all I/O for an action succeeds.
+    // spec: docs/specs/tv-library.spec.md#browse
+    fn browse(&mut self, request: &Request<'_>) -> Result<Reply, PlexError> {
+        match request {
+            Request::Root => {
+                let root = Collection::libraries(self.client.libraries()?);
+                self.pages = vec![root];
+            }
+            Request::Search(query) => self
+                .pages
+                .push(Collection::items(self.client.search(query, SEARCH_LIMIT)?)),
+            Request::Resume => self
+                .pages
+                .push(Collection::items(self.client.continue_watching()?)),
+            Request::Open(index) => return self.open(*index),
+            Request::More => {
+                let Some(page) = self.pages.last_mut() else {
+                    return Ok(Reply::Failed);
+                };
+                let Some((folder, offset)) = &page.next else {
+                    return Ok(Reply::Failed);
+                };
+                let more = folder.fetch(&self.client, *offset)?;
+                page.focus = page.entries.len();
+                page.entries.extend(more.items.into_iter().map(Entry::from));
+                page.next = page
+                    .next
+                    .take()
+                    .and_then(|(folder, _)| more.next_offset.map(|offset| (folder, offset)));
+                if page.focus == page.entries.len() {
+                    // * A raw page can contain only rejected rows. Keep focus on a visible row.
+                    page.focus = page.entries.len().saturating_sub(1);
+                }
+            }
+            Request::Back => {
+                if self.pages.len() <= 1 {
+                    return Ok(Reply::Exit);
+                }
+                drop(self.pages.pop());
+            }
+            Request::Restore
+            | Request::Pair(_)
+            | Request::Poll
+            | Request::Cancel
+            | Request::RetrySave
+            | Request::Forget
+            | Request::Server(_) => return Ok(Reply::Failed),
+        }
+        Ok(self.current())
+    }
+
+    /// Resolve an action against the currently displayed rows only.
+    fn open(&mut self, index: usize) -> Result<Reply, PlexError> {
+        let Some(page) = self.pages.last_mut() else {
+            return Ok(Reply::Failed);
+        };
+        let Some(entry) = page.entries.get(index) else {
+            return Ok(Reply::Failed);
+        };
+        let folder = match entry {
+            Entry::Section(section) => Folder::Section(section.key.clone()),
+            Entry::Media(item) if playable(item.kind) => {
+                let direct = self.client.direct_play(&item.key)?;
+                let (header, value) = self.client.token().header();
+                let position = u64::try_from(item.resume.unwrap_or_default().as_millis())
+                    .map_err(|_| PlexError::Malformed("resume position"))?;
+                self.active = Some(item.key.clone());
+                page.focus = index;
+                return Ok(Reply::Play(Stream {
+                    title: item.title.clone(),
+                    url: direct.url.into(),
+                    header,
+                    value: value.to_owned(),
+                    position,
+                    music: item.kind == ItemKind::Track,
+                }));
+            }
+            Entry::Media(item) => Folder::Children(item.key.clone()),
+        };
+        let result = folder.fetch(&self.client, 0)?;
+        page.focus = index;
+        let mut child = Collection::items(result.items);
+        child.next = result.next_offset.map(|offset| (folder, offset));
+        self.pages.push(child);
+        Ok(self.current())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Use the real protocol adapter and a private disposable database.
+    use super::{
+        Grant, MachineId, ProfileId, ProfileStore, Provider, Reply, Request, Secret, Transport,
+        Worker,
+    };
+    use std::{cell::RefCell, collections::VecDeque};
+    use yaai_plex_source::{Request as HttpRequest, Response, TOKEN_HEADER, TransportError};
+
+    /// The fake and both clients share one ordered script on the test thread.
+    struct Script(RefCell<VecDeque<(&'static str, u16, &'static str)>>);
+
+    impl Transport for Script {
+        fn send(&self, request: &HttpRequest) -> Result<Response, TransportError> {
+            Ok(self.respond(request))
+        }
+    }
+
+    impl Script {
+        /// Reject unexpected requests before returning the ordered response.
+        fn respond(&self, request: &HttpRequest) -> Response {
+            let Some((path, status, body)) = self.0.borrow_mut().pop_front() else {
+                panic!("unexpected Plex request")
+            };
+            assert_eq!(request.url.path(), path);
+            let header = |name| {
+                request
+                    .headers
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, v)| v.as_str())
+            };
+            assert_eq!(header("X-Plex-Client-Identifier"), Some("tv-test"));
+            let token = match path {
+                "/api/v2/resources" => Some("account"),
+                "/identity" | "/api/v2/pins" | "/api/v2/pins/7" => None,
+                _ => Some("server"),
+            };
+            assert!(header(TOKEN_HEADER).eq(&token), "wrong credential scope");
+            if path == "/library/sections/2/all" {
+                let offset = if body.contains("\"offset\":0") {
+                    "0"
+                } else {
+                    "2"
+                };
+                assert_eq!(header("X-Plex-Container-Start"), Some(offset));
+            }
+            Response {
+                status,
+                body: body.as_bytes().to_vec(),
+            }
+        }
+    }
+
+    /// A disposable challenge for all PIN scenarios.
+    const PIN: &str = r#"{"id":7,"code":"TEST","expiresIn":60}"#;
+    /// A successful poll returns only an account credential.
+    const AUTH: &str = r#"{"id":7,"code":"TEST","authToken":"account"}"#;
+    /// The selected server is second and has its own credential.
+    const RESOURCES: &str = r#"[
+        {"name":"Other","clientIdentifier":"other","provides":"server","owned":true,"accessToken":"other","connections":[{"uri":"https://other.invalid"}]},
+        {"name":"Home","clientIdentifier":"home","provides":"server","owned":true,"accessToken":"server","connections":[{"uri":"https://home.invalid"}]}]"#;
+    /// Identity response for the selected server.
+    const HOME: &str = r#"{"MediaContainer":{"machineIdentifier":"home"}}"#;
+    /// One section to navigate.
+    const ROOT: &str =
+        r#"{"MediaContainer":{"Directory":[{"key":"2","title":"Music","type":"artist"}]}}"#;
+
+    /// The saved selection must contain the account credential, never the server credential.
+    fn saved() -> Grant {
+        Grant::Plex {
+            account_token: Secret("account".into()),
+            machine_id: Some(MachineId("home".into())),
+        }
+    }
+
+    /// Pending, expired, denied and cancelled challenges cannot issue stale grants.
+    #[test]
+    fn cancellation_expiry_and_denial_stop_polling() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProfileStore::open(dir.path()).unwrap();
+        let owner = store.create("One").unwrap().id;
+        let script = Script(RefCell::new(VecDeque::from([
+            ("/api/v2/pins", 200, PIN),
+            ("/api/v2/pins/7", 200, PIN),
+            ("/api/v2/pins", 200, PIN),
+            ("/api/v2/pins/7", 404, ""),
+            ("/api/v2/pins", 200, PIN),
+            ("/api/v2/pins/7", 403, ""),
+        ])));
+        let mut worker = Worker::new("tv-test", &script).unwrap();
+        let mut run = |action| worker.request(&mut store, owner, action);
+        assert!(matches!(run(&Request::Restore), Reply::Connect));
+        assert!(matches!(run(&Request::Pair("")),Reply::Code(code) if code=="TEST"));
+        assert!(matches!(run(&Request::Poll), Reply::Pending));
+        assert!(matches!(run(&Request::Cancel), Reply::Connect));
+        assert!(matches!(run(&Request::Poll), Reply::Failed));
+        for _ in 0..2 {
+            assert!(matches!(run(&Request::Pair("")), Reply::Code(_)));
+            assert!(matches!(run(&Request::Poll), Reply::Expired));
+            assert!(matches!(run(&Request::Poll), Reply::Failed));
+        }
+        assert!(script.0.borrow().is_empty());
+        assert!(store.load_grant(owner, Provider::Plex).unwrap().is_none());
+    }
+
+    /// A failed write keeps the issued token and blocks discovery until it is durable.
+    #[test]
+    fn retry_saves_before_selection_and_forget_is_isolated() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProfileStore::open(dir.path()).unwrap();
+        let other = store.create("Other").unwrap().id;
+        store.save_grant(other, &saved()).unwrap();
+        let owner = ProfileId(2);
+        let script = Script(RefCell::new(VecDeque::from([
+            ("/api/v2/pins", 200, PIN),
+            ("/api/v2/pins/7", 200, AUTH),
+            ("/api/v2/resources", 200, RESOURCES),
+            ("/identity", 200, HOME),
+            ("/library/sections", 200, ROOT),
+        ])));
+        let mut worker = Worker::new("tv-test", &script).unwrap();
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Pair("")),
+            Reply::Code(_)
+        ));
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Poll),
+            Reply::Storage
+        ));
+        assert_eq!(store.create("New").unwrap().id, owner);
+        assert!(
+            matches!(worker.request(&mut store,owner,&Request::RetrySave),Reply::Servers(names) if names==["Other","Home"])
+        );
+        assert!(matches!(
+            store.load_grant(owner, Provider::Plex).unwrap(),
+            Some(Grant::Plex {
+                machine_id: None,
+                ..
+            })
+        ));
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Server(2)),
+            Reply::Failed
+        ));
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Server(1)),
+            Reply::Page(_, false, 0)
+        ));
+        assert_eq!(
+            store.load_grant(owner, Provider::Plex).unwrap(),
+            Some(saved())
+        );
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Forget),
+            Reply::Connect
+        ));
+        assert!(store.load_grant(owner, Provider::Plex).unwrap().is_none());
+        assert_eq!(
+            store.load_grant(other, Provider::Plex).unwrap(),
+            Some(saved())
+        );
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Open(0)),
+            Reply::Failed
+        ));
+        assert!(script.0.borrow().is_empty());
+    }
+
+    /// Restore by machine, append by raw offset, and retain selection through errors and descent.
+    #[test]
+    fn restore_browse_and_play_use_only_the_verified_server() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProfileStore::open(dir.path()).unwrap();
+        let owner = store.create("One").unwrap().id;
+        store.save_grant(owner, &saved()).unwrap();
+        let script = Script(RefCell::new(VecDeque::from([
+            ("/api/v2/resources", 200, RESOURCES),
+            ("/identity", 200, HOME),
+            ("/library/sections", 200, ROOT),
+            (
+                "/library/sections/2/all",
+                200,
+                r#"{"MediaContainer":{"offset":0,"totalSize":3,"Metadata":[{},{"ratingKey":"4","title":"First","type":"artist"}]}}"#,
+            ),
+            ("/library/sections/2/all", 503, ""),
+            (
+                "/library/sections/2/all",
+                200,
+                r#"{"MediaContainer":{"offset":2,"totalSize":3,"Metadata":[{"ratingKey":"5","title":"Second","type":"artist"}]}}"#,
+            ),
+            (
+                "/library/metadata/5/children",
+                200,
+                r#"{"MediaContainer":{"offset":0,"totalSize":1,"Metadata":[{"ratingKey":"6","title":"Song","type":"track","viewOffset":5200}]}}"#,
+            ),
+            (
+                "/library/metadata/6",
+                200,
+                r#"{"MediaContainer":{"Metadata":[{"Media":[{"Part":[{"key":"/library/parts/6/song"}]}]}]}}"#,
+            ),
+            (
+                "/hubs/search",
+                200,
+                r#"{"MediaContainer":{"Hub":[{"Metadata":[{"ratingKey":"7","title":"Movie","type":"movie"}]}]}}"#,
+            ),
+            (
+                "/hubs/continueWatching/items",
+                200,
+                r#"{"MediaContainer":{"Metadata":[{"ratingKey":"8","title":"Pilot","type":"episode"}]}}"#,
+            ),
+        ])));
+        let mut worker = Worker::new("tv-test", &script).unwrap();
+        let mut run = |action| worker.request(&mut store, owner, action);
+        assert!(
+            matches!(run(&Request::Restore),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Music"))
+        );
+        assert!(matches!(run(&Request::Open(0)),Reply::Page(rows,true,0) if rows.len()==1));
+        assert!(matches!(run(&Request::More), Reply::Failed));
+        assert!(
+            matches!(run(&Request::More),Reply::Page(rows,false,1) if rows.iter().map(|r|r.title.as_str()).eq(["First","Second"]))
+        );
+        assert!(matches!(run(&Request::More), Reply::Failed));
+        assert!(
+            matches!(run(&Request::Open(1)),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.playable))
+        );
+        assert!(
+            matches!(run(&Request::Open(0)),Reply::Play(stream) if stream.music && stream.title=="Song" && stream.position==5200 && stream.url=="https://home.invalid/library/parts/6/song" && stream.header==TOKEN_HEADER && stream.value=="server")
+        );
+        assert!(matches!(run(&Request::Back),Reply::Page(rows,false,1) if rows.len()==2));
+        assert!(matches!(run(&Request::Back), Reply::Page(_, false, 0)));
+        assert!(matches!(run(&Request::Back), Reply::Exit));
+        assert!(
+            matches!(run(&Request::Search("Movie")),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Movie" && r.playable))
+        );
+        assert!(
+            matches!(run(&Request::Resume),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Pilot" && r.playable))
+        );
+        assert!(script.0.borrow().is_empty());
+    }
+
+    /// A failed server list after PIN authorization retries discovery without reusing the PIN.
+    #[test]
+    fn poll_retry_after_authorization_uses_the_saved_grant() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProfileStore::open(dir.path()).unwrap();
+        let owner = store.create("One").unwrap().id;
+        let script = Script(RefCell::new(VecDeque::from([
+            ("/api/v2/pins", 200, PIN),
+            ("/api/v2/pins/7", 200, AUTH),
+            ("/api/v2/resources", 503, ""),
+            ("/api/v2/resources", 200, RESOURCES),
+        ])));
+        let mut worker = Worker::new("tv-test", &script).unwrap();
+        let mut run = |action| worker.request(&mut store, owner, action);
+        assert!(matches!(run(&Request::Pair("")), Reply::Code(_)));
+        assert!(matches!(run(&Request::Poll), Reply::Failed));
+        assert!(matches!(run(&Request::Poll), Reply::Servers(_)));
+        assert!(script.0.borrow().is_empty());
+    }
+
+    /// Only definitive account revocation removes the grant, leaving other providers intact.
+    #[test]
+    fn transient_failure_retains_grant_and_revocation_is_scoped() {
+        use yaai_profile_store::grants::UserId;
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProfileStore::open(dir.path()).unwrap();
+        let owner = store.create("One").unwrap().id;
+        let jellyfin = Grant::Jellyfin {
+            server: "https://media.invalid".into(),
+            user_id: UserId("one".into()),
+            session_token: Secret("unrelated".into()),
+        };
+        store.save_grant(owner, &saved()).unwrap();
+        store.save_grant(owner, &jellyfin).unwrap();
+        let script = Script(RefCell::new(VecDeque::from([
+            ("/api/v2/resources", 503, ""),
+            ("/api/v2/resources", 401, ""),
+        ])));
+        let mut worker = Worker::new("tv-test", &script).unwrap();
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Restore),
+            Reply::Failed
+        ));
+        assert_eq!(
+            store.load_grant(owner, Provider::Plex).unwrap(),
+            Some(saved())
+        );
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Restore),
+            Reply::Connect
+        ));
+        assert!(store.load_grant(owner, Provider::Plex).unwrap().is_none());
+        assert_eq!(
+            store.load_grant(owner, Provider::Jellyfin).unwrap(),
+            Some(jellyfin)
+        );
+        assert!(script.0.borrow().is_empty());
+    }
+}

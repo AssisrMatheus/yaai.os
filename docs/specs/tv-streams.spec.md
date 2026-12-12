@@ -16,6 +16,12 @@ Use the public player’s user agent consistently for resolution and direct medi
 
 On explicit playback, the worker fetches the public watch page and uses its transient visitor context with the provider's VISIONOS 1.02 player protocol. Use bounded, verified HTTPS with no account headers, saved cookies, redirects, player script execution or provider code. Never return or store the visitor context. Keep this separate from the signed TV tracking response. Require OK, the exact video ID and direct unencrypted formats. Reject ads, DRM, unsupported live responses and access restrictions. Normalize MIME codecs, resolution, original audio and dynamic range into the selector's format fields. Only the worker hands approved URLs to the native engine.
 
+### Recording captions
+
+On request, discover separate text tracks from the matched public recording response, independently of stream selection. Retain the provider's order, stable track ID, language, label and automatic speech recognition flag. Skip unsupported or unsafe rows and withhold ambiguous IDs. An absent inventory means no tracks. Limit discovery to 256 rows. Never persist or expose the signed addresses to the interface or diagnostics.
+
+Accept only the exact HTTPS endpoint `www.youtube.com/api/timedtext` with one matching video ID and source language. Reject translated tracks, conflicting kinds and duplicate query fields. Request only WebVTT and retain all other signed parameters. Recheck the current video before fetching a selected track through the same anonymous transport and five-second, 8 MiB limits. Require UTF-8 with a WebVTT header and no NUL. Give the native text decoder the original bytes, including cue positioning, styles, markup and overlaps, per INV-PLAYBACK-001.
+
 ### Input
 
 - Parse up to 8 MiB of normalized format JSON. Request the identity, collection markers, live status, exclusion flags and formats only. Omit unrelated metadata, including storyboard and caption inventories outside the formats array. Inspect only a single video's `formats` array. Ignore top-level download choices, related results, embedded players, headers and cookies.
@@ -34,10 +40,12 @@ On explicit playback, the worker fetches the public watch page and uses its tran
 
 ### Accepted couplings
 
+- The public player's `playerCaptionsTracklistRenderer.captionTracks` supplies `vssId`, language, optional `asr` kind and a signed timed-text endpoint. The worker requests `fmt=vtt` as supported by the provider's caption model.
 - SmartTube checks decoder capabilities and distinguishes live manifests from direct tracks. The TV adapter uses yt-dlp format fields, including `language_preference` 10 for the original track and 5 for the default. The codec and resolution ceilings are conservative selection policy for the Shield. Actual output requires device verification.
 
 ## Covers
 
+- `packages/youtube-source/src/streams/public/`
 - `packages/youtube-source/src/streams/public.rs`
 
 - `packages/youtube-source/src/streams.rs`

@@ -6,7 +6,7 @@
 
 mod public;
 pub(crate) use public::player_response;
-pub use public::{AGENT as RECORDING_AGENT, recording};
+pub use public::{AGENT as RECORDING_AGENT, CaptionTrack, caption_tracks, recording};
 
 use core::fmt;
 use serde_json::Value;

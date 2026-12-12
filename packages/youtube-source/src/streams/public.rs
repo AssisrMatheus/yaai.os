@@ -1,6 +1,9 @@
 //! Public playback has no access to the account worker or its credentials.
 //! spec: docs/specs/tv-streams.spec.md#public-recording-request
 
+mod captions;
+pub use captions::{CaptionTrack, caption_tracks};
+
 use super::{MAX_BYTES, ResolveError, Resolved, allowed, select};
 use crate::{Body, Request, VideoId, perform};
 use serde_json::{Value, json};

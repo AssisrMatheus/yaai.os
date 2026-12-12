@@ -1,10 +1,10 @@
 {"MediaContainer":{"size":3,"Hub":[
   {"type":"movie","hubIdentifier":"movie","Metadata":[
-    {"ratingKey":"101","title":"Arrival","type":"movie"},
+    {"ratingKey":"101","title":"Arrival","type":"movie","guid":"plex://movie/local","Guid":[{"id":"imdb://tt2543164"},{"id":"tmdb://329865"},{"id":"tmdb://329865"},{"id":"local://101"}],"editionTitle":" Extended ","Media":[{"id":83,"videoResolution":"1080"}]},
     {"ratingKey":"150","title":"Sicario","type":"movie","reason":"actor","reasonTitle":"Emily Blunt"}
   ]},
   {"type":"actor","hubIdentifier":"actor","Directory":[{"tag":"Amy Adams"}]},
   {"type":"episode","hubIdentifier":"episode","Metadata":[
-    {"ratingKey":"301","title":"Pilot","type":"episode","grandparentTitle":"The Wire"}
+    {"ratingKey":"301","title":"Pilot","type":"episode","grandparentTitle":"The Wire","grandparentGuid":"tvdb://79126"}
   ]}
 ]}}

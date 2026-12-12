@@ -178,6 +178,13 @@ pub(crate) struct Metadata {
     /// Release year.
     #[serde(default)]
     pub(crate) year: Option<u16>,
+    /// External item references. A malformed entry vetoes matching without dropping the row.
+    #[serde(rename = "Guid")]
+    pub(crate) guids: Option<Value>,
+    /// Unvalidated edition label.
+    pub(crate) edition_title: Option<Value>,
+    /// Unvalidated inclusive episode end.
+    pub(crate) index_end: Option<Value>,
     /// Summary.
     #[serde(default)]
     pub(crate) summary: Option<String>,

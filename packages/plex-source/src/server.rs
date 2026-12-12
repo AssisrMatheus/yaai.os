@@ -87,6 +87,16 @@ pub struct Item {
     pub kind: ItemKind,
     /// Release year.
     pub year: Option<u16>,
+    /// Item `IMDb` ID as supplied. Conflicting IDs become an invalid empty string.
+    pub imdb: Option<String>,
+    /// Item `TMDb` ID with the same conflict rule.
+    pub tmdb: Option<String>,
+    /// Item TVDB ID with the same conflict rule.
+    pub tvdb: Option<String>,
+    /// Exact edition label, including blank labels.
+    pub edition: Option<String>,
+    /// Comparable release label, currently unavailable from Plex.
+    pub version: Option<String>,
     /// Summary.
     pub summary: Option<String>,
     /// Running time.
@@ -101,6 +111,8 @@ pub struct Item {
     pub grandparent_title: Option<String>,
     /// Episode, season or track number.
     pub index: Option<u32>,
+    /// Inclusive final episode number when supplied.
+    pub index_end: Option<u32>,
     /// Season or disc number.
     pub parent_index: Option<u32>,
     /// Poster on the chosen server; fetch with the server token header.
@@ -341,7 +353,7 @@ impl<T: Transport> PlexServerClient<T> {
         if !(1..=PAGE_SIZE).contains(&limit) {
             return Err(PlexError::InvalidInput("search limit"));
         }
-        let mut request = self.request("/hubs/search")?;
+        let mut request = self.listing_request("/hubs/search")?;
         let _ = request
             .url
             .query_pairs_mut()
@@ -362,7 +374,7 @@ impl<T: Transport> PlexServerClient<T> {
     /// Returns [`PlexError`] when the server fails or answers malformed.
     // spec: docs/specs/plex-source.spec.md#library-pages
     pub fn continue_watching(&self) -> Result<Vec<Item>, PlexError> {
-        let container = self.container(&self.request("/hubs/continueWatching/items")?)?;
+        let container = self.container(&self.listing_request("/hubs/continueWatching/items")?)?;
         Ok(wire::rows::<Metadata>(container.metadata)
             .filter_map(|row| self.item(row))
             .collect())
@@ -497,9 +509,20 @@ impl<T: Transport> PlexServerClient<T> {
         })
     }
 
+    /// Ask for item-level GUIDs on every listing in the original request.
+    // spec: docs/specs/plex-source.spec.md#library-pages
+    fn listing_request(&self, path: &str) -> Result<Request, PlexError> {
+        let mut request = self.request(path)?;
+        let _ = request
+            .url
+            .query_pairs_mut()
+            .append_pair("includeGuids", "1");
+        Ok(request)
+    }
+
     /// One page of `path` starting at `offset`.
     fn page(&self, path: &str, offset: u32) -> Result<Page, PlexError> {
-        let mut request = self.request(path)?;
+        let mut request = self.listing_request(path)?;
         request
             .headers
             .push(("X-Plex-Container-Start", offset.to_string()));
@@ -544,11 +567,37 @@ impl<T: Transport> PlexServerClient<T> {
             "track" => ItemKind::Track,
             _ => ItemKind::Other,
         };
+        let edition = row
+            .edition_title
+            .as_ref()
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned);
+        let index_end = row
+            .index_end
+            .as_ref()
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|n| u32::try_from(n).ok());
+        let ids = if matches!(kind, ItemKind::Movie | ItemKind::Show | ItemKind::Episode)
+            && (row.edition_title.is_none() || edition.is_some())
+            && (row.index_end.is_none() || index_end.is_some())
+        {
+            row.guids
+                .as_ref()
+                .and_then(ExternalIds::parse)
+                .unwrap_or_default()
+        } else {
+            ExternalIds::default()
+        };
         Some(Item {
             key,
             title,
             kind,
             year: row.year.filter(|y| *y > 0),
+            imdb: ids.imdb,
+            tmdb: ids.tmdb,
+            tvdb: ids.tvdb,
+            edition,
+            version: None,
             summary: nonblank(row.summary),
             duration: positive(row.duration),
             resume: positive(row.view_offset),
@@ -556,6 +605,7 @@ impl<T: Transport> PlexServerClient<T> {
             parent_title: nonblank(row.parent_title),
             grandparent_title: nonblank(row.grandparent_title),
             index: row.index,
+            index_end,
             parent_index: row.parent_index,
             thumb: row
                 .thumb
@@ -600,6 +650,47 @@ impl<T: Transport> PlexServerClient<T> {
     /// Sends `request` and unwraps its `MediaContainer`.
     fn container(&self, request: &Request) -> Result<Container, PlexError> {
         wire::send_json::<_, Envelope>(&self.transport, request).map(|e| e.container)
+    }
+}
+
+/// Item-level GUID suffixes for validation by the catalogue identity service.
+// spec: docs/specs/plex-source.spec.md#library-pages
+#[derive(Debug, Default)]
+struct ExternalIds {
+    /// `IMDb` title ID.
+    imdb: Option<String>,
+    /// `TMDb` ID.
+    tmdb: Option<String>,
+    /// TVDB ID.
+    tvdb: Option<String>,
+}
+
+impl ExternalIds {
+    /// Withhold the whole set when an entry cannot be assigned to a namespace.
+    fn parse(guids: &serde_json::Value) -> Option<Self> {
+        let mut ids = Self::default();
+        for guid in guids.as_array()? {
+            let (scheme, value) = guid.get("id")?.as_str()?.split_once("://")?;
+            if !scheme.starts_with(|c: char| c.is_ascii_alphabetic())
+                || !scheme
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'+' | b'-' | b'.'))
+            {
+                return None;
+            }
+            let slot = match scheme.to_ascii_lowercase().as_str() {
+                "imdb" => &mut ids.imdb,
+                "tmdb" | "themoviedb" => &mut ids.tmdb,
+                "tvdb" | "thetvdb" => &mut ids.tvdb,
+                _ => continue,
+            };
+            match slot {
+                Some(previous) if previous != value => previous.clear(),
+                Some(_) => {}
+                None => *slot = Some(value.to_owned()),
+            }
+        }
+        Some(ids)
     }
 }
 

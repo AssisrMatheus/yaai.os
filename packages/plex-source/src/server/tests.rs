@@ -163,6 +163,7 @@ fn library_pages_advance_by_raw_rows_and_stop_at_total() {
     let titles: Vec<&str> = first.items.iter().map(|i| i.title.as_str()).collect();
     assert_eq!(titles, ["Arrival", "Heat"]);
     assert_eq!(fake.request(1).url.path(), "/library/sections/1/all");
+    assert_eq!(fake.request(1).url.query(), Some("includeGuids=1"));
     assert_eq!(
         fake.header(1, "X-Plex-Container-Start").as_deref(),
         Some("0")
@@ -244,6 +245,7 @@ fn children_page_a_show_hierarchy() {
         panic!("children failed")
     };
     assert_eq!(fake.request(1).url.path(), "/library/metadata/300/children");
+    assert_eq!(fake.request(1).url.query(), Some("includeGuids=1"));
     assert_eq!(
         page.next_offset, None,
         "two raw rows reach the total of two"
@@ -257,6 +259,8 @@ fn children_page_a_show_hierarchy() {
         "a row with a malformed field drops alone"
     );
     assert_eq!(pilot.kind, ItemKind::Episode);
+    assert_eq!(pilot.tvdb.as_deref(), Some("41842"));
+    assert_eq!(pilot.index_end, Some(2));
     assert_eq!((pilot.parent_index, pilot.index), (Some(1), Some(1)));
     assert_eq!(pilot.grandparent_title.as_deref(), Some("The Wire"));
     assert_eq!(pilot.parent_title.as_deref(), Some("Season 1"));
@@ -275,7 +279,18 @@ fn search_flattens_hubs_and_drops_related_matches() {
     assert_eq!(keys, ["101", "301"]);
     let request = fake.request(1);
     assert_eq!(request.url.path(), "/hubs/search");
-    assert_eq!(request.url.query(), Some("query=arrival+%26+co&limit=10"));
+    assert_eq!(
+        request.url.query(),
+        Some("includeGuids=1&query=arrival+%26+co&limit=10")
+    );
+    let [movie, episode] = items.as_slice() else {
+        panic!("unexpected search results")
+    };
+    assert_eq!(movie.imdb.as_deref(), Some("tt2543164"));
+    assert_eq!(movie.tmdb.as_deref(), Some("329865"));
+    assert_eq!(movie.edition.as_deref(), Some(" Extended "));
+    assert_eq!(movie.version, None);
+    assert_eq!(episode.tvdb, None, "a series ID cannot identify an episode");
 }
 
 #[test]
@@ -314,6 +329,55 @@ fn continue_watching_returns_resume_positions_in_order() {
         ]
     );
     assert_eq!(fake.request(1).url.path(), "/hubs/continueWatching/items");
+    assert_eq!(fake.request(1).url.query(), Some("includeGuids=1"));
+    assert_eq!(
+        items.first().and_then(|item| item.tvdb.as_deref()),
+        Some("41842")
+    );
+}
+
+#[test]
+fn conflicting_or_malformed_evidence_keeps_rows_but_prevents_matching() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, r#"{"MediaContainer":{"Metadata":[
+            {"ratingKey":"1","title":"A","type":"show","Guid":[{"id":"themoviedb://42"},{"id":"tvdb://1"},{"id":"TheTVDB://2"},{"id":"tvdb://1"}]},
+            {"ratingKey":"2","title":"B","type":"movie","Guid":[{"id":"tmdb://42"},{"id":"imdb://tt1234567/foo"}]},
+            {"ratingKey":"3","title":"C","type":"movie","Guid":[{"id":"tmdb://42"},{"id":123}]},
+            {"ratingKey":"4","title":"D","type":"episode","parentIndex":0,"index":1,"indexEnd":-1,"Guid":[{"id":"tmdb://42"}]},
+            {"ratingKey":"5","title":"E","type":"movie","editionTitle":" ","Guid":[{"id":"tmdb://42"}]},
+            {"ratingKey":"6","title":"F","type":"movie","editionTitle":123,"Guid":[{"id":"tmdb://42"}]},
+            {"ratingKey":"7","title":"G","type":"season","Guid":[{"id":"tmdb://42"}]},
+            {"ratingKey":"8","title":"H","type":"movie","Guid":[{"id":"tmdb://42"},{"id":" imdb://tt1234567"}]}
+        ]}}"#);
+    let client = connected(&fake);
+    let Ok(items) = client.continue_watching() else {
+        panic!("listing failed")
+    };
+    let [
+        show,
+        invalid,
+        malformed,
+        special,
+        blank,
+        bad_label,
+        season,
+        bad_scheme,
+    ] = items.as_slice()
+    else {
+        panic!("evidence dropped a row")
+    };
+    assert_eq!(show.tmdb.as_deref(), Some("42"));
+    assert_eq!(show.tvdb.as_deref(), Some(""));
+    assert_eq!(invalid.imdb.as_deref(), Some("tt1234567/foo"));
+    assert_eq!(invalid.tmdb.as_deref(), Some("42"));
+    assert_eq!(malformed.tmdb, None);
+    assert_eq!(special.parent_index, Some(0));
+    assert_eq!(special.tmdb, None);
+    assert_eq!(blank.edition.as_deref(), Some(" "));
+    assert_eq!(bad_label.tmdb, None);
+    assert_eq!(season.tmdb, None);
+    assert_eq!(bad_scheme.tmdb, None);
 }
 
 #[test]

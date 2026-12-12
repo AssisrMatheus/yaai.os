@@ -1,4 +1,4 @@
 {"MediaContainer":{"size":2,"Metadata":[
-  {"ratingKey":"301","title":"Pilot","type":"episode","duration":3480000,"viewOffset":600000},
+  {"ratingKey":"301","title":"Pilot","type":"episode","Guid":[{"id":"tvdb://41842"}],"duration":3480000,"viewOffset":600000},
   {"ratingKey":"101","title":"Arrival","type":"movie","duration":6960000,"viewOffset":1200000}
 ]}}

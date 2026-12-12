@@ -84,6 +84,8 @@ pub(super) fn discover(
         return Vec::new();
     };
 
+    let mut owners = BTreeMap::new();
+    let mut ambiguous_urls = BTreeSet::new();
     let mut order: Vec<Candidate> = Vec::new();
     let mut index_by_id: BTreeMap<&str, usize> = BTreeMap::new();
 
@@ -110,6 +112,19 @@ pub(super) fn discover(
         let Some(locator) = NativeLocator::new(audio_url.into()) else {
             continue;
         };
+        // Normalization only admits the unchanged direct URL. Borrow it from the response.
+        let Some(address) = row["url"]
+            .as_str()
+            .filter(|value| *value == locator.as_str())
+        else {
+            continue;
+        };
+        if owners
+            .insert(address, track_id)
+            .is_some_and(|owner| owner != track_id)
+        {
+            let _ = ambiguous_urls.insert(address); // Repeated conflicts stay ambiguous.
+        }
         let name = safe_name(track, language).to_owned();
         let url = locator.as_str().to_owned();
 
@@ -130,13 +145,6 @@ pub(super) fn discover(
             order.push(Candidate { rank, name, url });
         }
     }
-
-    let mut seen_urls = BTreeSet::new();
-    let ambiguous_urls: BTreeSet<String> = order
-        .iter()
-        .filter(|candidate| !seen_urls.insert(candidate.url.as_str()))
-        .map(|candidate| candidate.url.clone())
-        .collect();
 
     let mut choices: Vec<RecordingAudio> = order
         .into_iter()
@@ -372,6 +380,36 @@ mod tests {
                     url: fallback_fr.into(),
                 },
             ]
+        );
+    }
+
+    /// A losing row still disproves an endpoint's unique language.
+    /// spec: docs/specs/tv-streams.spec.md#recording-audio-choices
+    #[test]
+    fn losing_rows_still_contradict_endpoint_identity() {
+        let shared = "https://a.googlevideo.com/videoplayback?itag=1";
+        let unique = "https://a.googlevideo.com/videoplayback?itag=2";
+        let other = "https://a.googlevideo.com/videoplayback?itag=3";
+        let row = |id: &str, url: &str, rate: u32| {
+            json!({
+                "url":url, "bitrate":rate, "mimeType":"audio/webm; codecs=\"opus\"",
+                "audioTrack":{"id":id}
+            })
+        };
+        let player = player_with_formats(&json!([
+            row("en.4", shared, 128),
+            row("fr.3", shared, 60),
+            row("fr.3", unique, 160),
+            row("de.3", other, 128)
+        ]));
+        assert_eq!(discover(&player, VIDEO_ID, Some(shared)), Vec::new());
+        let choices = discover(&player, VIDEO_ID, Some(other));
+        assert_eq!(
+            choices
+                .iter()
+                .map(|track| track.name.as_str())
+                .collect::<Vec<_>>(),
+            ["de", "fr"]
         );
     }
 

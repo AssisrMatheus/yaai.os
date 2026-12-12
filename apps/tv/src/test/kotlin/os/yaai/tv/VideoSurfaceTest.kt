@@ -74,11 +74,23 @@ class VideoSurfaceTest {
         assertEquals(250L, pacer.delayMs(4_000_000_000L, mib / 2, mib))
     }
 
+    // screen: docs/screens/tv-home.screen.md#featured-artwork
+    @Test fun titleArtRequiresReadableInkAndTransparency() {
+        assertFalse(readableLogo(IntArray(20)))
+        assertFalse(readableLogo(IntArray(20) { -1 }))
+        assertFalse(readableLogo(intArrayOf(0, 0xff000000.toInt(), 0xff112233.toInt())))
+        assertTrue(readableLogo(intArrayOf(0, -1, -1, 0xff000000.toInt())))
+    }
+
     // spec: docs/specs/tv-library.spec.md#browse
     @Test fun coversRequireTheVerifiedPlaybackOriginAndProviderPath() {
         val origin = "https://home.invalid/media/Audio/one/stream"
         val image = "https://home.invalid/media/Items/id/Images/Primary?tag=abc"
         val valid = sleeveRequest(origin, image, "Authorization", "test")
+        val logo = image.replace("Primary", "Logo")
+        assertEquals("abc", sleeveRequest(origin, logo, "Authorization", "test")?.url?.queryParameter("tag"))
+        assertNull(sleeveRequest(origin, logo.replace("home.", "foreign."), "Authorization", "test"))
+        assertNull(sleeveRequest(origin, logo.replace("Logo", "Logo/0"), "Authorization", "test"))
         val landscape = image.replace("Primary", "Backdrop/0")
         assertEquals("abc", sleeveRequest(origin, landscape, "Authorization", "test")?.url?.queryParameter("tag"))
         assertNull(sleeveRequest(origin, landscape.replace("home.", "foreign."), "Authorization", "test"))

@@ -67,3 +67,47 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
         canvas.drawPaint(vertical)
     }
 }
+
+// Preserve TextView's measurement and accessibility semantics while the artwork loads.
+// screen: docs/screens/tv-home.screen.md#featured-artwork
+internal class TitleHeadline(context: Context, attributes: AttributeSet) : android.widget.TextView(context, attributes) {
+    private val ink = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val target = RectF()
+    var logo: Bitmap? = null
+        set(value) {
+            if (field === value) return
+            field = value
+            invalidate()
+        }
+
+    override fun onDraw(canvas: Canvas) {
+        val image = logo ?: return super.onDraw(canvas)
+        val zoom = minOf(1f, width.toFloat() / image.width, height.toFloat() / image.height)
+        val w = image.width * zoom
+        val h = image.height * zoom
+        if (w < 2.5f * textSize || h < 0.85f * textSize) return super.onDraw(canvas)
+        val start = if (layoutDirection == LAYOUT_DIRECTION_RTL) width - w else 0f
+        val top = (height - h) / 2f
+        target.set(start, top, start + w, top + h)
+        canvas.drawBitmap(image, null, target, ink)
+    }
+}
+
+// Reject plates, empty images and titles that would disappear against a dark backdrop.
+// screen: docs/screens/tv-home.screen.md#featured-artwork
+internal fun readableLogo(pixels: IntArray): Boolean {
+    var clear = 0
+    var solid = 0
+    var light = 0
+    for (pixel in pixels) {
+        val alpha = pixel ushr 24
+        if (alpha < 32) clear++
+        if (alpha < 192) continue
+        solid++
+        val r = pixel ushr 16 and 255
+        val g = pixel ushr 8 and 255
+        val b = pixel and 255
+        if (r * 21 + g * 72 + b * 7 >= 15000) light++
+    }
+    return pixels.isNotEmpty() && clear * 10 >= pixels.size && solid * 20 >= pixels.size && light * 3 >= solid * 2
+}

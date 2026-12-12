@@ -37,7 +37,7 @@ internal fun sleeveRequest(media: String, image: String, header: String, value: 
     val url = when (header) {
         "Authorization" -> {
             if (!path.contains("/Items/") ||
-                !(path.endsWith("/Images/Primary") || path.endsWith("/Images/Backdrop/0"))) return null
+                !(path.endsWith("/Images/Primary") || path.endsWith("/Images/Backdrop/0") || path.endsWith("/Images/Logo"))) return null
             target.newBuilder().addQueryParameter("maxWidth", "768").build()
         }
         "X-Plex-Token" -> if (path.startsWith("/library/metadata/")) target else return null
@@ -209,4 +209,21 @@ internal fun loadCardImage(plan: JSONObject, current: () -> Boolean): Bitmap? {
         if (image != null) return image
     }
     return null
+}
+
+// spec: docs/specs/tv-library.spec.md#browse
+internal fun loadTitleLogo(plan: JSONObject): Bitmap? {
+    val address = plan.opt("logo") as? String ?: return null
+    val request = sleeveRequest(plan.getString("origin"), address, plan.getString("header"), plan.getString("value")) ?: return null
+    val image = try {
+        decode(sleeves.newCall(request), 640)
+    } catch (_: IOException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
+    } ?: return null
+    if (!image.hasAlpha() || image.width < 2 * image.height) return null
+    val pixels = IntArray(image.width * image.height)
+    image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+    return image.takeIf { readableLogo(pixels) }
 }

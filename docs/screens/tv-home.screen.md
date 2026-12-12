@@ -33,6 +33,8 @@ On an empty Home wait for enabled services to settle. If disconnected, offer You
 
 ### Featured artwork
 
+After focus settles on a film or series, prefer a legible transparent title logo in the headline space. Keep text as the accessible name and as the visible fallback for dark, opaque, narrow or unavailable artwork. Do not move the surrounding labels when a logo arrives. Never replace episode titles with a series logo.
+
 Let wide library backdrops extend to the right screen edge behind navigation. Shade the top, title side and lower edge for contrast. Keep portrait covers, square albums and text-heavy video thumbnails whole at their original aspect ratio. Use the image colors behind these contained covers. Preserve space while images arrive, clear stale art and keep title text readable on failure. Fade newly selected artwork briefly unless the viewer has reduced motion enabled. Focus remains immediate. Reserve each card’s image area before artwork loads. Use a muted media icon on a contrasting surface so unavailable art never looks like an empty slot. Limit decoded grid artwork to nearby rows. Prioritize the focused row and stop scheduling obsolete work while navigating. Restore the lead artwork when returning to navigation. Fit imagery without stretching and inset the image corners to follow the tile edge. Use a filled high contrast surface at focus. Let idle Home and YouTube artwork sit directly on the page with two lines for the title. Keep local source labels in Details and Search. For a single playable Home source with a known duration, show duration or time remaining under the featured title and inset a progress rail in the artwork when partially watched. Omit progress for multiple sources whose positions can differ.
 
 ### Typography

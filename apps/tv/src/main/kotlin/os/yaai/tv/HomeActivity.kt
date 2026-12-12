@@ -523,6 +523,7 @@ class HomeActivity : Activity() {
         findViewById<android.widget.ImageView>(R.id.feature_art).setImageDrawable(null)
         findViewById<HomeBackdrop>(R.id.backdrop).show(null, false, false)
         findViewById<NavigationBar>(R.id.navigation).sample(null)
+        resetLogo()
         findViewById<TextView>(R.id.headline).text = ""
         pictured.forEach { (it.getTag(R.id.feature_art) as? ArtworkRequest)?.cancelled = true }
         pictured.clear()
@@ -2083,7 +2084,57 @@ class HomeActivity : Activity() {
             visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
         findViewById<TextView>(R.id.headline).text = if (video) card.text else card.text.toString().substringBefore('\n')
+        titleArtwork(rendered.getOrNull(maxOf(0, selected - tabs)).orEmpty())
         findViewById<View>(R.id.feature).visibility = View.VISIBLE
+    }
+
+    private var logoSources = emptyList<SearchChoice>()
+    @Volatile private var logoRevision = 0L
+
+    private fun resetLogo() {
+        logoSources = emptyList()
+        logoRevision++
+        findViewById<TitleHeadline>(R.id.headline).logo = null
+    }
+
+    // Only fetch the settled title. A late server merge can add an alternative logo.
+    // screen: docs/screens/tv-home.screen.md#featured-artwork
+    private fun titleArtwork(sources: List<SearchChoice>) {
+        if (logoSources == sources) return
+        resetLogo()
+        if (sources.isEmpty()) return
+        logoSources = sources
+        val revision = logoRevision
+        val ticket = request
+        val viewer = owner
+        val query = page?.ticket ?: return
+        val title = findViewById<TitleHeadline>(R.id.headline)
+        fun current() = revision == logoRevision && ticket == request
+        title.postDelayed({
+            if (!current() || isDestroyed || active != 0) return@postDelayed
+            libraryThread.execute {
+                val plans = sources.map { source ->
+                    if (!current()) return@execute
+                    val payload = JSONObject().put("action", "artwork").put("owner", viewer).put("term", "")
+                        .put("provider", source.provider).put("index", source.index).put("query", query)
+                    JSONObject(library(filesDir.absolutePath, "", payload.toString()))
+                }
+                runOnUiThread enqueue@{
+                    if (!current() || isDestroyed || active != 0) return@enqueue
+                    artwork.execute decode@{
+                        for (plan in plans) {
+                            if (!current()) return@decode
+                            val logo = loadTitleLogo(plan) ?: continue
+                            runOnUiThread publish@{
+                                if (!current() || active != 0 || isDestroyed) return@publish
+                                title.logo = logo
+                            }
+                            return@decode
+                        }
+                    }
+                }
+            }
+        }, 240)
     }
 
     private fun enterSearch(clear: Boolean = false) {

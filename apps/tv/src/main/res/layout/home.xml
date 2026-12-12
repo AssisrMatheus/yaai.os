@@ -25,7 +25,7 @@
             android:layout_height="wrap_content" android:paddingStart="0dp" android:paddingEnd="30dp">
             <TextView android:id="@+id/kicker" style="@style/Heading" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:textColor="@color/credit" android:textSize="16sp" android:maxLines="1" android:ellipsize="end"/>
-            <TextView android:id="@+id/headline" style="@style/Heading" android:layout_width="match_parent"
+            <os.yaai.tv.TitleHeadline android:id="@+id/headline" style="@style/Heading" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_marginTop="8dp" android:maxLines="3"
                 android:ellipsize="end" android:textColor="@color/foreground" android:textSize="34sp" android:lineSpacingMultiplier="0.94"/>
             <TextView android:id="@+id/byline" android:layout_width="match_parent" android:layout_height="wrap_content"

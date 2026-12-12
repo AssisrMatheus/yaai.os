@@ -1985,6 +1985,8 @@ class HomeActivity : Activity() {
         val playing = occurrence
         val collection = controls
         val video = youtubePlaying
+        val session = timeline
+        val audio = musicView != null
         val youtube = reportingProvider == "youtube"
         val content = layoutInflater.inflate(R.layout.playback_shelf, findViewById<ViewGroup>(android.R.id.content), false)
         playerStrip?.dismiss()
@@ -1992,7 +1994,23 @@ class HomeActivity : Activity() {
         val sheet = optionsDialog ?: return
         choicesSheet = sheet
         fun valid() = videoLayer === layer && owner == profile && sheet.isShowing && choicesSheet === sheet
+        fun siblings(verb: String, index: Int = 0, next: String? = null): JSONObject {
+            val payload = JSONObject().put("action", "siblings").put("owner", profile).put("term", "")
+                .put("session", session).put("verb", verb).put("index", index).put("next", next)
+            return JSONObject(library(filesDir.absolutePath, "", payload.toString()))
+        }
+        var switching = false
         val shelf = PlaybackChoices(content, youtube, scale, { item, image ->
+            item.sibling?.let { index ->
+                libraryThread.execute {
+                    val plan = siblings("artwork", index)
+                    artwork.execute decode@{
+                        val bitmap = loadCardImage(plan) { !isDestroyed } ?: return@decode
+                        val picture = if (audio) framedVideo(bitmap) else homeThumbnail(bitmap)
+                        runOnUiThread { if (valid() && image.tag === item) image.setImageBitmap(picture) }
+                    }
+                }
+            }
             if (item.entry != 0L) queueArtwork(item.entry, image)
             item.index?.let { image.setImageBitmap((collection[it].compoundDrawables[1] as? TileArt)?.bitmap) }
             item.thumbnail?.let { url ->
@@ -2004,8 +2022,23 @@ class HomeActivity : Activity() {
                 }
             }
         }) select@{ item ->
-            if (!valid() || !starts.resumed) return@select
-            if (item.entry != 0L) {
+            if (!valid() || !starts.resumed || switching) return@select
+            if (item.sibling != null) {
+                switching = true
+                val operation = starts.generation
+                val next = java.util.UUID.randomUUID().toString()
+                libraryThread.execute {
+                    val plan = siblings("play", item.sibling, next)
+                    runOnUiThread {
+                        switching = false
+                        if (videoLayer !== layer || timeline != session || !starts.accepts(operation)) return@runOnUiThread
+                        if (plan.optString("kind") == "play") {
+                            sheet.dismiss()
+                            playVideo(-1, local = plan)
+                        } else notifyViewer(R.string.library_error)
+                    }
+                }
+            } else if (item.entry != 0L) {
                 sheet.dismiss()
                 queueAction("play", item.entry)
             } else if (item.video != null) {
@@ -2035,6 +2068,8 @@ class HomeActivity : Activity() {
         }
         sheet.window?.placePlaybackShelf()
         renderPlayback(layer)
+        val local = relatedChoices()
+        val lookup = !youtube && session != null && local.isEmpty()
         if (video != null && signedIn) {
             val action = Action(35, -1, playbackGeneration, video, owner, background = true)
             channelReply = action to { response ->
@@ -2052,7 +2087,7 @@ class HomeActivity : Activity() {
                 }
             }
             actions.offer(action)
-        } else shelf.related(relatedChoices(), false)
+        } else if (!lookup) shelf.related(local, false)
         libraryThread.execute {
             val payload = JSONObject().put("action", "queue").put("owner", profile).put("term", "").put("verb", "list")
             val rows = if (profile == 0L) org.json.JSONArray()
@@ -2073,6 +2108,16 @@ class HomeActivity : Activity() {
                     PlaybackChoice(item.title, listOfNotNull(label, sources[item.provider]).joinToString(separator), item.entry)
                 }
                 shelf.queue(items, queue.next, rows == null)
+                if (lookup) {
+                    val source = providerTitle()
+                    libraryThread.execute {
+                        val titles = siblings("list").optJSONArray("titles")
+                        val choices = List(titles?.length() ?: 0) {
+                            PlaybackChoice(titles!!.getString(it), source, sibling = it)
+                        }
+                        runOnUiThread { if (valid()) shelf.related(choices, titles == null) }
+                    }
+                }
             }
         }
     }

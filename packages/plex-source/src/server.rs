@@ -89,6 +89,8 @@ pub enum ItemKind {
 // spec: docs/specs/plex-source.spec.md#library-pages
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
+    /// Season or album that owns this episode or track.
+    pub playback_parent: Option<ItemKey>,
     /// Rating key.
     pub key: ItemKey,
     /// Title.
@@ -795,6 +797,20 @@ impl<T: Transport> PlexServerClient<T> {
             .filter(|_| matches!(kind, ItemKind::Movie | ItemKind::Show))
             .and_then(|images| self.title_logo(&key, images));
         Some(Item {
+            playback_parent: match kind {
+                ItemKind::Episode | ItemKind::Track => row
+                    .parent_rating_key
+                    .as_ref()
+                    .and_then(|value| value.as_str())
+                    .and_then(ItemKey::parse)
+                    .filter(|parent| *parent != key),
+                ItemKind::Movie
+                | ItemKind::Show
+                | ItemKind::Season
+                | ItemKind::Artist
+                | ItemKind::Album
+                | ItemKind::Other => None,
+            },
             logo,
             key,
             title,

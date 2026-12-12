@@ -1217,6 +1217,39 @@ impl Jellyfin {
         })
     }
 
+    /// Read siblings from the active account without replacing its navigation stack.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[cfg(target_os = "android")]
+    pub(super) fn siblings(&self) -> Option<Vec<super::siblings::Sibling>> {
+        use yaai_services::queue::MediaKind;
+        let State::Connected(connection) = &self.core.state else {
+            return None;
+        };
+        let key = connection.browse.active.as_ref()?.id();
+        let item = connection.client.queued(key).ok()?;
+        let Some(parent) = item.playback_parent else {
+            return Some(Vec::new());
+        };
+        let page = connection.client.children(&parent, None).ok()?;
+        let rows = page
+            .items
+            .into_iter()
+            .filter(|row| {
+                row.kind == item.kind && row.playback_parent.as_ref().is_none_or(|id| id == &parent)
+            })
+            .map(|row| super::siblings::Sibling {
+                key: row.id.as_ref().to_owned(),
+                title: row.title,
+                kind: if row.kind == Kind::Audio {
+                    MediaKind::Music
+                } else {
+                    MediaKind::Video
+                },
+            })
+            .collect();
+        Some(super::siblings::ordered(key.as_ref(), rows))
+    }
+
     /// Resolve a thumbnail without requesting a new session or disturbing playback.
     /// spec: docs/specs/tv-library.spec.md#queue
     #[cfg(target_os = "android")]
@@ -1792,6 +1825,7 @@ mod tests {
     /// Build a minimal valid Jellyfin catalogue item for offline tests.
     fn item(id: &str, title: &str, kind: Kind) -> Item {
         Item {
+            playback_parent: None,
             id: id.parse().expect("valid item id"),
             title: title.to_owned(),
             kind,

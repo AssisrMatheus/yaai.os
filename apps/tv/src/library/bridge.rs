@@ -49,6 +49,8 @@ struct Viewer {
     query: Option<(u64, String, Option<Shelf>)>,
     /// The current transport instance, distinct from the account identity.
     timeline: Option<(String, String)>,
+    /// Siblings scoped to the live timeline. Never store across playback sessions.
+    siblings: Option<Vec<super::siblings::Sibling>>,
     /// A successful timed lyric lookup for this session only.
     lyrics: Option<yaai_player::lyrics::Lyrics>,
 }
@@ -130,6 +132,7 @@ fn files(tracks: &[super::TextFile]) -> Vec<Value> {
 /// Bind plans once for both queue and discovery opens.
 /// spec: docs/specs/tv-library.spec.md#direct-versions
 fn play(viewer: &mut Viewer, mut stream: super::Stream) -> Value {
+    viewer.siblings = None;
     viewer.versions = std::mem::take(&mut stream.versions);
     viewer.selected_version = 0;
     viewer.converted = false;
@@ -177,6 +180,7 @@ impl Worker {
             jellyfin: Slot::new(Jellyfin::new(owner, device)),
             query: None,
             timeline: None,
+            siblings: None,
             lyrics: None,
         });
         Some(
@@ -250,6 +254,9 @@ impl Worker {
         if action == "delivery" || action == "retire" {
             return delivery(viewer, input, action == "retire");
         }
+        if action == "siblings" {
+            return siblings(viewer, input);
+        }
         if action == "timeline" {
             return report(viewer, input);
         }
@@ -277,6 +284,67 @@ impl Worker {
         }
         Some(encode_collection(viewer, &mut self.store, provider, reply))
     }
+}
+
+/// Resolve only a position returned for this exact playing session.
+/// spec: docs/specs/tv-library.spec.md#queue
+fn siblings(viewer: &mut Viewer, input: &Value) -> Option<Value> {
+    let (provider, session) = viewer.timeline.as_ref()?;
+    if input.get("session")? != session {
+        return None;
+    }
+    let verb = input.get("verb")?.as_str()?;
+    if verb == "list" {
+        if viewer.siblings.is_none() {
+            viewer.siblings = match provider.as_str() {
+                "plex" => viewer.plex.transport()?.siblings(),
+                "jellyfin" => viewer.jellyfin.transport()?.siblings(),
+                _ => return None,
+            };
+        }
+        let names = viewer
+            .siblings
+            .as_ref()?
+            .iter()
+            .map(|row| &row.title)
+            .collect::<Vec<_>>();
+        return Some(json!({"titles":names}));
+    }
+    let index = usize::try_from(input.get("index")?.as_u64()?).ok()?;
+    let row = viewer.siblings.as_ref()?.get(index)?;
+    if verb == "artwork" {
+        return match provider.as_str() {
+            "plex" => viewer.plex.transport()?.queue_artwork(&row.key, row.kind),
+            "jellyfin" => viewer
+                .jellyfin
+                .transport()?
+                .queue_artwork(&row.key, row.kind),
+            _ => None,
+        };
+    }
+    if verb != "play" {
+        return None;
+    }
+    let next = input.get("next")?.as_str()?;
+    if next.is_empty() || next == session {
+        return None;
+    }
+    let reply = match provider.as_str() {
+        "plex" => viewer.plex.transport()?.queue_play(&row.key),
+        "jellyfin" => viewer.jellyfin.transport()?.queue_play(&row.key),
+        _ => return None,
+    };
+    let Reply::Play(stream) = reply else {
+        return None;
+    };
+    let source = provider.clone();
+    viewer.timeline = Some((source.clone(), next.to_owned()));
+    viewer.lyrics = None;
+    let mut response = play(viewer, stream);
+    let fields = response.as_object_mut()?;
+    drop(fields.insert("session".into(), json!(next)));
+    drop(fields.insert("provider".into(), json!(source)));
+    Some(response)
 }
 
 /// spec: docs/specs/tv-library.spec.md#discovery

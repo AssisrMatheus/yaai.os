@@ -23,6 +23,8 @@ The adapter reads the configured household server on a blocking worker. The comp
 
 ### Library pages
 
+Keep the validated parent key for episodes and tracks only. Playback may read the first page of that season or album on demand, without mutating the browse stack. Missing or malformed parent identity yields no suggestions. Never substitute title matching.
+
 For queued playback reload the single item through the authenticated recursive Items query with its exact Ids filter. Reject missing, mismatched, ambiguous or paged replies before resolving playback.
 
 - Ask for child counts. Skip only ordinary folders explicitly reporting zero children, without changing raw cursor advancement. Keep albums, user views, collection folders and unknown counts.

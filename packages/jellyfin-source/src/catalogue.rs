@@ -80,6 +80,8 @@ pub enum Kind {
 /// spec: docs/specs/jellyfin-source.spec.md#library-pages
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
+    /// Season or album that owns this episode or track.
+    pub playback_parent: Option<ItemId>,
     /// Provider identity.
     pub id: ItemId,
     /// Nonblank display name.
@@ -585,7 +587,9 @@ struct RawItem {
     /// Optional album title.
     album: Option<String>,
     /// Optional parent album identifier for audio artwork fallback.
-    album_id: Option<String>,
+    album_id: FieldState<String>,
+    /// Season identity for related episodes.
+    season_id: FieldState<String>,
     /// Optional parent album artwork tag for audio artwork fallback.
     album_tag: Option<String>,
     /// Credit-order performer labels.
@@ -641,8 +645,12 @@ impl RawItem {
             "SeriesName" => self.series = label(&map.next_value::<Value>()?),
             "Album" => self.album = label(&map.next_value::<Value>()?),
             "AlbumId" => {
-                self.album_id = map.next_value::<Value>()?.as_str().map(str::to_owned);
+                self.album_id
+                    .record(optional_string(&map.next_value::<Value>()?));
             }
+            "SeasonId" => self
+                .season_id
+                .record(optional_string(&map.next_value::<Value>()?)),
             "AlbumPrimaryImageTag" => self.album_tag = label(&map.next_value::<Value>()?),
             "Artists" => {
                 self.artists = map
@@ -858,11 +866,13 @@ fn item_with_filter(server: &Server, row: RawRow, filter: RowFilter) -> Option<I
         return None;
     }
     let is_audio = raw_type.as_value().map(String::as_str) == Some("Audio");
+    let playback_parent =
+        parent_id(kind, row.season_id, row.album_id).filter(|parent| *parent != id);
     let cover = row.primary_tag.map(|tag| (id.clone(), tag)).or_else(|| {
         if !is_audio {
             return None;
         }
-        let album: ItemId = row.album_id?.parse().ok()?;
+        let album = playback_parent.clone()?;
         Some((album, row.album_tag?))
     });
     let artwork = cover.and_then(|(image_id, tag)| {
@@ -905,6 +915,7 @@ fn item_with_filter(server: &Server, row: RawRow, filter: RowFilter) -> Option<I
         ExternalIds::default()
     };
     Some(Item {
+        playback_parent,
         id,
         title,
         kind,
@@ -1118,6 +1129,23 @@ impl Jellyfin {
             .collect();
         Ok(Page { items, next })
     }
+}
+
+/// Only episodes and tracks can supply a playback parent.
+fn parent_id(kind: Kind, season: FieldState<String>, album: FieldState<String>) -> Option<ItemId> {
+    match kind {
+        Kind::Episode => season.value(),
+        Kind::Audio => album.value(),
+        Kind::Folder
+        | Kind::Series
+        | Kind::Season
+        | Kind::MusicAlbum
+        | Kind::MusicArtist
+        | Kind::Movie
+        | Kind::Video
+        | Kind::Other => None,
+    }
+    .and_then(|value| value.parse::<ItemId>().ok())
 }
 
 #[cfg(test)]

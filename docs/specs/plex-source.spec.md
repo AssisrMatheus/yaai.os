@@ -27,6 +27,8 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 
 ### Library pages
 
+Keep the validated parent key for episodes and tracks only. Playback may read the first page of that season or album on demand, without mutating the browse stack. Missing or malformed parent identity yields no suggestions. Never substitute title matching.
+
 - List `/library/sections` as libraries with key, title and kind: movie, show, artist or photo, and other for unknown types.
 - Browse `/library/sections/{key}/all` and an item's `/library/metadata/{key}/children`, one page of up to 50 rows per call through the `X-Plex-Container-Start` and `X-Plex-Container-Size` headers. Advance by the raw number of rows received, including dropped rows. Stop on an empty page or on reaching `totalSize`. Reject a response whose `offset` differs from the requested start.
 - Search with `GET /hubs/search` for a trimmed, nonblank query of at most 200 characters and a limit of 1 to 50 per hub. Flatten hub rows in order and drop rows Plex matched only through a related person or tag, marked by `reason`. Search returns one page. Retry an interrupted search or Continue watching read once on the same verified server after a short per-device delay. Never replay a timed-out query, an HTTP error, an oversized reply, a redirect or a malformed response.

@@ -344,6 +344,7 @@ fn children_page_a_show_hierarchy() {
         "a row with a malformed field drops alone"
     );
     assert_eq!(pilot.kind, ItemKind::Episode);
+    assert_eq!(pilot.playback_parent, Some(key("300")));
     assert_eq!(pilot.tvdb.as_deref(), Some("41842"));
     assert_eq!(pilot.index_end, Some(2));
     assert_eq!((pilot.parent_index, pilot.index), (Some(1), Some(1)));

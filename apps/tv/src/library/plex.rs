@@ -106,6 +106,37 @@ impl Plex {
         self.worker.as_ref().ok()?.browser()?.queue_item(index)
     }
 
+    /// Read siblings from the active account without replacing its navigation stack.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[cfg(target_os = "android")]
+    pub(super) fn siblings(&self) -> Option<Vec<super::siblings::Sibling>> {
+        use yaai_services::queue::MediaKind;
+        let browser = self.worker.as_ref().ok()?.browser()?;
+        let key = browser.active.as_ref()?;
+        let (item, _) = browser.client.play_item(key).ok()?;
+        let Some(parent) = item.playback_parent else {
+            return Some(Vec::new());
+        };
+        let page = browser.client.children(&parent, 0).ok()?;
+        let rows = page
+            .items
+            .into_iter()
+            .filter(|row| {
+                row.kind == item.kind && row.playback_parent.as_ref().is_none_or(|id| id == &parent)
+            })
+            .map(|row| super::siblings::Sibling {
+                key: row.key.as_str().to_owned(),
+                title: row.title,
+                kind: if row.kind == ItemKind::Track {
+                    MediaKind::Music
+                } else {
+                    MediaKind::Video
+                },
+            })
+            .collect();
+        Some(super::siblings::ordered(key.as_str(), rows))
+    }
+
     /// Resolve a thumbnail from the connected machine without restoring or changing the session.
     /// spec: docs/specs/tv-library.spec.md#queue
     #[cfg(target_os = "android")]

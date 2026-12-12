@@ -31,7 +31,8 @@ internal data class PlaybackChoice(
     val index: Int? = null,
     val source: SearchChoice? = null,
     val video: String? = null,
-    val thumbnail: String? = null
+    val thumbnail: String? = null,
+    val sibling: Int? = null
 )
 
 internal fun android.view.Window.placePlaybackShelf() {
@@ -46,7 +47,7 @@ internal fun android.view.Window.placePlaybackShelf() {
 
 internal class PlaybackChoices(
     private val root: View,
-    youtube: Boolean,
+    private val youtube: Boolean,
     private val scale: Float,
     private val artwork: (PlaybackChoice, ImageView) -> Unit,
     private val activate: (PlaybackChoice) -> Unit
@@ -76,7 +77,7 @@ internal class PlaybackChoices(
     }
 
     fun related(items: List<PlaybackChoice>, error: Boolean) {
-        bind(related, R.id.relatedStatus, items, if (error) R.string.channel_error else R.string.playback_empty)
+        bind(related, R.id.relatedStatus, items, when { !error -> R.string.playback_empty; youtube -> R.string.channel_error; else -> R.string.library_error })
         if (queueReady && queue.adapter?.itemCount == 0) focus(related, 0)
     }
 

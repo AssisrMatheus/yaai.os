@@ -13,6 +13,8 @@ pub mod plex;
 pub mod search;
 /// Home shortcuts to server libraries.
 pub mod shortcuts;
+#[cfg(any(target_os = "android", test))]
+mod siblings;
 /// File choices retained for one playback session.
 pub mod versions;
 

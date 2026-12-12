@@ -509,7 +509,7 @@ mod tests {
                     &json!({"Items":[{"Id":"bad/id","Name":"x"},{"Id":"empty","Name":" "}],"TotalRecordCount":3}),
                 ),
                 "2" => success(
-                    &json!({"Items":[{"Id":"episode","Name":"Pilot","Type":"Episode","ParentIndexNumber":1,"IndexNumber":2,"RunTimeTicks":100_000_000,"UserData":{"PlaybackPositionTicks":25_000_000},"ImageTags":{"Primary":"a&b"}}],"TotalRecordCount":3,"StartIndex":2}),
+                    &json!({"Items":[{"Id":"episode","Name":"Pilot","Type":"Episode","SeasonId":"season1","ParentIndexNumber":1,"IndexNumber":2,"RunTimeTicks":100_000_000,"UserData":{"PlaybackPositionTicks":25_000_000},"ImageTags":{"Primary":"a&b"}}],"TotalRecordCount":3,"StartIndex":2}),
                 ),
                 _ => panic!("Unrecognised cursor"),
             }
@@ -521,6 +521,10 @@ mod tests {
         let second = client.children(&parent, first.next).unwrap();
         assert_eq!(second.next, None);
         let item = &second.items[0];
+        assert_eq!(
+            item.playback_parent.as_ref().map(AsRef::as_ref),
+            Some("season1")
+        );
         assert_eq!(item.kind, Kind::Episode);
         assert_eq!((item.parent_index, item.index), (Some(1), Some(2)));
         assert_eq!(item.duration, Some(Duration::from_secs(10)));
@@ -632,6 +636,7 @@ mod tests {
     /// Minimal catalogue item for playback resolution.
     fn playable(id: &str, kind: Kind) -> catalogue::Item {
         catalogue::Item {
+            playback_parent: None,
             id: id.parse().unwrap(),
             title: "Title".into(),
             kind,

@@ -1,4 +1,4 @@
 {"MediaContainer":{"size":2,"totalSize":2,"offset":0,"Metadata":[
-  {"ratingKey":"301","title":"Pilot","type":"episode","index":1,"indexEnd":2,"Guid":[{"id":"tvdb://41842"}],"parentIndex":1,"parentTitle":"Season 1","grandparentTitle":"The Wire","duration":3480000,"viewOffset":600000},
+  {"ratingKey":"301","parentRatingKey":"300","title":"Pilot","type":"episode","index":1,"indexEnd":2,"Guid":[{"id":"tvdb://41842"}],"parentIndex":1,"parentTitle":"Season 1","grandparentTitle":"The Wire","duration":3480000,"viewOffset":600000},
   {"ratingKey":"302","title":"The Detail","type":"episode","index":2,"parentIndex":1,"parentTitle":"Season 1","grandparentTitle":"The Wire","year":"not a number"}
 ]}}

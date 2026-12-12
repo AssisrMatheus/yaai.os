@@ -2,18 +2,15 @@
 //! community integrations: `SponsorBlock` skips and `DeArrow` branding.
 //! spec: docs/specs/gpui-adapter.spec.md#youtube-native-playback-poc
 
-mod dearrow;
-mod http;
 mod native;
-mod sponsorblock;
 
-pub(super) use dearrow::{branding, thumbnail};
-use http::CommunityError;
-
-use sha2::{Digest, Sha256};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use yaai_ui_gpui::{YouTubePlaybackControl, YouTubePlayer};
+
+// spec: docs/specs/gpui-adapter.spec.md#community-services
+use yaai_youtube_source::community::{self, CommunityError, video_id};
+pub(super) use yaai_youtube_source::community::{branding, thumbnail};
 
 /// Maximum lifetime including extraction.
 const SESSION_LIMIT: Duration = Duration::from_hours(24);
@@ -29,8 +26,6 @@ const WIDTH: u32 = 1280;
 const HEIGHT: u32 = 720;
 /// Free space left to the rest of the system when budgeting the playback cache.
 const DISK_RESERVE: u64 = 2 << 30;
-/// Length of the provider's video identifier in ASCII bytes.
-const VIDEO_ID_LENGTH: usize = 11;
 
 /// Redacted failures at the native playback boundary.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -73,28 +68,9 @@ fn disk_cache() -> Option<DiskCache> {
     })
 }
 
-/// Extract the video ID of a canonical HTTPS watch URL, with no playlist or option injection.
-fn video_id(watch_url: &str) -> Option<&str> {
-    watch_url
-        .strip_prefix("https://www.youtube.com/watch?v=")
-        .filter(|id| {
-            id.len() == VIDEO_ID_LENGTH
-                && id
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
-        })
-}
-
 /// Admit exactly one explicitly selected video.
 fn validate(watch_url: &str) -> Result<&str, PlaybackError> {
     video_id(watch_url).ok_or(PlaybackError::InvalidSelection)
-}
-
-/// The lookup key community services accept instead of the video ID: the first four
-/// hexadecimal characters of its SHA-256.
-fn hash_prefix(video_id: &str) -> String {
-    let [first, second, ..]: [u8; 32] = Sha256::digest(video_id.as_bytes()).into();
-    format!("{first:02x}{second:02x}")
 }
 
 /// Translate the app's transport vocabulary to native player commands.
@@ -117,7 +93,7 @@ fn command<T>(control: YouTubePlaybackControl, send: impl FnOnce(&[&str]) -> T) 
 /// Positions confirmed by the player, the skips they trigger and the progress they report.
 struct Tracker<'session> {
     /// Sponsor segments still to skip, once fetched.
-    skipper: Option<sponsorblock::Skipper>,
+    skipper: Option<community::Skipper>,
     /// Last confirmed position in seconds.
     position: Option<f64>,
     /// Media duration in seconds, once known.
@@ -141,8 +117,8 @@ impl<'session> Tracker<'session> {
     }
 
     /// Skip these segments for the rest of the session.
-    fn skip(&mut self, segments: Vec<sponsorblock::Segment>) {
-        self.skipper = Some(sponsorblock::Skipper::new(segments));
+    fn skip(&mut self, segments: Vec<community::Segment>) {
+        self.skipper = Some(community::Skipper::new(segments));
     }
 
     /// Record one confirmed reading; return the absolute seek target of a sponsor to skip.
@@ -213,7 +189,7 @@ pub(super) fn watch(
     let outcome = std::thread::scope(|scope| {
         let lookup = skip_sponsors.then(|| {
             scope.spawn(|| {
-                sponsorblock::segments(video_id, &|| {
+                community::segments(video_id, &|| {
                     cancelled.load(Ordering::Acquire) || finished.load(Ordering::Acquire)
                 })
             })
@@ -229,7 +205,7 @@ pub(super) fn watch(
 
 /// Pending sponsor lookup, joined once it completes.
 type Lookup<'scope> =
-    std::thread::ScopedJoinHandle<'scope, Result<Vec<sponsorblock::Segment>, CommunityError>>;
+    std::thread::ScopedJoinHandle<'scope, Result<Vec<community::Segment>, CommunityError>>;
 
 /// Fit a reported display size inside the SDR output limit, preserving the picture aspect.
 fn render_size(width: Option<i64>, height: Option<i64>) -> Option<(u32, u32)> {
@@ -390,12 +366,6 @@ mod tests {
         assert_eq!(per_direction(0), None);
     }
 
-    /// Community lookups carry only a four-character hash prefix of the video ID.
-    #[test]
-    fn hides_the_video_id_behind_a_hash_prefix() {
-        assert_eq!(hash_prefix("Ab9_-123456"), "62be");
-    }
-
     /// A sponsor segment is skipped once, and confirmed progress is reported in steps and at the end.
     #[test]
     fn skips_sponsors_and_reports_confirmed_progress() {
@@ -404,7 +374,7 @@ mod tests {
             |position: Duration, duration: Duration| reports.push((position, duration));
         let mut tracker = Tracker::new(&mut on_progress);
         assert_eq!(tracker.observe(0.0, None), None);
-        tracker.skip(vec![sponsorblock::Segment {
+        tracker.skip(vec![community::Segment {
             start: 20.0,
             end: 45.0,
             video_duration: None,

@@ -30,6 +30,7 @@ The Linux shell composes the fixture service and opens [[screens/sample-library.
 
 ### Community services
 
+- The native player and branding worker use [[specs/youtube-source.spec#Community services]] for requests, selection and per-session skip decisions. The desktop player owns confirmed progress and performs the resulting seeks.
 - Accepted coupling: the public DeArrow branding and thumbnail APIs, the SponsorBlock skip-segment API, their hash-prefix lookups and response fields, and bundled libmpv's playback position, duration and seek commands.
 - Implements the DeArrow and SponsorBlock behaviours of [[screens/youtube-home.screen]]. Both are credential-free: send no cookies, authorization headers or account data, follow no redirects, verify certificates, and allow only HTTPS on `sponsor.ajay.app` and `dearrow-thumb.ajay.app` without ports or user information. Bound each request to 5 seconds, abort it on cancellation, and cap bodies at 1 MiB for JSON and 2 MiB for images.
 - Look up branding and segments by the first four hexadecimal characters of the video ID's SHA-256, then select the selected video's entry locally, so these lookups do not name the video. A community thumbnail request names the video and timestamp, and is made only for a thumbnail that branding selected.

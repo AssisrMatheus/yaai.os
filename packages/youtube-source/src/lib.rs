@@ -11,6 +11,8 @@ use thiserror::Error;
 
 #[cfg(any(target_os = "android", test))]
 mod android;
+/// Credential-free community titles, thumbnails and sponsor skips.
+pub mod community;
 #[cfg(target_os = "android")]
 use android::transfer;
 /// Select and validate compatible native streams for a requested video.

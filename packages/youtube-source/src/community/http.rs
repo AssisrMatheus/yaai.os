@@ -1,6 +1,11 @@
 //! Bounded, credential-free HTTPS reads from the community services.
-//! spec: docs/specs/gpui-adapter.spec.md#community-services
+//! spec: docs/specs/youtube-source.spec.md#community-services
 
+#[cfg(any(target_os = "android", test))]
+mod android;
+#[cfg(target_os = "android")]
+use android::transfer;
+#[cfg(not(target_os = "android"))]
 use curl::easy::Easy;
 use std::time::Duration;
 
@@ -13,7 +18,7 @@ const USER_AGENT: &str = "yaai.os";
 
 /// Recoverable community-service failures with no URL, body or transport detail attached.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum CommunityError {
+pub enum CommunityError {
     /// The selected URL does not identify exactly one `YouTube` video.
     InvalidSelection,
     /// The service could not be reached or returned an unusable answer.
@@ -68,6 +73,29 @@ pub(super) fn get(
     if abort() {
         return Err(CommunityError::Cancelled);
     }
+    let response = transfer(url, limit, abort);
+    if abort() {
+        return Err(CommunityError::Cancelled);
+    }
+    response
+}
+
+/// Enforce the same cumulative limit for chunked and fixed-length responses.
+fn append(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(), CommunityError> {
+    if body.len().saturating_add(chunk.len()) > limit {
+        return Err(CommunityError::Unavailable);
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
+}
+
+/// Abort desktop transfers via curl progress callbacks.
+#[cfg(not(target_os = "android"))]
+fn transfer(
+    url: &url::Url,
+    limit: usize,
+    abort: &(dyn Fn() -> bool + Sync),
+) -> Result<Response, CommunityError> {
     let mut easy = Easy::new();
     let mut body = Vec::new();
     let mut oversized = false;
@@ -75,11 +103,10 @@ pub(super) fn get(
     let result = configure(&mut easy, url).and_then(|()| {
         let mut transfer = easy.transfer();
         transfer.write_function(|chunk| {
-            if body.len().saturating_add(chunk.len()) > limit {
+            if append(&mut body, chunk, limit).is_err() {
                 oversized = true;
                 return Ok(0);
             }
-            body.extend_from_slice(chunk);
             Ok(chunk.len())
         })?;
         transfer.progress_function(|_, _, _, _| {
@@ -110,6 +137,7 @@ pub(super) fn get(
 }
 
 /// Apply the transport policy shared by every community request.
+#[cfg(not(target_os = "android"))]
 fn configure(easy: &mut Easy, url: &url::Url) -> Result<(), curl::Error> {
     easy.url(url.as_str())?;
     easy.get(true)?;
@@ -126,6 +154,15 @@ fn configure(easy: &mut Easy, url: &url::Url) -> Result<(), curl::Error> {
 mod tests {
     //! Origin policy and cancellation, checked before any connection is attempted.
     use super::*;
+
+    /// Reject the first byte over the cap without retaining it.
+    #[test]
+    fn caps_the_entire_body_across_chunks() {
+        let mut body = vec![1];
+        assert_eq!(append(&mut body, &[2, 3], 3), Ok(()));
+        assert_eq!(append(&mut body, &[4], 3), Err(CommunityError::Unavailable));
+        assert_eq!(body, [1, 2, 3]);
+    }
 
     /// Only HTTPS on the two community hosts may be requested.
     #[test]

@@ -1,5 +1,5 @@
 //! Community titles and thumbnails from `DeArrow`; the provider's originals stay the fallback.
-//! spec: docs/specs/gpui-adapter.spec.md#community-services
+//! spec: docs/specs/youtube-source.spec.md#community-services
 
 use super::http::{self, CommunityError};
 use serde::Deserialize;
@@ -16,16 +16,16 @@ const THUMBNAIL_LIMIT: usize = 2 * 1024 * 1024;
 
 /// The community replacements found for one video; an absent part keeps the original.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(crate) struct Branding {
+pub struct Branding {
     /// Community title, cleaned for display.
-    pub(crate) title: Option<String>,
+    pub title: Option<String>,
     /// Community thumbnail to fetch with [`thumbnail`].
-    pub(crate) thumbnail: Option<CommunityThumbnail>,
+    pub thumbnail: Option<CommunityThumbnail>,
 }
 
 /// A thumbnail selected by branding; only [`branding`] can construct one.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct CommunityThumbnail {
+pub struct CommunityThumbnail {
     /// Validated provider video ID.
     video_id: String,
     /// Frame time in seconds; finite and non-negative.
@@ -34,7 +34,8 @@ pub(crate) struct CommunityThumbnail {
 
 impl CommunityThumbnail {
     /// Canonical address of the selected community frame.
-    pub(crate) fn address(&self) -> Option<String> {
+    #[must_use]
+    pub fn address(&self) -> Option<String> {
         url::Url::parse_with_params(
             THUMBNAIL_URL,
             [
@@ -98,8 +99,8 @@ struct Thumbnail {
 /// # Errors
 /// Returns `InvalidSelection` for a non-canonical watch URL, `Cancelled` when `cancelled` is set,
 /// and `Unavailable` for any service failure; the caller then keeps the original branding.
-/// spec: docs/specs/gpui-adapter.spec.md#community-services
-pub(crate) fn branding(
+/// spec: docs/specs/youtube-source.spec.md#community-services
+pub fn branding(
     watch_url: &str,
     cancelled: &std::sync::atomic::AtomicBool,
 ) -> Result<Branding, CommunityError> {
@@ -117,24 +118,35 @@ pub(crate) fn branding(
     }
 }
 
+/// Only accept the exact address emitted for a community frame, including its two query fields.
+fn frame_url(address: &str) -> Option<url::Url> {
+    let (id, time) = address
+        .strip_prefix(THUMBNAIL_URL)?
+        .strip_prefix("?videoID=")?
+        .split_once("&time=")?;
+    let timestamp = time.parse::<f64>().ok()?;
+    if !super::valid_id(id)
+        || !timestamp.is_finite()
+        || timestamp < 0.0
+        || time != timestamp.to_string()
+    {
+        return None;
+    }
+    url::Url::parse(address).ok()
+}
+
 /// Fetch the image bytes of a community thumbnail selected by [`branding`].
 ///
 /// # Errors
-/// Returns `Cancelled` when `cancelled` is set and `Unavailable` for a failed, empty or non-image
+/// Returns `InvalidSelection` for a noncanonical address,
+/// `Cancelled` when `cancelled` is set and `Unavailable` for a failed, empty or non-image
 /// response; the caller then keeps the original thumbnail.
-/// spec: docs/specs/gpui-adapter.spec.md#community-services
-pub(crate) fn thumbnail(
+/// spec: docs/specs/youtube-source.spec.md#community-services
+pub fn thumbnail(
     address: &str,
     cancelled: &std::sync::atomic::AtomicBool,
 ) -> Result<Vec<u8>, CommunityError> {
-    let url = url::Url::parse(address).map_err(|_| CommunityError::InvalidSelection)?;
-    if url.origin().ascii_serialization() != "https://dearrow-thumb.ajay.app"
-        || url.path() != "/api/v1/getThumbnail"
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
-        return Err(CommunityError::InvalidSelection);
-    }
+    let url = frame_url(address).ok_or(CommunityError::InvalidSelection)?;
     let response = http::get(&url, THUMBNAIL_LIMIT, &|| {
         cancelled.load(std::sync::atomic::Ordering::Relaxed)
     })?;
@@ -195,6 +207,22 @@ mod tests {
     //! Branding selection from recorded answer shapes, offline.
     use super::*;
     use std::sync::atomic::AtomicBool;
+
+    /// Reject normalized origins and additional query parameters before any connection.
+    #[test]
+    fn refuses_noncanonical_frames() {
+        for address in [
+            "https://dearrow-thumb.ajay.app:443/api/v1/getThumbnail?videoID=Ab9_-123456&time=1",
+            "https://user@dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=Ab9_-123456&time=1",
+            "https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=Ab9_-123456&time=1&extra=2",
+            "https://dearrow-thumb.ajay.app/api/v1/getThumbnail?videoID=Ab9_-123456&time=NaN",
+        ] {
+            assert_eq!(
+                thumbnail(address, &AtomicBool::new(true)),
+                Err(CommunityError::InvalidSelection)
+            );
+        }
+    }
 
     /// The selected video's entry yields the best community title and thumbnail.
     #[test]

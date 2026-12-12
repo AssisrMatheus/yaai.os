@@ -7960,7 +7960,6 @@ dependencies = [
 name = "yaai-native"
 version = "0.1.0"
 dependencies = [
- "curl",
  "diesel",
  "diesel_migrations",
  "dirs",
@@ -7972,11 +7971,9 @@ dependencies = [
  "plugin-sample",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "theme-hearth",
  "theme-orbit",
- "url",
  "yaai-adapter-memory",
  "yaai-core",
  "yaai-services",
@@ -8084,7 +8081,9 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2",
  "thiserror 2.0.21",
+ "tokio",
  "url",
  "yaai-player",
 ]

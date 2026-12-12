@@ -1,5 +1,5 @@
 //! Reported sponsor segments from `SponsorBlock` and the decision to skip them.
-//! spec: docs/specs/gpui-adapter.spec.md#community-services
+//! spec: docs/specs/youtube-source.spec.md#community-services
 
 use super::http::{self, CommunityError};
 use serde::Deserialize;
@@ -19,13 +19,13 @@ const SEGMENT_LIMIT: usize = 64;
 
 /// One sponsor span in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Segment {
+pub struct Segment {
     /// Start, finite and non-negative.
-    pub(super) start: f64,
-    /// End, at least [`MINIMUM_SEGMENT`] after the start.
-    pub(super) end: f64,
+    pub start: f64,
+    /// End, at least one second after the start.
+    pub end: f64,
     /// Duration of the video the segment was recorded against, if reported.
-    pub(super) video_duration: Option<f64>,
+    pub video_duration: Option<f64>,
 }
 
 /// One video in a hash-prefix answer.
@@ -57,11 +57,16 @@ struct Reported {
 /// Fetch the sponsor segments to skip for one validated video ID.
 ///
 /// # Errors
+/// Returns `InvalidSelection` for a noncanonical ID.
 /// Returns `Cancelled` once `abort` reports true and `Unavailable` for any service failure.
-pub(super) fn segments(
+/// spec: docs/specs/youtube-source.spec.md#community-services
+pub fn segments(
     video_id: &str,
     abort: &(dyn Fn() -> bool + Sync),
 ) -> Result<Vec<Segment>, CommunityError> {
+    if !super::valid_id(video_id) {
+        return Err(CommunityError::InvalidSelection);
+    }
     let mut url = url::Url::parse(SEGMENTS_URL)
         .and_then(|base| base.join(&super::hash_prefix(video_id)))
         .map_err(|_| CommunityError::Unavailable)?;
@@ -114,19 +119,20 @@ fn parse(body: &[u8], video_id: &str) -> Result<Vec<Segment>, CommunityError> {
 
 /// Decide seeks for one playback session; each segment is skipped at most once.
 #[derive(Debug)]
-pub(super) struct Skipper {
+pub struct Skipper {
     /// Segments not yet skipped.
     pending: Vec<Segment>,
 }
 
 impl Skipper {
     /// Start a session with the fetched segments.
-    pub(super) fn new(segments: Vec<Segment>) -> Self {
+    #[must_use]
+    pub fn new(segments: Vec<Segment>) -> Self {
         Self { pending: segments }
     }
 
-    /// Return the seek target when the confirmed `position` lies inside a pending segment.
-    pub(super) fn target(&mut self, position: f64, duration: Option<f64>) -> Option<f64> {
+    /// Return the seek target in seconds when the confirmed `position` lies inside a pending segment.
+    pub fn target(&mut self, position: f64, duration: Option<f64>) -> Option<f64> {
         let index = self.pending.iter().position(|segment| {
             let same_cut = match (segment.video_duration, duration) {
                 (Some(recorded), Some(playing)) => (recorded - playing).abs() <= DURATION_TOLERANCE,

@@ -143,24 +143,29 @@ internal class NowPlaying(private val layer: View) {
                     return@post
                 }
                 if (initial) return@post // Use a fresh clock after the network round trip.
-                val text = result.optString("text").ifEmpty { line.context.getString(R.string.lyric_gap) }
-                val word = result.optJSONArray("word")
-                val start = word?.optInt(0, -1) ?: -1
-                val end = word?.optInt(1, -1) ?: -1
-                val key = "$start/$end/$text"
-                if (key != previous) {
-                    previous = key
-                    val highlight = start >= 0 && end > start && end <= text.length
-                    line.setTextColor(line.context.getColor(if (highlight) R.color.credit else R.color.foreground))
-                    line.text = if (!highlight) text else SpannableString(text).apply {
-                        setSpan(ForegroundColorSpan(accent.primary), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    }
-                }
-                val fraction = result.optDouble("progress", -1.0)
-                progress.visibility = if (fraction in 0.0..1.0) View.VISIBLE else View.INVISIBLE
-                progress.progress = (fraction * 1000).toInt()
+                renderCue(result)
             }
         }
+    }
+
+    fun renderCue(result: JSONObject) {
+        val text = result.optString("text").ifEmpty { line.context.getString(R.string.lyric_gap) }
+        val word = result.optJSONArray("word")
+        val start = word?.optInt(0, -1) ?: -1
+        val end = word?.optInt(1, -1) ?: -1
+        val key = "$start/$end/$text"
+        if (key != previous) {
+            previous = key
+            val highlight = start >= 0 && end > start && end <= text.length
+            line.setTextColor(line.context.getColor(if (highlight) R.color.credit else R.color.foreground))
+            line.text = if (!highlight) text else SpannableString(text).apply {
+                setSpan(ForegroundColorSpan(accent.primary), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                setSpan(android.text.style.UnderlineSpan(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+        }
+        val fraction = result.optDouble("progress", -1.0)
+        progress.visibility = if (fraction in 0.0..1.0) View.VISIBLE else View.INVISIBLE
+        progress.progress = (fraction * 1000).toInt()
     }
 
     fun close() {

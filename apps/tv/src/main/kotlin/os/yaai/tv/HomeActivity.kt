@@ -404,7 +404,13 @@ class HomeActivity : Activity() {
             status.text = page?.text ?: message(R.string.find_hint)
         }
         if (key == KeyEvent.KEYCODE_BACK && active == 2 && (selected >= tabs || emptyLibrary || (libraryBusy && provider.isNotEmpty()))) {
-            if (libraryBusy) { request++; libraryBusy = false; libraryMenu() }
+            if (libraryBusy) {
+                request++
+                libraryBusy = false
+                loaded()
+                status.text = libraryHeading ?: providerTitle()
+                libraryMenu()
+            }
             else libraryRequest("back")
             return
         }
@@ -3156,6 +3162,8 @@ class HomeActivity : Activity() {
         focusLibrary()
         resetGrid()
         provider = if (plex) "plex" else "jellyfin"
+        libraryCategory = R.string.libraries
+        librarySidebar()
         if (shortcut == null) libraryRequest("restore") else libraryRequest("shortcut", term = shortcut)
     }
 
@@ -3414,7 +3422,7 @@ class HomeActivity : Activity() {
         val size = rows.length() + if (reply.getBoolean("more")) 1 else 0
         val buttons = List(size) { index ->
             val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
-            button.maxLines = 3
+            button.maxLines = 2
             if (index == rows.length()) {
                 button.id = R.id.more
                 button.text = message(R.string.yt_more)

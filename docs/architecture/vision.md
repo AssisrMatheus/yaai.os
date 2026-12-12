@@ -13,7 +13,7 @@ Keep provider data, the queue and preference identity outside the theme.
 
 On [[screens/tv-home.screen]] keep navigation fixed, a shared left edge and enough space
 for a complete first row. A feature begins with its title. Group credit and timing below it.
-Omit a repeated category. Reserve the picture column even while loading. A wide film still
+Omit a repeated category. Reserve the picture column even while loading. Align the preview to the trailing edge. Keep library categories in place while restoring a provider. Cancelling clears pending geometry and restores the heading with focus in the list. A wide film still
 reaches the right edge. Video uses the whole 16:9 frame, with title outside. Music uses a
 square sleeve and the right column for credits or lyrics. Never repeat a generic help line.
 Use the named app and its own artwork in Apps. Keep device settings and Original Home reachable offline.

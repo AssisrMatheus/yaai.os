@@ -57,7 +57,7 @@ OK activates the focused icon. Up focuses the timeline for five-second steps, an
 Keep the shared slim track below the sleeve and lyrics. Let the play control lead the row beside the elapsed and total clock, with lyrics or credits and queue grouped at the opposite edge. During a seek, keep the artwork in place and show the proposed time and negative remaining time above the larger handle without a video frame. Changes are immediate at every motion setting.
 
 **Follow lyrics**  
-The lyrics icon toggles lyrics while listening. Keep the sleeve and transport fixed. Replace credits with the active line, highlight the current word only with real word timings, and show line progress when timing permits. Derive the selection from the playback clock on every update, including pauses and seeks. Show loading, an instrumental gap or unavailable timed lyrics without interrupting sound. Back closes lyrics before leaving playback.
+The lyrics icon toggles lyrics while listening. Keep the sleeve and transport fixed. Replace credits with the active line, highlight and underline the current word only with real word timings, and show line progress when timing permits. Derive the selection from the playback clock on every update, including pauses and seeks. Show loading, an instrumental gap or unavailable timed lyrics without interrupting sound. Back closes lyrics before leaving playback.
 
 **Choose what plays next**
 

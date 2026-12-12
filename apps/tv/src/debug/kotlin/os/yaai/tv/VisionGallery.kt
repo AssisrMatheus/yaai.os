@@ -72,7 +72,7 @@ internal class VisionGallery : Activity() {
                 findViewById<TextView>(R.id.feedback).setText(R.string.buffering)
                 findViewById<PlaybackWait>(R.id.playback_wait).pending(!reduced)
             }
-            "music", "playback" -> transport(example == "music")
+            "music", "playback", "lyrics" -> transport(example != "playback", example == "lyrics")
             else -> navigation(example == "choices")
         }
     }
@@ -152,14 +152,20 @@ internal class VisionGallery : Activity() {
 
     // screen: docs/screens/now-playing.screen.md
     // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
-    private fun transport(music: Boolean) {
+    private fun transport(music: Boolean, lyrics: Boolean = false) {
         val layer = layoutInflater.cloneInContext(specimen).inflate(R.layout.playback, findViewById(android.R.id.content), false)
         setContentView(layer)
         val title = layer.findViewById<TextView>(R.id.videoTitle)
         if (music) {
             val recording = org.json.JSONObject().put("artist", "Nara")
                 .put("title", "Last train to Montréal").put("album", "夜の街")
-            NowPlaying(layer).show(recording, mainExecutor)
+            val audio = NowPlaying(layer)
+            audio.show(recording, mainExecutor)
+            if (lyrics) {
+                audio.toggleLyrics()
+                audio.renderCue(org.json.JSONObject().put("text", "Through the glass we see the morning")
+                    .put("word", org.json.JSONArray().put(12).put(17)).put("progress", 0.45))
+            }
         } else title.text = "Une nuit à Montréal  夜の街  A walk through the old city"
         layer.findViewById<PlaybackTimeline>(R.id.timeline).apply {
             max = 240000

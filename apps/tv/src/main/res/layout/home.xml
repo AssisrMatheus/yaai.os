@@ -45,7 +45,7 @@
             </LinearLayout>
         </LinearLayout>
         <FrameLayout android:layout_width="352dp" android:layout_height="match_parent">
-        <ImageView android:layout_gravity="center" android:id="@+id/feature_art" android:layout_width="352dp" android:layout_height="198dp"
+        <ImageView android:layout_gravity="end|center_vertical" android:id="@+id/feature_art" android:layout_width="352dp" android:layout_height="198dp"
             android:importantForAccessibility="no" android:scaleType="fitCenter" android:background="@drawable/feature" android:elevation="7dp"/>
         </FrameLayout>
     </LinearLayout>

@@ -24,7 +24,7 @@ The lens specimen uses the production navigation over a fixed local contrast cha
 
 ## States
 
-Navigation focus, selected choice with independent focus, paused or playing action and missing cover.
+Navigation focus, selected choice with independent focus, fixed timed words (`lyrics`), paused or playing action and missing cover.
 
 ## Lifecycle
 

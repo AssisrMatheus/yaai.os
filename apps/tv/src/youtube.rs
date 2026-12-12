@@ -7,7 +7,10 @@ use jni::{
     objects::{JObject, JString},
 };
 use serde_json::{Value, json};
-use yaai_youtube_source::{AccessToken, Collection, Rating, SourceError, Video, YouTubeClient};
+use yaai_youtube_source::{
+    AccessToken, Collection, PlaybackNonce, PlaybackSession, Rating, SourceError, Video, VideoId,
+    YouTubeClient,
+};
 
 /// Signed-in source and the exact video order shown on this surface.
 struct Account {
@@ -19,6 +22,8 @@ struct Account {
     videos: Vec<Video>,
     /// The cursor is never shared with the platform or another query.
     next: Option<String>,
+    /// One progress stream bound to the observed playback session.
+    history: Option<([u8; 12], VideoId, PlaybackSession)>,
 }
 
 impl Account {
@@ -33,6 +38,7 @@ impl Account {
             token,
             videos: Vec::new(),
             next: None,
+            history: None,
         })
     }
 
@@ -78,8 +84,46 @@ impl Account {
         Ok(json!({"videos": tiles, "more": self.next.is_some()}))
     }
 
+    /// Serialize observed progress with other requests for this viewer.
+    /// spec: docs/specs/youtube-source.spec.md#playback-history
+    fn progress(&mut self, data: &str) -> Result<Value, SourceError> {
+        use std::time::Duration;
+        let (key, seed, ms, length, stopped): (String, [u8; 12], u64, u64, bool) =
+            serde_json::from_str(data).map_err(|_| SourceError::InvalidResponse)?;
+        let video = VideoId::try_from(key.as_str())?;
+        if length == 0 {
+            return Err(SourceError::InvalidResponse);
+        }
+        if !self
+            .history
+            .as_ref()
+            .is_some_and(|(current, item, _)| current == &seed && item == &video)
+        {
+            if stopped {
+                return Err(SourceError::InvalidResponse);
+            }
+            let session = YouTubeClient::recording_history(&video, PlaybackNonce::from_seed(seed))?;
+            self.history = Some((seed, video, session));
+        }
+        let (_, _, session) = self.history.as_mut().ok_or(SourceError::InvalidResponse)?;
+        let result = self.client.report_progress(
+            &self.token,
+            session,
+            Duration::from_millis(ms),
+            Duration::from_millis(length),
+        );
+        if stopped {
+            self.history = None;
+        }
+        result?;
+        Ok(json!({"reported":true}))
+    }
+
     /// Load a collection or query and verify an explicit vote.
     fn request(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
+        if action == 6 {
+            return self.progress(term);
+        }
         if matches!(action, 0 | 5) {
             return self.browse(index, term, action == 5);
         }

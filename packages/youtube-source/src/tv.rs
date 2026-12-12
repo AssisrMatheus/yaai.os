@@ -766,8 +766,8 @@ fn recording_session(
     nonce: PlaybackNonce,
     response: &Value,
 ) -> Result<PlaybackSession, SourceError> {
-    let (playback_url, watchtime_url) = tracking_urls(response)?;
-    for url in [&playback_url, &watchtime_url] {
+    let (mut playback_url, mut watchtime_url) = tracking_urls(response)?;
+    for url in [&mut playback_url, &mut watchtime_url] {
         if !url
             .query_pairs()
             .filter(|(key, _)| key == "docid")
@@ -776,6 +776,18 @@ fn recording_session(
         {
             return Err(SourceError::InvalidResponse);
         }
+        let fields = url
+            .query_pairs()
+            .filter(|(key, _)| matches!(key.as_ref(), "ei" | "vm" | "of"))
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect::<Vec<_>>();
+        url.set_host(Some("www.youtube.com"))
+            .map_err(|_| SourceError::InvalidResponse)?;
+        let _ = url
+            .query_pairs_mut()
+            .clear()
+            .append_pair("ns", "yt")
+            .extend_pairs(fields);
     }
     Ok(PlaybackSession {
         video: video.clone(),
@@ -1172,7 +1184,11 @@ mod tests {
                 }),
             )
         };
-        assert!(check("ei=e&docid=abc").is_ok());
+        let session = check("ei=e&docid=abc&unused=extra").unwrap();
+        assert_eq!(
+            session.watchtime_url.as_str(),
+            "https://www.youtube.com/api/stats/watchtime?ns=yt&ei=e"
+        );
         for bad in [
             "docid=wrong",
             "docid=abc&docid=abc",

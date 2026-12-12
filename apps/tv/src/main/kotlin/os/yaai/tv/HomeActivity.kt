@@ -85,7 +85,7 @@ class HomeActivity : Activity() {
     override fun onDestroy() {
         request++
         worker.shutdownNow()
-        actions.clear()
+        cancelBrowsing()
         actions.offer(Action(-1, 0, 0))
         accountWorker.shutdown()
         artwork.shutdownNow()
@@ -162,7 +162,7 @@ class HomeActivity : Activity() {
         if (active == 3 && key == KeyEvent.KEYCODE_BACK) {
             request++
             busy = false
-            actions.clear()
+            cancelBrowsing()
             status.text = page?.text ?: message(R.string.find_hint)
         }
         if (key == KeyEvent.KEYCODE_BACK && active == 2 && (selected >= tabs || emptyLibrary || (libraryBusy && provider.isNotEmpty()))) {
@@ -334,11 +334,16 @@ class HomeActivity : Activity() {
 
     private var emptyLibrary = false
 
+    // A navigation change cancels browsing, but a final playback report still belongs to its account.
+    private fun cancelBrowsing() {
+        actions.removeIf { it.kind != 6 }
+    }
+
     private fun resetGrid() {
         emptyLibrary = false
         controls = controls.take(tabs)
         findViewById<GridLayout>(R.id.grid).removeAllViews()
-        actions.clear()
+        cancelBrowsing()
         busy = false
     }
 
@@ -395,6 +400,15 @@ class HomeActivity : Activity() {
         val result = JSONObject(data)
         val action = current
         runOnUiThread {
+            if (action.kind == 6) {
+                if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                    android.util.Log.d("YaaiPlayback", if (result.optBoolean("reported")) "History acknowledged" else "History unavailable")
+                }
+                if (action.generation == playbackGeneration && !isDestroyed && !result.optBoolean("reported")) {
+                    status.text = message(R.string.progress_failed)
+                }
+                return@runOnUiThread
+            }
             if (action.generation != request || isDestroyed) return@runOnUiThread
             if (active == 3) {
                 busy = false
@@ -606,6 +620,11 @@ class HomeActivity : Activity() {
         reportingProvider = local?.optString("provider", provider) ?: "youtube"
         val ticket = ++playbackGeneration
         if (local != null) timeline = local.getString("session")
+        else if (owner == 1L) {
+            startAccount()
+            youtubePlaying = id
+            timeline = java.util.UUID.randomUUID().toString()
+        }
         fixedRate = false
         playbackIndex = index
         playbackState = "opening"
@@ -678,6 +697,7 @@ class HomeActivity : Activity() {
         musicView?.close()
         musicView = null
         timeline = null
+        youtubePlaying = null
         occurrence = 0L
         lastTransport = ""
         playbackGeneration++
@@ -846,6 +866,7 @@ class HomeActivity : Activity() {
 
     // spec: docs/specs/tv-library.spec.md#timeline
     private var timeline: String? = null
+    private var youtubePlaying: String? = null
     private var lastTransport = ""
     private var nextReport = 0L
 
@@ -859,6 +880,14 @@ class HomeActivity : Activity() {
         if (state == lastTransport && (state == "paused" || now < nextReport)) return
         nextReport = now + 10000
         lastTransport = state
+        youtubePlaying?.let { video ->
+            if (!started || owner != 1L) return
+            val seed = session.replace("-", "").take(24).chunked(2).map { it.toInt(16) }
+            val progress = org.json.JSONArray().put(video).put(org.json.JSONArray(seed))
+                .put(player.positionMs).put(player.durationMs).put(stopped)
+            actions.offer(Action(6, 0, playbackGeneration, progress.toString()))
+            return
+        }
         val payload = JSONObject().put("action", "timeline").put("owner", owner).put("term", "")
             .put("provider", reportingProvider).put("session", session).put("state", state)
             .put("position", player.positionMs).put("duration", player.durationMs).toString()

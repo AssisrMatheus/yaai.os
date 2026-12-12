@@ -169,6 +169,9 @@ fn search_page(response: &Value, more: bool) -> Result<VideoPage, SourceError> {
         let list = response
             .pointer("/continuationContents/horizontalListContinuation")
             .or_else(|| response.pointer("/continuationContents/gridContinuation"))
+            .or_else(|| response.pointer(
+                "/continuationContents/sectionListContinuation/contents/0/shelfRenderer/content/horizontalListRenderer"
+            ))
             .ok_or(SourceError::InvalidResponse)?;
         return tiles(list);
     }
@@ -331,6 +334,12 @@ mod tests {
         }).unwrap();
         assert_eq!(ids(&more), ["next"]);
         assert_eq!(more.next_page_token, None);
+        let section = json!({"continuationContents":{"sectionListContinuation":{"contents":[
+            shelf(&[tile("continued")]), shelf(&[tile("unrelated")])
+        ]}}});
+        let page = search_page(&section, true).unwrap();
+        assert_eq!(ids(&page), ["continued"]);
+        assert_eq!(page.next_page_token, None);
     }
 
     /// spec: docs/specs/youtube-source.spec.md#search-and-subscriptions

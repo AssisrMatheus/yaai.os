@@ -28,30 +28,36 @@ internal class SeekPreview(
     private val label = layer.findViewById<TextView>(R.id.seekTime)
     private val strip = layer.findViewById<View>(R.id.strip)
     private var active = false
-    @Volatile private var target = 0L
+    private var target = 0L
     @Volatile private var generation = 0L
     private var sheet: Bitmap? = null
     private var sheetId = -1
     private var scheduled = false
+    private val expire = Runnable {
+        if (active && image.tag != target) {
+            image.visibility = View.GONE
+            image.setImageDrawable(null)
+            place()
+        }
+    }
     private val fetch = Runnable {
         scheduled = false
         generation++
         val position = target
         val ticket = generation
-        val valid = { ticket == generation && position == target }
+        val valid = { ticket == generation }
         val owner = player() ?: return@Runnable
-        if (image.visibility == View.VISIBLE && image.tag != position) {
-            image.visibility = View.GONE
-            image.setImageDrawable(null)
-            place()
+        val publish = { frame: Bitmap ->
+            image.tag = position
+            display(frame)
         }
-        if (lookup == null) owner.preview(position, valid, ::display)
+        if (lookup == null) owner.preview(position, valid, publish)
         else worker.execute {
             if (!valid()) return@execute
             val frame = cell(lookup.invoke(position, sheetId))
             layer.post {
                 if (valid() && owner === player()) {
-                    if (frame == null) owner.preview(position, valid, ::display) else display(frame)
+                    if (frame == null) owner.preview(position, valid, publish) else publish(frame)
                 }
             }
         }
@@ -76,6 +82,10 @@ internal class SeekPreview(
         label.text = DateUtils.formatElapsedTime(target / 1000)
         place()
         // Sample continuous drags at a bounded rate. Debouncing every move starves held keys.
+        if (video) {
+            layer.removeCallbacks(expire)
+            layer.postDelayed(expire, 400)
+        }
         if (video && !scheduled) {
             scheduled = true
             layer.postDelayed(fetch, 85)
@@ -92,7 +102,6 @@ internal class SeekPreview(
     }
 
     private fun display(frame: Bitmap) {
-        image.tag = target
         image.setImageBitmap(frame)
         image.visibility = View.VISIBLE
         place()
@@ -125,6 +134,7 @@ internal class SeekPreview(
         if (!active) return
         active = false
         generation++
+        layer.removeCallbacks(expire)
         layer.removeCallbacks(fetch)
         scheduled = false
         bubble.visibility = View.INVISIBLE
@@ -136,6 +146,7 @@ internal class SeekPreview(
 
     fun close() {
         generation++
+        layer.removeCallbacks(expire)
         layer.removeCallbacks(fetch)
         bar.setOnSeekBarChangeListener(null)
         image.setImageDrawable(null)

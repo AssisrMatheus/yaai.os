@@ -55,6 +55,18 @@ class HomeActivity : Activity() {
             button.isActivated = index == active
             button.setOnClickListener { send(-1, index) }
         }
+        featureActions = findViewById(R.id.feature_actions)
+        for (id in listOf(R.id.feature_start, R.id.feature_more)) {
+            findViewById<Button>(id).apply {
+                setOnFocusChangeListener { view, focused -> view.isSelected = focused }
+                setOnClickListener {
+                    if (active != 0 || libraryBusy || featuredCard() == null) return@setOnClickListener
+                    if (selected < tabs) send(KeyEvent.KEYCODE_DPAD_DOWN)
+                    if (selected < tabs) return@setOnClickListener
+                    if (id == R.id.feature_start) send(KeyEvent.KEYCODE_DPAD_CENTER) else inspectCard()
+                }
+            }
+        }
         status = findViewById(R.id.status)
         val grid = findViewById<GridLayout>(R.id.grid)
         val scroll = grid.parent as android.widget.ScrollView
@@ -182,6 +194,7 @@ class HomeActivity : Activity() {
             }
             return true
         }
+        if (active == 0 && featureActions.isShown && handleFeatureKey(event)) return true
         if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
             val held = pressedCard
             if (event.action == KeyEvent.ACTION_UP && held != null) {
@@ -211,6 +224,33 @@ class HomeActivity : Activity() {
             return super.dispatchKeyEvent(event)
         }
         if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || key in 19..22)) send(key)
+        return true
+    }
+
+    private lateinit var featureActions: android.widget.LinearLayout
+
+    // Keep the content index as the return anchor while focus is on either action.
+    // screen: docs/screens/tv-home.screen.md#for-you
+    private fun handleFeatureKey(event: KeyEvent): Boolean {
+        val key = event.keyCode
+        if (!featureActions.hasFocus()) {
+            if (selected < tabs || key != KeyEvent.KEYCODE_DPAD_UP || event.action != KeyEvent.ACTION_DOWN) return false
+            cancelPress()
+            if (findViewById<Button>(R.id.feature_start).requestFocus()) {
+                controls[selected].isSelected = false
+                return true
+            }
+            return false
+        }
+        if (key !in 19..23 && key != KeyEvent.KEYCODE_ENTER && key != KeyEvent.KEYCODE_BACK) return false
+        if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return true
+        when (key) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_BACK -> send(KeyEvent.KEYCODE_BACK)
+            KeyEvent.KEYCODE_DPAD_DOWN -> controls[selected].apply { isSelected = true; requestFocus() }
+            KeyEvent.KEYCODE_DPAD_LEFT -> findViewById<Button>(R.id.feature_start).requestFocus()
+            KeyEvent.KEYCODE_DPAD_RIGHT -> findViewById<Button>(R.id.feature_more).requestFocus()
+            else -> featureActions.focusedChild?.performClick()
+        }
         return true
     }
 
@@ -2217,14 +2257,32 @@ class HomeActivity : Activity() {
 
     private fun feature() {
         val card = featuredCard()
-        val hint = !queueLearned && selected >= tabs && card != null && card.tag !is HomeAction && card.id != R.id.more
+        val deep = selected - tabs >= findViewById<GridLayout>(R.id.grid).columnCount
+        val hint = !queueLearned && deep && card != null && card.tag !is HomeAction && card.id != R.id.more
         findViewById<TextView>(R.id.queue_hint).apply {
             setText(if (card?.tag is String) R.string.hold_queue else R.string.hold_details)
             visibility = if (hint) View.VISIBLE else View.GONE
         }
-        if (card == null) return
-        if (card.tag is HomeAction) return
+        val region = findViewById<View>(R.id.feature)
+        if (deep || card == null || card.tag is HomeAction) {
+            if (region.visibility == View.VISIBLE) {
+                region.visibility = View.GONE
+                resetLogo()
+                findViewById<HomeBackdrop>(R.id.backdrop).show(null, false, false)
+                findViewById<NavigationBar>(R.id.navigation).sample(null)
+                findViewById<android.widget.ImageView>(R.id.feature_art).setImageDrawable(null)
+            }
+            return
+        }
         val video = card.tag is String
+        val playable = video || (card.getTag(R.id.detail_summary) as? JSONObject)?.optBoolean("playable") == true
+        findViewById<Button>(R.id.feature_start).apply {
+            setText(if (playable) R.string.play else R.string.open_item)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(if (playable) R.drawable.player_play else 0, 0, 0, 0)
+        }
+        findViewById<Button>(R.id.feature_more).setText(if (video) R.string.queue_add else R.string.full_details)
+        findViewById<TextView>(R.id.headline).setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+            resources.getDimension(if (video) R.dimen.video_title else R.dimen.cinema_title) * scale.coerceAtMost(1.03f))
         val art = findViewById<android.widget.ImageView>(R.id.feature_art)
         val bitmap = (card.compoundDrawables[1] as? TileArt)?.bitmap
         val wide = !video && bitmap != null && bitmap.width.toFloat() / bitmap.height >= 1.45f
@@ -2632,8 +2690,11 @@ class HomeActivity : Activity() {
             setupReturn = null
         }
         if (active == 0 && grid.childCount == 0) layOutHome(grid)
-        controls[selected].isSelected = true
-        controls[selected].requestFocus()
+        if (active != 0 || !featureActions.hasFocus() || selected < tabs ||
+            selected - tabs >= grid.columnCount) {
+            controls[selected].isSelected = true
+            controls[selected].requestFocus()
+        }
         loadNearby()
         if (active == 0) {
             feature()
@@ -2778,7 +2839,7 @@ class HomeActivity : Activity() {
         val grid = findViewById<GridLayout>(R.id.grid)
         if (grid.columnCount != 1) grid.columnCount = value.getInt("columns")
         (grid.parent as android.widget.ScrollView).isSmoothScrollingEnabled = !value.getBoolean("reduced_motion")
-        for (view in controls.take(tabs) + listOf(status, findViewById<TextView>(R.id.byline), findViewById<TextView>(R.id.headline), findViewById<TextView>(R.id.kicker))) {
+        for (view in controls.take(tabs) + listOf(status, findViewById<TextView>(R.id.byline), findViewById<TextView>(R.id.feature_start), findViewById<TextView>(R.id.feature_more), findViewById<TextView>(R.id.kicker))) {
             view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizes.getOrPut(view) { view.textSize } * scale)
         }
     }

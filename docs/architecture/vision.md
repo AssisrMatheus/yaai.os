@@ -75,3 +75,9 @@ Use [[screens/vision-gallery.screen]] for local control checks.
 - `apps/tv/src/main/kotlin/os/yaai/tv/HomeBackdrop.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/NavigationBar.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/TileArt.kt`
+
+## Discovery at two depths
+
+The landscape Netflix Wednesday sequence changes the allocation of space once a viewer begins to browse. Adopt the change of emphasis while preserving the stable mixed order of TV Home. At entry reserve 212 logical units for a two-line title, credit, timing and two 44-unit actions. A wide still reaches behind the controls. A video keeps its authored frame alongside the text. Only the current focus receives paper fill. The secondary action gives a short path to details or queue without long press. The first tile remains one Down from navigation.
+
+From the second row onward remove the feature from layout and stop requesting its logos. Keep the category heading, navigation and artwork grid. Align the current row after reflow so rapid changes in direction cannot leave the target outside the viewport. Reflow once at the boundary without animating layout or delaying input. Return to the lead title on Back.

@@ -16,4 +16,14 @@
         <item name="android:fontVariationSettings">"'wght' 660, 'opsz' 38, 'ROND' 16"</item>
         <item name="android:textColor">@color/foreground</item>
     </style>
+    <style name="FeatureAction" parent="Control">
+        <item name="android:layout_marginHorizontal">0dp</item>
+        <item name="android:drawablePadding">6dp</item>
+        <item name="android:drawableTint">@color/label</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:focusable">true</item>
+    </style>
+    <dimen name="cinema_title">43sp</dimen>
+    <dimen name="video_title">36sp</dimen>
 </resources>

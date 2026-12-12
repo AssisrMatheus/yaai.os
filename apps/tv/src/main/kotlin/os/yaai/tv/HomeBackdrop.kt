@@ -42,7 +42,7 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
             floatArrayOf(0f, 0.2f, 0.4f, 0.65f, 1f), Shader.TileMode.CLAMP)
         horizontal.shader = LinearGradient(0f, 0f, w.toFloat(), 0f,
             intArrayOf(ink, ink, transparent or 0xC0000000.toInt(), transparent),
-            floatArrayOf(0f, 0.32f, 0.5f, 0.75f), Shader.TileMode.CLAMP)
+            floatArrayOf(0f, 0.24f, 0.48f, 0.74f), Shader.TileMode.CLAMP)
         frameArtwork()
     }
 
@@ -50,7 +50,7 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
         val bitmap = image ?: return
         if (width == 0 || height == 0) return
         if (full) {
-            val scale = maxOf(height.toFloat() / bitmap.height, width * 0.68f / bitmap.width)
+            val scale = maxOf(height.toFloat() / bitmap.height, width * 0.76f / bitmap.width)
             val top = (height - scale * bitmap.height) / 2f
             frame.set(width - scale * bitmap.width, top, width.toFloat(), height - top)
         } else {

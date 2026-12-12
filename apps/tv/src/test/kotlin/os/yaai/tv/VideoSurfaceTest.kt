@@ -62,6 +62,17 @@ class VideoSurfaceTest {
     }
 
     // spec: docs/specs/android-video.spec.md#disk-read-ahead
+    @Test fun useTheLargestWritableCacheWithoutAddingOverlappingBudgets() {
+        val phone = java.io.File("internal")
+        val card = java.io.File("card")
+        val mib = 1024L * 1024
+        val both = listOf(phone, card)
+        assertEquals(listOf(card, phone), cacheCandidates(phone, both) { if (it == card) 60000 * mib else 1700 * mib })
+        assertEquals(listOf(phone), cacheCandidates(phone, both) { if (it == card) 513 * mib else 1700 * mib })
+        assertEquals(both, cacheCandidates(phone, both) { 1024 * mib })
+        assertTrue(cacheCandidates(phone, both) { 0L }.isEmpty())
+    }
+
     @Test fun slowLinksEarnNoBurstAndVideoKeepsPriority() {
         val mib = 1024L * 1024
         assertEquals(mib, backgroundRate(true, 2160, 20000))

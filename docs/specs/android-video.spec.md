@@ -70,6 +70,8 @@ On debuggable builds record first frame latency from native player open, readine
 
 ### Disk read-ahead
 
+Choose one writable app cache per session, preferring the largest usable budget across internal storage and mounted removable volumes. Exclude emulated aliases. Prefer internal storage on a tie. Check media availability off the playback thread and fall back to the next candidate on initialization failure. Never request broad storage access, mount or modify a card, or count the same free bytes twice. Recheck on each open. Invalidate full-file coverage on removal.
+
 During foreground buffering give playback first access to the link. Pace independent downloads on the non-Pro Shield at 1 MiB/s per stream for playing 4K or less than eight seconds ahead, 6 MiB/s until twenty seconds ahead, then 12 MiB/s. Use 12 MiB/s while paused. Reevaluate with the observed buffer, including paused playback. Keep the disk target and continue from the beginning.
 
 Write direct files through a session-owned cache writer. Check retirement before starting a queued download and before counting its completion. Cancellation, interruption and network failure leave a download incomplete. None may escape the worker or mark the recording fully buffered. Restore the worker interrupt flag on interruption.

@@ -3,6 +3,7 @@ package os.yaai.tv
 import android.app.Activity
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.StatFs
@@ -188,6 +189,14 @@ private fun File.availableBytes(): Long = try {
     0L
 }
 
+// spec: docs/specs/android-video.spec.md#disk-read-ahead
+internal fun cacheCandidates(internal: File, removable: List<File>, free: (File) -> Long): List<File> =
+    (listOf(internal) + removable).distinct().map { folder ->
+        val available = free(folder)
+        folder to available - diskReserve(available)
+    }.filter { it.second >= STREAM_LIMIT * FRAGMENT }
+        .sortedByDescending { it.second }.map { it.first }
+
 /** One private directory per open. Only the serial disk executor creates or retires directories. */
 @UnstableApi
 private class PlaybackCache(
@@ -203,10 +212,20 @@ private class PlaybackCache(
         storage.applyContentMetadataMutations(key, mutations.remove(ContentMetadata.KEY_REDIRECTED_URI))
     }
 
+    @Volatile var available = true
+        private set
+
+    fun checkVolume() {
+        if (available && !folder.isDirectory) available = false
+    }
+
     fun dispose() {
-        storage.release()
-        SimpleCache.delete(folder, database)
-        database.close()
+        try {
+            storage.release()
+            if (folder.isDirectory) SimpleCache.delete(folder, database)
+        } finally {
+            database.close()
+        }
     }
 
     /** Playback can bypass a miss. Downloads stop at the disk budget instead of evicting played bytes. */
@@ -266,15 +285,49 @@ private class PlaybackCache(
     companion object {
         /** Clear abandoned directories after process death and account for other active sessions. */
         fun create(context: Context): PlaybackCache? {
-            val root = File(context.cacheDir, "video-surface")
+            val removable = try {
+                context.externalCacheDirs.filterNotNull().filter {
+                    Environment.getExternalStorageState(it) == Environment.MEDIA_MOUNTED &&
+                        Environment.isExternalStorageRemovable(it) && !Environment.isExternalStorageEmulated(it) &&
+                        it.canWrite()
+                }
+            } catch (_: RuntimeException) {
+                emptyList()
+            }
+            val roots = (listOf(context.cacheDir) + removable).distinct()
+            for (parent in roots) {
+                val root = File(parent, "video-surface")
+                val abandoned = root.listFiles()?.filter { it.isDirectory && it.name.matches(SESSION_FOLDER) &&
+                    !SimpleCache.isCacheFolderLocked(it) }.orEmpty()
+                if (abandoned.isNotEmpty()) {
+                    val database = StandaloneDatabaseProvider(context)
+                    try {
+                        abandoned.forEach { SimpleCache.delete(it, database) }
+                    } finally {
+                        database.close()
+                    }
+                }
+            }
+            for (parent in cacheCandidates(context.cacheDir, removable, File::availableBytes)) {
+                try {
+                    open(context, File(parent, "video-surface"))?.let { return it }
+                } catch (_: IOException) {
+                    // Try internal storage if a removable volume disappeared during setup.
+                } catch (_: RuntimeException) {
+                    // A volume can be revoked between discovery and initialization.
+                }
+            }
+            return null
+        }
+
+        private val SESSION_FOLDER = Regex("[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+
+        private fun open(context: Context, root: File): PlaybackCache? {
             if (!root.isDirectory && !root.mkdirs()) return null
             val database = StandaloneDatabaseProvider(context)
             var storage: SimpleCache? = null
             var opened = false
             try {
-                root.listFiles()?.forEach {
-                    if (!SimpleCache.isCacheFolderLocked(it)) SimpleCache.delete(it, database)
-                }
                 val available = root.availableBytes()
                 val reserve = diskReserve(available)
                 val budget = available - reserve
@@ -566,6 +619,7 @@ class VideoSurface(
             override fun run() {
                 if (current !== this@Session) return
                 rate = backgroundRate(player.isPlaying, player.videoSize.height, player.bufferedPosition - player.currentPosition)
+                if (complete) cache?.let { storage -> disk.execute { storage.checkVolume() } }
                 main.postDelayed(this, 500)
             }
         }
@@ -573,7 +627,7 @@ class VideoSurface(
         private var cache: PlaybackCache? = null
         private var streams = emptyList<Stream>()
         private var started = false
-        val complete get() = streams.isNotEmpty() && completed.get() == streams.size
+        val complete get() = streams.isNotEmpty() && completed.get() == streams.size && cache?.available == true
 
         init {
             frame?.addOnLayoutChangeListener(resize)

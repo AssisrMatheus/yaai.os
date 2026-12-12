@@ -92,8 +92,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_transport(
     use yaai_player::transport::{Action, Input};
     let key = match key {
         4 => Input::Back,
-        19 => Input::Louder,
-        20 => Input::Quieter,
+        19 | 82 => Input::Options,
         21 => Input::Rewind,
         22 => Input::Forward,
         23 | 66 => Input::Activate,
@@ -107,6 +106,23 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_transport(
         Action::Volume(true) => -4,
         Action::Volume(false) => -5,
         Action::Reveal => -6,
+        Action::Options => -7,
         Action::Seek(ms) => ms,
     }
+}
+
+/// The chooser reads one bounded rate at a time, with zero terminating the list.
+#[expect(unsafe_code, reason = "JVM entry point")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_os_yaai_tv_HomeActivity_rate(
+    _env: *mut JNIEnv,
+    _activity: jobject,
+    live: jni_sys::jboolean,
+    index: i32,
+) -> i32 {
+    usize::try_from(index)
+        .ok()
+        .and_then(|i| yaai_player::transport::rates(live).get(i))
+        .copied()
+        .map_or(0, i32::from)
 }

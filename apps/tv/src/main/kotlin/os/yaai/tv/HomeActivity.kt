@@ -1,6 +1,7 @@
 package os.yaai.tv
 
 import android.app.Activity
+import androidx.media3.common.C
 import android.view.View
 import android.view.ViewGroup
 import android.widget.SeekBar
@@ -94,7 +95,7 @@ class HomeActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
         if (videoLayer != null) {
-            if (key !in 19..23 && key != 4 && key != 66 && key != 85) return super.dispatchKeyEvent(event)
+            if (key !in 19..23 && key != 4 && key != 66 && key != 85 && key != KeyEvent.KEYCODE_MENU) return super.dispatchKeyEvent(event)
             if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || key in 19..22)) control(key)
             return true
         }
@@ -403,6 +404,7 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/youtube-playback-controls.screen.md
     private external fun streams(requested: String): String
+    private external fun rate(live: Boolean, index: Int): Int
     private external fun transport(key: Int, position: Long, duration: Long, failed: Boolean): Long
     private val resolver = Executors.newSingleThreadExecutor()
     private var videoLayer: View? = null
@@ -426,6 +428,7 @@ class HomeActivity : Activity() {
         addContentView(layer, ViewGroup.LayoutParams(-1, -1))
         layer.keepScreenOn = true
         layer.findViewById<TextView>(R.id.videoTitle).text = local?.getString("title") ?: item.text
+        layer.findViewById<Button>(R.id.options).setOnClickListener { control(KeyEvent.KEYCODE_MENU) }
         layer.findViewById<Button>(R.id.toggle).apply {
             setOnClickListener { control(KeyEvent.KEYCODE_DPAD_CENTER) }
             isSelected = true
@@ -476,6 +479,8 @@ class HomeActivity : Activity() {
 
     private fun closeVideo() {
         val layer = videoLayer ?: return
+        optionsDialog?.dismiss()
+        optionsDialog = null
         reportClock(true)
         timeline = null
         lastTransport = ""
@@ -496,11 +501,78 @@ class HomeActivity : Activity() {
             -2L -> if (active == 2) { closeVideo(); libraryRequest("open", playbackIndex) }
                 else playVideo(playbackIndex)
             -3L -> player?.toggle()
+            -7L -> if (player != null && playbackState == "ready") playbackOptions(player)
             -4L, -5L -> getSystemService(AudioManager::class.java).adjustStreamVolume(
                 AudioManager.STREAM_MUSIC, if (command == -4L) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, AudioManager.FLAG_SHOW_UI)
             else -> if (command >= 0) player?.seekTo(command)
         }
         reveal()
+    }
+
+    private var optionsDialog: AlertDialog? = null
+
+    private fun optionSheet(builder: AlertDialog.Builder) {
+        val sheet = builder.create()
+        optionsDialog = sheet
+        sheet.setOnDismissListener {
+            if (optionsDialog === sheet) {
+                optionsDialog = null
+                videoLayer?.findViewById<Button>(R.id.toggle)?.requestFocus()
+                reveal()
+            }
+        }
+        sheet.show()
+    }
+
+    private fun playbackOptions(player: VideoSurface) {
+        val rates = generateSequence(0) { it + 1 }.map { rate(player.live, it) }.takeWhile { it > 0 }.toList()
+        val items = buildList {
+            if (rates.isNotEmpty()) add(R.string.speed)
+            if (player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
+            if (player.choices(C.TRACK_TYPE_TEXT).isNotEmpty()) add(R.string.track_text)
+        }
+        val menu = AlertDialog.Builder(this)
+        if (items.isEmpty()) {
+            optionSheet(menu.setMessage(R.string.track_empty).setPositiveButton(android.R.string.ok, null))
+            return
+        }
+        optionSheet(menu.setItems(items.map { message(it) }.toTypedArray()) { _, item ->
+            if (surface !== player) return@setItems
+            val title = items[item]
+            val picker = AlertDialog.Builder(this).setTitle(title)
+            val locale = resources.configuration.locales[0]
+            if (title == R.string.speed) {
+                val format = MessageFormat(getString(R.string.rate_label), locale)
+                val labels = rates.map { format.format(arrayOf(it / 100.0)) }.toTypedArray()
+                optionSheet(picker.setSingleChoiceItems(labels, rates.indexOf(player.ratePercent)) { d, index ->
+                    if (surface === player && !player.live) player.speed(rates[index] / 100f)
+                    d.dismiss()
+                })
+            } else {
+                val text = title == R.string.track_text
+                val type = if (text) C.TRACK_TYPE_TEXT else C.TRACK_TYPE_AUDIO
+                val tracks = player.choices(type)
+                val names = tracks.mapIndexed { index, track ->
+                    val format = track.format
+                    val language = format.language?.takeUnless { it == "und" }?.let {
+                        java.util.Locale.forLanguageTag(it).getDisplayName(locale)
+                    }
+                    listOfNotNull(language, format.label, format.codecs?.takeIf { !text })
+                        .filter { it.isNotBlank() }.distinct().joinToString(" · ").ifEmpty {
+                            MessageFormat(getString(R.string.track_number), locale).format(arrayOf(index + 1))
+                        }
+                }
+                val offset = if (text) 1 else 0
+                val labels = if (text) listOf(message(R.string.track_off)) + names else names
+                val selected = tracks.indexOfFirst { it.selected } + offset
+                optionSheet(picker.setSingleChoiceItems(labels.toTypedArray(), selected) { d, index ->
+                    if (surface === player && !player.choose(type, tracks.getOrNull(index - offset))) {
+                        android.widget.Toast.makeText(this, R.string.track_failed, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    d.dismiss()
+                })
+            }
+        })
     }
 
     private fun reveal() {
@@ -552,7 +624,7 @@ class HomeActivity : Activity() {
     private fun renderPlayback(layer: View) {
         val player = surface
         val strip = layer.findViewById<View>(R.id.strip)
-        val hide = !dragging && player?.playing == true && SystemClock.uptimeMillis() > revealUntil
+        val hide = optionsDialog?.isShowing != true && !dragging && player?.playing == true && SystemClock.uptimeMillis() > revealUntil
         strip.visibility = if (hide) View.INVISIBLE else View.VISIBLE
         if (hide) return
         val feedback = layer.findViewById<TextView>(R.id.feedback)
@@ -568,6 +640,7 @@ class HomeActivity : Activity() {
             player?.playing == true -> R.string.pause
             else -> R.string.play
         })
+        layer.findViewById<Button>(R.id.options).visibility = if (playbackState == "ready") View.VISIBLE else View.GONE
         toggle.visibility = if (playbackState == "opening") View.GONE else View.VISIBLE
         if (player == null || dragging) return
         val bar = layer.findViewById<SeekBar>(R.id.timeline)

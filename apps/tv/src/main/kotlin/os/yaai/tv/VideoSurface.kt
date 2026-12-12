@@ -331,22 +331,34 @@ class VideoSurface(
         view?.setCues(current?.player?.currentCues?.cues.orEmpty().filter { it.text != null && it.bitmap == null })
     }
 
-    /** Choose a supported text track in source order, or null for Off. */
-    fun selectSubtitle(index: Int?): Boolean {
-        val player = current?.player ?: return false
-        val selection = player.trackSelectionParameters.buildUpon()
-            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
-            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, index == null)
-        if (index != null) {
-            val tracks = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { group ->
-                (0 until group.length).filter {
-                    val format = group.getTrackFormat(it)
-                    group.isTrackSupported(it) && textSubtitle(format.sampleMimeType, format.codecs)
-                }.map { TrackSelectionOverride(group.mediaTrackGroup, it) }
+    val live get() = current?.player?.isCurrentMediaItemLive == true
+    val ratePercent get() = ((current?.player?.playbackParameters?.speed ?: 1f) * 100).roundToInt()
+
+    /** Keep the actual group so an adaptive refresh cannot retarget an old index. */
+    class Choice(val format: androidx.media3.common.Format, val selected: Boolean,
+                 val override: TrackSelectionOverride)
+
+    fun choices(type: Int): List<Choice> {
+        val player = current?.player ?: return emptyList()
+        if (type != C.TRACK_TYPE_AUDIO && type != C.TRACK_TYPE_TEXT) return emptyList()
+        return player.currentTracks.groups.filter { it.type == type }.flatMap { group ->
+            (0 until group.length).mapNotNull { index ->
+                val format = group.getTrackFormat(index)
+                if (!group.isTrackSupported(index) ||
+                    (type == C.TRACK_TYPE_TEXT && !textSubtitle(format.sampleMimeType, format.codecs))) null
+                else Choice(format, group.isTrackSelected(index), TrackSelectionOverride(group.mediaTrackGroup, index))
             }
-            selection.setOverrideForType(tracks.getOrNull(index) ?: return false)
         }
-        subtitles?.setCues(emptyList())
+    }
+
+    fun choose(type: Int, choice: Choice?): Boolean {
+        val player = current?.player ?: return false
+        if (choice == null && type != C.TRACK_TYPE_TEXT) return false
+        if (choice != null && choices(type).none { it.override == choice.override }) return false
+        val selection = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(type).setTrackTypeDisabled(type, choice == null)
+        if (choice != null) selection.setOverrideForType(choice.override)
+        if (type == C.TRACK_TYPE_TEXT) subtitles?.setCues(emptyList())
         player.trackSelectionParameters = selection.build()
         return true
     }

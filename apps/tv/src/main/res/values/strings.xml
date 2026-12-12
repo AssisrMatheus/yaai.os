@@ -61,4 +61,13 @@
     <string name="storage_error">Couldn’t save your changes. Check device storage.</string>
     <string name="save">Save</string>
     <string name="progress_failed">Couldn’t save your playback position.</string>
+    <string name="play_options">↑  Playback options</string>
+    <string name="speed">Playback speed</string>
+    <string name="track_audio">Audio</string>
+    <string name="track_text">Subtitles</string>
+    <string name="track_off">Off</string>
+    <string name="track_number">Track {0,number,integer}</string>
+    <string name="track_failed">This track is no longer available.</string>
+    <string name="track_empty">No alternate tracks available.</string>
+    <string name="rate_label">{0,number,0.##}×</string>
 </resources>

@@ -19,16 +19,11 @@ internal fun upcoming(queue: List<QueuePick>, playing: Long): Upcoming {
     return Upcoming(items, before.takeIf { it < items.size })
 }
 
-// INV-PRODUCT-001: only the open collection, explicit query or matching credits.
-private val episode = Regex("^(?:S[0-9]+)?E[0-9]+(?:–[0-9]+)? · ")
-internal fun relatedPlayback(youtube: Boolean, collection: Boolean, search: Boolean, current: String, candidate: String): Boolean {
-    if (search || collection && !youtube) return true
-    if (youtube) return current.isNotBlank() && current == candidate
-    val credit = current.replaceFirst(episode, "").substringBefore(" · ").trim()
-    return credit.any(Char::isLetter) && credit == candidate.replaceFirst(episode, "").substringBefore(" · ").trim()
-}
+// INV-PRODUCT-001: only a collection, explicit search or the same YouTube channel.
+internal fun relatedPlayback(youtube: Boolean, collection: Boolean, search: Boolean, current: String, candidate: String): Boolean =
+    search || collection && !youtube || youtube && current.isNotBlank() && current == candidate
 
-internal data class PlaybackChoice(val title: String, val detail: String, val entry: Long = 0, val index: Int? = null)
+internal data class PlaybackChoice(val title: String, val detail: String, val entry: Long = 0, val index: Int? = null, val source: SearchChoice? = null)
 
 internal class PlaybackChoices(
     private val inflater: LayoutInflater,

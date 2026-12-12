@@ -29,3 +29,6 @@ None.
 
 Attempt 1. Translate TV strings into Canadian French and Brazilian Portuguese.
 Job e0f9a341-a0ed-4251-aa8f-e038488a80f5, Claude Opus 5.5 medium.
+196 messages plus geometric separator. Native catalogue tests and clippy passed, localized4 build passed.
+Debug Shield fr4 and pt4 validate French and Portuguese. First preview applied override too late, fixed
+with a themed context. French wordmark wrap fixed after frnav2. Keep provider titles in source language.

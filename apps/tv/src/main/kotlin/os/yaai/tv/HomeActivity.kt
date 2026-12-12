@@ -1538,6 +1538,7 @@ class HomeActivity : Activity() {
         completion.clear()
         checking = null
         val layer = videoLayer ?: return
+        if (libraryBusy) starts.invalidate()
         playerStrip?.dismiss()
         playerStrip = null
         playbackClock?.stop()
@@ -1686,11 +1687,13 @@ class HomeActivity : Activity() {
                 youtube -> card.text.toString()
                 else -> card.text.toString().substringBefore('\n')
             }
-            val source = if (youtube || !combined) defaultSource
-                else rendered.getOrNull(index - tabs)?.firstOrNull()?.let { sources[it.provider] }
-            val context = listOfNotNull(detail.ifBlank { null }, card.getTag(R.id.byline) as? String, source)
-                .filter { it.isNotBlank() }.joinToString(separator)
-            items.add(PlaybackChoice(title, context, index = index))
+            val options = if (youtube || !combined) listOf(null) else rendered.getOrNull(index - tabs) ?: continue
+            for (choice in options) {
+                val source = choice?.let { sources[it.provider] } ?: defaultSource
+                val context = listOfNotNull(detail.ifBlank { null }, card.getTag(R.id.byline) as? String, source)
+                    .filter { it.isNotBlank() }.joinToString(separator)
+                items.add(PlaybackChoice(title, context, index = index, source = choice))
+            }
         }
         return items
     }
@@ -1708,9 +1711,19 @@ class HomeActivity : Activity() {
             if (videoLayer !== layer || owner != profile) return@setAdapter
             val item = adapter.getItem(position)
             if (item.entry != 0L) queueAction("play", item.entry)
-            else if (item.index != null && !libraryBusy && controls === collection) {
-                closeVideo()
-                send(-1, item.index)
+            else if (item.index != null && controls === collection && starts.resumed && !libraryBusy) {
+                // Retain the current decoder until playVideo accepts a replacement.
+                val index = item.index - tabs
+                val target = collection[item.index]
+                if (item.source != null && page == null) return@setAdapter
+                controls[selected].isSelected = false
+                selected = item.index
+                target.isSelected = true
+                when {
+                    target.tag is String -> playVideo(index)
+                    item.source != null -> openChoice(item.source)
+                    active == 2 -> libraryRequest("open", index)
+                }
             }
         })
         val sheet = optionsDialog ?: return

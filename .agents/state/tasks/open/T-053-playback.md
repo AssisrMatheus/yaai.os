@@ -29,3 +29,10 @@ None.
 
 Attempt 1 delegated. Parent logs.
 Job bf5947d9-91dc-4ba6-80f4-5abaf49d8da0, Codex gpt-6.3-astra medium.
+
+### Validation 2026-12-12, Antigravity Opus 5.5 medium, attempt 1, FAIL
+
+80f7671f-4264-4f47-84c5-41fd7573fea5 reviewed through fe1f3b7. Clock, pause, seek and return passed.
+Missing sibling and queue activation captures, lyrics through Down/Back. Avoid generic activation and
+unscoped artist matches. Queue metadata has occurrence, title and provider but no art key.
+Attempt 2. Direct dispatch by item type. Test actual tracks, queue and restoration.

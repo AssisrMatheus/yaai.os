@@ -26,6 +26,11 @@ Keep current values aligned opposite setting labels. Compress distant metadata b
 Allow long translated labels to wrap. A row is at least 48 dp high. The viewer's 90, 100 and
 110 percent options remain separate from the four to six column choice and caption size.
 
+When opening a playable sibling, keep the current player until the replacement plan arrives.
+Use the selected occurrence for a queue choice. Never match artwork just by title.
+For a page containing only audio tracks, use a single vertical list with one title per row.
+Keep the album heading and artist credit. Omit repeated sleeve downloads. Restore the viewer’s grid on exit.
+
 ## Native roles
 
 Use ink for the canvas, deep blue for panels, warm paper for text and focus, mist for credits

@@ -226,8 +226,26 @@ impl Worker {
                 .and_then(Value::as_str)
                 .map(|id| (provider.to_owned(), id.to_owned()));
         }
-        Some(encode(reply))
+        Some(encode_collection(viewer, provider, reply))
     }
+}
+
+/// Attach display context without exposing the navigation stack.
+/// spec: docs/specs/tv-library.spec.md#browse
+fn encode_collection(viewer: &mut Viewer, provider: &str, reply: Reply) -> Value {
+    if !matches!(reply, Reply::Page(..)) {
+        return encode(reply);
+    }
+    let heading = match provider {
+        "plex" => viewer.plex.transport().and_then(|s| s.heading()),
+        "jellyfin" => viewer.jellyfin.transport().and_then(|s| s.heading()),
+        _ => None,
+    };
+    let mut value = encode(reply);
+    if let (Some(heading), Some(fields)) = (heading, value.as_object_mut()) {
+        drop(fields.insert("heading".into(), json!(heading)));
+    }
+    value
 }
 
 /// Resolve the row and retire a consumed search before returning its replacement.

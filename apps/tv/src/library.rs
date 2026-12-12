@@ -26,6 +26,39 @@ pub enum Shelf {
     Music,
 }
 
+/// Limit each component independently, so a long parent cannot displace a season.
+/// spec: docs/specs/tv-library.spec.md#browse
+const HEADING_COMPONENT: usize = 128;
+
+/// Keep provider metadata on a single heading line, without repeating a title.
+/// spec: docs/specs/tv-library.spec.md#browse
+fn folder_heading(title: &str, parent: Option<&str>) -> String {
+    let component = |value: &str| {
+        let bounded: String = value.trim().chars().take(HEADING_COMPONENT).collect();
+        bounded.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let title = component(title);
+    match parent.map(component) {
+        Some(p) if !p.is_empty() && p != title => format!("{p} · {title}"),
+        _ => title,
+    }
+}
+
+/// spec: docs/specs/tv-library.spec.md#browse
+#[test]
+fn folder_headings_keep_distinct_parent_context() {
+    assert_eq!(
+        folder_heading(" Season 2 ", Some("Show\nName")),
+        "Show Name · Season 2"
+    );
+    assert_eq!(folder_heading("Artist", Some(" Artist ")), "Artist");
+    let long = "光".repeat(HEADING_COMPONENT);
+    assert_eq!(
+        folder_heading("S1", Some(&format!("{long}x"))),
+        format!("{long} · S1")
+    );
+}
+
 /// One explicit request to a single source.
 pub enum Request<'a> {
     /// Restore this profile, or return Connect.

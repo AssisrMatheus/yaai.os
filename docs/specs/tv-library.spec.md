@@ -33,7 +33,7 @@ For visible cards, the artwork worker requests a short-lived image plan by viewe
 
 For music supply artist, album and optional same-origin sleeve (including the parent album image when a track lacks its own) with the direct plan. Load the cover off the playback path with the source header, reject redirects and cap the encoded image at 4 MiB. Drop it on close.
 
-- Root lists libraries. Provide continue watching, search, opening a library and descending through folders, shows, seasons, albums and tracks. Keep provider item handles and cursors on the worker. Append only the next page of the current list. Back restores the previous page and selected row.
+- Root lists libraries. Provide continue watching, search, opening a library and descending through folders, shows, seasons, albums and tracks. Keep provider item handles and cursors on the worker. Append only the next page of the current list. Back restores the previous page and selected row. Return the entered folder name on each page. Include the series for a season and the artist for an album when known from the item or its parent. Limit each component to 128 Unicode scalars and collapse whitespace. Derive headings from the worker stack so Back and pagination keep the correct context.
 - A playable selection prepares a direct stream at its resume position. Only the player bridge may consume the URL and authorization header. Never retain them in presentation data, saved state or logs. Report actual playback progress for the active title only.
 - Never use a failed provider to clear another provider's state. Errors retain the last successfully loaded collection for retry.
 

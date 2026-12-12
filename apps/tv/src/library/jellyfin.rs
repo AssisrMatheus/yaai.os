@@ -296,6 +296,8 @@ enum Query {
 
 /// Worker-owned collection level with provider item handles, cursor and focus index.
 struct View<K> {
+    /// Entered folder name, absent on independent top-level queries.
+    heading: Option<String>,
     /// Source query that populated `items`.
     query: Query,
     /// Provider items in exact source order; indices correspond to rendered rows.
@@ -412,6 +414,15 @@ impl<B: Backend> Core<B> {
             state: State::Disconnected,
             backend,
         }
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#browse
+    #[cfg(any(test, target_os = "android"))]
+    fn heading(&self) -> Option<&str> {
+        let State::Connected(connected) = &self.state else {
+            return None;
+        };
+        connected.browse.current.as_ref()?.heading.as_deref()
     }
 
     /// Typed handle to the active playable title when connected and playing.
@@ -633,6 +644,7 @@ impl<B: Backend> Core<B> {
                     let reply = Reply::Page(rows(&items), false, 0);
                     browse.history.clear();
                     browse.current = Some(View {
+                        heading: None,
                         query: Query::Root,
                         items,
                         next: None,
@@ -660,6 +672,7 @@ impl<B: Backend> Core<B> {
                         let reply = Reply::Page(rows(&batch.items), has_more, 0);
                         browse.history.clear();
                         browse.current = Some(View {
+                            heading: None,
                             query: Query::Collection(collection),
                             items: batch.items,
                             next: batch.next,
@@ -692,6 +705,7 @@ impl<B: Backend> Core<B> {
                         let reply = Reply::Page(rows(&batch.items), has_more, 0);
                         browse.history.clear();
                         browse.current = Some(View {
+                            heading: None,
                             query: Query::Search(trimmed.to_owned()),
                             items: batch.items,
                             next: batch.next,
@@ -732,7 +746,24 @@ impl<B: Backend> Core<B> {
                             let has_more = batch.next.is_some();
                             let reply = Reply::Page(rows(&batch.items), has_more, 0);
                             view.focus = index;
+                            let context = match item.kind {
+                                Kind::Season => item.series.as_deref().or(view.heading.as_deref()),
+                                Kind::MusicAlbum => item
+                                    .artists
+                                    .first()
+                                    .map(String::as_str)
+                                    .or(view.heading.as_deref()),
+                                Kind::Folder
+                                | Kind::Series
+                                | Kind::MusicArtist
+                                | Kind::Movie
+                                | Kind::Episode
+                                | Kind::Video
+                                | Kind::Audio
+                                | Kind::Other => None,
+                            };
                             let next_view = View {
+                                heading: Some(super::folder_heading(&item.title, context)),
                                 query: Query::Children(parent),
                                 items: batch.items,
                                 next: batch.next,
@@ -938,6 +969,12 @@ impl fmt::Debug for Jellyfin {
 }
 
 impl Jellyfin {
+    /// spec: docs/specs/tv-library.spec.md#browse
+    #[cfg(target_os = "android")]
+    pub(super) fn heading(&self) -> Option<&str> {
+        self.core.heading()
+    }
+
     /// Replace the stream only after a complete plan has been validated.
     /// spec: docs/specs/tv-library.spec.md#jellyfin-video-compatibility
     #[cfg(any(target_os = "android", test))]
@@ -2201,6 +2238,7 @@ mod tests {
         else {
             panic!("EXPECTED_PAGE: opening season should list episodes");
         };
+        assert_eq!(session.heading(), Some("Delta · Season 1"));
         assert!(ep_rows[0].playable);
         assert_eq!(ep_rows[0].detail, "S1E1 · Delta");
         assert!(!ep_rows[1].playable);
@@ -2220,6 +2258,7 @@ mod tests {
         else {
             panic!("EXPECTED_PAGE: back should restore season view");
         };
+        assert_eq!(session.heading(), Some("Delta"));
         assert_eq!(back_season[0].title, "Season 1");
 
         let Reply::Page(back_shows, true, 1) = send(&mut session, &mut store, &Request::Back)

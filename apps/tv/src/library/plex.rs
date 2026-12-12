@@ -33,6 +33,19 @@ impl std::fmt::Debug for Plex {
 }
 
 impl Plex {
+    /// spec: docs/specs/tv-library.spec.md#browse
+    #[cfg(target_os = "android")]
+    pub(super) fn heading(&self) -> Option<&str> {
+        self.worker
+            .as_ref()
+            .ok()?
+            .browser()?
+            .pages
+            .last()?
+            .heading
+            .as_deref()
+    }
+
     /// Resolve the current item on its authenticated server only.
     /// spec: docs/specs/tv-library.spec.md#browse
     #[cfg(target_os = "android")]
@@ -479,6 +492,8 @@ fn grant_for(token: &AccountToken, machine_id: Option<MachineId>) -> Grant {
 
 /// An ordered collection retains its cursor and selected row across descent.
 struct Collection {
+    /// Entered folder name, absent on independent top-level queries.
+    heading: Option<String>,
     /// Typed source rows, never presentation indexes alone.
     entries: Vec<Entry>,
     /// Next source offset and the collection to which it belongs.
@@ -527,6 +542,7 @@ impl Collection {
     /// Libraries form a single page.
     fn libraries(libraries: Vec<Library>) -> Self {
         Self {
+            heading: None,
             entries: libraries.into_iter().map(Entry::Section).collect(),
             next: None,
             focus: 0,
@@ -536,6 +552,7 @@ impl Collection {
     /// Search and resume results have no cursor.
     fn items(items: Vec<Item>) -> Self {
         Self {
+            heading: None,
             entries: items.into_iter().map(Entry::from).collect(),
             next: None,
             focus: 0,
@@ -793,6 +810,23 @@ impl<T: Transport> Browser<T> {
         let result = folder.fetch(&self.client, 0)?;
         page.focus = index;
         let mut child = Collection::items(result.items);
+        child.heading = Some(match entry {
+            Entry::Section(section) => super::folder_heading(&section.title, None),
+            Entry::Media(item) => {
+                let parent = match item.kind {
+                    ItemKind::Season | ItemKind::Album => {
+                        item.parent_title.as_deref().or(page.heading.as_deref())
+                    }
+                    ItemKind::Movie
+                    | ItemKind::Show
+                    | ItemKind::Episode
+                    | ItemKind::Artist
+                    | ItemKind::Track
+                    | ItemKind::Other => None,
+                };
+                super::folder_heading(&item.title, parent)
+            }
+        });
         child.next = result.next_offset.map(|offset| (folder, offset));
         self.pages.push(child);
         Ok(self.current())
@@ -1122,6 +1156,13 @@ mod tests {
         );
         assert!(
             matches!(run(&Request::Open(0)),Reply::Play(stream) if stream.music && stream.title=="Song" && stream.position==5200 && stream.url=="https://home.invalid/library/parts/6/song" && stream.header==TOKEN_HEADER && stream.value=="server")
+        );
+        assert_eq!(
+            worker
+                .browser()
+                .and_then(|b| b.pages.last())
+                .and_then(|p| p.heading.as_deref()),
+            Some("Second")
         );
         assert!(worker.report(PlaybackState::Playing, 5200, 8000, "session"));
         assert!(!worker.report(PlaybackState::Stopped, 5300, 8000, "session"));

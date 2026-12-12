@@ -196,6 +196,8 @@ pub struct SubtitleTrack {
 // spec: docs/specs/plex-source.spec.md#direct-playback
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DirectPlay {
+    /// Latest resume point from the item request, independent of listing age.
+    pub resume: Option<Duration>,
     /// The file on the chosen server, without a token; send the server token header.
     pub url: Url,
     /// Container format.
@@ -459,6 +461,7 @@ impl<T: Transport> PlexServerClient<T> {
             .filter_map(|s| self.subtitle(s))
             .collect();
         Ok(DirectPlay {
+            resume: positive(row.view_offset),
             url,
             container: part.container.or(container),
             size: part.size,

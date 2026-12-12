@@ -524,7 +524,7 @@ impl<T: Transport> Browser<T> {
             Entry::Media(item) if playable(item.kind) => {
                 let direct = self.client.direct_play(&item.key)?;
                 let (header, value) = self.client.token().header();
-                let position = u64::try_from(item.resume.unwrap_or_default().as_millis())
+                let position = u64::try_from(direct.resume.unwrap_or_default().as_millis())
                     .map_err(|_| PlexError::Malformed("resume position"))?;
                 self.active = Some(item.key.clone());
                 page.focus = index;
@@ -749,12 +749,12 @@ mod tests {
             (
                 "/library/metadata/5/children",
                 200,
-                r#"{"MediaContainer":{"offset":0,"totalSize":1,"Metadata":[{"ratingKey":"6","title":"Song","type":"track","viewOffset":5200}]}}"#,
+                r#"{"MediaContainer":{"offset":0,"totalSize":1,"Metadata":[{"ratingKey":"6","title":"Song","type":"track","viewOffset":1200}]}}"#,
             ),
             (
                 "/library/metadata/6",
                 200,
-                r#"{"MediaContainer":{"Metadata":[{"Media":[{"Part":[{"key":"/library/parts/6/song"}]}]}]}}"#,
+                r#"{"MediaContainer":{"Metadata":[{"viewOffset":5200,"Media":[{"Part":[{"key":"/library/parts/6/song"}]}]}]}}"#,
             ),
             ("/:/timeline", 200, ""),
             ("/:/timeline", 503, ""),

@@ -35,6 +35,8 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 
 ### Resume points
 
+- At open, use the fresh metadata response’s positive `viewOffset` in milliseconds. An omitted or zero offset starts from the beginning, even when the earlier listing had a resume point. Do not issue a second request.
+
 - Report playback with `GET /:/timeline` carrying rating key, metadata key, state (`playing`, `paused` or `stopped`), position and duration in milliseconds and a caller-supplied session identifier. Clamp the position to the duration, because Plex rejects a report past the end.
 
 ### Direct playback

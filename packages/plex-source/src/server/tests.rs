@@ -416,7 +416,7 @@ fn inv_playback_001_direct_play_returns_part_url_and_text_tracks_only() {
 
 #[test]
 fn direct_play_detects_dolby_vision_and_audio_only_media() {
-    let dovi = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":"A","Media":[{"Part":[{"key":"/library/parts/1/2/file.mp4","Stream":[{"id":1,"streamType":1,"colorTrc":"smpte2084","DOVIPresent":true}]}]}]}]}}"#;
+    let dovi = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":"A","viewOffset":93290,"Media":[{"Part":[{"key":"/library/parts/1/2/file.mp4","Stream":[{"id":1,"streamType":1,"colorTrc":"smpte2084","DOVIPresent":true}]}]}]}]}}"#;
     let track = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"2","title":"B","type":"track","Media":[{"container":"flac","Part":[{"key":"/library/parts/2/3/file.flac","Stream":[{"id":1,"streamType":2,"codec":"flac"}]}]}]}]}}"#;
     let fake = FakeTransport::default()
         .reply(200, &identity_reply("abc123"))
@@ -426,10 +426,12 @@ fn direct_play_detects_dolby_vision_and_audio_only_media() {
     let Ok(video) = client.direct_play(&key("1")) else {
         panic!("video failed")
     };
+    assert_eq!(video.resume, Some(Duration::from_millis(93_290)));
     assert_eq!(video.dynamic_range, Some(DynamicRange::DolbyVision));
     let Ok(audio) = client.direct_play(&key("2")) else {
         panic!("audio failed")
     };
+    assert_eq!(audio.resume, None);
     assert_eq!(
         (audio.dynamic_range, audio.container.as_deref()),
         (None, Some("flac"))

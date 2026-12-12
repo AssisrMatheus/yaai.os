@@ -28,6 +28,14 @@ class SearchPageTest {
     }
 
     // screen: docs/screens/tv-home.screen.md#for-you
+    @Test fun groupedHomeKeepsTheFirstPublishedShelfAndTitle() {
+        val first = SearchChoice("jellyfin", 0)
+        val merged = listOf(listOf(SearchChoice("plex", 0)), listOf(SearchChoice("plex", 1), first))
+        assertEquals(listOf(1, 0, null, null), homeOrder(merged, 2, first, grouped = true))
+        assertEquals(listOf(null, null, 0, 1), homeOrder(merged, 2, null, grouped = true, videoFirst = true))
+        assertEquals(listOf(0, 1, null), homeOrder(merged, 1, null, grouped = true))
+    }
+
     @Test fun firstPublishedTitleSurvivesLateSources() {
         val first = SearchChoice("jellyfin", 0)
         val merged = listOf(listOf(SearchChoice("plex", 0)), listOf(SearchChoice("plex", 1), first))

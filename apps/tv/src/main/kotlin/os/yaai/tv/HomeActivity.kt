@@ -3040,10 +3040,10 @@ class HomeActivity : Activity() {
     private var boundPage: SearchPage? = null
     private var boundVideos: JSONObject? = null
 
-    private fun arrangeHome(first: SearchChoice?) {
+    private fun arrangeHome(first: SearchChoice?, videoFirst: Boolean = false) {
         val local = controls.drop(tabs).take(rendered.size)
         val videos = controls.drop(tabs + local.size)
-        val order = homeOrder(rendered, videos.size, first)
+        val order = homeOrder(rendered, videos.size, first, grouped = category == null, videoFirst = videoFirst)
         val stream = videos.iterator()
         val ordered = order.map { if (it == null) stream.next() else local[it] }
         val sources = order.map { if (it == null) emptyList() else rendered[it] }
@@ -3293,7 +3293,7 @@ class HomeActivity : Activity() {
                     }
                     controls[tabs + index].setTag(R.id.browse_shelf, Shelf("library:$key", title))
                 }
-                rendered = rendered + List(controls.size - tabs - rendered.size) { emptyList<SearchChoice>() }
+                arrangeHome(first, videoFirst = previous.firstOrNull()?.tag is String)
                 mountShelves()
             } else arrangeHome(first)
             if (controls.size == tabs) showHomeActions(grid, search.feedback())
@@ -3369,7 +3369,7 @@ class HomeActivity : Activity() {
     private fun activateSearch(index: Int, fromDetails: Boolean = false) {
         if (libraryBusy) return
         if (!fromDetails && shelves.key(index) == "library:recent" &&
-            page?.rows?.getOrNull(index)?.optBoolean("playable") == true) {
+            (controls.getOrNull(index + tabs)?.getTag(R.id.detail_summary) as? JSONObject)?.optBoolean("playable") == true) {
             inspectCard()
             return
         }

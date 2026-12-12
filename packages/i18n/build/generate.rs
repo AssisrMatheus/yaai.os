@@ -894,7 +894,7 @@ fn emit_impl(
     )?;
     writeln!(
         out,
-        "    /// The `bundle.key` of this message, for logs and tests.\n    #[must_use]\n    pub const fn key(&self) -> &'static str {{\n        match self {{"
+        "    /// The `bundle.key` of this message, for logs and tests.\n    #[must_use]\n    #[expect(clippy::too_many_lines, reason = \"generated exhaustive dispatch has one arm per catalogue key\")]\n    pub const fn key(&self) -> &'static str {{\n        match self {{"
     )?;
     for (variant, key, message) in variants {
         writeln!(
@@ -981,7 +981,7 @@ fn emit_locale_nodes(out: &mut String, tags: &[String], variants: &[Variant<'_>]
     for (index, tag) in tags.iter().enumerate() {
         writeln!(
             out,
-            "\n    /// Message nodes for {tag}.\n    fn nodes_{index}(&self) -> &'static [Node] {{\n        match self {{"
+            "\n    /// Message nodes for {tag}.\n    #[expect(clippy::too_many_lines, reason = \"generated exhaustive dispatch has one arm per catalogue key\")]\n    fn nodes_{index}(&self) -> &'static [Node] {{\n        match self {{"
         )?;
         for (variant, key, message) in variants {
             writeln!(

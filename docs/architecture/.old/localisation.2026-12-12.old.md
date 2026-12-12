@@ -2,7 +2,7 @@
 description: How interface text is localised natively in Rust, from ICU message bundles through a build-time generator to typed keys rendered with ICU4X, and where negotiation, caches and platform player strings sit.
 tags: [architecture, i18n, old]
 superseded_by: '[[architecture/localisation]]'
-commit: pending
+commit: 3156706
 ---
 
 # Localisation

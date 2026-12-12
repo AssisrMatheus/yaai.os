@@ -2,7 +2,7 @@
 description: Inspect the approved theme components in every supported mode, interaction state and locale.
 tags: [tooling, ui, old]
 superseded_by: '[[tooling/gallery.tool]]'
-commit: pending
+commit: 3156706
 ---
 
 # Component gallery

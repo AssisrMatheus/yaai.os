@@ -22,7 +22,7 @@ flowchart LR
 ```
 
 1. **Sources.** `messages/catalogue.json` declares the locales, default first (`en`, `fr-CA`, `pt-BR`), and each
-   bundle with its owner: `core` (host), `vision` (theme), `sample` (plugin). Each bundle has one file
+   bundle with its owner: `core`, `tv` and `you-tube` (host), `vision` (theme), `sample` (plugin). Each bundle has one file
    per locale, `messages/<bundle>/<locale>.json`, holding `key: "ICU message"`, so an owner edits only its own files.
 2. **Generation (build time).** `build.rs` reads the files and calls the pure generator in `build/generate.rs`. ICU
    syntax is parsed only by `formatjs_icu_messageformat_parser`, FormatJS's Rust parser, used as a crates.io
@@ -72,6 +72,8 @@ itself (permission dialogs, system media notifications, caption-style menus and 
 Apple TV controls) follow the app's language. Each shell therefore sets its app locale to the negotiated `Locale` and
 declares exactly the catalogue's locales: per-app language on Android, `CFBundleLocalizations` on Apple. Titles and
 descriptions shown by the system are content, in the content's own language (`BP-I18N-012`).
+
+For Android system views the build renders the typed TV messages once per locale. The Android resource compiler receives quoted text with positional slots for runtime values. Keep format arguments in the typed Rust templates, where catalogue coverage checks them. The generated language list supplies resource selection and the system locale declaration. Keep purely geometric spacing in the theme.
 
 ## Where it sits
 

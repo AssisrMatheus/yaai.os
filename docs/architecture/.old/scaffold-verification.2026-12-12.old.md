@@ -2,7 +2,7 @@
 description: Earlier sample routes before theme retirement.
 tags: [old, theme]
 superseded_by: '[[architecture/scaffold-verification]]'
-commit: pending
+commit: 3156706
 ---
 
 # Earlier sample routes

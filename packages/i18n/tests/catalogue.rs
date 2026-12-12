@@ -1,5 +1,8 @@
 //! The shipped catalogue through the public interface, in every declared locale.
 //! spec: docs/specs/message-catalogue.spec.md#rules
+#[path = "../examples/support/mod.rs"]
+mod support;
+
 use icu_calendar::{Date, Iso};
 use yaai_i18n::{Bundle, Formatters, Locale, Message, Negotiation, Owner, negotiate};
 
@@ -9,6 +12,36 @@ const COGNATES: &[(Locale, &str)] = &[
     (Locale::PtBr, "you-tube.resolution"),
     (Locale::FrCa, "you-tube.resolution-check"),
     (Locale::PtBr, "you-tube.resolution-check"),
+    (Locale::FrCa, "tv.brand"),
+    (Locale::FrCa, "tv.dearrow"),
+    (Locale::FrCa, "tv.file-version"),
+    (Locale::FrCa, "tv.jellyfin"),
+    (Locale::FrCa, "tv.liquid-glass"),
+    (Locale::FrCa, "tv.lyric-gap"),
+    (Locale::FrCa, "tv.mono"),
+    (Locale::FrCa, "tv.plex"),
+    (Locale::FrCa, "tv.rate-label"),
+    (Locale::FrCa, "tv.resolution"),
+    (Locale::FrCa, "tv.setting-summary"),
+    (Locale::FrCa, "tv.sponsorblock"),
+    (Locale::FrCa, "tv.time-pair"),
+    (Locale::FrCa, "tv.track-audio"),
+    (Locale::FrCa, "tv.youtube"),
+    (Locale::PtBr, "tv.apps"),
+    (Locale::PtBr, "tv.brand"),
+    (Locale::PtBr, "tv.dearrow"),
+    (Locale::PtBr, "tv.jellyfin"),
+    (Locale::PtBr, "tv.liquid-glass"),
+    (Locale::PtBr, "tv.lyric-gap"),
+    (Locale::PtBr, "tv.mono"),
+    (Locale::PtBr, "tv.plex"),
+    (Locale::PtBr, "tv.rate-label"),
+    (Locale::PtBr, "tv.resolution"),
+    (Locale::PtBr, "tv.setting-summary"),
+    (Locale::PtBr, "tv.sponsorblock"),
+    (Locale::PtBr, "tv.time-pair"),
+    (Locale::PtBr, "tv.youtube"),
+    (Locale::PtBr, "tv.yt-playlists"),
     (Locale::FrCa, "you-tube.timeline"),
     (Locale::PtBr, "you-tube.timeline"),
     (Locale::PtBr, "you-tube.volume-value"),
@@ -41,7 +74,7 @@ fn text(message: Message<'_>, locale: Locale) -> String {
 
 /// One value of every key, with sample arguments and `due` as the date.
 fn every_message(due: Date<Iso>) -> Vec<Message<'static>> {
-    vec![
+    let mut messages = vec![
         Message::CoreAppName,
         Message::CoreBack,
         Message::CoreCancel,
@@ -136,7 +169,10 @@ fn every_message(due: Date<Iso>) -> Vec<Message<'static>> {
         Message::YouTubeWatchLater,
         Message::YouTubeWatchLaterVideo { title: "test" },
         Message::YouTubeWriteFailed,
-    ]
+    ];
+    messages.extend_from_slice(support::TV);
+    messages.sort_by_key(Message::key);
+    messages
 }
 
 #[test]
@@ -208,6 +244,7 @@ fn every_key_belongs_to_its_declared_bundle() {
         [
             (Bundle::Core, Owner::Host),
             (Bundle::Sample, Owner::Plugin),
+            (Bundle::Tv, Owner::Host),
             (Bundle::Vision, Owner::Theme),
             (Bundle::YouTube, Owner::Host),
         ]

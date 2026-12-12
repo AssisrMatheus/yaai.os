@@ -2,7 +2,7 @@
 description: Entry, remote navigation and return for the Orbit theme.
 tags: [specs, theme, old]
 superseded_by: '[[specs/vision-flow.spec]]'
-commit: pending
+commit: 3156706
 ---
 
 # Orbit navigation flow

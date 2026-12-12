@@ -2,7 +2,7 @@
 description: Review this theme's presentation of a selectable option.
 tags: [components, old]
 superseded_by: '[[components/vision-choice.component]]'
-commit: pending
+commit: 3156706
 ---
 
 # Orbit Station

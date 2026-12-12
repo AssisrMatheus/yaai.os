@@ -2,7 +2,7 @@
 description: How a theme discovers contributions, hosts a pure screen and maps its logical parts into its own design system.
 tags: [specs, theme, ui, old]
 superseded_by: '[[specs/theme-contract.spec]]'
-commit: pending
+commit: 3156706
 ---
 
 # Theme contract

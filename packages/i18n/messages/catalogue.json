@@ -2,6 +2,7 @@
   "locales": ["en", "fr-CA", "pt-BR"],
   "bundles": {
     "core": "host",
+    "tv": "host",
     "vision": "theme",
     "sample": "plugin",
     "you-tube": "host"

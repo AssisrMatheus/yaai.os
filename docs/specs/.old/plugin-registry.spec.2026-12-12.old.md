@@ -2,7 +2,7 @@
 description: Which plugin manifests the registry accepts and what themes can discover in a committed batch.
 tags: [specs, plugins, old]
 superseded_by: '[[specs/plugin-registry.spec]]'
-commit: pending
+commit: 3156706
 ---
 
 # Plugin registry

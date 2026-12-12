@@ -2,7 +2,7 @@
 description: The shared tier machinery and the theme-owned token sets that reproduce one design system per theme.
 tags: [specs, ui, design, old]
 superseded_by: '[[specs/token-machinery.spec]]'
-commit: pending
+commit: 3156706
 ---
 
 # Token machinery

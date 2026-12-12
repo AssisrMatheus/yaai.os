@@ -2,7 +2,7 @@
 description: What the native message catalogue must do; the checkable rules of its bundles, build-time generator, typed Rust keys, locale negotiation, ICU4X rendering and caches.
 tags: [specs, i18n, old]
 superseded_by: '[[specs/message-catalogue.spec]]'
-commit: pending
+commit: 3156706
 ---
 
 # Message catalogue

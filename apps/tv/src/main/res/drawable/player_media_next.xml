@@ -1,7 +1,9 @@
+<!-- screen: docs/screens/youtube-playback-controls.screen.md -->
+<!-- © Nucleo UI 18 · media-next · monochrome adaptation -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
     android:viewportWidth="18" android:viewportHeight="18">
-    <path android:fillColor="@color/foreground" android:fillAlpha="0.4" android:fillType="evenOdd"
+    <path android:fillColor="@color/foreground" android:fillType="evenOdd"
         android:pathData="M2 4.43002C2 3.18293 3.3451 2.42989 4.41308 3.02076L12.6673 7.59088C13.7764 8.206 13.7788 9.79421 12.6673 10.4092L4.41329 14.9792C3.34466 15.5704 2 14.8154 2 13.57V4.43002Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="1.0" android:fillType="evenOdd"
+    <path android:fillColor="@color/foreground" android:fillType="evenOdd"
         android:pathData="M15.25 2C15.6642 2 16 2.33579 16 2.75V15.25C16 15.6642 15.6642 16 15.25 16C14.8358 16 14.5 15.6642 14.5 15.25V2.75C14.5 2.33579 14.8358 2 15.25 2Z"/>
 </vector>

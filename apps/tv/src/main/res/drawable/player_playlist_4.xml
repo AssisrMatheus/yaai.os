@@ -1,11 +1,13 @@
+<!-- screen: docs/screens/youtube-playback-controls.screen.md -->
+<!-- © Nucleo UI 18 · playlist-4 · monochrome adaptation -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
     android:viewportWidth="18" android:viewportHeight="18">
-    <path android:fillColor="@color/foreground" android:fillAlpha="0.4"
+    <path android:fillColor="@color/foreground"
         android:pathData="m7.75,10.5H2.75c-.4141,0-.75.3359-.75.75s.3359.75.75.75h5c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="0.4"
+    <path android:fillColor="@color/foreground"
         android:pathData="m2.75,8h12.4551c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75H2.75c-.4141,0-.75.3359-.75.75s.3359.75.75.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="0.4"
+    <path android:fillColor="@color/foreground"
         android:pathData="m2.75,4h12.5c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75H2.75c-.4141,0-.75.3359-.75.75s.3359.75.75.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="1.0"
+    <path android:fillColor="@color/foreground"
         android:pathData="m16.124,12.1548l-4.2041-2.4775c-.3945-.2324-.8828-.2344-1.2783-.0088-.3955.2261-.6416.6489-.6416,1.104v4.9551c0,.4551.2461.8779.6416,1.104.1953.1118.4131.1675.6318.1675.2236,0,.4473-.0591.6465-.1763l4.2041-2.4775c.3926-.231.626-.6406.626-1.0952s-.2334-.8643-.626-1.0952Z"/>
 </vector>

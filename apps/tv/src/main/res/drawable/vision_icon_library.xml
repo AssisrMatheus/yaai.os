@@ -1,9 +1,9 @@
 <!-- spec: docs/architecture/vision.md -->
-<!-- © Nucleo UI 18 Fill Duo · https://nucleoapp.com/icon/folder -->
+<!-- © Nucleo UI 18 Fill · folder-fill-18.svg · https://nucleoapp.com/icon/folder -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
     android:viewportWidth="18" android:viewportHeight="18">
-    <path android:fillColor="@color/foreground" android:fillAlpha="0.4"
-        android:pathData="M1.5 6.5H16.5V13.25C16.5 14.7692 15.2692 16 13.75 16H4.25C2.73079 16 1.5 14.7692 1.5 13.25V6.5Z"/>
     <path android:fillColor="@color/foreground"
-        android:pathData="M4.25 2C2.73079 2 1.5 3.23079 1.5 4.75V6.5H16.5V6.25C16.5 4.73079 15.2692 3.5 13.75 3.5H8.72395L8.34569 3.02827C7.82347 2.37825 7.03552 2 6.201 2H4.25Z"/>
+        android:pathData="M15.75,9.844c-.414,0-.75-.336-.75-.75v-2.844c0-.689-.561-1.25-1.25-1.25h-5.386c-.228,0-.443-.104-.585-.281l-.603-.752c-.238-.297-.594-.467-.975-.467h-1.951c-.689,0-1.25,.561-1.25,1.25v4c0,.414-.336,.75-.75,.75s-.75-.336-.75-.75V4.75c0-1.516,1.233-2.75,2.75-2.75h1.951c.838,0,1.62,.375,2.145,1.029l.378,.471h5.026c1.517,0,2.75,1.234,2.75,2.75v2.844c0,.414-.336,.75-.75,.75Z"/>
+    <path android:fillColor="@color/foreground"
+        android:pathData="M4.25 6H13.75A2.75 2.75 0 0 1 16.5 8.75V13.25A2.75 2.75 0 0 1 13.75 16H4.25A2.75 2.75 0 0 1 1.5 13.25V8.75A2.75 2.75 0 0 1 4.25 6Z"/>
 </vector>

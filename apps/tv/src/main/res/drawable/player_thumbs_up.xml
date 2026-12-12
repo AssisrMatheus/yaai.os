@@ -1,7 +1,9 @@
+<!-- screen: docs/screens/youtube-playback-controls.screen.md -->
+<!-- © Nucleo UI 18 Fill · thumbs-up-fill-18.svg · https://nucleoapp.com/icon/thumbs-up -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
     android:viewportWidth="18" android:viewportHeight="18">
-    <path android:fillColor="@color/foreground" android:fillAlpha="0.4"
-        android:pathData="M16.811 9.4546C17.0627 8.5026 16.7973 7.50479 16.0836 6.79069C15.5494 6.25619 14.7945 6.00059 14.0388 6.00059H10.4705L11.3571 3.24719C11.7056 2.19469 11.2901 1.41069 10.8725 0.93339C10.5807 0.59999 10.0531 0.621588 9.7635 0.956888L5.6683 5.6985C5.2372 6.1976 5 6.8352 5 7.4947V13.2507C5 14.7695 6.2312 16.0007 7.75 16.0007H12.961C14.2086 16.0007 15.2998 15.1607 15.619 13.9547L16.81 9.45469L16.811 9.4546Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="1.0"
-        android:pathData="M5.5 7.7506V14.2506C5.5 15.2156 4.715 16.0006 3.75 16.0006H2.75C1.785 16.0006 1 15.2156 1 14.2506V7.7506C1 6.7856 1.785 6.0006 2.75 6.0006H3.75C4.715 6.0006 5.5 6.7856 5.5 7.7506Z"/>
+    <path android:fillColor="@color/foreground"
+        android:pathData="m16.811,9.4546c.2517-.952-.0137-1.9498-.7274-2.6639-.5342-.5345-1.2891-.7901-2.0448-.7901h-3.5683l.8866-2.7534c.3485-1.0525-.067-1.8365-.4846-2.3138-.2918-.3334-.8194-.3118-1.109.0235l-4.0952,4.7416c-.4311.4991-.6683,1.1367-.6683,1.7962v5.756c0,1.5188,1.2312,2.75,2.75,2.75h5.211c1.2476,0,2.3388-.84,2.658-2.046l1.191-4.5h.001Z"/>
+    <path android:fillColor="@color/foreground"
+        android:pathData="m3.5,7.2506v7.5c0,.6904-.5596,1.25-1.25,1.25h0c-.6904,0-1.25-.5596-1.25-1.25v-7.5c0-.6904.5596-1.25,1.25-1.25h0c.6904,0,1.25.5596,1.25,1.25Z"/>
 </vector>

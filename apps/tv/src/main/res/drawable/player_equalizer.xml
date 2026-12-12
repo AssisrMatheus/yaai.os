@@ -1,27 +1,29 @@
+<!-- screen: docs/screens/youtube-playback-controls.screen.md -->
+<!-- © Nucleo UI 18 · equalizer · monochrome adaptation -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
     android:viewportWidth="18" android:viewportHeight="18">
-    <path android:fillColor="@color/foreground" android:fillAlpha="1.0"
+    <path android:fillColor="@color/foreground"
         android:pathData="m5,2.5h-2.25c-.4141,0-.75.3359-.75.75s.3359.75.75.75h2.25c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="0.4"
+    <path android:fillColor="@color/foreground"
         android:pathData="m10.125,2.5h-2.25c-.4141,0-.75.3359-.75.75s.3359.75.75.75h2.25c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="1.0"
+    <path android:fillColor="@color/foreground"
         android:pathData="m5,5.5h-2.25c-.4141,0-.75.3359-.75.75s.3359.75.75.75h2.25c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="0.4"
+    <path android:fillColor="@color/foreground"
         android:pathData="m10.125,5.5h-2.25c-.4141,0-.75.3359-.75.75s.3359.75.75.75h2.25c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="1.0"
+    <path android:fillColor="@color/foreground"
         android:pathData="m5,8.5h-2.25c-.4141,0-.75.3359-.75.75s.3359.75.75.75h2.25c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="0.4"
+    <path android:fillColor="@color/foreground"
         android:pathData="m10.125,8.5h-2.25c-.4141,0-.75.3359-.75.75s.3359.75.75.75h2.25c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="1.0"
+    <path android:fillColor="@color/foreground"
         android:pathData="m5,11.5h-2.25c-.4141,0-.75.3359-.75.75s.3359.75.75.75h2.25c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="1.0"
+    <path android:fillColor="@color/foreground"
         android:pathData="m5,14.5h-2.25c-.4141,0-.75.3359-.75.75s.3359.75.75.75h2.25c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="1.0"
+    <path android:fillColor="@color/foreground"
         android:pathData="m15.25,2.5h-2.25c-.4141,0-.75.3359-.75.75s.3359.75.75.75h2.25c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="1.0"
+    <path android:fillColor="@color/foreground"
         android:pathData="m15.25,5.5h-2.25c-.4141,0-.75.3359-.75.75s.3359.75.75.75h2.25c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="1.0"
+    <path android:fillColor="@color/foreground"
         android:pathData="m15.25,8.5h-2.25c-.4141,0-.75.3359-.75.75s.3359.75.75.75h2.25c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
-    <path android:fillColor="@color/foreground" android:fillAlpha="1.0"
+    <path android:fillColor="@color/foreground"
         android:pathData="m15.25,11.5h-2.25c-.4141,0-.75.3359-.75.75s.3359.75.75.75h2.25c.4141,0,.75-.3359.75-.75s-.3359-.75-.75-.75Z"/>
 </vector>

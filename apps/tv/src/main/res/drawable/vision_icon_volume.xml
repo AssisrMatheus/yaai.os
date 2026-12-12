@@ -1,5 +1,5 @@
 <!-- spec: docs/architecture/vision.md -->
-<!-- © Nucleo UI 18 Fill · https://nucleoapp.com/icon/volume -->
+<!-- © Nucleo UI 18 Fill · volume-fill-18.svg · https://nucleoapp.com/icon/volume -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp"
     android:viewportWidth="18" android:viewportHeight="18">
     <path android:fillColor="@color/foreground"

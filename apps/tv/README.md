@@ -50,7 +50,7 @@ For the default run look for `dialogue=passed` and result code `-1`. Remove only
 
 ## Player artwork
 
-The player icons use the licensed Nucleo UI Fill Duo collection at 18 units. The Android drawables retain the original path geometry and alpha layers and use the TV theme's tint. Keep the artwork with this private application. The source collection is available in the owner's Nucleo account.
+The player icons use Nucleo UI at 18 units with a monochrome theme tint. Preserve cutouts when converting licensed layers. Keep the artwork with this private application. The source collection is available in the owner's Nucleo account.
 
 ## Preview Vision controls
 

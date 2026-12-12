@@ -14,6 +14,7 @@ import android.widget.Button
 import android.widget.TextView
 
 // screen: docs/screens/vision-gallery.screen.md
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class VisionGallery : Activity() {
     private val specimen by lazy {
         val requested = intent.getStringExtra("locale")?.let(java.util.Locale::forLanguageTag)
@@ -37,6 +38,7 @@ internal class VisionGallery : Activity() {
         specimen.theme.applyStyle(color.style, true)
         specimen.theme.applyStyle(if (opaque) R.style.SolidSheets else R.style.GlassSheets, true)
         when (val example = intent.getStringExtra("case")) {
+            "outage" -> outage()
             "settings" -> settings()
             "lens" -> lens()
             "loading", "collection-loading" -> {
@@ -75,6 +77,45 @@ internal class VisionGallery : Activity() {
             "music", "playback", "lyrics" -> transport(example != "playback", example == "lyrics")
             else -> navigation(example == "choices")
         }
+    }
+
+    private var player: VideoSurface? = null
+    private var clock: PlaybackClock? = null
+    private fun outage() {
+        val layer = layoutInflater.cloneInContext(specimen).inflate(R.layout.playback, findViewById(android.R.id.content), false)
+        setContentView(layer)
+        val source = OutageSource()
+        val title = layer.findViewById<TextView>(R.id.videoTitle)
+        val status = layer.findViewById<TextView>(R.id.feedback)
+        status.visibility = View.VISIBLE
+        val media = VideoSurface(this, layer.findViewById(R.id.picture), null, 0, "", "", source) { state ->
+            status.text = state
+        }
+        player = media
+        strip = PlayerStrip(layer, {
+            media.toggle()
+            strip?.show(listOf(if (media.autoplay) R.string.pause else R.string.play))
+        }, {}, percent / 100f)
+        strip?.show(listOf(R.string.pause))
+        media.open("https://fixture.invalid/silence.wav", null, emptyMap(), 0)
+        clock = PlaybackClock(layer) { player }.also { it.refresh() }
+        layer.post(object : Runnable {
+            override fun run() {
+                if (player !== media) return
+                title.text = source.status
+                layer.postDelayed(this, 250)
+            }
+        })
+    }
+
+    override fun onStop() {
+        if (player != null) {
+            clock?.stop()
+            player?.release()
+            player = null
+            finish()
+        }
+        super.onStop()
     }
 
     private var stack: ViewerSettings? = null

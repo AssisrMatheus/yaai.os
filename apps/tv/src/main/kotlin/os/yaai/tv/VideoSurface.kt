@@ -315,6 +315,9 @@ private class PlaybackCache(
     }
 
     companion object {
+        fun specimen(context: Context): PlaybackCache? =
+            open(context, File(context.cacheDir, "vision-outage/" + java.util.UUID.randomUUID()), null)
+
         fun create(context: Context, recording: RecordingCache?): PlaybackCache? {
             val removable = try {
                 context.externalCacheDirs.filterNotNull().filter {
@@ -438,6 +441,7 @@ class VideoSurface(
     private val viewer: Long,
     private val provider: String,
     private val recordingId: String,
+    private val specimenSource: DataSource.Factory? = null,
     private val onState: (String) -> Unit,
 ) {
     private val startup = RecordingStartup(refreshRecording != null)
@@ -508,7 +512,8 @@ class VideoSurface(
             val cache = try {
                 val slot = if (broadcast || recordingId.isEmpty()) null
                     else RecordingCache(viewer, provider, recordingId, properties)
-                PlaybackCache.create(context, slot)
+                if (DEVELOPMENT && specimenSource != null) PlaybackCache.specimen(context)
+                else PlaybackCache.create(context, slot)
             } catch (_: PlaybackCache.Companion.RetiringCache) {
                 // Leave the executor free to run disposal. A stuck writer cannot block foreground playback.
                 if (attempt < 50) {
@@ -769,7 +774,8 @@ class VideoSurface(
 
         fun start(inputs: List<HttpUrl>, headers: Map<String, String>, storage: PlaybackCache?, agent: String?) {
             cache = storage
-            val upstream = transport(client, inputs.first(), headers, agent)
+            val upstream = if (DEVELOPMENT && specimenSource != null) specimenSource
+                else transport(client, inputs.first(), headers, agent)
             if (headers.isNotEmpty()) {
                 val bounded = client.newBuilder().dispatcher(textCalls).readTimeout(35, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
                 val text = transport(bounded, inputs.first(), headers, null)

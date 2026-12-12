@@ -20,6 +20,8 @@ A specimen uses the available screen. Direct entry chooses navigation, choices, 
 ## Data
 
 Use local labels, fixed progress with past and future sponsor bands in the video specimen and a long mixed-script title. Never open household data.
+The `outage` specimen plays three minutes of locally generated stereo silence through the real player and timeline. Fail foreground and background source reads from second five through second thirteen. Show the source state, failed request count and playback state. Verify uninterrupted clock advancement while requests fail and resumed buffer growth after recovery. Use an isolated temporary internal cache and leave household storage and networking untouched.
+
 The lens specimen uses the production navigation over a fixed local contrast chart. Compare glass, flat diffusion and opaque material at 90, 100 and 110 percent. Compare a 48 or 96 pixel sample width with optional separable smoothing. Moving repeats a horizontal pass over 180 frames. Reduced motion holds the image still.
 
 ## States
@@ -61,4 +63,5 @@ Up and Down move among choices. Retain production labels, selection and focus.
 ## Covers
 
 - `apps/tv/src/debug/kotlin/os/yaai/tv/VisionGallery.kt`
+- `apps/tv/src/debug/kotlin/os/yaai/tv/OutageSource.kt`
 - `apps/tv/src/debug/AndroidManifest.xml`

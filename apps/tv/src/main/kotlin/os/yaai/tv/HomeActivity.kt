@@ -97,16 +97,22 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        starts.resume()
         if (active == 5) discover()
     }
 
-    override fun onStop() {
+    // screen: docs/screens/tv-home.screen.md#lifecycle
+    override fun onPause() {
+        starts.pause()
         if (changing.visibility == View.VISIBLE || (combined && libraryBusy)) stopChange()
-        else opening++
-        settings.close()
-        discussion.close()
         cancelQueue()
         closeVideo()
+        super.onPause()
+    }
+
+    override fun onStop() {
+        settings.close()
+        discussion.close()
         super.onStop()
     }
 
@@ -247,7 +253,7 @@ class HomeActivity : Activity() {
     private fun send(key: Int, index: Int = -1, restored: Int = -1) {
         cancelPress()
         if (combined && libraryBusy) {
-            if (key == KeyEvent.KEYCODE_BACK) { opening++; libraryBusy = false; page?.let { renderSearch(it) } }
+            if (key == KeyEvent.KEYCODE_BACK) { starts.invalidate(); libraryBusy = false; page?.let { renderSearch(it) } }
             return
         }
         if (active == 0 && selected == 0 && category != null && key == KeyEvent.KEYCODE_BACK) {
@@ -925,7 +931,7 @@ class HomeActivity : Activity() {
 
     private fun stopChange() {
         if (queueBusy) cancelQueue()
-        opening++
+        starts.invalidate()
         libraryBusy = false
         endChange()
         if (combined) page?.let { renderSearch(it) }
@@ -1028,6 +1034,7 @@ class HomeActivity : Activity() {
     }
 
     private fun playVideo(index: Int, local: JSONObject? = null, queued: JSONObject? = null, prior: SourceTracks? = null) {
+        if (!starts.resumed) return
         closeVideo()
         val item = if (index >= 0) controls.getOrNull(index + tabs) else null
         val id = queued?.getString("video") ?: (item?.tag as? String) ?: if (local != null) "" else return
@@ -1881,7 +1888,7 @@ class HomeActivity : Activity() {
     private var page: SearchPage? = null
     private var rendered: List<List<SearchChoice>> = emptyList()
     private var choosingForSearch = false
-    private var opening = 0L
+    private val starts = PlaybackStarts()
 
     // screen: docs/screens/tv-home.screen.md#for-you
     private var category: String? = null
@@ -2329,14 +2336,15 @@ class HomeActivity : Activity() {
     private fun openChoice(choice: SearchChoice, position: Long? = null, autoplay: Boolean = true, speed: Int = 100, prior: SourceTracks? = null) {
         if (page == null) return
         val session = java.util.UUID.randomUUID().toString()
-        val operation = ++opening
+        starts.invalidate()
+        val operation = starts.generation
         val index = selected - tabs
         libraryBusy = true
         val collection = status.text
         if (position == null) status.text = message(R.string.library_busy)
         val data = JSONObject().put("provider", choice.provider).put("index", choice.index).put("session", session)
         searchRequest("open", request, data) { result ->
-            if (operation != opening) return@searchRequest
+            if (!starts.accepts(operation)) return@searchRequest
             endChange()
             status.text = collection
             libraryBusy = false
@@ -2489,7 +2497,7 @@ class HomeActivity : Activity() {
 
     private fun libraryRequest(action: String, index: Int = 0, term: String = "", profile: Long = owner) {
         if (libraryBusy || active != 2) return
-        val playbackRequest = opening
+        val playbackRequest = starts.generation
         val ticket = ++request
         libraryBusy = true
         status.text = message(R.string.library_busy)
@@ -2597,7 +2605,7 @@ class HomeActivity : Activity() {
                     }
                     "page" -> { setupReturn = null; bindLibrary(reply) }
                     "exit" -> { emptyLibrary = false; focusLibrary(); libraryMenu() }
-                    "play" -> if (playbackRequest == opening && selected == index + tabs) playVideo(index, reply)
+                    "play" -> if (starts.accepts(playbackRequest) && selected == index + tabs) playVideo(index, reply)
                     else -> {
                         val storage = kind == "storage"
                         val retry = if (storage && action in listOf("poll", "server")) "save" else action

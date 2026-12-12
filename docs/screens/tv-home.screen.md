@@ -71,7 +71,7 @@ Keep navigation operable while loading. Show a translated status when loading, e
 
 ## Lifecycle
 
-Refresh after returning from another application. Preserve the selected package if present. Return to Apps when it disappears. A new Home request returns to Home. Discard obsolete responses. Leaving the foreground cancels pending playback from Home, search, library and queue. A late result must not start playback, even after returning to the launcher. Allow ordinary folder requests to complete.
+Refresh after returning from another application. Preserve the selected package if present. Return to Apps when it disappears. A new Home request returns to Home. Discard obsolete responses. On pause, even if a translucent activity leaves Home visible, end the player and cancel pending playback from Home, search, library and queue. A late result must not start playback, even after returning to the launcher. Allow ordinary folder requests to complete.
 
 ## Props
 
@@ -114,4 +114,5 @@ Use four directions, OK and Back as above. Pointer activation selects the same t
 - `apps/tv/src/lib.rs`
 - `apps/tv/src/android.rs`
 - `apps/tv/src/main/`
+- `apps/tv/src/test/kotlin/os/yaai/tv/PlaybackStartsTest.kt`
 - `apps/tv/src/androidTest/kotlin/os/yaai/tv/DetailsCheck.kt`

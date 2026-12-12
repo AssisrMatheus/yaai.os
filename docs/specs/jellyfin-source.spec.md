@@ -26,6 +26,9 @@ The adapter reads the configured household server on a blocking worker. The comp
 - Ask for child counts. Skip only ordinary folders explicitly reporting zero children, without changing raw cursor advancement. Keep albums, user views, collection folders and unknown counts.
 
 - List `UserViews`, browse immediate children through `Items`, search recursively with a nonblank encoded term, and request recent playable items in descending creation order. Use `UserItems/Resume` for the user's resume list.
+- Request `ProviderIds` alongside `Overview` and `ChildCount` on `Items` and `UserItems/Resume` pages.
+- For movies, series and episodes, read item-level `IMDb`, `TMDb` and TVDB IDs only from the item's own `ProviderIds` object (`Imdb`, `Tmdb`, `Tvdb`, matched ASCII case-insensitively). Ignore unrelated namespaces and never substitute series, season or parent IDs. Preserve string values verbatim for [[specs/identity.spec]]. Keep identical repeats, mark conflicting or non-string entries for a supported namespace with an empty ID, and withhold all IDs when `ProviderIds` is not an object.
+- Preserve `IndexNumberEnd` on episodes when supplied as an unsigned 32-bit integer, including zero or inverted bounds for [[specs/identity.spec]] to reject. Withhold all external IDs when an episode's non-null `IndexNumberEnd` or an item's non-null `ProductionYear` is malformed so the row stays separate. Leave `edition` and `version` absent because Jellyfin exposes no comparable release edition or version metadata on `BaseItemDto`.
 - Request one page of up to 50 items per call. Advance by the raw number of records received, including dropped rows. Stop on an empty page or reaching the reported total. Reject mismatched offsets.
 - Preserve source order, identity, title, kind, available detail and resume position. Drop rows missing a valid identifier or title. Normalise positive ticks to durations and zero to absence. Construct primary artwork URLs on the configured server only.
 
@@ -51,7 +54,7 @@ The adapter reads the configured household server on a blocking worker. The comp
 
 ### Accepted couplings
 
-- Follow the Jellyfin API controllers in the local checkout described by [[research/media-sources]]. The adapter depends on PascalCase JSON, 100 ns ticks, playstate session routes, total record counts, MediaBrowser authorization, static stream routing and `LyricsController` (`Audio/{id}/Lyrics`, HTTP 404 for absent lyrics, `LyricDto` with UTF-16 cue indices and optional `Metadata.Offset` ticks).
+- Follow the Jellyfin API controllers in the local checkout described by [[research/media-sources]]. The adapter depends on PascalCase JSON, 100 ns ticks, `ItemFields.ProviderIds`, `BaseItemDto.IndexNumberEnd`, playstate session routes, total record counts, MediaBrowser authorization, static stream routing and `LyricsController` (`Audio/{id}/Lyrics`, HTTP 404 for absent lyrics, `LyricDto` with UTF-16 cue indices and optional `Metadata.Offset` ticks).
 - Jellyfin's `QuickConnectManager.GetAuthorizedRequest` looks up an already approved session and throws a resource-not-found exception until approval. Poll that exchange directly because the separate status route puts the secret in the query string. An unknown challenge and a pending challenge are indistinguishable until the local deadline.
 
 ## Covers

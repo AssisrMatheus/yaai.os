@@ -93,10 +93,22 @@ pub struct Item {
     pub artists: Vec<String>,
     /// Original release year.
     pub year: Option<u16>,
+    /// Item `IMDb` ID as supplied; conflicting or non-string entries become an invalid empty string.
+    pub imdb: Option<String>,
+    /// Item `TMDb` ID with the same conflict and malformed-entry rule.
+    pub tmdb: Option<String>,
+    /// Item TVDB ID with the same conflict and malformed-entry rule.
+    pub tvdb: Option<String>,
+    /// Comparable edition label, unavailable from Jellyfin.
+    pub edition: Option<String>,
+    /// Comparable release version label, unavailable from Jellyfin.
+    pub version: Option<String>,
     /// Season or disc number.
     pub parent_index: Option<u32>,
     /// Episode or track number.
     pub index: Option<u32>,
+    /// Inclusive final episode number for multi-episode files when supplied.
+    pub index_end: Option<u32>,
     /// Total running time.
     pub duration: Option<Duration>,
     /// Saved position for this user.
@@ -125,6 +137,97 @@ fn duration(value: &Value) -> Option<Duration> {
         value.as_u64()?.checked_mul(NANOS_PER_TICK)?,
     ))
     .filter(|d| !d.is_zero())
+}
+
+/// Item-level external identifiers for validation by the catalogue identity service.
+/// spec: docs/specs/jellyfin-source.spec.md#library-pages
+#[derive(Debug, Default)]
+struct ExternalIds {
+    /// `IMDb` title ID.
+    imdb: Option<String>,
+    /// `TMDb` ID.
+    tmdb: Option<String>,
+    /// TVDB ID.
+    tvdb: Option<String>,
+}
+
+impl ExternalIds {
+    /// Extract supported namespaces without dropping malformed or conflicting entries.
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    fn parse(value: Option<&Value>) -> Self {
+        let Some(entries) = value.and_then(Value::as_object) else {
+            return Self::default();
+        };
+        let mut ids = Self::default();
+        for (key, raw) in entries {
+            let slot = if key.eq_ignore_ascii_case("imdb") {
+                &mut ids.imdb
+            } else if key.eq_ignore_ascii_case("tmdb") {
+                &mut ids.tmdb
+            } else if key.eq_ignore_ascii_case("tvdb") {
+                &mut ids.tvdb
+            } else {
+                continue;
+            };
+            match raw.as_str() {
+                Some(text) => match slot {
+                    Some(previous) if previous != text => previous.clear(),
+                    Some(_) => {}
+                    None => *slot = Some(text.to_owned()),
+                },
+                None => *slot = Some(String::new()),
+            }
+        }
+        ids
+    }
+}
+
+/// Parsed state of an optional field whose malformed value must block matching.
+enum OptionalField<T> {
+    /// Missing, null, or explicitly unset.
+    Absent,
+    /// Valid parsed value.
+    Value(T),
+    /// Non-null value that failed validation.
+    Malformed,
+}
+
+impl<T> OptionalField<T> {
+    /// Return the parsed value, or `None` when absent or malformed.
+    fn value(self) -> Option<T> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Absent | Self::Malformed => None,
+        }
+    }
+
+    /// True when the field held a non-null malformed value.
+    const fn is_malformed(&self) -> bool {
+        matches!(self, Self::Malformed)
+    }
+}
+
+/// Parse an optional unsigned 32-bit integer, distinguishing absence from malformed input.
+fn optional_u32(value: Option<&Value>) -> OptionalField<u32> {
+    match value {
+        None | Some(Value::Null) => OptionalField::Absent,
+        Some(raw) => raw
+            .as_u64()
+            .and_then(|v| u32::try_from(v).ok())
+            .map_or(OptionalField::Malformed, OptionalField::Value),
+    }
+}
+
+/// Parse an optional release year, treating zero as absent and non-`u16` values as malformed.
+fn optional_year(value: Option<&Value>) -> OptionalField<u16> {
+    match value {
+        None | Some(Value::Null) => OptionalField::Absent,
+        Some(raw) => match raw.as_u64().and_then(|v| u16::try_from(v).ok()) {
+            Some(0) => OptionalField::Absent,
+            Some(year) => OptionalField::Value(year),
+            None => OptionalField::Malformed,
+        },
+    }
 }
 
 /// Ignore missing or blank optional labels.
@@ -166,6 +269,18 @@ fn item(server: &Server, row: &Value) -> Option<Item> {
     } else {
         kind
     };
+    let year = optional_year(row.get("ProductionYear"));
+    let index_end = if kind == Kind::Episode {
+        optional_u32(row.get("IndexNumberEnd"))
+    } else {
+        OptionalField::Absent
+    };
+    let supports_matching = matches!(kind, Kind::Movie | Kind::Series | Kind::Episode);
+    let ids = if supports_matching && !year.is_malformed() && !index_end.is_malformed() {
+        ExternalIds::parse(row.get("ProviderIds"))
+    } else {
+        ExternalIds::default()
+    };
     Some(Item {
         id,
         title,
@@ -180,16 +295,19 @@ fn item(server: &Server, row: &Value) -> Option<Item> {
             .flatten()
             .filter_map(label)
             .collect(),
-        year: row["ProductionYear"]
-            .as_u64()
-            .and_then(|v| u16::try_from(v).ok())
-            .filter(|v| *v != 0),
+        year: year.value(),
+        imdb: ids.imdb,
+        tmdb: ids.tmdb,
+        tvdb: ids.tvdb,
+        edition: None,
+        version: None,
         parent_index: row["ParentIndexNumber"]
             .as_u64()
             .and_then(|v| u32::try_from(v).ok()),
         index: row["IndexNumber"]
             .as_u64()
             .and_then(|v| u32::try_from(v).ok()),
+        index_end: index_end.value(),
         duration: duration(&row["RunTimeTicks"]),
         position: row
             .pointer("/UserData/PlaybackPositionTicks")
@@ -277,7 +395,7 @@ impl Jellyfin {
         let _ = url
             .query_pairs_mut()
             .extend_pairs(params)
-            .append_pair("Fields", "Overview,ChildCount")
+            .append_pair("Fields", "Overview,ChildCount,ProviderIds")
             .append_pair("EnableUserData", "true")
             .append_pair("StartIndex", &start.to_string())
             .append_pair("Limit", &PAGE_SIZE.to_string());

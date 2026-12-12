@@ -614,4 +614,382 @@ mod tests {
             session(|_| success(&json!({"MediaSources":[],"ErrorCode":"NoCompatibleStream"})));
         assert_eq!(unavailable.playback(item), Err(Error::Unavailable));
     }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    #[test]
+    fn catalogue_endpoints_request_provider_ids_with_overview_and_child_count() {
+        let client = session(|request| {
+            let params = request
+                .url()
+                .query_pairs()
+                .collect::<std::collections::BTreeMap<_, _>>();
+            assert_eq!(params["Fields"], "Overview,ChildCount,ProviderIds");
+            assert_eq!(params["EnableUserData"], "true");
+            assert_eq!(params["UserId"], "user");
+            assert_eq!(params["StartIndex"], "0");
+            assert_eq!(params["Limit"], "50");
+            let row = match request.url().path() {
+                "/jellyfin/Items" if params.contains_key("ParentId") => json!({
+                    "Id": "movie1",
+                    "Name": "Film",
+                    "Type": "Movie",
+                    "ProductionYear": 2024,
+                    "ProviderIds": {"Imdb": "tt0123456", "Tmdb": "42"}
+                }),
+                "/jellyfin/Items" if params.contains_key("SearchTerm") => json!({
+                    "Id": "show1",
+                    "Name": "Show",
+                    "Type": "Series",
+                    "ProviderIds": {"Tvdb": "777"}
+                }),
+                "/jellyfin/Items"
+                    if params.get("SortBy").map(AsRef::as_ref) == Some("DateCreated") =>
+                {
+                    json!({
+                        "Id": "ep1",
+                        "Name": "Pilot",
+                        "Type": "Episode",
+                        "ParentIndexNumber": 1,
+                        "IndexNumber": 1,
+                        "ProviderIds": {"Tmdb": "9001"}
+                    })
+                }
+                "/jellyfin/UserItems/Resume" => json!({
+                    "Id": "ep2",
+                    "Name": "Two Parter",
+                    "Type": "Episode",
+                    "ParentIndexNumber": 2,
+                    "IndexNumber": 3,
+                    "IndexNumberEnd": 4,
+                    "ProviderIds": {"Imdb": "tt7654321", "Tvdb": "555"}
+                }),
+                _ => panic!("Unexpected catalogue request: {}", request.url()),
+            };
+            success(&json!({"Items": [row], "TotalRecordCount": 1}))
+        });
+
+        let browsed = client.children(&"lib".parse().unwrap(), None).unwrap();
+        assert_eq!(browsed.items[0].imdb.as_deref(), Some("tt0123456"));
+        assert_eq!(browsed.items[0].tmdb.as_deref(), Some("42"));
+        assert_eq!(browsed.items[0].tvdb, None);
+
+        let searched = client.search("Show", None).unwrap();
+        assert_eq!(searched.items[0].tvdb.as_deref(), Some("777"));
+
+        let recent = client.recent(None).unwrap();
+        assert_eq!(recent.items[0].tmdb.as_deref(), Some("9001"));
+
+        let resumed = client.resume(None).unwrap();
+        assert_eq!(resumed.items[0].imdb.as_deref(), Some("tt7654321"));
+        assert_eq!(resumed.items[0].tvdb.as_deref(), Some("555"));
+        assert_eq!(resumed.items[0].index_end, Some(4));
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    /// spec: docs/specs/identity.spec.md#evidence
+    #[test]
+    fn provider_ids_match_case_insensitively_without_substituting_parents_or_other_kinds() {
+        let client = session(|_| {
+            success(&json!({"Items": [
+                {
+                    "Id": "series1",
+                    "Name": "Show",
+                    "Type": "Series",
+                    "ProviderIds": {
+                        "imdb": "tt0123456",
+                        "IMDb": "tt0123456",
+                        "TMDB": "007",
+                        "tVdB": "88",
+                        "TmdbCollection": "999",
+                        "TvMaze": "123"
+                    }
+                },
+                {
+                    "Id": "ep-parent-only",
+                    "Name": "Episode",
+                    "Type": "Episode",
+                    "SeriesId": "series1",
+                    "SeasonId": "season1",
+                    "ParentId": "season1",
+                    "ParentIndexNumber": 1,
+                    "IndexNumber": 2,
+                    "ProviderIds": {
+                        "SeriesImdb": "tt0123456",
+                        "SeriesTmdb": "007",
+                        "SeriesTvdb": "88",
+                        "SeasonTvdb": "99"
+                    }
+                },
+                {
+                    "Id": "season1",
+                    "Name": "Season 1",
+                    "Type": "Season",
+                    "ProviderIds": {"Imdb": "tt0123456", "Tmdb": "10", "Tvdb": "20"}
+                },
+                {
+                    "Id": "video1",
+                    "Name": "Trailer",
+                    "Type": "Video",
+                    "ProviderIds": {"Imdb": "tt0123456"}
+                },
+                {
+                    "Id": "audio1",
+                    "Name": "Track",
+                    "Type": "Audio",
+                    "ProviderIds": {"Imdb": "tt0123456"}
+                }
+            ], "TotalRecordCount": 5}))
+        });
+
+        let items = client
+            .children(&"lib".parse().unwrap(), None)
+            .unwrap()
+            .items;
+        assert_eq!(items.len(), 5);
+
+        assert_eq!(items[0].imdb.as_deref(), Some("tt0123456"));
+        assert_eq!(items[0].tmdb.as_deref(), Some("007"));
+        assert_eq!(items[0].tvdb.as_deref(), Some("88"));
+
+        for item in &items[1..] {
+            assert_eq!((&item.imdb, &item.tmdb, &item.tvdb), (&None, &None, &None));
+            assert_eq!(item.index_end, None);
+        }
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    /// spec: docs/specs/identity.spec.md#evidence
+    #[test]
+    fn ambiguous_and_malformed_evidence_never_drops_to_allow_a_merge() {
+        let client = session(|_| {
+            success(&json!({"Items": [
+                {
+                    "Id": "conflict",
+                    "Name": "Conflict",
+                    "Type": "Movie",
+                    "ProviderIds": {"Imdb": "tt0123456", "imdb": "tt7654321", "Tmdb": "42"}
+                },
+                {
+                    "Id": "verbatim-bad",
+                    "Name": "Verbatim",
+                    "Type": "Movie",
+                    "ProviderIds": {"Imdb": "TT0123456", "Tmdb": " ", "Tvdb": ""}
+                },
+                {
+                    "Id": "non-string-tmdb",
+                    "Name": "Numeric",
+                    "Type": "Movie",
+                    "ProviderIds": {"Imdb": "tt0123456", "Tmdb": 42, "Tvdb": null}
+                },
+                {
+                    "Id": "bad-then-good-casing",
+                    "Name": "MixedOrder",
+                    "Type": "Movie",
+                    "ProviderIds": {"imdb": 123, "Imdb": "tt0123456"}
+                },
+                {
+                    "Id": "non-object-providers",
+                    "Name": "ArrayProviders",
+                    "Type": "Movie",
+                    "ProviderIds": ["tt0123456"]
+                },
+                {
+                    "Id": "bad-year-string",
+                    "Name": "BadYear",
+                    "Type": "Movie",
+                    "ProductionYear": "2024",
+                    "ProviderIds": {"Imdb": "tt0123456"}
+                },
+                {
+                    "Id": "bad-year-negative",
+                    "Name": "NegYear",
+                    "Type": "Movie",
+                    "ProductionYear": -2024,
+                    "ProviderIds": {"Imdb": "tt0123456"}
+                },
+                {
+                    "Id": "zero-year",
+                    "Name": "ZeroYear",
+                    "Type": "Movie",
+                    "ProductionYear": 0,
+                    "ProviderIds": {"Imdb": "tt0123456"}
+                }
+            ], "TotalRecordCount": 8}))
+        });
+
+        let items = client
+            .children(&"lib".parse().unwrap(), None)
+            .unwrap()
+            .items;
+        assert_eq!(items.len(), 8);
+
+        assert_eq!(items[0].imdb.as_deref(), Some(""));
+        assert_eq!(items[0].tmdb.as_deref(), Some("42"));
+
+        assert_eq!(items[1].imdb.as_deref(), Some("TT0123456"));
+        assert_eq!(items[1].tmdb.as_deref(), Some(" "));
+        assert_eq!(items[1].tvdb.as_deref(), Some(""));
+
+        assert_eq!(items[2].imdb.as_deref(), Some("tt0123456"));
+        assert_eq!(items[2].tmdb.as_deref(), Some(""));
+        assert_eq!(items[2].tvdb.as_deref(), Some(""));
+
+        assert_eq!(items[3].imdb.as_deref(), Some(""));
+
+        assert_eq!(
+            (&items[4].imdb, &items[4].tmdb, &items[4].tvdb),
+            (&None, &None, &None)
+        );
+
+        for item in &items[5..7] {
+            assert_eq!(item.year, None);
+            assert_eq!((&item.imdb, &item.tmdb, &item.tvdb), (&None, &None, &None));
+        }
+
+        assert_eq!(items[7].year, None);
+        assert_eq!(items[7].imdb.as_deref(), Some("tt0123456"));
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    /// spec: docs/specs/identity.spec.md#evidence
+    #[test]
+    fn episode_positions_preserve_bounds_and_withhold_ids_on_malformed_end() {
+        let client = session(|_| {
+            success(&json!({"Items": [
+                {
+                    "Id": "single",
+                    "Name": "Single",
+                    "Type": "Episode",
+                    "ParentIndexNumber": 1,
+                    "IndexNumber": 2,
+                    "IndexNumberEnd": null,
+                    "ProviderIds": {"Tvdb": "101"}
+                },
+                {
+                    "Id": "special-multi",
+                    "Name": "Special",
+                    "Type": "Episode",
+                    "ParentIndexNumber": 0,
+                    "IndexNumber": 1,
+                    "IndexNumberEnd": 2,
+                    "ProviderIds": {"Tvdb": "102"}
+                },
+                {
+                    "Id": "inverted",
+                    "Name": "Inverted",
+                    "Type": "Episode",
+                    "ParentIndexNumber": 1,
+                    "IndexNumber": 3,
+                    "IndexNumberEnd": 2,
+                    "ProviderIds": {"Tvdb": "103"}
+                },
+                {
+                    "Id": "zero-end",
+                    "Name": "ZeroEnd",
+                    "Type": "Episode",
+                    "ParentIndexNumber": 1,
+                    "IndexNumber": 1,
+                    "IndexNumberEnd": 0,
+                    "ProviderIds": {"Tvdb": "104"}
+                },
+                {
+                    "Id": "negative-end",
+                    "Name": "NegEnd",
+                    "Type": "Episode",
+                    "ParentIndexNumber": 1,
+                    "IndexNumber": 2,
+                    "IndexNumberEnd": -1,
+                    "ProviderIds": {"Tvdb": "105"}
+                },
+                {
+                    "Id": "string-end",
+                    "Name": "StrEnd",
+                    "Type": "Episode",
+                    "ParentIndexNumber": 1,
+                    "IndexNumber": 2,
+                    "IndexNumberEnd": "3",
+                    "ProviderIds": {"Tvdb": "106"}
+                },
+                {
+                    "Id": "overflow-end",
+                    "Name": "BigEnd",
+                    "Type": "Episode",
+                    "ParentIndexNumber": 1,
+                    "IndexNumber": 2,
+                    "IndexNumberEnd": 5_000_000_000_u64,
+                    "ProviderIds": {"Tvdb": "107"}
+                },
+                {
+                    "Id": "movie-end",
+                    "Name": "Movie",
+                    "Type": "Movie",
+                    "IndexNumberEnd": 2,
+                    "ProviderIds": {"Imdb": "tt0123456"}
+                }
+            ], "TotalRecordCount": 8}))
+        });
+
+        let items = client
+            .children(&"show".parse().unwrap(), None)
+            .unwrap()
+            .items;
+        assert_eq!(items.len(), 8);
+
+        assert_eq!(
+            (items[0].parent_index, items[0].index, items[0].index_end),
+            (Some(1), Some(2), None)
+        );
+        assert_eq!(items[0].tvdb.as_deref(), Some("101"));
+
+        assert_eq!(
+            (items[1].parent_index, items[1].index, items[1].index_end),
+            (Some(0), Some(1), Some(2))
+        );
+        assert_eq!(items[1].tvdb.as_deref(), Some("102"));
+
+        assert_eq!(items[2].index_end, Some(2));
+        assert_eq!(items[2].tvdb.as_deref(), Some("103"));
+
+        assert_eq!(items[3].index_end, Some(0));
+        assert_eq!(items[3].tvdb.as_deref(), Some("104"));
+
+        for item in &items[4..7] {
+            assert_eq!(item.index_end, None);
+            assert_eq!((&item.imdb, &item.tmdb, &item.tvdb), (&None, &None, &None));
+        }
+
+        assert_eq!(items[7].index_end, None);
+        assert_eq!(items[7].imdb.as_deref(), Some("tt0123456"));
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    /// spec: docs/specs/identity.spec.md#evidence
+    #[test]
+    fn edition_and_version_stay_absent_even_with_local_media_sources() {
+        let client = session(|_| {
+            success(&json!({"Items": [
+                {
+                    "Id": "film",
+                    "Name": "Film",
+                    "Type": "Movie",
+                    "MediaSourceCount": 2,
+                    "MediaSources": [
+                        {"Id": "local-src-1", "Name": "Film - 4K Remux"},
+                        {"Id": "local-src-2", "Name": "Film - 1080p"}
+                    ],
+                    "Edition": "Director's Cut",
+                    "Version": "Remastered",
+                    "ProviderIds": {"Imdb": "tt0123456"}
+                }
+            ], "TotalRecordCount": 1}))
+        });
+
+        let item = &client
+            .children(&"movies".parse().unwrap(), None)
+            .unwrap()
+            .items[0];
+        assert_eq!(item.edition, None);
+        assert_eq!(item.version, None);
+        assert_eq!(item.imdb.as_deref(), Some("tt0123456"));
+    }
 }

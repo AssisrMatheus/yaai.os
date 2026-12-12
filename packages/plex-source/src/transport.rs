@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::io::Read as _;
+use std::sync::Arc;
 use std::time::Duration;
 
 use url::Url;
@@ -124,7 +125,7 @@ impl From<reqwest::Error> for TransportError {
 /// The adapter's only route to the network. A fake implements it in tests.
 pub trait Transport {
     /// Share a client only when the transport permits concurrent identity probes.
-    fn shared(&self) -> Option<&(dyn Transport + Sync)> {
+    fn shared(&self) -> Option<Arc<dyn Transport + Send + Sync>> {
         None
     }
 
@@ -137,7 +138,7 @@ pub trait Transport {
 }
 
 impl<T: Transport + ?Sized> Transport for &T {
-    fn shared(&self) -> Option<&(dyn Transport + Sync)> {
+    fn shared(&self) -> Option<Arc<dyn Transport + Send + Sync>> {
         (**self).shared()
     }
 
@@ -171,8 +172,8 @@ impl HttpTransport {
 }
 
 impl Transport for HttpTransport {
-    fn shared(&self) -> Option<&(dyn Transport + Sync)> {
-        Some(self)
+    fn shared(&self) -> Option<Arc<dyn Transport + Send + Sync>> {
+        Some(Arc::new(self.clone()))
     }
 
     fn send(&self, request: &Request) -> Result<Response, TransportError> {

@@ -696,10 +696,12 @@ fn zero_duration_clamps_progress() {
 fn concurrent_identity_checks_keep_priority_and_do_not_cross_tiers() {
     use crate::{Request, Response, TOKEN_HEADER, Transport};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    struct Probes(AtomicUsize);
+    use std::sync::{Arc, Condvar, Mutex};
+    #[derive(Clone, Default)]
+    struct Probes(Arc<AtomicUsize>, Arc<(Mutex<bool>, Condvar)>);
     impl Transport for Probes {
-        fn shared(&self) -> Option<&(dyn Transport + Sync)> {
-            Some(self)
+        fn shared(&self) -> Option<Arc<dyn Transport + Send + Sync>> {
+            Some(Arc::new(self.clone()))
         }
         fn send(&self, request: &Request) -> Result<Response, TransportError> {
             if request
@@ -713,6 +715,20 @@ fn concurrent_identity_checks_keep_priority_and_do_not_cross_tiers() {
                 return Err(TransportError::new(TransportFailure::Other));
             }
             let _ = self.0.fetch_add(1, Ordering::Relaxed);
+            if request.url.host_str() == Some("second.invalid") {
+                let (lock, wake) = self.1.as_ref();
+                let (_guard, timeout) = wake
+                    .wait_timeout_while(
+                        lock.lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner),
+                        Duration::from_secs(3),
+                        |done| !*done,
+                    )
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if timeout.timed_out() {
+                    let _ = self.0.fetch_add(100, Ordering::Relaxed);
+                }
+            }
             let machine = if request.url.host_str() == Some("wrong.invalid") {
                 "foreign"
             } else {
@@ -724,7 +740,7 @@ fn concurrent_identity_checks_keep_priority_and_do_not_cross_tiers() {
             })
         }
     }
-    let probes = Probes(AtomicUsize::new(0));
+    let probes = Probes::default();
     let mut machine = server(&[
         "https://wrong.invalid",
         LOCAL,
@@ -734,5 +750,8 @@ fn concurrent_identity_checks_keep_priority_and_do_not_cross_tiers() {
     machine.connections.last_mut().expect("remote").local = false;
     let client = PlexServerClient::select(identity(), &probes, &machine).expect("reachable local");
     assert_eq!(client.connection(), &url(LOCAL));
+    *probes.1.0.lock().unwrap() = true;
+    probes.1.1.notify_all();
+    drop(client);
     assert_eq!(probes.0.load(Ordering::Relaxed), 3);
 }

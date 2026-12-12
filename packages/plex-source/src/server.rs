@@ -1,5 +1,7 @@
 //! One chosen Plex Media Server: libraries, pages, search, resume points and direct playback metadata.
 
+use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::Duration;
 
 use url::Url;
@@ -253,46 +255,52 @@ fn verify(
         .is_ok_and(|reply| reply.container.machine_identifier == machine)
 }
 
-/// A multi-interface host can publish several unreachable local addresses.
-/// Bound simultaneous TLS work and join the batch before crossing a network tier.
+/// Lower-priority probes use no account token. Their results cannot change a chosen server.
+/// A dropped client joins unfinished requests, each bounded by `PROBE_TIMEOUT`.
+/// spec: docs/specs/plex-source.spec.md#server-choice
+#[derive(Debug, Default)]
+struct Probes(VecDeque<Option<std::thread::JoinHandle<bool>>>);
+
+impl Drop for Probes {
+    fn drop(&mut self) {
+        for handle in self.0.drain(..).flatten() {
+            // * A completed or panicked lower-priority identity check has no consumer.
+            let _ = handle.join();
+        }
+    }
+}
+
+/// Join in priority order only until the first verified machine, keeping each tier isolated.
 /// spec: docs/specs/plex-source.spec.md#server-choice
 fn select_shared<'a>(
     identity: &ClientIdentity,
-    transport: &(dyn Transport + Sync),
+    transport: &Arc<dyn Transport + Send + Sync>,
     server: &'a PlexServer,
-) -> Option<&'a Connection> {
+) -> Option<(&'a Connection, Probes)> {
     const PROBES: usize = 6;
     for tier in server
         .connections
         .chunk_by(|a, b| (a.relay, a.local) == (b.relay, b.local))
     {
         for batch in tier.chunks(PROBES) {
-            let found = std::thread::scope(|scope| {
-                let jobs = batch
-                    .iter()
-                    .map(|connection| {
-                        let probe =
-                            move || verify(identity, transport, connection, &server.machine_id);
-                        (
-                            connection,
-                            std::thread::Builder::new().spawn_scoped(scope, probe),
-                        )
-                    })
-                    .collect::<Vec<_>>();
-                let mut winner = None;
-                for (connection, job) in jobs {
-                    let matched = match job {
-                        Ok(handle) => handle.join().unwrap_or(false),
-                        Err(_) => verify(identity, transport, connection, &server.machine_id),
-                    };
-                    if matched && winner.is_none() {
-                        winner = Some(connection);
-                    }
+            let mut jobs = Probes::default();
+            for address in batch {
+                let client = Arc::clone(transport);
+                let connection = address.clone();
+                let machine = server.machine_id.clone();
+                let identity = identity.clone();
+                let job = std::thread::Builder::new()
+                    .spawn(move || verify(&identity, client.as_ref(), &connection, &machine));
+                jobs.0.push_back(job.ok());
+            }
+            for connection in batch {
+                let matched = match jobs.0.pop_front().flatten() {
+                    Some(handle) => handle.join().unwrap_or(false),
+                    None => verify(identity, transport.as_ref(), connection, &server.machine_id),
+                };
+                if matched {
+                    return Some((connection, jobs));
                 }
-                winner
-            });
-            if found.is_some() {
-                return found;
             }
         }
     }
@@ -302,6 +310,8 @@ fn select_shared<'a>(
 /// A client for one chosen server connection.
 #[derive(Debug)]
 pub struct PlexServerClient<T> {
+    /// Owned until this worker releases the connection.
+    _probes: Probes,
     /// This device's identity.
     identity: ClientIdentity,
     /// The HTTP port.
@@ -325,19 +335,21 @@ impl<T: Transport> PlexServerClient<T> {
         server: &PlexServer,
     ) -> Result<Self, PlexError> {
         let reachable = match transport.shared() {
-            Some(client) => select_shared(&identity, client, server),
+            Some(client) => select_shared(&identity, &client, server),
             None => server
                 .connections
                 .iter()
-                .find(|connection| verify(&identity, &transport, connection, &server.machine_id)),
+                .find(|connection| verify(&identity, &transport, connection, &server.machine_id))
+                .map(|connection| (connection, Probes::default())),
         };
-        let Some(connection) = reachable else {
+        let Some((connection, probes)) = reachable else {
             return Err(PlexError::NoReachableConnection);
         };
         Ok(Self {
             identity,
             transport,
             base: connection.uri.clone(),
+            _probes: probes,
             token: server.token.clone(),
         })
     }

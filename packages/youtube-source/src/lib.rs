@@ -13,6 +13,8 @@ use thiserror::Error;
 mod android;
 #[cfg(target_os = "android")]
 use android::transfer;
+/// Select and validate compatible native streams for a requested video.
+pub mod streams;
 mod tv;
 
 pub use tv::{

@@ -1,0 +1,530 @@
+//! Select one native presentation from an authorised, ad-free extraction.
+//! The worker checks request identity before opening. Two scans of a bounded
+//! formats array retain the best audio per delivery and first equal video.
+//! No I/O. Errors and debug output never expose signed locators.
+//! spec: docs/specs/tv-streams.spec.md
+
+use core::fmt;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use yaai_player::{
+    AudioCodec, AudioFormat, AudioTrack, Container, NativeLocator, StreamCandidate,
+    SubtitleSelection, TrackId, VideoCodec, VideoFormat, VideoSubtitles,
+};
+
+/// Maximum size of one video extraction.
+const MAX_BYTES: usize = 8 * 1024 * 1024;
+/// Ceiling for the target display path.
+const MAX_FPS: f64 = 60.0;
+/// Original audio in the `YouTube` extractor.
+const ORIGINAL: i64 = 10;
+/// Provider default when no original track is available.
+const DEFAULT: i64 = 5;
+
+/// Signed endpoints for the native worker only.
+/// spec: docs/specs/tv-streams.spec.md#selection
+#[derive(PartialEq, Eq)]
+pub struct Resolved {
+    /// Video, combined stream or manifest.
+    pub video: String,
+    /// Synchronous external audio for adaptive direct video.
+    pub audio: Option<String>,
+}
+
+impl fmt::Debug for Resolved {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Resolved").finish_non_exhaustive()
+    }
+}
+
+/// Why the native worker cannot open this extraction.
+/// spec: docs/specs/tv-streams.spec.md#input
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResolveError {
+    /// The input is oversized, malformed or for a collection.
+    Invalid,
+    /// No acceptable complete presentation.
+    Unavailable,
+}
+
+impl fmt::Display for ResolveError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Invalid => "invalid stream response, refresh the video",
+            Self::Unavailable => "no compatible stream, choose another video",
+        })
+    }
+}
+
+impl std::error::Error for ResolveError {}
+
+/// A DASH audio track may be paired only within its own manifest.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Delivery<'a> {
+    /// Independently addressable file.
+    Direct,
+    /// Complete HLS variant.
+    Hls,
+    /// Native player selects both tracks in this manifest.
+    Dash(&'a str),
+}
+
+/// Reject explicit and uncertain exclusions without treating strings as booleans.
+/// spec: docs/specs/tv-streams.spec.md#input
+fn allowed(row: &Value) -> bool {
+    [
+        "has_drm",
+        "is_drm",
+        "is_ad",
+        "has_ads",
+        "is_ssai",
+        "has_ssai",
+        "is_advertisement",
+        "has_embedded_ads",
+        "burn_in",
+        "has_burned_in_subtitles",
+    ]
+    .iter()
+    .all(|key| matches!(row[*key], Value::Null | Value::Bool(false)))
+        && row["live_status"] != "is_upcoming"
+        && [
+            "adPlacements",
+            "playerAds",
+            "adSlots",
+            "ad_slots",
+            "ads",
+            "drmFamilies",
+        ]
+        .iter()
+        .all(|key| row[*key].is_null() || row[*key].as_array().is_some_and(Vec::is_empty))
+}
+
+/// Accept a strict subset of provider URLs without rewriting signatures.
+/// spec: docs/specs/tv-streams.spec.md#input
+fn trusted_path(url: &str) -> Option<&str> {
+    /// Maximum octets per DNS label.
+    const LABEL_MAX: usize = 63;
+    if !url
+        .bytes()
+        .all(|b| b.is_ascii_graphic() && !matches!(b, b'\\' | b'#'))
+    {
+        return None;
+    }
+    let (host, rest) = url.strip_prefix("https://")?.split_once('/')?;
+    let prefix = host.strip_suffix(".googlevideo.com")?;
+    if !prefix.split('.').all(|label| {
+        !label.is_empty()
+            && label.len() <= LABEL_MAX
+            && !label.starts_with('-')
+            && !label.ends_with('-')
+            && label
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    }) {
+        return None;
+    }
+    let path = rest.split_once('?').map_or(rest, |(path, _)| path);
+    (!path
+        .split('/')
+        .any(|part| matches!(part, "." | "..") || part.to_ascii_lowercase().contains("%2e")))
+    .then_some(path)
+}
+
+/// Match protocol and endpoint together. Never pass a DASH fragment to the player.
+/// spec: docs/specs/tv-streams.spec.md#input
+fn endpoint(row: &Value, live: bool) -> Option<(Delivery<'_>, &str)> {
+    if !allowed(row) {
+        return None;
+    }
+    let note = row["format_note"].as_str().unwrap_or_default();
+    if note.contains("DAMAGED") || note.contains("MISSING POT") || note.contains("AI-upscaled") {
+        return None;
+    }
+    let url = row["url"].as_str()?;
+    let path = trusted_path(url)?;
+    match row["protocol"].as_str()? {
+        "https" if !live && path == "videoplayback" => Some((Delivery::Direct, url)),
+        "m3u8" | "m3u8_native"
+            if path.starts_with("api/manifest/hls_")
+                && path
+                    .rsplit_once('.')
+                    .is_some_and(|(_, ext)| ext.eq_ignore_ascii_case("m3u8")) =>
+        {
+            Some((Delivery::Hls, url))
+        }
+        "http_dash_segments" | "dash" => {
+            let manifest = row["manifest_url"].as_str()?;
+            trusted_path(manifest)?
+                .starts_with("api/manifest/dash/")
+                .then_some((Delivery::Dash(manifest), manifest))
+        }
+        _ => None,
+    }
+}
+
+/// Video preference after delivery and audio-language checks.
+/// spec: docs/specs/tv-streams.spec.md#selection
+fn video(row: &Value) -> Option<(VideoCodec, u64, f64)> {
+    let (codec, max_width, max_height) = match row["vcodec"].as_str()? {
+        "vp9" | "vp9.0" => (VideoCodec::Vp9, 3840, 2160),
+        code if code.strip_prefix("vp09.00.").is_some_and(|suffix| {
+            suffix.split_once('.').is_some_and(|(level, depth)| {
+                level.len() == 2 && level.bytes().all(|b| b.is_ascii_digit()) && depth == "08"
+            })
+        }) =>
+        {
+            (VideoCodec::Vp9, 3840, 2160)
+        }
+        code if code.strip_prefix("avc1.").is_some_and(|profile| {
+            profile.len() == 6
+                && profile.bytes().all(|b| b.is_ascii_hexdigit())
+                && ["42", "4d", "4D", "64"]
+                    .into_iter()
+                    .any(|prefix| profile.starts_with(prefix))
+        }) =>
+        {
+            (VideoCodec::Avc, 1920, 1080)
+        }
+        _ => return None,
+    };
+    let height = row["height"].as_u64()?;
+    let width = row["width"].as_u64()?;
+    let fps = if row["fps"].is_null() {
+        0.0
+    } else {
+        row["fps"].as_f64()?
+    };
+    let sdr = row["dynamic_range"].is_null() || row["dynamic_range"] == "SDR";
+    (sdr && (1..=max_height).contains(&height)
+        && (1..=max_width).contains(&width)
+        && (0.0..=MAX_FPS).contains(&fps))
+    .then_some((codec, height, fps))
+}
+
+/// Original language, uncompressed dynamics, then bitrate.
+type AudioRank = (i64, bool, f64);
+
+/// An audio track with a native endpoint and preferences.
+type Audio<'a> = (AudioRank, AudioCodec, &'a str);
+
+/// Recognise only supported audio and prefer the original mix.
+/// spec: docs/specs/tv-streams.spec.md#selection
+fn audio<'a>(row: &Value, url: &'a str) -> Option<Audio<'a>> {
+    let codec = match row["acodec"].as_str()? {
+        "mp4a.40.2" | "mp4a.40.5" | "aac" => AudioCodec::Aac,
+        "opus" => AudioCodec::Other,
+        _ => return None,
+    };
+    let note = row["format_note"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let preference = match row["language_preference"].as_i64() {
+        _ if note.contains("original") => ORIGINAL,
+        Some(ORIGINAL) => ORIGINAL,
+        Some(DEFAULT) => DEFAULT,
+        _ if note.contains("dubbed") || note.contains("descriptive") => -1,
+        _ => 0,
+    };
+    let rate = row["abr"]
+        .as_f64()
+        .or_else(|| row["tbr"].as_f64())
+        .unwrap_or_default();
+    Some(((preference, !note.contains("drc"), rate), codec, url))
+}
+
+/// Select original media for one authorised request. Preserve the first tie.
+///
+/// # Errors
+/// Returns [`ResolveError::Invalid`] for malformed extraction data or
+/// [`ResolveError::Unavailable`] if no complete permitted stream exists.
+/// spec: docs/specs/tv-streams.spec.md#selection
+pub fn resolve(input: &str) -> Result<Resolved, ResolveError> {
+    if input.len() > MAX_BYTES {
+        return Err(ResolveError::Invalid);
+    }
+    let data = &serde_json::from_str::<Value>(input).map_err(|_| ResolveError::Invalid)?;
+    let formats = data["formats"].as_array().ok_or(ResolveError::Invalid)?;
+    if (!data["_type"].is_null() && data["_type"] != "video") || !data["entries"].is_null() {
+        return Err(ResolveError::Invalid);
+    }
+    if !allowed(data) {
+        return Err(ResolveError::Unavailable);
+    }
+    let live = data["is_live"] == true || data["live_status"] == "is_live";
+    let mut tracks: BTreeMap<Delivery<'_>, Audio<'_>> = BTreeMap::new();
+    let mut blocked = BTreeSet::new();
+    for row in formats {
+        if let Some(manifest) = row["manifest_url"].as_str()
+            && !allowed(row)
+        {
+            let _ = blocked.insert(manifest); // A single excluded representation suffices.
+        }
+        if row["vcodec"] == "none"
+            && let Some((delivery, url)) = endpoint(row, live)
+            && delivery != Delivery::Hls
+            && let Some(track) = audio(row, url)
+            && tracks.get(&delivery).is_none_or(|prior| track.0 > prior.0)
+        {
+            let _ = tracks.insert(delivery, track); // Discard the lower-ranked track.
+        }
+    }
+    let mut best: Option<(_, _, _, _, _, _)> = None;
+    for row in formats {
+        let (Some((delivery, url)), Some((codec, height, fps))) = (endpoint(row, live), video(row))
+        else {
+            continue;
+        };
+        if matches!(delivery, Delivery::Dash(manifest) if blocked.contains(manifest)) {
+            continue;
+        }
+        let separate = row["acodec"] == "none";
+        let track = if separate {
+            tracks.get(&delivery).copied()
+        } else {
+            audio(row, url)
+        };
+        let Some(((language, natural, rate), sound, audio_url)) = track else {
+            continue;
+        };
+        let direct = delivery == Delivery::Direct;
+        let bitrate = row["vbr"]
+            .as_f64()
+            .or_else(|| row["tbr"].as_f64())
+            .unwrap_or_default();
+        let rank = (direct, language, natural, height, fps, bitrate, rate);
+        if best.as_ref().is_none_or(|(prior, ..)| rank > *prior) {
+            let extra = (direct && separate).then_some(audio_url);
+            let container = match row["ext"].as_str() {
+                Some("webm") => Container::WebM,
+                Some("mp4") => Container::Mp4,
+                _ => Container::Other,
+            };
+            best = Some((rank, url, extra, codec, sound, container));
+        }
+    }
+    let (_, url, extra, codec, sound, container) = best.ok_or(ResolveError::Unavailable)?;
+    let candidate = StreamCandidate {
+        locator: NativeLocator::new(url.into()).ok_or(ResolveError::Unavailable)?,
+        container,
+        codec,
+        video: VideoFormat::Sdr,
+        video_subtitles: VideoSubtitles::Separate,
+        audio: vec![AudioTrack {
+            id: TrackId("primary".into()),
+            format: AudioFormat {
+                codec: sound,
+                channels: None,
+                atmos: None,
+            },
+        }],
+        subtitles: Vec::new(),
+    };
+    let plan = candidate
+        .validate(&SubtitleSelection::Off)
+        .map_err(|_| ResolveError::Unavailable)?;
+    let audio = extra
+        .map(|value| NativeLocator::new(value.into()).ok_or(ResolveError::Unavailable))
+        .transpose()?;
+    Ok(Resolved {
+        video: plan.stream().locator.as_str().into(),
+        audio: audio.map(|locator| locator.as_str().into()),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    //! Offline extraction fixtures exercise only the native worker interface.
+    use super::{ResolveError, resolve};
+    use serde_json::{Value, json};
+
+    /// Distinct CDN labels exercise normal hyphens and signed query strings.
+    const VIDEO: &str =
+        "https://rr1---sn-test.googlevideo.com/videoplayback?sig=secret%2F1&itag=248";
+    /// Original adaptive audio.
+    const AUDIO: &str = "https://rr2.googlevideo.com/videoplayback?itag=251";
+    /// Combined fallback.
+    const LOW: &str = "https://rr3.googlevideo.com/videoplayback?itag=18";
+    /// A variant playlist rather than a content page.
+    const HLS: &str =
+        "https://manifest.googlevideo.com/api/manifest/hls_playlist/id/123/playlist/index.m3u8";
+    /// Shared manifest for two representations.
+    const DASH: &str = "https://manifest.googlevideo.com/api/manifest/dash/id/123";
+
+    /// Combined direct file in the extractor's field shape.
+    fn combined(url: &str) -> Value {
+        json!({"url":url, "protocol":"https", "width":640,"height":360,"fps":30,
+            "ext":"mp4","vcodec":"avc1.42001E","acodec":"mp4a.40.2","has_drm":false})
+    }
+
+    /// Reject a single item with no usable presentation.
+    fn unavailable(data: &Value) {
+        assert_eq!(resolve(&data.to_string()), Err(ResolveError::Unavailable));
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#selection
+    #[test]
+    fn chooses_direct_original_audio_and_best_compatible_recording() {
+        let mut live = combined(HLS);
+        live["protocol"] = json!("m3u8_native");
+        live["language_preference"] = json!(10);
+        let formats = json!({"_type":"video","url":"https://evil.invalid", "formats":[
+            live, combined(LOW),
+            {"url":AUDIO,"protocol":"https","vcodec":"none","acodec":"opus","language_preference":10,"abr":120.5},
+            {"url":VIDEO,"protocol":"https","vcodec":"vp9","acodec":"none","height":2160,"width":3840,"fps":60,"dynamic_range":"SDR","ext":"webm"},
+            {"url":LOW,"protocol":"https","vcodec":"none","acodec":"mp4a.40.2","language_preference":5,"abr":300},
+            {"url":LOW,"protocol":"https","vcodec":"none","acodec":"opus","format_note":"English (original), DRC","abr":260}
+        ]});
+        let chosen = resolve(&formats.to_string()).expect("supported direct pair");
+        assert_eq!(chosen.video, VIDEO);
+        assert_eq!(chosen.audio.as_deref(), Some(AUDIO));
+        assert!(!format!("{chosen:?}").contains("secret"));
+        assert!(!format!("{chosen:?}").contains("googlevideo"));
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#selection
+    #[test]
+    fn uses_combined_fallback_without_eligible_audio_and_preserves_first_tie() {
+        let mut high = combined(VIDEO);
+        high["acodec"] = json!("none");
+        high["height"] = json!(1080);
+        unavailable(&json!({"formats":[high]}));
+        let input = json!({"formats":[high, combined(LOW), combined(VIDEO),
+            {"url":"https://bad.invalid/videoplayback","protocol":"https","vcodec":"none","acodec":"opus"}
+        ]});
+        let result = resolve(&input.to_string()).expect("combined fallback");
+        assert_eq!(result.video, LOW);
+        assert_eq!(result.audio, None);
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#selection
+    #[test]
+    fn ranks_height_then_frame_rate_then_bitrate() {
+        let mut best = combined(VIDEO);
+        best["height"] = json!(1080);
+        best["width"] = json!(1920);
+        best["fps"] = json!(59.94);
+        best["vbr"] = json!(1800.5);
+        for (key, lower) in [("height", 720), ("fps", 30), ("vbr", 1800)] {
+            let mut other = best.clone();
+            other["url"] = json!(LOW);
+            other[key] = json!(lower);
+            let input = json!({"formats":[other,best]});
+            assert_eq!(
+                resolve(&input.to_string()).expect("compatible").video,
+                VIDEO
+            );
+        }
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#selection
+    #[test]
+    fn live_uses_hls_or_one_common_dash_manifest() {
+        let mut variant = combined(HLS);
+        variant["protocol"] = json!("m3u8_native");
+        let input = json!({"live_status":"is_live","formats":[combined(LOW), variant]});
+        assert_eq!(resolve(&input.to_string()).expect("live HLS").video, HLS);
+        let mut video = combined(VIDEO);
+        video["protocol"] = json!("http_dash_segments");
+        video["manifest_url"] = json!(DASH);
+        video["acodec"] = json!("none");
+        let mut audio = json!({"protocol":"http_dash_segments","url":AUDIO,
+            "vcodec":"none","acodec":"mp4a.40.2","manifest_url":DASH});
+        let input = json!({"is_live":true,"formats":[video, audio]});
+        let result = resolve(&input.to_string()).expect("live DASH");
+        assert_eq!(result.video, DASH);
+        assert_eq!(result.audio, None);
+        let protected = json!({"manifest_url": DASH, "has_drm": true});
+        unavailable(&json!({"is_live":true,"formats":[video, audio, protected]}));
+        audio["manifest_url"] = json!(format!("{DASH}4"));
+        unavailable(&json!({"is_live":true,"formats":[video, audio, combined(LOW)]}));
+        video["manifest_url"] = json!("https://bad.invalid/api/manifest/dash/id/123");
+        video["acodec"] = json!("mp4a.40.2");
+        unavailable(&json!({"formats":[video]}));
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#input
+    #[test]
+    fn rejects_impostors_credentials_ports_and_nonmedia_paths() {
+        for url in [
+            "http://rr1.googlevideo.com/videoplayback",
+            "https://rr1.googlevideo.com.evil.invalid/videoplayback",
+            "https://evil.invalid?rr1.googlevideo.com/videoplayback",
+            "https://evil.invalid\\@rr1.googlevideo.com/videoplayback",
+            "https://user@rr1.googlevideo.com/videoplayback",
+            "https://rr1.googlevideo.com:443/videoplayback",
+            "https://rr1.googlevideo.com/videoplayback#secret",
+            "https://rr1.googlevideo.com/videoplayback?x=\n",
+            "https://rr1.googlevideo.com/redirect",
+            "https://rr1.googlevideo.com/../videoplayback",
+            "https://.googlevideo.com/videoplayback",
+        ] {
+            unavailable(&json!({"formats":[combined(url)]}));
+        }
+    }
+
+    /// INV-PRODUCT-001
+    /// INV-PLAYBACK-001
+    /// spec: docs/specs/tv-streams.spec.md#input
+    #[test]
+    fn declines_ads_burn_in_or_uncertain_drm_on_video_or_format() {
+        for (key, flag) in [
+            ("has_drm", json!("maybe")),
+            ("has_drm", json!(true)),
+            ("burn_in", json!(true)),
+            ("is_ad", json!(true)),
+            ("has_ads", json!(true)),
+            ("adPlacements", json!([{}])),
+            ("is_ssai", json!(true)),
+        ] {
+            let mut input = json!({"formats":[combined(LOW)]});
+            input[key] = flag.clone();
+            unavailable(&input);
+            let mut row = combined(LOW);
+            row[key] = flag;
+            unavailable(&json!({"formats":[row]}));
+        }
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#selection
+    #[test]
+    fn rejects_incompatible_codecs_and_picture_modes() {
+        for (key, value) in [
+            ("vcodec", json!("av01.0.08M.08")),
+            ("vcodec", json!("vp09.02.51.10")),
+            ("vcodec", json!("avc1.malformed")),
+            ("acodec", json!("flac")),
+            ("height", json!(1081)),
+            ("width", json!(1921)),
+            ("height", json!(0)),
+            ("fps", json!(61)),
+            ("dynamic_range", json!("HDR10")),
+            ("format_note", json!("DAMAGED")),
+        ] {
+            let mut row = combined(LOW);
+            row[key] = value;
+            unavailable(&json!({"formats":[row]}));
+        }
+    }
+
+    /// spec: docs/specs/tv-streams.spec.md#input
+    #[test]
+    fn distinguishes_invalid_extraction_from_unavailable_media() {
+        for invalid in [
+            "{bad",
+            "{}",
+            r#"{"formats":{} }"#,
+            r#"{"formats":[],"_type":"playlist"}"#,
+        ] {
+            assert_eq!(resolve(invalid), Err(ResolveError::Invalid));
+        }
+        let oversized = format!(
+            "{}{}",
+            " ".repeat(8 * 1024 * 1024),
+            json!({"formats":[combined(LOW)]})
+        );
+        assert_eq!(resolve(&oversized), Err(ResolveError::Invalid));
+        unavailable(&json!({"formats":[],"url":LOW}));
+        unavailable(&json!({"formats":[combined(LOW)],"live_status":"is_upcoming"}));
+    }
+}

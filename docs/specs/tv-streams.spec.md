@@ -12,7 +12,7 @@ Keep this separate from account metadata in [[specs/youtube-source.spec]] and fo
 
 ### Input
 
-- Parse up to 8 MiB of yt-dlp `-J` JSON. Inspect only a single video's `formats` array. Ignore top-level download choices, related results, embedded players, headers and cookies.
+- Parse up to 8 MiB of yt-dlp JSON. Request the identity, collection markers, live status, exclusion flags and formats only. Omit unrelated metadata, including storyboard and caption inventories outside the formats array. Inspect only a single video's `formats` array. Ignore top-level download choices, related results, embedded players, headers and cookies.
 - Reject advertised ads, DRM (including uncertain DRM), subtitle burn-in and upcoming broadcasts. Apply the same exclusions per format, dropping ineligible rows. Reject a shared DASH manifest if any of its rows carries such a marker because the player can switch representations. Metadata alone cannot certify that media is ad-free. The caller must enforce INV-PRODUCT-001 before opening it.
 - Only allow HTTPS Google Video subdomains with ordinary ASCII DNS labels, no explicit port, credentials, whitespace, controls, backslash or fragment. Accept direct `/videoplayback` media and HLS or DASH paths under `/api/manifest/`. Never log signed URLs, input or parsing details. The native transport must also restrict redirects and nested requests.
 

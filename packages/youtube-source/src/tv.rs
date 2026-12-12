@@ -375,6 +375,21 @@ impl super::YouTubeClient {
         })
     }
 
+    /// Prepare an account history update after public recording playback begins.
+    /// No account data is sent until the reporting call.
+    /// spec: docs/specs/youtube-source.spec.md#playback-history
+    ///
+    /// # Errors
+    /// Rejects unavailable recordings and unexpected tracking metadata.
+    pub fn recording_history(
+        video: &VideoId,
+        nonce: PlaybackNonce,
+    ) -> Result<PlaybackSession, SourceError> {
+        let response = crate::streams::player_response(video.as_str())
+            .map_err(|_| SourceError::InvalidResponse)?;
+        recording_session(video, nonce, &response)
+    }
+
     /// Report the current position; the first report also creates the watch record.
     ///
     /// # Errors
@@ -744,6 +759,34 @@ fn comment(renderer: &Value) -> Option<Comment> {
     })
 }
 
+/// Refuse a mismatched or ambiguous video before sending authorized statistics.
+/// spec: docs/specs/youtube-source.spec.md#playback-history
+fn recording_session(
+    video: &VideoId,
+    nonce: PlaybackNonce,
+    response: &Value,
+) -> Result<PlaybackSession, SourceError> {
+    let (playback_url, watchtime_url) = tracking_urls(response)?;
+    for url in [&playback_url, &watchtime_url] {
+        if !url
+            .query_pairs()
+            .filter(|(key, _)| key == "docid")
+            .map(|(_, value)| value)
+            .eq([video.as_str()])
+        {
+            return Err(SourceError::InvalidResponse);
+        }
+    }
+    Ok(PlaybackSession {
+        video: video.clone(),
+        playback_url,
+        watchtime_url,
+        nonce,
+        recorded: false,
+        reported: None,
+    })
+}
+
 /// Approved watch-record and watch-time addresses from a player response.
 fn tracking_urls(response: &Value) -> Result<(url::Url, url::Url), SourceError> {
     let address = |pointer: &str, path: &str| {
@@ -773,6 +816,7 @@ fn approved_tracking(url: &url::Url, path: &str) -> bool {
         && url.port().is_none()
         && url.username().is_empty()
         && url.password().is_none()
+        && url.fragment().is_none()
         && url.path() == path
 }
 
@@ -1110,6 +1154,33 @@ mod tests {
             );
         }
         assert_eq!(tracking_urls(&json!({})), Err(SourceError::InvalidResponse));
+    }
+
+    /// spec: docs/specs/youtube-source.spec.md#playback-history
+    #[test]
+    fn public_history_binds_both_addresses_to_the_playing_video() {
+        let video = VideoId::try_from("abc").unwrap();
+        let check = |query: &str| {
+            super::recording_session(
+                &video,
+                PlaybackNonce::from_seed([1; 12]),
+                &json!({
+                    "playbackTracking":{
+                        "videostatsPlaybackUrl":{"baseUrl":"https://s.youtube.com/api/stats/playback?docid=abc"},
+                        "videostatsWatchtimeUrl":{"baseUrl":format!("https://s.youtube.com/api/stats/watchtime?{query}")}
+                    }
+                }),
+            )
+        };
+        assert!(check("ei=e&docid=abc").is_ok());
+        for bad in [
+            "docid=wrong",
+            "docid=abc&docid=abc",
+            "other=abc",
+            "docid=abc#junk",
+        ] {
+            assert!(check(bad).is_err());
+        }
     }
 
     /// The first report creates the record; later reports span from the previous position.

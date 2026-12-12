@@ -17,6 +17,11 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// Returns a redacted failure on invalid input, denial or unavailable media.
 /// spec: docs/specs/tv-streams.spec.md#public-recording-request
 pub fn recording(id: &str) -> Result<Resolved, ResolveError> {
+    presentation(&player_response(id)?, id)
+}
+
+/// Fetch a matched public player response without using an account credential.
+pub(crate) fn player_response(id: &str) -> Result<Value, ResolveError> {
     if id.len() != 11 || VideoId::try_from(id).is_err() {
         return Err(ResolveError::Invalid);
     }
@@ -38,8 +43,20 @@ pub fn recording(id: &str) -> Result<Resolved, ResolveError> {
         "https://www.youtube.com/youtubei/v1/player",
         Some(Body::Json(request.as_bytes())),
     )?;
-    let player = serde_json::from_slice(&body).map_err(|_| ResolveError::Invalid)?;
-    presentation(&player, id)
+    let player: Value = serde_json::from_slice(&body).map_err(|_| ResolveError::Invalid)?;
+    if player
+        .pointer("/videoDetails/videoId")
+        .and_then(Value::as_str)
+        != Some(id)
+        || player
+            .pointer("/playabilityStatus/status")
+            .and_then(Value::as_str)
+            != Some("OK")
+        || !allowed(&player)
+    {
+        return Err(ResolveError::Unavailable);
+    }
+    Ok(player)
 }
 
 /// No bearer or user-supplied origin can reach this transport.

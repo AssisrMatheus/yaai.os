@@ -64,6 +64,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 ### Playback history
 
 - Start tracking by reading the video's playback tracking URLs from the TV player endpoint. Accept only `https://www.youtube.com` or `https://s.youtube.com` URLs under `/api/stats/playback` and `/api/stats/watchtime`. Create a fresh client playback nonce per session.
+- On Android the signed TV player can refuse a recording even when public playback succeeds. For that path, use a separate public recording metadata request after playback actually starts. Require OK, an exact video ID, no ads and matching docid on both approved tracking addresses. Pass only the tracking session to the account worker. Never send the account bearer during this metadata request or to a media host. If tracking fails, keep playback running.
 - The first progress report creates the watch record; every report then updates watch time from the previous to the current position with the video length.
 - Never resolve or return stream URLs from the player response.
 

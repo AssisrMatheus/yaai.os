@@ -5,6 +5,7 @@
 //! spec: docs/specs/tv-streams.spec.md
 
 mod public;
+pub(crate) use public::player_response;
 pub use public::{AGENT as RECORDING_AGENT, recording};
 
 use core::fmt;

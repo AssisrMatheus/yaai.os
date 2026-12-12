@@ -13,8 +13,8 @@ Expose PlexServerClient::recent(offset: u32), ::watched(offset: u32), ::music(of
 
 ## Done when
 
-- [ ] Typed API, truthful failure behaviour, identity isolation and offline tests.
-- [ ] Spec updated, oracle clean, self-review completed.
+- [x] Typed API, truthful failure behaviour, identity isolation and offline tests.
+- [x] Spec updated, oracle clean, self-review completed.
 
 ## Notes / evidence
 
@@ -29,3 +29,7 @@ Plan — document typed listings, reuse the existing page reader, test against f
 - Exit 0 for `cargo test --offline -p yaai-plex-source` (27 passed), `cargo fmt -p yaai-plex-source -- --check`, `cargo clippy --offline -p yaai-plex-source --all-targets -- -D warnings`, `cargo check --offline -p yaai-plex-source --all-targets`, `RUSTDOCFLAGS="-D warnings" cargo doc --offline -p yaai-plex-source --no-deps --document-private-items`, `bin/doc-links check docs/`, `bin/doc-links check`, `bin/doc-links refs docs/specs/plex-source.spec.md` and `git diff --check -- packages/plex-source docs/specs/plex-source.spec.md`.
 - Self-review (changes) against rust, rust-errors, rust-ownership, module-design, data-boundaries and testing. Checked BP-RUST-028/031/048/059/064, BP-MOD-005/006/016/024, BP-DATA-013/015/018/019/032, BP-TEST-002/006/007/013/014/016. No open findings. Kept the existing raw u32 row index as required by the task for all Page callers (BP-RUST-009).
 - Parent reported successful live route checks. Next step is independent validation and integration by the parent.
+
+### Validation 2026-12-12 Antigravity Gemini 4 Neon High attempt 1 PASS
+
+aa034e3. Independent offline 27 tests, Clippy, fmt, rustdoc, links and diff passed. Confirmed route types and sorts, GUID scope, raw cursor advancement, malformed rows and error classification. Parent confirmed live route totals. Keep paging on empty filtered pages.

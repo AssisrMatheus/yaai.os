@@ -13,8 +13,8 @@ Extend the existing YouTubeClient for signed TV video playlist membership, addin
 
 ## Done when
 
-- [ ] Typed API, truthful failure behaviour, identity isolation and offline tests.
-- [ ] Spec updated, oracle clean, self-review completed.
+- [x] Typed API, truthful failure behaviour, identity isolation and offline tests.
+- [x] Spec updated, oracle clean, self-review completed.
 
 ## Notes / evidence
 
@@ -35,3 +35,7 @@ Evidence in `packages/youtube-source/src/tv/actions.rs` tests. Initial compilati
 Code review (changes) covered Rust, errors, ownership, module design, data boundaries, security, testing and code organisation. Checked BP-RUST-002/044/059/062/064/075, BP-MOD-006/016, BP-DATA-001/013/019, BP-SEC-017/019, BP-TEST-006/013/016 and BP-ORG-004. One finding fixed (BP-DATA-001, confidence 100). A playlist command containing both addedVideoId and removedVideoId could previously pass the one-field check. validate_edit now compares all three action fields with the generated command, with a regression case in rejects_ambiguous_picker. Zero open findings.
 
 Next: independent validation and parent UI integration. Offline evidence cannot establish that the current signed provider still uses the reference layout. No live account or device checks in this scope.
+
+### Validation 2026-12-12 Antigravity Gemini 4 Neon High attempt 1 PASS
+
+eff8566. Independent offline 77 tests, Clippy, fmt, rustdoc, links and diff checks passed. Checked private video-bound targets, duplicate IDs, conflicting endpoints, ambiguous state, readback, TV fixture layout. Music-specific metadata layout outside supported scope. Parent observed signed primary channel and 65 playlists, no mutation.

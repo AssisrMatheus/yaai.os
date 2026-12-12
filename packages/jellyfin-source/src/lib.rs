@@ -13,6 +13,7 @@ use reqwest::{
 };
 use serde_json::{Value, json};
 
+pub mod alternative;
 pub mod catalogue;
 pub mod lyrics;
 pub mod playback;
@@ -105,6 +106,8 @@ struct Server {
     client: Client,
     /// Device information used on every request.
     identity: String,
+    /// Validated device identifier, scoping server-side encodings.
+    device: String,
     /// Offline substitute that inspects the final request.
     #[cfg(test)]
     fixture: Option<Fixture>,
@@ -152,6 +155,7 @@ impl Server {
             base,
             client,
             identity,
+            device: device_id.to_owned(),
             #[cfg(test)]
             fixture: None,
         })

@@ -35,6 +35,29 @@ enum Phase {
     Ended,
 }
 
+/// Delivery reported to the server for the timeline's current session.
+/// spec: docs/specs/jellyfin-source.spec.md#playback-reports
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Method {
+    /// Original static stream.
+    DirectPlay,
+    /// Server remux of the original streams.
+    DirectStream,
+    /// Server conversion of at least one stream.
+    Transcode,
+}
+
+impl Method {
+    /// Jellyfin `PlayMethod` name.
+    const fn name(self) -> &'static str {
+        match self {
+            Self::DirectPlay => "DirectPlay",
+            Self::DirectStream => "DirectStream",
+            Self::Transcode => "Transcode",
+        }
+    }
+}
+
 /// Play session chosen by the caller for one open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PlaySession(String);
@@ -94,6 +117,8 @@ pub struct Timeline {
     session: Option<PlaySession>,
     /// Report progress.
     phase: Phase,
+    /// Delivery reported for the bound session.
+    method: Method,
 }
 
 impl Timeline {
@@ -105,6 +130,7 @@ impl Timeline {
             source,
             session: None,
             phase: Phase::Pending,
+            method: Method::DirectPlay,
         }
     }
 
@@ -118,6 +144,36 @@ impl Timeline {
     /// fails before playback starts.
     pub const fn end(&mut self) {
         self.phase = Phase::Ended;
+    }
+
+    /// Reported item.
+    pub(crate) const fn item(&self) -> &ItemId {
+        &self.item
+    }
+
+    /// Media source of the opened title.
+    pub(crate) const fn source(&self) -> &SourceId {
+        &self.source
+    }
+
+    /// Whether `session` differs from the bound one and no accepted start
+    /// awaits its stop, so a new attempt may take over.
+    /// spec: docs/specs/jellyfin-source.spec.md#video-alternatives
+    pub(crate) fn can_rebind(&self, session: &str) -> bool {
+        self.phase != Phase::Started
+            && self
+                .session
+                .as_ref()
+                .is_none_or(|PlaySession(bound)| bound != session)
+    }
+
+    /// Bind a new attempt's session and restart reporting with its method.
+    /// The caller checks `can_rebind` and validates the session first.
+    /// spec: docs/specs/jellyfin-source.spec.md#video-alternatives
+    pub(crate) fn rebind(&mut self, session: &str, method: Method) {
+        self.session = Some(PlaySession(session.to_owned()));
+        self.phase = Phase::Pending;
+        self.method = method;
     }
 
     /// Bind the session on first use and reject a different one later.
@@ -183,7 +239,7 @@ impl Jellyfin {
             "PlaySessionId": session,
             "PositionTicks": ticks(position, duration),
             "IsPaused": state == PlaybackState::Paused,
-            "PlayMethod": "DirectPlay",
+            "PlayMethod": timeline.method.name(),
             "CanSeek": true,
         });
         let sent = self.server.endpoint(path).and_then(|url| {

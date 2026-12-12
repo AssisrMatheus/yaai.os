@@ -1,5 +1,5 @@
 ---
-description: Jellyfin authentication, library pages, resume points, direct playback metadata, playback reports and synchronized lyrics.
+description: Jellyfin authentication, library pages, resume points, direct playback metadata, server-converted video alternatives, playback reports and synchronized lyrics.
 tags: [specs, sources]
 ---
 
@@ -47,11 +47,19 @@ For queued playback reload the single item through the authenticated recursive I
 - Read `Items/{id}/PlaybackInfo` for audio or video. Use the first eligible direct source, with container, video codec and dynamic range when present, audio tracks and embedded text tracks in provider order. Exclude bitmap and unrecognised subtitle formats (INV-PLAYBACK-001).
 - Build a static `Audio` or `Videos` stream URL on the configured server with its media source identifier. Ignore server-provided paths, transcode URLs and redirects. Pass authorization separately to a trusted player worker that disables redirects. Playback acceptance and buffering belong to the service and player.
 
+### Video alternatives
+
+- `Jellyfin::alternative(timeline, session, mode, audio)` builds a server-converted HLS address for the timeline's video item and media source when direct playback fails. `Delivery::Remux` copies the original video and audio into fragmented MP4 segments. `Delivery::ConvertAudio` copies the video and converts the selected audio to stereo AAC at 192 kbit/s. `Delivery::ConvertVideo` is the last resort: H.264 at most 1920×1080 and 8 Mbit/s with the same AAC audio. The caller tries them in that order, after direct playback.
+- Build `Videos/{item}/main.m3u8` on the configured server with `DeviceId`, `PlaySessionId`, `MediaSourceId`, `SegmentContainer=mp4`, `SubtitleMethod=External`, `SubtitleStreamIndex=-1`, `AlwaysBurnInSubtitleWhenTranscoding=false`, the mode's codec options and `AudioStreamIndex` when an audio track is given. Never pass a subtitle selection: text tracks keep their separate direct or text endpoints (INV-PLAYBACK-001). Never read server-provided URLs, send a request or place credentials in the address. The trusted player worker attaches the session authorization header, disables redirects and buffers the playlist's segments (INV-PLAYBACK-002).
+- The session must be a hyphenated hexadecimal UUID that differs from the timeline's bound session. Reject a timeline whose start was accepted and not yet stopped: the caller reports the previous attempt's stop first. On success bind the timeline to the new session, reset it to an unstarted timeline and report `DirectStream` for `Remux` or `Transcode` otherwise. A rejected call leaves the timeline unchanged.
+- `Jellyfin::stop_encoding(session)` deletes `Videos/ActiveEncodings` for this device and the exact validated UUID session, with the session authorization header and without reading the body. The caller stops each abandoned or finished alternative session, including one that never started.
+- Jellyfin may still copy a stream the user is not permitted to convert. The player validates what it receives.
+
 ### Playback reports
 
-- Keep one timeline per opened direct stream, holding its item and media source. Bind it to the first valid play session reported. Reject a different session without a request or a change.
+- Keep one timeline per opened direct stream, holding its item and media source. Bind it to the first valid play session reported, or to the session a video alternative supplies. Reject a different session without a request or a change.
 - Send the observed media clock only. The first playing report posts `Sessions/Playing`. Later playing and paused reports post `Sessions/Playing/Progress` with the pause flag. A stop posts `Sessions/Playing/Stopped` and ends the timeline even when the request fails. A pause or stop before an accepted start sends nothing. A failed start is retried by the next playing report.
-- Convert milliseconds to 100 ns ticks, clamp to a known nonzero duration and saturate at the signed 64-bit limit. Report the direct play method.
+- Convert milliseconds to 100 ns ticks, clamp to a known nonzero duration and saturate at the signed 64-bit limit. Report `DirectPlay` until a video alternative changes the method.
 - Authorize with the session header only. Never read the reply body. Keep the session token out of the body, URL and diagnostics.
 
 ### Synchronized lyrics
@@ -64,7 +72,7 @@ For queued playback reload the single item through the authenticated recursive I
 
 ### Accepted couplings
 
-- Follow the Jellyfin API controllers in the local checkout described by [[research/media-sources]]. The adapter depends on PascalCase JSON, 100 ns ticks, `ItemFields.ProviderIds`, `BaseItemDto.IndexNumberEnd`, `BaseItemDto.LocationType`, `BaseItemDto.IsPlaceHolder`, `ItemFilter.IsPlayed`, `ItemSortBy.DatePlayed`, `LocationType.Virtual` (`ExcludeLocationTypes=Virtual`), `UserItemDataDto.Played`, playstate session routes, total record counts, MediaBrowser authorization, static stream routing and `LyricsController` (`Audio/{id}/Lyrics`, HTTP 404 for absent lyrics, `LyricDto` with UTF-16 cue indices and optional `Metadata.Offset` ticks).
+- Follow the Jellyfin API controllers in the local checkout described by [[research/media-sources]]. The adapter depends on PascalCase JSON, 100 ns ticks, `ItemFields.ProviderIds`, `BaseItemDto.IndexNumberEnd`, `BaseItemDto.LocationType`, `BaseItemDto.IsPlaceHolder`, `ItemFilter.IsPlayed`, `ItemSortBy.DatePlayed`, `LocationType.Virtual` (`ExcludeLocationTypes=Virtual`), `UserItemDataDto.Played`, playstate session routes, total record counts, MediaBrowser authorization, static stream routing, `DynamicHlsController` (`Videos/{itemId}/main.m3u8` and its codec, copy, size, bitrate and subtitle query options), `HlsSegmentController` (`DELETE Videos/ActiveEncodings` by device and play session), `PlayMethod` (`DirectPlay`, `DirectStream`, `Transcode`) and `LyricsController` (`Audio/{id}/Lyrics`, HTTP 404 for absent lyrics, `LyricDto` with UTF-16 cue indices and optional `Metadata.Offset` ticks).
 - Jellyfin's `QuickConnectManager.GetAuthorizedRequest` looks up an already approved session and throws a resource-not-found exception until approval. Poll that exchange directly because the separate status route puts the secret in the query string. An unknown challenge and a pending challenge are indistinguishable until the local deadline.
 
 ## Covers

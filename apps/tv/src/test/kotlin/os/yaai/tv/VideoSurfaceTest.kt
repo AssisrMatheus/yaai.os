@@ -1,0 +1,88 @@
+package os.yaai.tv
+
+import androidx.media3.common.MimeTypes
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** Offline checks of the decisions used by the Android player host. */
+@androidx.media3.common.util.UnstableApi
+class VideoSurfaceTest {
+    // spec: docs/specs/android-video.spec.md#transport
+    @Test fun acceptsOriginalAndConvertedTextIncludingAdaptiveCodecSuffixes() {
+        for (mime in listOf(MimeTypes.TEXT_VTT, MimeTypes.APPLICATION_TTML, MimeTypes.APPLICATION_SUBRIP)) {
+            assertTrue(mime, textSubtitle(mime, null))
+            assertTrue("converted $mime", textSubtitle(MimeTypes.APPLICATION_MEDIA3_CUES, mime))
+        }
+        assertTrue(textSubtitle(MimeTypes.APPLICATION_MEDIA3_CUES, "text/vtt wvtt"))
+        assertTrue(textSubtitle(MimeTypes.APPLICATION_MEDIA3_CUES, "application/ttml+xml stpp.ttml.im1t"))
+    }
+
+    // INV-PLAYBACK-001
+    // spec: docs/specs/android-video.spec.md#transport
+    @Test fun rejectsImageAndUnknownOriginsBeforeAndAfterConversion() {
+        val rejected = listOf(
+            MimeTypes.APPLICATION_PGS, MimeTypes.APPLICATION_DVBSUBS, MimeTypes.APPLICATION_VOBSUB,
+            MimeTypes.APPLICATION_MEDIA3_CUES, "text/vtt-fake", "", null,
+        )
+        for (mime in rejected) {
+            assertFalse(textSubtitle(mime, null))
+            assertFalse(textSubtitle(MimeTypes.APPLICATION_MEDIA3_CUES, mime))
+        }
+        assertFalse(textSubtitle(MimeTypes.APPLICATION_PGS, "text/vtt"))
+        assertFalse(textSubtitle(MimeTypes.APPLICATION_MEDIA3_CUES, "image/png text/vtt"))
+    }
+
+    // spec: docs/specs/android-video.spec.md#transport
+    @Test fun redirectsAndNestedRequestsStayWithinSource() {
+        val video = "https://a.googlevideo.com/videoplayback".toHttpUrl()
+        val server = "https://video.example.org:9443/video".toHttpUrl()
+        assertTrue(permitted(video, "https://b.googlevideo.com/a".toHttpUrl()))
+        assertTrue(permitted(server, "https://video.example.org:9443/part".toHttpUrl()))
+        assertFalse(permitted(server, video))
+        assertFalse(permitted(server, "https://video.example.org/v".toHttpUrl()))
+        for (url in listOf(
+            "https://a.googlevideo.com.example.org/v", "https://notgooglevideo.com/v",
+            "http://a.googlevideo.com/v", "https://name@a.googlevideo.com/v",
+            "https://a.googlevideo.com:444/v", "https://a.googlevideo.com/v#fragment",
+        )) {
+            assertFalse(url, permitted(video, url.toHttpUrl()))
+        }
+    }
+
+    // spec: docs/specs/android-video.spec.md#disk-read-ahead
+    @Test fun reservesTheLargerOfHalfAGibibyteAndTenPercent() {
+        assertEquals(536870912L, diskReserve(1L))
+        assertEquals(536870912L, diskReserve(5368709120L))
+        assertEquals(1000000000L, diskReserve(10000000000L))
+    }
+
+    // spec: docs/specs/android-video.spec.md#transport
+    @Test fun defersUntilLayoutAndRefitsTheSameAnamorphicVideoAfterResize() {
+        assertNull(fitVideo(0, 0, 720, 576, 16f / 15))
+        assertNull(fitVideo(1920, 1080, 0, 0, 1f))
+        assertNull(fitVideo(1920, 1080, 720, 576, Float.NaN))
+        assertEquals(1440 to 1080, fitVideo(1920, 1080, 720, 576, 16f / 15))
+        assertEquals(1080 to 810, fitVideo(1080, 1920, 720, 576, 16f / 15))
+        assertEquals(1920 to 1080, fitVideo(1920, 1080, 3840, 2160, 1f))
+    }
+
+    // spec: docs/specs/android-video.spec.md#lifetime-and-playback
+    @Test fun retiringPlaybackShutsDownOnlyItsOwnHttpDispatcher() {
+        val old = OkHttpClient()
+        val transport = old.newBuilder().build()
+        val replacement = OkHttpClient()
+        try {
+            old.closePlayback()
+            assertTrue(transport.dispatcher.executorService.isShutdown)
+            assertFalse(replacement.dispatcher.executorService.isShutdown)
+        } finally {
+            old.closePlayback()
+            replacement.closePlayback()
+        }
+    }
+}

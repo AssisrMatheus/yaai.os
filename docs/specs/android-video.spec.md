@@ -15,11 +15,14 @@ Rust owns selection, focus and controls as in [[architecture/platforms]] and [[s
 - Accept only a validated plan. Rust rejects burn-in before open. Use the original video or combined stream and optionally merge a separate audio stream on the same timeline. Recognize HLS and DASH including YouTube manifest paths.
 - Validate HTTPS requests before transmission, including nested requests and up to five redirects. Permit the original origin or another HTTPS Google Video subdomain on port 443 for a Google Video source. Reject embedded credentials. Apply source headers only to their original origin. Never expose an endpoint, request header or exception to the controls.
 - Bind the supplied native subtitle view separately. Start with subtitles off. Only select supported text tracks on request. Pass text cues without bitmaps and clear stale cues on disable, replacement or release.
+- Media3 can convert subtitles into `application/x-media3-cues`. For that type, check the original MIME type in the first space-delimited field of `codecs`. Apply the same text allowlist as for direct tracks. Reject unknown origins, PGS, DVB and VobSub even after conversion.
 - Fit the native surface to its host frame using the video and pixel aspect ratios. Preserve the full picture.
+- Refit when either the video or host frame changes size. Defer sizing until both have positive dimensions. Remove the frame listener when the session ends.
 
 ### Lifetime and playback
 
 - The activity calls on the main thread. Replacing or releasing playback cancels read-ahead and network requests and detaches the old player. Ignore callbacks from old sessions. Release is terminal and repeatable.
+- Each session owns its HTTP dispatcher and connection pool. Shut down the dispatcher and evict idle connections when the session ends without affecting another session.
 - Start at the supplied nonnegative millisecond position, support pause and resume, absolute seek and finite positive speed through 1.75×. Report ready, buffering, ended or failed for the current player.
 - Report playing, position, duration and contiguous buffered end in milliseconds. Unknown times read as zero. Never infer playback time from a byte percentage. A fully cached recording can report its full known duration.
 
@@ -33,3 +36,4 @@ Rust owns selection, focus and controls as in [[architecture/platforms]] and [[s
 ## Covers
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/VideoSurface.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/VideoSurfaceTest.kt`

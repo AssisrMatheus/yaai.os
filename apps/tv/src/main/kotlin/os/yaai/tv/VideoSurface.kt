@@ -1,0 +1,546 @@
+package os.yaai.tv
+
+import android.app.Activity
+import android.content.Context
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.StatFs
+import android.view.SurfaceView
+import android.view.View
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.VideoSize
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.DataSink
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSink
+import androidx.media3.datasource.cache.CacheDataSource
+import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.cache.ContentMetadataMutations
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.offline.DefaultDownloaderFactory
+import androidx.media3.exoplayer.offline.DownloadHelper
+import androidx.media3.exoplayer.offline.DownloadRequest
+import androidx.media3.exoplayer.offline.Downloader
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.ui.SubtitleView
+import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.roundToInt
+import okhttp3.Headers.Companion.toHeaders
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import okhttp3.OkHttpClient
+
+private const val MAX_REDIRECTS = 5
+private const val FRAGMENT = 2L * 1024 * 1024
+private const val MINIMUM_RESERVE = 512L * 1024 * 1024
+private const val MAX_SPEED = 1.75f
+private const val STREAM_LIMIT = 2
+private const val MANIFEST_PREFIX = "manifest/"
+
+// spec: docs/specs/android-video.spec.md#transport
+private fun HttpUrl.secure() = isHttps && username.isEmpty() && password.isEmpty() && fragment == null
+private fun HttpUrl.googleVideo() = port == 443 && host.endsWith(".googlevideo.com")
+
+/** Check both the initial request and every redirected or manifest-supplied target. */
+internal fun permitted(origin: HttpUrl, target: HttpUrl): Boolean =
+    origin.secure() && target.secure() &&
+        ((target.host == origin.host && target.port == origin.port) ||
+            (origin.googleVideo() && target.googleVideo()))
+
+// spec: docs/specs/android-video.spec.md#transport
+private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String, String>): DataSource.Factory {
+    // Redirects are resolved before the next connection, even before its DNS lookup.
+    val restricted = client.newBuilder().followRedirects(false).addInterceptor { chain ->
+        val original = chain.request()
+        var target = original.url
+        for (hop in 0..MAX_REDIRECTS) {
+            if (!permitted(origin, target)) throw IOException("Unapproved media origin")
+            val request = original.newBuilder().url(target)
+            if (target.host == origin.host && target.port == origin.port) {
+                for ((name, value) in headers) request.header(name, value)
+            }
+            val response = chain.proceed(request.build())
+            if (!response.isRedirect) return@addInterceptor response
+            val location = response.use { it.header("Location") }
+            target = location?.let(target::resolve) ?: throw IOException("Invalid media redirect")
+        }
+        throw IOException("Too many media redirects")
+    }.build()
+    return OkHttpDataSource.Factory(restricted)
+}
+
+private fun Uri.manifestMime(): String? {
+    val path = path.orEmpty()
+    return when {
+        path.endsWith(".m3u8", true) || path.startsWith("/api/manifest/hls_") -> MimeTypes.APPLICATION_M3U8
+        path.endsWith(".mpd", true) || path.startsWith("/api/manifest/dash/") -> MimeTypes.APPLICATION_MPD
+        else -> null
+    }
+}
+
+// spec: docs/specs/android-video.spec.md#disk-read-ahead
+internal fun diskReserve(available: Long) = maxOf(MINIMUM_RESERVE, available / 10)
+
+/** Count only currently free bytes. Reclaiming another app's cache would defeat the reserve. */
+private fun File.availableBytes(): Long = try {
+    StatFs(absolutePath).availableBytes
+} catch (_: IllegalArgumentException) {
+    // Android can remove the cache directory while the session is active.
+    0L
+}
+
+/** One private directory per open. Only the serial disk executor creates or retires directories. */
+@UnstableApi
+private class PlaybackCache(
+    private val folder: File,
+    private val database: StandaloneDatabaseProvider,
+    private val storage: SimpleCache,
+    private val reserve: Long,
+) : Cache by storage {
+    // Redirected endpoints can carry expiring query parameters. Do not persist them.
+    override fun applyContentMetadataMutations(key: String, mutations: ContentMetadataMutations) {
+        // A live playlist can change length between requests even at the same URL.
+        if (key.startsWith(MANIFEST_PREFIX)) return
+        storage.applyContentMetadataMutations(key, mutations.remove(ContentMetadata.KEY_REDIRECTED_URI))
+    }
+
+    fun dispose() {
+        storage.release()
+        SimpleCache.delete(folder, database)
+        database.close()
+    }
+
+    /** Playback can bypass a miss. Downloads stop at the disk budget instead of evicting played bytes. */
+    fun source(upstream: DataSource.Factory, downloading: Boolean, readOnly: Boolean = false): CacheDataSource.Factory {
+        val sink = CacheDataSink.Factory().setCache(this).setFragmentSize(FRAGMENT)
+        val factory = CacheDataSource.Factory()
+            .setCache(this)
+            .setCacheKeyFactory { spec ->
+                // The cache lifetime is one playback. Only a digest is written to the index.
+                val digest = MessageDigest.getInstance("SHA-256").digest(spec.uri.toString().toByteArray())
+                val key = Base64.getUrlEncoder().encodeToString(digest)
+                if (spec.uri.manifestMime() == null) key else MANIFEST_PREFIX + key
+            }
+            .setUpstreamDataSourceFactory(upstream)
+            .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
+        // A progressive player may hold an open-ended range for the entire session.
+        // Only the independent full-file reader should lock that range for writing.
+        if (readOnly) return factory.setCacheWriteDataSinkFactory(null)
+        return factory.setCacheWriteDataSinkFactory {
+            object : DataSink {
+                private var output: DataSink? = null
+                private var remaining = 0L
+
+                override fun open(dataSpec: DataSpec) {
+                    // Live playlists must be refreshed. They may also contain signed URLs.
+                    if (dataSpec.uri.manifestMime() != null) return
+                    val destination = sink.createDataSink()
+                    output = destination
+                    destination.open(dataSpec.buildUpon()
+                        .setFlags(dataSpec.flags or DataSpec.FLAG_ALLOW_CACHE_FRAGMENTATION).build())
+                }
+
+                override fun write(buffer: ByteArray, offset: Int, length: Int) {
+                    val destination = output ?: return
+                    if (remaining < length) {
+                        if (folder.availableBytes() < reserve + STREAM_LIMIT * FRAGMENT) {
+                            close()
+                            if (downloading) throw IOException("Read-ahead budget reached")
+                            return
+                        }
+                        remaining = FRAGMENT
+                    }
+                    destination.write(buffer, offset, length)
+                    remaining -= length
+                }
+
+                override fun close() {
+                    val destination = output
+                    output = null
+                    remaining = 0
+                    destination?.close()
+                }
+            }
+        }
+    }
+
+    companion object {
+        /** Clear abandoned directories after process death and account for other active sessions. */
+        fun create(context: Context): PlaybackCache? {
+            val root = File(context.cacheDir, "video-surface")
+            if (!root.isDirectory && !root.mkdirs()) return null
+            val database = StandaloneDatabaseProvider(context)
+            var storage: SimpleCache? = null
+            var opened = false
+            try {
+                root.listFiles()?.forEach {
+                    if (!SimpleCache.isCacheFolderLocked(it)) SimpleCache.delete(it, database)
+                }
+                val available = root.availableBytes()
+                val reserve = diskReserve(available)
+                val budget = available - reserve
+                if (budget < STREAM_LIMIT * FRAGMENT) return null
+                val folder = File(root, java.util.UUID.randomUUID().toString())
+                val cache = SimpleCache(folder, LeastRecentlyUsedCacheEvictor(budget), database)
+                storage = cache
+                cache.checkInitialization()
+                opened = true
+                return PlaybackCache(folder, database, cache, reserve)
+            } finally {
+                if (!opened) {
+                    storage?.release()
+                    database.close()
+                }
+            }
+        }
+    }
+}
+
+/** The Android surface host. The activity calls on the main thread and supplies validated plans. */
+// spec: docs/specs/android-video.spec.md#lifetime-and-playback
+@UnstableApi
+class VideoSurface(
+    activity: Activity,
+    private val surface: SurfaceView,
+    private val onState: (String) -> Unit,
+) {
+    private val context = activity.applicationContext
+    private val main = Handler(Looper.getMainLooper())
+    private var current: Session? = null
+    private var released = false
+    private var subtitles: SubtitleView? = null
+
+    val positionMs get() = current?.player?.currentPosition?.coerceAtLeast(0) ?: 0L
+    val durationMs get() = current?.player?.duration?.coerceAtLeast(0) ?: 0L
+    val bufferedMs: Long get() {
+        val session = current ?: return 0L
+        if (session.complete && durationMs > 0) return durationMs
+        return session.player.bufferedPosition.coerceAtLeast(0)
+    }
+    val playing get() = current?.player?.isPlaying == true
+
+    // spec: docs/specs/android-video.spec.md#transport
+    fun open(videoUrl: String, audioUrl: String?, headers: Map<String, String>, startMs: Long) {
+        if (released) return
+        stop()
+        val video = videoUrl.toHttpUrlOrNull()
+        val audio = audioUrl?.toHttpUrlOrNull()
+        if (video == null || !video.secure() ||
+            (audioUrl != null && (audio == null || !permitted(video, audio)))) {
+            onState("failed")
+            return
+        }
+        val properties = try {
+            headers.toHeaders().newBuilder().removeAll("Host").removeAll("Range").build().toMap()
+        } catch (_: IllegalArgumentException) {
+            onState("failed")
+            return
+        }
+        val session = Session(startMs.coerceAtLeast(0))
+        current = session
+        val inputs = listOfNotNull(video, audio)
+        disk.execute {
+            val cache = try {
+                PlaybackCache.create(context)
+            } catch (_: IOException) {
+                null
+            } catch (_: RuntimeException) {
+                null
+            }
+            main.post {
+                if (session !== current) {
+                    disk.execute { cache?.dispose() }
+                } else {
+                    try {
+                        session.start(inputs, properties, cache)
+                    } catch (_: IllegalArgumentException) {
+                        stop()
+                        onState("failed")
+                    }
+                }
+            }
+        }
+        onState("buffering")
+    }
+
+    fun toggle() {
+        current?.player?.let { it.playWhenReady = !it.playWhenReady }
+    }
+
+    fun seekTo(ms: Long) {
+        val session = current ?: return
+        session.startPosition = ms.coerceAtLeast(0)
+        if (session.player.mediaItemCount > 0) session.player.seekTo(session.startPosition)
+    }
+
+    fun speed(value: Float) {
+        if (!value.isFinite() || value <= 0f || value > MAX_SPEED) return
+        current?.player?.setPlaybackSpeed(value)
+    }
+
+    // spec: docs/specs/android-video.spec.md#transport
+    fun bindSubtitles(view: SubtitleView?) {
+        if (released) return
+        subtitles?.setCues(emptyList())
+        subtitles = view
+        view?.setCues(current?.player?.currentCues?.cues.orEmpty().filter { it.text != null && it.bitmap == null })
+    }
+
+    /** Choose a supported text track in source order, or null for Off. */
+    fun selectSubtitle(index: Int?): Boolean {
+        val player = current?.player ?: return false
+        val selection = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, index == null)
+        if (index != null) {
+            val tracks = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }.flatMap { group ->
+                (0 until group.length).filter {
+                    val format = group.getTrackFormat(it)
+                    group.isTrackSupported(it) && textSubtitle(format.sampleMimeType, format.codecs)
+                }.map { TrackSelectionOverride(group.mediaTrackGroup, it) }
+            }
+            selection.setOverrideForType(tracks.getOrNull(index) ?: return false)
+        }
+        subtitles?.setCues(emptyList())
+        player.trackSelectionParameters = selection.build()
+        return true
+    }
+
+    fun release() {
+        released = true
+        stop()
+        subtitles = null
+    }
+
+    private fun stop() {
+        val session = current
+        current = null
+        session?.dispose()
+        subtitles?.setCues(emptyList())
+    }
+
+    // spec: docs/specs/android-video.spec.md#lifetime-and-playback
+    private inner class Session(var startPosition: Long) : Player.Listener {
+        val player = ExoPlayer.Builder(context)
+            .setAudioAttributes(AudioAttributes.DEFAULT, true)
+            .setHandleAudioBecomingNoisy(true)
+            .build()
+        private val client = OkHttpClient()
+        private val frame = surface.parent as? View
+        private val resize = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            if (current === this) fitSurface(player.videoSize)
+        }
+        private val downloads = mutableListOf<Downloader>()
+        private val helpers = mutableListOf<DownloadHelper>()
+        private val workers = object : ThreadPoolExecutor(
+            STREAM_LIMIT, STREAM_LIMIT, 0L, TimeUnit.SECONDS, LinkedBlockingQueue()
+        ) {
+            override fun terminated() {
+                // A slow or cancelling transport must not block the next session's disk setup.
+                disk.execute {
+                    client.closePlayback()
+                    cache?.dispose()
+                }
+            }
+        }
+        private val completed = AtomicInteger()
+        private var cache: PlaybackCache? = null
+        private var streams = emptyList<Stream>()
+        private var started = false
+        val complete get() = streams.isNotEmpty() && completed.get() == streams.size
+
+        init {
+            frame?.addOnLayoutChangeListener(resize)
+            player.setVideoSurfaceView(surface)
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            player.addListener(this)
+            player.playWhenReady = true
+        }
+
+        fun start(inputs: List<HttpUrl>, headers: Map<String, String>, storage: PlaybackCache?) {
+            cache = storage
+            val upstream = transport(client, inputs.first(), headers)
+            streams = inputs.map { origin ->
+                val uri = Uri.parse(origin.toString())
+                val item = MediaItem.Builder().setUri(uri).setMimeType(uri.manifestMime()).build()
+                Stream(item, upstream)
+            }
+            val sources = streams.map {
+                val direct = it.item.localConfiguration?.mimeType == null
+                DefaultMediaSourceFactory(storage?.source(it.upstream, downloading = false, readOnly = direct) ?: it.upstream)
+                    .createMediaSource(it.item)
+            }
+            val source = if (sources.size == 1) sources.first() else MergingMediaSource(true, *sources.toTypedArray())
+            player.setMediaSource(source, startPosition)
+            player.prepare()
+        }
+
+        override fun onPlaybackStateChanged(state: Int) {
+            if (current !== this) return
+            when (state) {
+                Player.STATE_IDLE -> Unit // Failure arrives separately through onPlayerError.
+                Player.STATE_BUFFERING -> onState("buffering")
+                Player.STATE_READY -> {
+                    if (!started && !player.isCurrentMediaItemLive) {
+                        started = true
+                        cache?.let { storage -> streams.forEach { prefetch(storage, it) } }
+                    }
+                    onState("ready")
+                }
+                Player.STATE_ENDED -> onState("ended")
+            }
+        }
+
+        override fun onPlayerError(error: PlaybackException) {
+            if (current !== this) return
+            stop()
+            onState("failed")
+        }
+
+        override fun onCues(cueGroup: CueGroup) {
+            if (current === this) {
+                subtitles?.setCues(cueGroup.cues.filter { it.text != null && it.bitmap == null })
+            }
+        }
+
+        override fun onVideoSizeChanged(videoSize: VideoSize) {
+            if (current === this) fitSurface(videoSize)
+        }
+
+        // spec: docs/specs/android-video.spec.md#transport
+        private fun fitSurface(video: VideoSize) {
+            val host = frame ?: return
+            val (w, h) = fitVideo(host.width, host.height, video.width, video.height, video.pixelWidthHeightRatio)
+                ?: return
+            val params = surface.layoutParams
+            if (params.width != w || params.height != h) {
+                params.width = w
+                params.height = h
+                surface.layoutParams = params
+            }
+        }
+
+        // spec: docs/specs/android-video.spec.md#disk-read-ahead
+        private fun prefetch(storage: PlaybackCache, stream: Stream) {
+            val config = stream.item.localConfiguration ?: return
+            if (config.mimeType == null) {
+                download(storage, stream, DownloadRequest.Builder("recording", config.uri).build())
+                return
+            }
+            val helper = DownloadHelper.Factory()
+                .setRenderersFactory(DefaultRenderersFactory(context))
+                .setTrackSelectionParameters(player.trackSelectionParameters)
+                .setDataSourceFactory(stream.upstream).create(stream.item)
+            helpers.add(helper)
+            helper.prepare(object : DownloadHelper.Callback {
+                override fun onPrepared(helper: DownloadHelper, available: Boolean) {
+                    if (current !== this@Session) return
+                    val request = try {
+                        helper.getDownloadRequest(null)
+                    } catch (_: IllegalStateException) {
+                        return
+                    } finally {
+                        helpers.remove(helper)
+                        helper.release()
+                    }
+                    download(storage, stream, request)
+                }
+
+                override fun onPrepareError(helper: DownloadHelper, error: IOException) {
+                    if (helpers.remove(helper)) helper.release()
+                }
+            })
+        }
+
+        private fun download(storage: PlaybackCache, stream: Stream, request: DownloadRequest) {
+            val factory = DefaultDownloaderFactory(storage.source(stream.upstream, true), Executor { it.run() })
+            val downloader = factory.createDownloader(request)
+            downloads.add(downloader)
+            workers.execute {
+                try {
+                    downloader.download(null)
+                    // An adaptive download can choose another rendition. Its byte coverage
+                    // cannot certify the end of the active player's selected rendition.
+                    if (stream.item.localConfiguration?.mimeType == null) completed.incrementAndGet()
+                } catch (_: IOException) {
+                    // Foreground playback retains the successful ranges and can fetch missing ones.
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                }
+            }
+        }
+
+        fun dispose() {
+            frame?.removeOnLayoutChangeListener(resize)
+            player.removeListener(this)
+            helpers.forEach { it.release() }
+            downloads.forEach { it.cancel() }
+            client.dispatcher.cancelAll()
+            player.release()
+            workers.shutdownNow()
+        }
+    }
+
+    private data class Stream(val item: MediaItem, val upstream: DataSource.Factory)
+
+    companion object {
+        private val disk = Executors.newSingleThreadExecutor()
+    }
+}
+
+private val textFormats = setOf(
+    MimeTypes.TEXT_VTT, MimeTypes.APPLICATION_MP4VTT, MimeTypes.APPLICATION_SUBRIP,
+    MimeTypes.TEXT_SSA, MimeTypes.APPLICATION_TTML, MimeTypes.APPLICATION_TX3G,
+    MimeTypes.APPLICATION_CEA608, MimeTypes.APPLICATION_MP4CEA608, MimeTypes.APPLICATION_CEA708,
+)
+
+// spec: docs/specs/android-video.spec.md#transport
+@UnstableApi
+internal fun textSubtitle(sampleMimeType: String?, codecs: String?): Boolean {
+    // Extractors save the original type alone. HLS and DASH can append a space and codec.
+    val original = if (sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) {
+        codecs?.substringBefore(' ')
+    } else sampleMimeType
+    return original in textFormats
+}
+
+// spec: docs/specs/android-video.spec.md#transport
+internal fun fitVideo(frameWidth: Int, frameHeight: Int, width: Int, height: Int, pixelRatio: Float): Pair<Int, Int>? {
+    if (frameWidth <= 0 || frameHeight <= 0 || width <= 0 || height <= 0) return null
+    val aspect = width * pixelRatio / height
+    if (!aspect.isFinite() || aspect <= 0) return null
+    return (frameHeight * aspect).roundToInt().coerceIn(1, frameWidth) to
+        (frameWidth / aspect).roundToInt().coerceIn(1, frameHeight)
+}
+
+// spec: docs/specs/android-video.spec.md#lifetime-and-playback
+internal fun OkHttpClient.closePlayback() {
+    dispatcher.executorService.shutdown()
+    connectionPool.evictAll()
+}

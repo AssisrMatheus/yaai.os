@@ -2,6 +2,12 @@
 //! screen: docs/screens/youtube-playback-controls.screen.md
 //! spec: docs/specs/player.spec.md#remote-transport
 
+/// Recording speeds as percentages, in display order. Live inputs have a fixed clock.
+#[must_use]
+pub fn rates(live: bool) -> &'static [u8] {
+    if live { &[] } else { &[75, 100, 125, 150, 175] }
+}
+
 /// Seek distance per press.
 const STEP_MS: i64 = 5000;
 
@@ -18,6 +24,8 @@ pub enum Action {
     Reveal,
     /// Seek to a bounded position.
     Seek(i64),
+    /// Inspect rates and media tracks.
+    Options,
     /// Adjust output by one step.
     Volume(bool),
 }
@@ -31,6 +39,8 @@ pub enum Input {
     Activate,
     /// Toggle from a dedicated media key.
     PlayPause,
+    /// Inspect playback options.
+    Options,
     /// Lower output.
     Quieter,
     /// Raise output.
@@ -51,6 +61,7 @@ pub fn press(key: Input, position: i64, duration: i64, failed: bool) -> Action {
         Input::Activate if failed => Action::Retry,
         _ if failed => Action::Reveal,
         Input::Activate | Input::PlayPause => Action::Toggle,
+        Input::Options => Action::Options,
         Input::Louder | Input::Quieter => Action::Volume(key == Input::Louder),
         Input::Rewind | Input::Forward if duration > 0 => {
             let delta = if key == Input::Rewind {
@@ -74,6 +85,15 @@ mod tests {
         assert_eq!(press(Input::Rewind, 47, 90, false), Action::Seek(0));
         assert_eq!(press(Input::Forward, i64::MAX, 90, false), Action::Seek(90));
         assert_eq!(press(Input::Forward, 0, 0, false), Action::Reveal);
+    }
+
+    /// Option input never toggles the current stream.
+    #[test]
+    fn recording_options() {
+        assert_eq!(press(Input::Options, 0, 100, false), Action::Options);
+        assert_eq!(press(Input::Options, 0, 100, true), Action::Reveal);
+        assert_eq!(rates(false), [75, 100, 125, 150, 175]);
+        assert!(rates(true).is_empty());
     }
 
     /// Retry is explicit and cannot take priority over cancellation.

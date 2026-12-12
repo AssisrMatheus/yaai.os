@@ -42,6 +42,8 @@ Moonfin's native desktop window preserves an HDR path its texture route can lose
 
 Hosts translate native inputs to semantic actions. Back exits even during startup. Activate toggles playback or retries after failure. Relative seeks move five seconds and clamp to the known duration. A missing duration reveals the controls without committing a seek.
 
+Options opens a track and rate chooser without toggling playback. Offer 0.75×, 1×, 1.25×, 1.5× and 1.75× for recordings. Live sessions omit rate adjustment. Failure leaves only recovery and exit available.
+
 ### Timed lyrics
 
 Parse a complete UTF-8 LRC file up to 1 MiB, with at most 16,384 line starts. Exceeding either limit rejects the file. Skip metadata, untimed text and malformed rows. Missing or entirely unusable lyrics have no active line. Accept a leading byte order mark and CRLF. The last valid `[offset:+250]` style tag applies globally in signed 32-bit milliseconds. Positive values advance the lyrics and negative values delay them.

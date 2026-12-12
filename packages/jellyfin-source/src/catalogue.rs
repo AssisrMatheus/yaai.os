@@ -120,6 +120,8 @@ pub struct Item {
     pub artwork: Option<String>,
     /// First local landscape image for a movie or series.
     pub backdrop: Option<String>,
+    /// Tagged title artwork from the item itself.
+    pub logo: Option<String>,
 }
 
 /// Shared envelope for catalogue endpoints.
@@ -590,6 +592,8 @@ struct RawItem {
     artists: Vec<String>,
     /// Primary image tag from `ImageTags.Primary`.
     primary_tag: Option<String>,
+    /// Title logo, independent of the primary image.
+    logo_tag: Option<String>,
     /// Tag for backdrop index zero. Never substitute a tag from a later index.
     backdrop_tag: Option<String>,
     /// Optional release year.
@@ -657,10 +661,9 @@ impl RawItem {
                     .and_then(label);
             }
             "ImageTags" => {
-                self.primary_tag = map
-                    .next_value::<Value>()?
-                    .pointer("/Primary")
-                    .and_then(label);
+                let tags = map.next_value::<Value>()?;
+                self.primary_tag = tags.pointer("/Primary").and_then(label);
+                self.logo_tag = tags.pointer("/Logo").and_then(label);
             }
             "ProductionYear" => self.year.record(optional_year(&map.next_value::<Value>()?)),
             "ProviderIds" => self
@@ -870,17 +873,17 @@ fn item_with_filter(server: &Server, row: RawRow, filter: RowFilter) -> Option<I
         let _ = url.query_pairs_mut().append_pair("tag", &tag);
         Some(url.into())
     });
-    let backdrop = row
-        .backdrop_tag
-        .filter(|_| matches!(kind, Kind::Movie | Kind::Series))
-        .and_then(|tag| {
-            let mut url = server
-                .endpoint(&format!("Items/{}/Images/Backdrop/0", id.as_ref()))
-                .ok()?;
-            // Only mutate the trusted server URL.
-            let _ = url.query_pairs_mut().append_pair("tag", &tag);
-            Some(url.into())
-        });
+    let title_image = |name: &str, tag: Option<String>| {
+        let tag = tag.filter(|_| matches!(kind, Kind::Movie | Kind::Series))?;
+        let mut url = server
+            .endpoint(&format!("Items/{}/Images/{name}", id.as_ref()))
+            .ok()?;
+        // Only mutate the trusted server URL.
+        let _ = url.query_pairs_mut().append_pair("tag", &tag);
+        Some(String::from(url))
+    };
+    let backdrop = title_image("Backdrop/0", row.backdrop_tag);
+    let logo = title_image("Logo", row.logo_tag);
     let is_episode = kind == Kind::Episode;
     let index_end = if is_episode {
         row.index_end
@@ -907,6 +910,7 @@ fn item_with_filter(server: &Server, row: RawRow, filter: RowFilter) -> Option<I
         kind,
         artwork,
         backdrop,
+        logo,
         overview: row.overview,
         series: row.series,
         album: row.album,
@@ -1127,10 +1131,15 @@ mod tests {
         let server = Server::new("https://example.invalid/media", "tv").unwrap();
         let parse = |kind: &str, tags: Value| {
             let row: RawRow = serde_json::from_value(serde_json::json!({
-                "Name":"One","Id":"film","Type":kind,"ImageTags":{"Primary":"poster"},"BackdropImageTags":tags
+                "Name":"One","Id":"film","Type":kind,"ImageTags":{"Primary":"poster","Logo":"title&1"},"BackdropImageTags":tags
             })).unwrap();
             item(&server, row).unwrap()
         };
+        assert_eq!(parse("Episode", Value::Null).logo, None);
+        assert_eq!(
+            parse("Series", Value::Null).logo.as_deref(),
+            Some("https://example.invalid/media/Items/film/Images/Logo?tag=title%261")
+        );
         let film = parse("Movie", serde_json::json!(["a&b", "next"]));
         assert_eq!(
             film.backdrop.as_deref(),

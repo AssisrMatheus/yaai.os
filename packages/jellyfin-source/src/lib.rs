@@ -652,6 +652,7 @@ mod tests {
             position: None,
             artwork: None,
             backdrop: None,
+            logo: None,
         }
     }
 

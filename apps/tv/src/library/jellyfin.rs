@@ -1145,7 +1145,7 @@ impl Jellyfin {
         };
         Some(
             serde_json::json!({"details":details,"origin":connection.client.server_root(),
-            "cover":image,"fallback":item.artwork.as_ref().filter(|other| *other != image),"header":AUTH_HEADER,"value":connection.client.authorization()}),
+            "cover":image,"logo":item.logo,"fallback":item.artwork.as_ref().filter(|other| *other != image),"header":AUTH_HEADER,"value":connection.client.authorization()}),
         )
     }
 
@@ -1740,6 +1740,7 @@ mod tests {
             duration: None,
             position: None,
             backdrop: None,
+            logo: None,
             artwork: Some(format!(
                 "https://media.invalid/jf/Items/{id}/Images/Primary?tag=t"
             )),

@@ -79,3 +79,9 @@ full redraws before enabling any smaller region. Media3's separate surface stays
 The inherited cold runs had 17 janky frames of 65 and 13 of 63 with p95 of 93 and 73 ms.
 The live process snapshot had 40 of 371 and p95 of 48 ms, GPU p95 of 14 ms.
 Its history mixes workloads. It cannot establish a change in cold performance.
+
+## Implementation comparisons
+
+The Netflix web Home captures from Mobbin, screens 5332472b-3278-4883-ade7-ca509256ea99, 9ee0498c-9807-411f-aa2f-f95d4cd319c4, 633eebb6-bb22-427d-bfbd-545a692ab3b3 and d4bf96f6-7935-452b-b25f-aadf77ad3ce2, show Wednesday, Outer Banks, The Last House on the Left and Grey’s Anatomy. The first three let imagery carry the canvas behind a left-aligned title, about two lines of copy and paired actions. The fourth places a genre menu below the navigation. Use this evidence for visual hierarchy only. The Wednesday TV sequence remains the directional reference. Preserve a complete authored frame for channel thumbnails.
+
+The [Nucleo UI collection](https://nucleoapp.com/license) supplies the 18-unit artwork. Use one ink for navigation and controls. Preserve secondary opacity only where two parts communicate different meanings. Keep the same glyph throughout selection. Follow the Apple TV photo for a stable title and independent disclosure arrows. Never substitute text punctuation or emoji for missing artwork.

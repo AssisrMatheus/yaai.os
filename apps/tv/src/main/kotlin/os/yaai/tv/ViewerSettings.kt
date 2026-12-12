@@ -167,7 +167,7 @@ internal class ViewerSettings(
         val field = EditText(host).apply {
             setSingleLine()
             setText(title)
-            selectAll()
+            setSelectAllOnFocus(true)
             imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         }
         val dialog = AlertDialog.Builder(host).setTitle(R.string.rename_category).setView(field)

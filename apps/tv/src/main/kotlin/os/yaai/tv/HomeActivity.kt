@@ -1295,9 +1295,12 @@ class HomeActivity : Activity() {
         art.clipToOutline = true
         art.visibility = if (card.compoundDrawables[1] is BitmapDrawable) View.VISIBLE else View.INVISIBLE
         art.setImageBitmap((card.compoundDrawables[1] as? BitmapDrawable)?.bitmap)
-        findViewById<TextView>(R.id.kicker).text = visibleCategories
+        val label = visibleCategories
             .firstOrNull { it.key == (featuredCategory ?: if (video) "youtube" else "resume") }?.title
             ?: message(R.string.for_you)
+        val detail = card.getTag(R.id.kicker) as? String
+        findViewById<TextView>(R.id.kicker).text = if (detail.isNullOrBlank()) label
+            else getString(R.string.setting_summary, label, detail)
         findViewById<TextView>(R.id.headline).text = if (video) card.text else card.text.toString().substringBefore('\n')
         findViewById<View>(R.id.feature).visibility = View.VISIBLE
     }
@@ -1450,6 +1453,7 @@ class HomeActivity : Activity() {
         controls = controls.take(tabs) + search.rows.mapIndexed { i, row ->
             val card = layoutInflater.inflate(R.layout.video, grid, false) as Button
             card.maxLines = 3
+            card.setTag(R.id.kicker, row.getString("detail"))
             card.text = listOf(row.getString("title"), row.getString("detail"),
                 rendered[i].joinToString(" · ") { sourceName(it) }).filter { it.isNotBlank() }.joinToString("\n")
             card.setOnClickListener { send(-1, i + tabs) }

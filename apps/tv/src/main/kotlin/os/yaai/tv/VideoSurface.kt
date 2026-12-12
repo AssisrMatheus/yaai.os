@@ -285,6 +285,7 @@ class VideoSurface(
         if (session.complete && durationMs > 0) return durationMs
         return session.player.bufferedPosition.coerceAtLeast(0)
     }
+    val autoplay get() = current?.player?.playWhenReady == true
     val playing get() = current?.player?.isPlaying == true
 
     // spec: docs/specs/android-video.spec.md#transport

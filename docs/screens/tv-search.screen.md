@@ -51,7 +51,7 @@ A submitted query starts one request per available provider. Opening a folder ha
 Choose Search or use the remote Search key. Pick a recent term or enter one with the system keyboard. Confirm to search. A blank query leaves the keyboard open. Clear history affects only the active viewer.
 
 **Browse**  
-Down enters results. Use the directions to move and OK to open. For more than one source choose one explicitly before playback. Back in the results returns to Search.
+Down enters results. Use the directions to move and OK to open. For more than one source choose one explicitly before playback. Back in the results stops pending updates and focuses Search. Keep displayed results actionable. In playback, open options and choose another matching source to carry over the playback position, pause state and speed where supported.
 
 ## Navigation
 

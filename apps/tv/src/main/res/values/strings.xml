@@ -76,4 +76,13 @@
     <string name="lyric_loading">Finding lyrics…</string>
     <string name="lyric_missing">No synced lyrics for this track</string>
     <string name="lyric_gap">♪</string>
+    <string name="find">Search</string>
+    <string name="find_hint">Search your libraries and YouTube</string>
+    <string name="find_new">New search</string>
+    <string name="find_clear">Clear search history</string>
+    <string name="find_pending">Searching…</string>
+    <string name="find_failed">Some services couldn’t respond</string>
+    <string name="find_empty">No matches</string>
+    <string name="find_offline">Connect a service to search</string>
+    <string name="find_source">Choose source</string>
 </resources>

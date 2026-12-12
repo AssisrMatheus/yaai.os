@@ -53,7 +53,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
         let mut home = Home {
             active: usize::try_from(active)
                 .ok()
-                .filter(|v| *v <= 2)
+                .filter(|v| *v <= 3)
                 .unwrap_or_default(),
             ..Home::default()
         };
@@ -67,6 +67,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
             Some(Command::Discover) => 1,
             Some(Command::YouTube) => 5,
             Some(Command::Library) => 6,
+            Some(Command::Search) => 7,
             Some(Command::Settings) => 2,
             Some(Command::Original) => 3,
             Some(Command::Launch(_)) => 4,

@@ -3,10 +3,17 @@ package os.yaai.tv
 import android.app.Activity
 import android.app.AlertDialog
 import org.json.JSONArray
+import android.view.View
+import android.view.ViewGroup
+import android.widget.BaseAdapter
+import android.widget.ImageView
+import android.widget.TextView
 
 // screen: docs/screens/tv-queue.screen.md
 internal class QueueMenu(
     private val host: Activity,
+    private val artwork: (Long, ImageView) -> Unit,
+    private val scale: () -> Float,
     private val send: (String, Long, Int) -> Unit
 ) {
     private var sheet: AlertDialog? = null
@@ -35,14 +42,40 @@ internal class QueueMenu(
             }
             val detail = listOfNotNull(host.getString(source),
                 host.getString(R.string.queue_failed).takeIf { item.getBoolean("failed") }).joinToString(host.getString(R.string.metadata_separator))
-            val title = item.getString("title")
-            android.text.SpannableString("$title\n$detail").apply {
-                setSpan(android.text.style.RelativeSizeSpan(0.85f), title.length + 1, length, 0)
-            }
+            item.getString("title") to detail
         }
         val selected = items.indexOfFirst { it.getBoolean("selected") }
         val target = items.indexOfFirst { it.getLong("entry") == focus }.takeIf { it >= 0 } ?: selected
-        val surface = menu.checkedChoices(names.toTypedArray(), selected) { dialog, index ->
+        val adapter = object : BaseAdapter() {
+            override fun getCount() = items.size
+            override fun getItem(position: Int) = items[position]
+            override fun getItemId(position: Int) = items[position].getLong("entry")
+            override fun hasStableIds() = true
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+                val row = convertView ?: host.layoutInflater.inflate(R.layout.playback_choice, parent, false).apply {
+                    layoutParams.width = ViewGroup.LayoutParams.MATCH_PARENT
+                    layoutParams.height = (86 * resources.displayMetrics.density * scale()).toInt()
+                    isClickable = false
+                    isFocusable = false
+                }
+                val (title, detail) = names[position]
+                row.findViewById<TextView>(R.id.playbackChoiceTitle).apply {
+                    text = title
+                    textSize = 17 * scale()
+                }
+                row.findViewById<TextView>(R.id.playbackChoiceDetail).apply {
+                    text = detail
+                    textSize = 14 * scale()
+                }
+                row.findViewById<View>(R.id.occurrenceMark).visibility = if (position == selected) View.VISIBLE else View.GONE
+                if (row.tag != getItemId(position)) {
+                    row.tag = getItemId(position)
+                    artwork(getItemId(position), row.findViewById(R.id.playbackChoiceImage))
+                }
+                return row
+            }
+        }
+        val surface = menu.setSingleChoiceItems(adapter, selected) { dialog, index ->
             dialog.dismiss()
             val item = items[index]
             val entry = item.getLong("entry")
@@ -66,7 +99,14 @@ internal class QueueMenu(
                     }
                 }.setOnCancelListener { show(rows) }.show().anchorTo(Anchor.QUEUE)
         }.show().anchorTo(Anchor.QUEUE)
-        surface.listView.restoreRow(target.coerceAtLeast(0))
+        surface.listView.apply {
+            post {
+                if (isAttachedToWindow) {
+                    requestFocusFromTouch()
+                    setSelection(target.coerceAtLeast(0))
+                }
+            }
+        }
         sheet = surface
     }
 }

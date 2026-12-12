@@ -1029,7 +1029,7 @@ class HomeActivity : Activity() {
     private var hasNext = false
     private var occurrence = 0L
     private var reportingProvider = ""
-    private val queueMenu = QueueMenu(this) { verb, entry, index -> queueAction(verb, entry, index) }
+    private val queueMenu = QueueMenu(this, ::queueArtwork, { scale }) { verb, entry, index -> queueAction(verb, entry, index) }
 
     private fun notifyViewer(text: Int) {
         android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
@@ -1076,6 +1076,34 @@ class HomeActivity : Activity() {
         completion.clear()
         queueBusy = false
         queueMenu.dismiss()
+    }
+
+    // screen: docs/screens/tv-queue.screen.md#view
+    private fun queueArtwork(entry: Long, image: android.widget.ImageView) {
+        val viewerId = owner
+        val binding = Any()
+        image.tag = binding
+        image.setImageResource(R.drawable.artwork_waiting)
+        fun current() = !isDestroyed && owner == viewerId && image.tag === binding && image.isAttachedToWindow
+        val payload = JSONObject().put("action", "queue").put("verb", "artwork")
+            .put("owner", viewerId).put("entry", entry).put("term", "")
+        image.post {
+            if (!current()) return@post
+            libraryThread.execute {
+                val plan = JSONObject(library(filesDir.absolutePath, "", payload.toString()))
+                runOnUiThread {
+                    if (!current()) return@runOnUiThread
+                    val url = plan.opt("image") as? String
+                    artwork.execute {
+                        val bitmap = if (url == null) loadCardImage(plan) { !isDestroyed }
+                            else thumbnail(url)?.let { cardBitmap(it, 320) }
+                        if (bitmap != null) runOnUiThread {
+                            if (current()) image.setImageBitmap(bitmap)
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun showQueue() {
@@ -1818,6 +1846,7 @@ class HomeActivity : Activity() {
         choicesSheet = sheet
         fun valid() = videoLayer === layer && owner == profile && sheet.isShowing && choicesSheet === sheet
         val shelf = PlaybackChoices(content, youtube, scale, { item, image ->
+            if (item.entry != 0L) queueArtwork(item.entry, image)
             item.index?.let { image.setImageBitmap((collection[it].compoundDrawables[1] as? TileArt)?.bitmap) }
             item.thumbnail?.let { url ->
                 artwork.execute {
@@ -1860,7 +1889,11 @@ class HomeActivity : Activity() {
         sheet.window?.apply {
             setGravity(android.view.Gravity.BOTTOM)
             val display = resources.displayMetrics
-            setLayout((display.widthPixels * 0.94f).toInt(), (display.heightPixels * 0.56f).toInt())
+            attributes = attributes.apply {
+                y = (display.heightPixels * 0.04f).toInt()
+                dimAmount = 0.22f
+            }
+            setLayout((display.widthPixels * 0.92f).toInt(), (display.heightPixels * 0.55f).toInt())
         }
         renderPlayback(layer)
         if (video != null && signedIn) {
@@ -2224,7 +2257,7 @@ class HomeActivity : Activity() {
         val captions = layer.findViewById<View>(R.id.captions)
         val bounds = captions.layoutParams as android.widget.FrameLayout.LayoutParams
         val safeBottom = maxOf(bounds.topMargin, when {
-            choicesSheet?.isShowing == true -> choicesSheet?.window?.attributes?.height ?: 0
+            choicesSheet?.isShowing == true -> choicesSheet?.window?.attributes?.let { it.height + it.y } ?: 0
             strip.visibility == View.VISIBLE -> strip.height
             else -> 0
         })

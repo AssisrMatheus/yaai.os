@@ -15,6 +15,8 @@ Line up music and videos, including repeated items, without leaving the current 
 
 ## View
 
+Reserve a thumbnail beside every occurrence, both here and on the playback shelf. Resolve art by viewer, original source and occurrence. Keep labels and action targets stable while images load. Supply a quiet fallback for missing art. Use separate current and focused indicators.
+
 ```text
 Queue
   Track · Jellyfin

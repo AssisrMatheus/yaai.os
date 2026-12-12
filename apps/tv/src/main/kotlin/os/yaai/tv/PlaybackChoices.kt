@@ -103,8 +103,7 @@ internal class PlaybackChoices(
                 holder.detail.visibility = if (item.detail.isBlank()) View.GONE else View.VISIBLE
                 holder.image.tag = item
                 holder.image.setImageDrawable(null)
-                holder.image.visibility = if (item.index == null && item.video == null) View.GONE else View.VISIBLE
-                if (holder.image.visibility == View.VISIBLE) artwork(item, holder.image)
+                artwork(item, holder.image)
                 holder.itemView.setOnClickListener { activate(item) }
             }
         }

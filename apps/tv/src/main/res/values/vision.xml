@@ -1,16 +1,11 @@
 <!-- spec: docs/architecture/vision.md#native-roles -->
 <resources>
-    <color name="mist">#C2CED7</color>
-    <color name="sea_glass">#8BE4CF</color>
     <color name="played">@color/sea_glass</color>
     <color name="glass_depth">#EF101923</color>
     <color name="glass_light">#EA243342</color>
     <color name="glass_rim">#4DFFFFFF</color>
     <color name="glass_navigation">#C4111C28</color>
     <color name="track_shadow">#C0000000</color>
-    <dimen name="radius_art">8dp</dimen>
-    <dimen name="radius_control">12dp</dimen>
-    <dimen name="radius_panel">24dp</dimen>
     <dimen name="display_title">38sp</dimen>
     <dimen name="credit_size">16sp</dimen>
     <dimen name="media_height">382dp</dimen>

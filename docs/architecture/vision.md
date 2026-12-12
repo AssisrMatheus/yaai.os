@@ -38,6 +38,10 @@ text entry and failures. See [[screens/tv-settings.screen]].
 
 ## Native roles
 
+The Android build resolves the same typed Vision canvas, content, accent, secondary text,
+artwork, control and panel radii as GPUI. Generate platform resource names from those roles.
+Keep Android-specific type rendering and material alpha in its adapter.
+
 Use ink for the canvas, deep blue for panels, warm paper for text and focus, mist for credits
 and sea glass for played progress. Use Allo with system fallback. Keep numeric clocks tabular.
 Display titles use tight tracking and a three-line ceiling. Use a quieter, one-line credit.
@@ -65,6 +69,7 @@ Use [[screens/vision-gallery.screen]] for local control checks.
 
 ## Covers
 
+- `packages/theme-vision/examples/android_roles.rs`
 - `apps/tv/src/main/res/`
 - `apps/tv/src/main/AndroidManifest.xml`
 - `apps/tv/src/main/kotlin/os/yaai/tv/HomeBackdrop.kt`

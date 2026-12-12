@@ -22,7 +22,7 @@ android {
         versionName = "0.1"
     }
     sourceSets["household"].kotlin.srcDir("src/release/kotlin")
-    sourceSets["main"].res.srcDir("build/generated/tvResources")
+    sourceSets["main"].res.srcDirs("build/generated/tvResources", "build/generated/visionRoles")
     sourceSets["main"].jniLibs.srcDir("build/native")
 }
 
@@ -57,7 +57,17 @@ val tvResources = tasks.register<Exec>("tvResources") {
     commandLine("cargo", "run", "--locked", "--quiet", "-p", "yaai-i18n", "--example", "tv_resources", "--", output)
 }
 
-tasks.named("preBuild") { dependsOn(stageRust, tvResources) }
+// spec: docs/architecture/vision.md#native-roles
+val visionRoles = tasks.register<Exec>("visionRoles") {
+    val output = layout.buildDirectory.dir("generated/visionRoles").get().asFile
+    inputs.dir("../../packages/theme-vision")
+    inputs.dir("../../packages/token-kit/src")
+    inputs.file("../../Cargo.lock")
+    outputs.dir(output)
+    commandLine("cargo", "run", "--locked", "--quiet", "-p", "theme-vision", "--example", "android_roles", "--", output)
+}
+
+tasks.named("preBuild") { dependsOn(stageRust, tvResources, visionRoles) }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")

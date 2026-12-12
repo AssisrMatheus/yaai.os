@@ -1,0 +1,9 @@
+<!-- spec: docs/architecture/vision.md#viewer-color -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true">
+        <shape><solid android:color="@color/selected"/><corners android:radius="@dimen/radius_control"/></shape>
+    </item>
+    <item>
+        <shape><solid android:color="?attr/viewerPrimary"/><corners android:radius="@dimen/radius_control"/></shape>
+    </item>
+</selector>

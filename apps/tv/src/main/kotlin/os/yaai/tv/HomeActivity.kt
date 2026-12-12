@@ -316,7 +316,19 @@ class HomeActivity : Activity() {
         (grid.parent as android.widget.ScrollView).scrollTo(0, (card.top - margins.topMargin - lift).coerceAtLeast(0))
     }
 
+    private var hoverTarget: Button? = null
+    private val previewHover = Runnable {
+        val card = hoverTarget
+        hoverTarget = null
+        if (card != null && card.isHovered && card.isShown && hasWindowFocus() && videoLayer == null) {
+            val index = controls.indexOf(card)
+            if (index >= tabs && index != selected) send(-4, index)
+        }
+    }
+
     private fun send(key: Int, index: Int = -1, restored: Int = -1) {
+        hoverTarget?.removeCallbacks(previewHover)
+        hoverTarget = null
         cancelPress()
         if (combined && libraryBusy) {
             if (key == KeyEvent.KEYCODE_BACK) {
@@ -474,6 +486,17 @@ class HomeActivity : Activity() {
         } else if (active != 5) {
             val compact = (active == 0 || active == 1) && card.id != R.id.more
             if (compact) {
+                card.setOnHoverListener { view, event ->
+                    if (event.action == android.view.MotionEvent.ACTION_HOVER_ENTER) {
+                        hoverTarget?.removeCallbacks(previewHover)
+                        hoverTarget = card
+                        view.postDelayed(previewHover, 160)
+                    } else if (event.action == android.view.MotionEvent.ACTION_HOVER_EXIT && hoverTarget === view) {
+                        view.removeCallbacks(previewHover)
+                        hoverTarget = null
+                    }
+                    false
+                }
                 val pad = (resources.displayMetrics.density * 4).toInt()
                 val lower = (resources.displayMetrics.density * 54 * scale).toInt() - pad * 2
                 card.background = android.graphics.drawable.InsetDrawable(getDrawable(R.drawable.portrait_focus), 0, 0, 0, lower)
@@ -1079,7 +1102,9 @@ class HomeActivity : Activity() {
     }
 
     // screen: docs/screens/tv-queue.screen.md#view
-    private fun queueArtwork(entry: Long, image: android.widget.ImageView) {
+    private fun queueArtwork(entry: Long, image: android.widget.ImageView) = resolveThumbnail(entry, image, true)
+
+    private fun resolveThumbnail(entry: Long, image: android.widget.ImageView, retry: Boolean) {
         val viewerId = owner
         val binding = Any()
         image.tag = binding
@@ -1097,8 +1122,13 @@ class HomeActivity : Activity() {
                     artwork.execute {
                         val bitmap = if (url == null) loadCardImage(plan) { !isDestroyed }
                             else thumbnail(url)?.let { cardBitmap(it, 320) }
-                        if (bitmap != null) runOnUiThread {
-                            if (current()) image.setImageBitmap(bitmap)
+                        runOnUiThread {
+                            if (current()) {
+                                if (bitmap != null) image.setImageBitmap(bitmap)
+                                else if (retry) image.postDelayed({
+                                    if (current()) resolveThumbnail(entry, image, false)
+                                }, 650)
+                            }
                         }
                     }
                 }
@@ -2234,6 +2264,17 @@ class HomeActivity : Activity() {
         lastTransport = state
         youtubePlaying?.let { video ->
             if (!signedIn) return
+            if (stopped && player.positionMs > 0) {
+                val percent = (player.positionMs.toDouble() / player.durationMs * 100).toInt().coerceIn(1, 100)
+                val card = controls.getOrNull(playbackIndex + tabs)
+                if (card != null && card.tag == video) {
+                    val previous = card.getTag(R.id.duration_label) as? VideoOverlay
+                    if (previous != null && !previous.live) {
+                        card.setTag(R.id.duration_label, previous.copy(watched = percent))
+                        (card.compoundDrawables[1] as? TileArt)?.watched(percent)
+                    }
+                }
+            }
             val progress = historyItem(video, session)
                 .put(player.positionMs).put(player.durationMs).put(stopped)
             actions.offer(Action(6, 0, playbackGeneration, progress.toString(), owner))
@@ -2388,6 +2429,7 @@ class HomeActivity : Activity() {
         val primary = when {
             multiple -> message(R.string.find_source)
             !playable -> message(R.string.open_item)
+            video && (card.getTag(R.id.duration_label) as? VideoOverlay)?.watched in 1..99 -> message(R.string.resume)
             !video && resume > 0 -> getString(R.string.continue_item, android.text.format.DateUtils.formatElapsedTime(resume))
             else -> message(R.string.play)
         }
@@ -2971,6 +3013,7 @@ class HomeActivity : Activity() {
         preferences = value
         val accent = ViewerColor.from(value)
         theme.applyStyle(accent.style, true)
+        findViewById<Button>(R.id.feature_start).background = getDrawable(R.drawable.primary_action)
         for (tab in controls.take(tabs)) tab.background = getDrawable(R.drawable.navigation)
         for (card in controls.drop(tabs)) {
             (card.compoundDrawables[1] as? TileArt)?.accent(getColor(accent.color))

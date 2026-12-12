@@ -7,6 +7,7 @@ use jni_sys::{JNIEnv, jlong, jobject};
 /// Translate a key or a surface event. Negative event numbers are reserved for host callbacks.
 fn dispatch(home: &mut Home, key: i32, index: i32, restored: i32) -> Option<Command> {
     let input = match key {
+        -4 => Input::Hover(Position(usize::try_from(index).ok()?)),
         -3 => {
             *home = Home::default();
             return None;

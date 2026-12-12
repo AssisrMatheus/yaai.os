@@ -12,7 +12,7 @@ import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 
 // screen: docs/screens/tv-home.screen.md#featured-artwork
-internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitmap? = null, private val progress: Float = 0f, duration: String? = null, live: Boolean = false, youtube: Boolean = false) : BitmapDrawable(resources, image) {
+internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitmap? = null, private var progress: Float = 0f, duration: String? = null, live: Boolean = false, youtube: Boolean = false) : BitmapDrawable(resources, image) {
     private val time = duration?.takeIf { it.isNotBlank() }?.let { TimeLabel(resources, it, live) }
     var magnification = 1f
         set(value) {
@@ -28,10 +28,16 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
     private val pixels = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { shader = pixels }
 
-    private val rail = if (progress > 0f) Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val rail = if (channel || progress > 0f) Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND
         strokeWidth = radius * 0.48f
     } else null
+
+    fun watched(percent: Int) {
+        if (!channel) return
+        progress = percent.coerceIn(0, 100) / 100f
+        invalidateSelf()
+    }
 
     fun accent(color: Int) {
         if (!channel && rail != null && played != color) {
@@ -51,7 +57,8 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
 
     override fun draw(canvas: Canvas) {
         canvas.drawRoundRect(frame, radius, radius, brush)
-        time?.draw(canvas, frame, magnification, rail != null)
+        time?.draw(canvas, frame, magnification, progress > 0f)
+        if (progress <= 0f) return
         val line = rail ?: return
         val left = frame.left + radius
         val right = frame.right - radius

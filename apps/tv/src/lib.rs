@@ -20,6 +20,8 @@ pub enum Input {
     Back,
     /// Open the current target.
     Activate,
+    /// Preview a settled pointer target without activating it.
+    Hover(Position),
     /// Activate an explicit accessibility or pointer target.
     Click(Position),
 }
@@ -88,6 +90,11 @@ impl Home {
         match input {
             Input::Back => self.focus = self.active,
             Input::Move(direction) => self.navigate(direction),
+            Input::Hover(Position(index)) => {
+                if (TABS..self.count.saturating_add(TABS)).contains(&index) {
+                    self.focus = index;
+                }
+            }
             Input::Click(Position(index)) => {
                 if index < self.count.saturating_add(TABS) {
                     self.focus = index;
@@ -173,6 +180,21 @@ impl Home {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pointer preview never launches a title or follows a stale position.
+    #[test]
+    fn hover_only_moves_focus() {
+        let mut model = Home::default();
+        model.installed(3, None);
+        for target in [TABS + 1, TABS + 3, 0] {
+            assert_eq!(model.update(Input::Hover(Position(target))), None);
+            assert_eq!(model.focus(), Position(TABS + 1));
+        }
+        assert_eq!(
+            model.update(Input::Activate),
+            Some(Command::Launch(Position(1)))
+        );
+    }
 
     /// A track list advances by one and cannot move sideways.
     #[test]

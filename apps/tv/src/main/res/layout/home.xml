@@ -38,6 +38,7 @@
             <LinearLayout android:id="@+id/feature_actions" android:layout_width="match_parent"
                 android:layout_height="wrap_content" android:layout_marginTop="14dp">
                 <Button android:id="@+id/feature_start" style="@style/FeatureAction"
+                    android:background="@drawable/primary_action" android:textColor="@color/on_selected" android:drawableTint="@color/on_selected"
                     android:drawableStart="@drawable/player_play" android:text="@string/play"/>
                 <Button android:id="@+id/feature_more" style="@style/FeatureAction"
                     android:layout_marginHorizontal="10dp" android:text="@string/full_details"/>

@@ -855,6 +855,8 @@ fn stream<T: Transport>(
                     _ => return None,
                 };
                 Some(super::TextFile {
+                    forced: track.forced,
+                    hearing_impaired: false,
                     url: track.external?.into(),
                     format,
                     language: track.language,
@@ -1316,7 +1318,7 @@ mod tests {
     /// spec: docs/specs/tv-library.spec.md#plex-video-compatibility
     #[test]
     fn only_an_active_video_can_start_a_job_and_replacement_stops_it_once() {
-        const VIDEO: &str = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"9","type":"movie","title":"Film","Media":[{"Part":[{"key":"/library/parts/9/film","Stream":[{"id":1,"streamType":1,"codec":"hevc"},{"id":2,"streamType":3,"codec":"srt","key":"/library/streams/2"},{"id":3,"streamType":3,"codec":"ass"},{"id":4,"streamType":3,"codec":"pgs","key":"/library/streams/4"}]}]}]}]}}"#;
+        const VIDEO: &str = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"9","type":"movie","title":"Film","Media":[{"Part":[{"key":"/library/parts/9/film","Stream":[{"id":1,"streamType":1,"codec":"hevc"},{"id":2,"streamType":3,"codec":"srt","forced":true,"key":"/library/streams/2"},{"id":3,"streamType":3,"codec":"ass"},{"id":4,"streamType":3,"codec":"pgs","key":"/library/streams/4"}]}]}]}]}}"#;
         const DECISION: &str = r#"{"MediaContainer":{"generalDecisionCode":1000,"Metadata":[{"ratingKey":"9","Media":[{"Part":[{"decision":"transcode","Stream":[{"streamType":1,"decision":"copy","codec":"hevc"}]}]}]}]}}"#;
         const JOB: &str = "abc11111-2222-3333-4444-555555555555";
         let dir = tempfile::tempdir().unwrap();
@@ -1343,6 +1345,7 @@ mod tests {
             panic!("video")
         };
         assert_eq!(stream.files.len(), 1);
+        assert!(stream.files[0].forced);
         assert_eq!(
             stream.files[0].url,
             "https://home.invalid/library/streams/2"

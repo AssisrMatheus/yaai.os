@@ -93,6 +93,7 @@ fn encode(message: Reply) -> Value {
         Reply::Play(stream) => json!({"kind":"play","title":stream.title,"video":stream.url,
             "header":stream.header,"value":stream.value,"position":stream.position,"music":stream.music,"expectsAudio":stream.expects_audio,
             "files":stream.files.into_iter().map(|file|json!({"url":file.url,"format":file.format,
+                "forced":file.forced,"hearingImpaired":file.hearing_impaired,
                 "name":file.name.as_deref().or(file.language.as_deref()).unwrap_or(file.format),
                 "language":file.language.as_deref().unwrap_or("und"),"automatic":false})).collect::<Vec<_>>(),
             "artist":stream.artist,"album":stream.album,"cover":stream.cover}),

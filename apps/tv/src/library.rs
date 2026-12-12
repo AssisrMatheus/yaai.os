@@ -129,6 +129,10 @@ pub struct Row {
 /// An approved text file bound to the original authenticated playback transport.
 /// spec: docs/specs/tv-library.spec.md#external-subtitles
 pub struct TextFile {
+    /// Forced role independent of the presentation label.
+    pub forced: bool,
+    /// Provider explicitly identified hearing assistance.
+    pub hearing_impaired: bool,
     /// Same-origin, token-free address.
     pub url: String,
     /// Native text parser identifier.

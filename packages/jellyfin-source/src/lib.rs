@@ -595,7 +595,7 @@ mod tests {
                     {"Type":"Subtitle","Index":3,"Codec":"ass"},
                     {"Type":"Subtitle","Index":4,"Codec":"srt","IsExternal":true,"DeliveryUrl":"https://other.invalid"},
                     {"Type":"Subtitle","Index":6,"Codec":"pgssub","IsExternal":true},
-                    {"Type":"Subtitle","Index":7,"Codec":"ass","IsExternal":true,"Language":"ja"},
+                    {"Type":"Subtitle","Index":7,"Codec":"ass","IsExternal":true,"Language":"ja","IsForced":true,"IsHearingImpaired":true},
                     {"Type":"Subtitle","Index":8,"Codec":"srt","IsExternal":true,"IsTextSubtitleStream":false},
                     {"Type":"Subtitle","Index":5,"Codec":"srt","IsTextSubtitleStream":false}
                 ]}
@@ -619,6 +619,9 @@ mod tests {
             direct.external[0].1,
             "https://media.invalid/jellyfin/Videos/film/original/Subtitles/4/Stream.vtt"
         );
+        assert!(direct.external[1].0.forced);
+        assert!(direct.external[1].0.hearing_impaired);
+        assert!(!direct.external[0].0.forced);
         assert_eq!(direct.external[1].0.language.as_deref(), Some("ja"));
         assert_eq!(
             direct.external[1].1,

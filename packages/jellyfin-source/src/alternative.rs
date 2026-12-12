@@ -473,6 +473,8 @@ mod tests {
     fn subtitle_uses_the_original_source_without_a_token_or_network_request() {
         let (client, timeline) = start(StatusCode::NO_CONTENT);
         let mut track = crate::playback::Track {
+            forced: false,
+            hearing_impaired: false,
             index: TrackIndex(12),
             codec: "ASS".into(),
             title: None,

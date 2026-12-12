@@ -38,6 +38,10 @@ pub struct TrackIndex(pub u32);
 /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Track {
+    /// Forced dialogue even if absent from the display label.
+    pub forced: bool,
+    /// Captions include hearing assistance.
+    pub hearing_impaired: bool,
     /// Provider index.
     pub index: TrackIndex,
     /// Original codec.
@@ -122,6 +126,8 @@ fn tracks(direct: &mut Direct, streams: &[Value]) -> Vec<Track> {
             continue;
         };
         let track = Track {
+            forced: stream["IsForced"] == true,
+            hearing_impaired: stream["IsHearingImpaired"] == true,
             index: TrackIndex(index),
             codec,
             language: label(&stream["Language"]),

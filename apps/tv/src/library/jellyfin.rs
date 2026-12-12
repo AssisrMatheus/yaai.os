@@ -900,6 +900,8 @@ fn prepare(
             .external
             .into_iter()
             .map(|(track, url)| super::TextFile {
+                forced: track.forced,
+                hearing_impaired: track.hearing_impaired,
                 format: if url.ends_with("/Stream.ass") {
                     "ass"
                 } else {
@@ -1668,12 +1670,16 @@ mod tests {
                 music: false,
                 duration: None,
                 subtitles: Box::new([Track {
+                    forced: false,
+                    hearing_impaired: false,
                     index: TrackIndex(21),
                     codec: "ass".into(),
                     language: Some("eng".into()),
                     title: Some("Dialogue".into()),
                 }]),
                 audio: Box::new([Track {
+                    forced: false,
+                    hearing_impaired: false,
                     index: TrackIndex(17),
                     codec: "opus".into(),
                     language: None,

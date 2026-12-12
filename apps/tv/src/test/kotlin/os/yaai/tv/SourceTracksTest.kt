@@ -6,6 +6,13 @@ import org.junit.Test
 
 // screen: docs/screens/tv-search.screen.md#behaviours
 class SourceTracksTest {
+    @Test fun labelsDoNotRepeatLanguageAndCodec() {
+        assertEquals("Japanese  Stereo\n2.0ch Opus @ 128 kbps",
+            trackDescription("Japanese", "Japanese / 2.0ch Opus @ 128 kbps", "Opus", "Stereo", "  "))
+        assertEquals("English\nEnglishman", trackDescription("English", "Englishman", null, null, "  "))
+        assertEquals("Commentary", trackDescription(null, "Commentary", null, null, "  "))
+    }
+
     @Test fun externalFilesFollowLanguageAndRoleAcrossProviders() {
         val english = fileIdentity("eng", "English SDH")
         val hearing = fileIdentity("en", "English - Hearing Impaired - SUBRIP - External")

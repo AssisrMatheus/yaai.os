@@ -1960,7 +1960,8 @@ class HomeActivity : Activity() {
             })
         } else if (title == R.string.quality && libraryVideo != null) {
             val versions = libraryVideo.versions
-            val files = if (versions.canChoose(libraryVideo.mode)) versions.labels.mapIndexed { index, label ->
+            val files = if (versions.canChoose(libraryVideo.mode)) versions.labels.mapIndexed { index, raw ->
+                val label = raw.replace(" · ", getString(R.string.metadata_separator))
                 if (index == versions.selected && libraryVideo.mode == VideoDelivery.AUDIO)
                     getString(R.string.setting_summary, label, "AAC") else label
             } else emptyList()
@@ -2047,8 +2048,7 @@ class HomeActivity : Activity() {
                     else -> null
                 }
                 val codec = if (text) null else audioName(format.codecs, format.sampleMimeType)
-                listOfNotNull(language, format.label, codec, channels?.let(::message))
-                    .filter { it.isNotBlank() }.distinct().joinToString(getString(R.string.metadata_separator))
+                trackDescription(language, format.label, codec, channels?.let(::message), getString(R.string.metadata_separator))
             }
             val counts = descriptions.groupingBy { it }.eachCount()
             val names = descriptions.mapIndexed { i, label ->
@@ -2278,6 +2278,12 @@ class HomeActivity : Activity() {
             visibility = if (hint) View.VISIBLE else View.GONE
         }
         val region = findViewById<View>(R.id.feature)
+        val height = resources.getDimensionPixelSize(when (findViewById<GridLayout>(R.id.grid).columnCount) {
+            4 -> R.dimen.feature_compact
+            6 -> R.dimen.feature_expanded
+            else -> R.dimen.feature_regular
+        })
+        if (region.layoutParams.height != height) region.layoutParams = region.layoutParams.apply { this.height = height }
         if (deep && card != null) rail.describe(card)
         if (deep || card == null || card.tag is HomeAction) {
             if (region.visibility == View.VISIBLE) {
@@ -2290,10 +2296,21 @@ class HomeActivity : Activity() {
             return
         }
         val video = card.tag is String
-        val playable = video || (card.getTag(R.id.detail_summary) as? JSONObject)?.optBoolean("playable") == true
+        val fields = card.getTag(R.id.detail_summary) as? JSONObject
+        val playable = video || fields?.optBoolean("playable") == true
+        val multiple = (rendered.getOrNull(maxOf(0, selected - tabs))?.size ?: 0) > 1
+        val resume = fields?.optLong("resume") ?: 0L
+        val primary = when {
+            multiple -> message(R.string.find_source)
+            !playable -> message(R.string.open_item)
+            !video && resume > 0 -> getString(R.string.continue_item, android.text.format.DateUtils.formatElapsedTime(resume))
+            else -> message(R.string.play)
+        }
         findViewById<Button>(R.id.feature_start).apply {
-            setText(if (playable) R.string.play else R.string.open_item)
-            setCompoundDrawablesRelativeWithIntrinsicBounds(if (playable) R.drawable.player_play else 0, 0, 0, 0)
+            if (text != primary) {
+                text = primary
+                setCompoundDrawablesRelativeWithIntrinsicBounds(if (playable && !multiple) R.drawable.player_play else 0, 0, 0, 0)
+            }
         }
         findViewById<Button>(R.id.feature_more).setText(if (video) R.string.queue_add else R.string.full_details)
         findViewById<TextView>(R.id.headline).setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,

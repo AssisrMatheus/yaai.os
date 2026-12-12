@@ -190,7 +190,7 @@ internal class PlayerStrip(
         R.string.queue -> R.drawable.player_queue
         R.string.queue_add -> R.drawable.player_playlist_4
         R.string.track_text -> R.drawable.player_subtitles
-        R.string.track_audio -> R.drawable.player_equalizer
+        R.string.track_audio -> R.drawable.vision_icon_volume
         R.string.quality -> R.drawable.player_high_definition
         R.string.speed -> R.drawable.player_speedometer
         R.string.jump_live -> R.drawable.player_live

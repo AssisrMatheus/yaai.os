@@ -54,3 +54,14 @@ internal fun fileIdentity(tag: String, name: String, forced: Boolean = false, he
     }
     return TrackIdentity(language, role, name, forced || "forced" in words)
 }
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+internal fun trackDescription(language: String?, label: String?, codec: String?, channels: String?, gap: String): String {
+    val source = label.orEmpty().trim()
+    val repeatsLanguage = !language.isNullOrBlank() && source.startsWith(language, ignoreCase = true) &&
+        source.getOrNull(language.length)?.isLetterOrDigit() != true
+    val detail = if (repeatsLanguage) source.drop(language.orEmpty().length).trimStart(' ', '/', '-', ':') else source
+    val facts = listOfNotNull(codec, channels).filterNot { detail.contains(it, ignoreCase = true) }
+    val head = (listOfNotNull(language) + facts).filter(String::isNotBlank).distinct().joinToString(gap)
+    return listOf(head, detail).filter(String::isNotBlank).joinToString("\n")
+}

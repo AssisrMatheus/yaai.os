@@ -78,13 +78,13 @@ Use [[screens/vision-gallery.screen]] for local control checks.
 
 ## Discovery at two depths
 
-The landscape Netflix Wednesday sequence changes the allocation of space once a viewer begins to browse. Adopt the change of emphasis while preserving the stable mixed order of TV Home. At entry reserve 212 logical units for a two-line title, credit, timing and two 44-unit actions. A wide still reaches behind the controls. A video keeps its authored frame alongside the text. Only the current focus receives paper fill. The secondary action gives a short path to details or queue without long press. The first tile remains one Down from navigation.
+The landscape Netflix Wednesday sequence changes the allocation of space once a viewer begins to browse. Adopt the change of emphasis while preserving the stable mixed order of TV Home. At entry reserve up to 240 logical units according to density for a two-line title, credit, timing and two 44-unit actions. A wide still reaches behind the controls. A video keeps its authored frame alongside the text. Only the current focus receives paper fill. The secondary action gives a short path to details or queue without long press. The first tile remains one Down from navigation.
 
 From the second row onward remove the feature from layout and stop requesting its logos. Keep the category heading, navigation and artwork grid. Align the current row after reflow so rapid changes in direction cannot leave the target outside the viewport. Reflow once at the boundary without animating layout or delaying input. Return to the lead title on Back.
 
 ## Title page
 
-Use the selected still at the right edge of a full-screen ink canvas. Keep the original ratio of posters and sleeves. Reserve the left reading column for the title, source and timing, a short synopsis and a narrow stack of actions. Focus Resume, Play, Open or source selection first. Use the same rows as other TV choices for queue and extended text. Back from the reader restores the selected row, Back from the page restores its calling card or feature action.
+Use the selected still at the right edge of a full-screen ink canvas. Keep the original ratio of posters and sleeves. Reserve the left reading column for the title, source and timing, a three-line synopsis and a narrow stack of actions. Focus Resume, Play, Open or source selection first. Use the same rows as other TV choices for queue and extended text. Back from the reader restores the selected row, Back from the page restores its calling card or feature action.
 
 ## Skip bands
 
@@ -99,3 +99,9 @@ Keep text for the principal destinations. Give Search, Queue and Settings compac
 ## Anchoring choices
 
 Keep playback choices above the trailing controls, leaving the center of the video clear. Use a bottom sheet only for the contextual shelf. Give collection pickers a leading drawer and queue management a trailing drawer. An occurrence is a title with a subordinate source line. Show a Nucleo check only on a saved choice. Retain the focus and cancellation behavior of the native list. In a carousel, clip the enlarged controls to their original artwork and show the selected title and metadata once across the reading width beneath them. Text stays at reading size while the imagery expands.
+
+## Retained navigation lens
+
+The Shield uses an Android 30 hardware Canvas above a separate video surface. Keep a small diffusion bitmap on the artwork worker. Draw it through a rounded-rectangle mask with a second, inset edge sample compressed toward the lens center. Use a narrow directional glint to separate the edge from the page. This is a bounded approximation of refraction without color splitting. No camera or video sampling, CPU meshes, repeated full-screen blur or image readback. Opaque navigation disables both samples. On art changes invalidate the entire navigation group including the rim. Never reuse partial samples across a new image.
+
+For a hypothetical partial renderer, propagate damage forward through every pass. A bilinear reduction by two can reach one input texel either side. Sum the per-level support times the input pixel pitch at that level, then add reconstruction support at the final pitch, the largest displacement and an antialias fringe. Round outwards and union old and new shape bounds. Feed that union through any later layer that samples it. Our full replacement of a bounded sample requires no dirty-region heuristic.

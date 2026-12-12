@@ -17,7 +17,7 @@
             android:ellipsize="end" android:fontFamily="@font/allo"
             android:textSize="@dimen/credit_size" android:textColor="@color/credit"/>
         <TextView android:id="@+id/detail_summary" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:layout_marginTop="16dp" android:maxLines="4"
+            android:layout_height="wrap_content" android:layout_marginTop="16dp" android:maxLines="3"
             android:ellipsize="end" android:fontFamily="@font/allo" android:textSize="18sp"
             android:lineSpacingExtra="3dp" android:textColor="@color/foreground"/>
         <ListView android:id="@+id/detail_actions" android:layout_width="312dp"

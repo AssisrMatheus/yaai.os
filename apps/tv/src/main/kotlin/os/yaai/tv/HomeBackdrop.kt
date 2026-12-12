@@ -42,7 +42,7 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
             floatArrayOf(0f, 0.2f, 0.4f, 0.65f, 1f), Shader.TileMode.CLAMP)
         horizontal.shader = LinearGradient(0f, 0f, w.toFloat(), 0f,
             intArrayOf(ink, ink, transparent or 0xC0000000.toInt(), transparent),
-            floatArrayOf(0f, 0.24f, 0.48f, 0.74f), Shader.TileMode.CLAMP)
+            floatArrayOf(0f, 0.26f, 0.53f, 0.76f), Shader.TileMode.CLAMP)
         frameArtwork()
     }
 

@@ -4,11 +4,11 @@
     <color name="glass_depth">#EF101923</color>
     <color name="glass_light">#EA243342</color>
     <color name="glass_rim">#4DFFFFFF</color>
-    <color name="glass_navigation">#C4111C28</color>
+    <color name="glass_navigation">#D20C1521</color>
     <color name="track_shadow">#C0000000</color>
     <dimen name="display_title">38sp</dimen>
     <dimen name="credit_size">16sp</dimen>
-    <dimen name="media_height">382dp</dimen>
+    <dimen name="media_height">406dp</dimen>
     <integer name="art_arrival">160</integer>
     <style name="VisionDisplay" parent="Heading">
         <item name="android:textSize">@dimen/display_title</item>
@@ -31,4 +31,7 @@
         <item name="android:paddingHorizontal">10dp</item>
         <item name="android:drawableTint">@color/label</item>
     </style>
+    <dimen name="feature_compact">212dp</dimen>
+    <dimen name="feature_regular">238dp</dimen>
+    <dimen name="feature_expanded">250dp</dimen>
 </resources>

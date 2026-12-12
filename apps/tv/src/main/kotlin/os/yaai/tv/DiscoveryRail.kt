@@ -63,10 +63,16 @@ internal class DiscoveryRail(private val caption: View) {
             }
         }
         val gap = (card.layoutParams as GridLayout.LayoutParams).leftMargin * 2f
-        val zoom = (grid.width * 0.37f / card.width).coerceIn(1.32f, 1.94f)
-        val neighbor = 1f + (zoom - 1f) * 0.43f
-        val extra = (card.height * (zoom - 1f)).toInt()
         val imageHeight = card.paddingTop * 2 + (card.compoundDrawables[1]?.bounds?.height() ?: 0)
+        if (imageHeight <= 0) {
+            clear()
+            return 0
+        }
+        val reserve = (title.lineHeight + meta.lineHeight + gap * 2.4f)
+        val maximum = (2 * card.height + gap - reserve) / imageHeight
+        val zoom = minOf(grid.width * 0.47f / card.width, maximum).coerceAtLeast(1f)
+        val neighbor = 1f + (zoom - 1f) * 0.44f
+        val extra = (imageHeight * zoom + reserve - card.height).toInt()
         if (outlined !== card) {
             outlined?.overlay?.remove(ring)
             outlined = card

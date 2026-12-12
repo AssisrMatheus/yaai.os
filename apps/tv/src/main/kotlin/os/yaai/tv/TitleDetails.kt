@@ -14,12 +14,12 @@ import org.json.JSONObject
 internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: Boolean, act: (Boolean) -> Unit): AlertDialog {
     val header = layoutInflater.inflate(R.layout.title_details, null)
     val title = card.getTag(R.id.detail_title) as? String ?: card.text.lineSequence().first()
-    header.findViewById<TextView>(R.id.detail_title).text = title
+    val heading = header.findViewById<TextView>(R.id.detail_title).apply { text = title }
     val duration = fields.optLong("seconds")
     val labels = card.getTag(R.id.detail_context_labels) as? String
     val context = (labels?.lineSequence() ?: card.text.lineSequence().drop(1)).filter { it.isNotBlank() }.toMutableList()
     if (duration > 0) context.add(DateUtils.formatElapsedTime(duration))
-    header.findViewById<TextView>(R.id.detail_context).apply {
+    val credits = header.findViewById<TextView>(R.id.detail_context).apply {
         text = context.joinToString(" · ")
         if (text.isEmpty()) visibility = View.GONE
     }
@@ -49,18 +49,32 @@ internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: B
         if (playable) add(getString(R.string.queue_add))
     }
     val panel = AlertDialog.Builder(this).setCustomTitle(header)
-        .choices(actions.toTypedArray()) { _, index ->
-            if (index == 0 || (index == 1 && playable)) act(index != 0)
-            else AlertDialog.Builder(this).setTitle(title).setMessage(summary)
-                .setPositiveButton(android.R.string.ok, null)
-                .setOnDismissListener { if (!isFinishing && !isDestroyed && card.isAttachedToWindow && card.isSelected) titleDetails(card, fields, multiple, act) }
-                .show()
-        }.show()
-    preview.post {
-        val layout = preview.layout ?: return@post
-        if (panel.isShowing && (0 until layout.lineCount).any { layout.getEllipsisCount(it) > 0 }) {
-            panel.listView.appendChoice(getString(R.string.read_synopsis))
+        .choices(actions.toTypedArray()) { _, index -> act(index != 0) }.show()
+    header.post {
+        if (!panel.isShowing) return@post
+        val clipped = heading.clipped() || credits.clipped()
+        if (!clipped && !preview.clipped()) return@post
+        val label = getString(if (clipped) R.string.full_details else R.string.read_synopsis)
+        val list = panel.listView
+        list.appendChoice(label)
+        // Keep the parent and its selected row alive under the scrollable text.
+        list.setOnItemClickListener { _, _, index, _ ->
+            if (index < actions.size) {
+                panel.dismiss()
+                act(index != 0)
+            } else {
+                val body = if (clipped) listOf(title, credits.text.toString(), summary)
+                    .filter { it.isNotBlank() }.joinToString("\n\n") else summary
+                val reader = AlertDialog.Builder(this).setTitle(if (clipped) label else title)
+                    .setMessage(body).setPositiveButton(android.R.string.ok, null).show()
+                panel.setOnDismissListener { reader.dismiss() }
+            }
         }
     }
     return panel
+}
+
+private fun TextView.clipped(): Boolean {
+    val lines = layout ?: return false
+    return (0 until lines.lineCount).any { lines.getEllipsisCount(it) > 0 }
 }

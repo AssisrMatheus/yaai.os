@@ -91,6 +91,7 @@
     <string name="open_item">Open</string>
     <string name="time_left">%1$s left</string>
     <string name="continue_item">Resume at %1$s</string>
+    <string name="full_details">Full details</string>
     <string name="read_synopsis">Full synopsis</string>
     <string name="queue_add">Add to queue</string>
     <string name="queue_added">Added to queue</string>

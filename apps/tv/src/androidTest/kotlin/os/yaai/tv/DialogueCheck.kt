@@ -25,14 +25,23 @@ import androidx.media3.ui.SubtitleView
 // spec: docs/specs/android-video.spec.md#device-dialogue-check
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class DialogueCheck : Instrumentation() {
+    private var details = false
+
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        details = arguments?.getString("check") == "details"
         start()
     }
 
     override fun onStart() {
         var stage = "load"
         try {
+            if (details) {
+                stage = "details"
+                checkDetails()
+                finish(Activity.RESULT_OK, Bundle().apply { putString("details", "passed") })
+                return
+            }
             System.loadLibrary("yaai_tv")
             stage = "attachments"
             checkAttachments()

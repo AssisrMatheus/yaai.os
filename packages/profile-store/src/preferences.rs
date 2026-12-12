@@ -1,0 +1,388 @@
+//! Per-profile TV presentation and playback preferences.
+//! spec: docs/specs/profile-store.spec.md#preferences
+
+use super::{StoreError, storage_error, valid_text};
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
+
+/// Supported interface scales in percent.
+pub const SCALES: [u16; 3] = [90, 100, 110];
+/// Supported grid column counts.
+pub const COLUMNS: [u8; 3] = [4, 5, 6];
+/// Supported playback speeds in percent.
+pub const SPEEDS: [u16; 5] = [75, 100, 125, 150, 175];
+/// Home categories in their default order. Each appears exactly once in a saved list.
+pub const CATEGORY_KEYS: [&str; 6] = [
+    "resume",
+    "youtube",
+    "subscriptions",
+    "later",
+    "recent",
+    "music",
+];
+/// Maximum custom label length in Unicode scalar values.
+pub const LABEL_LIMIT: usize = 32;
+/// Maximum stored JSON length in bytes, checked before parsing and by SQLite.
+const STORED_LIMIT: usize = 4096;
+
+/// TV settings for one profile. A profile without saved settings reads the defaults.
+/// spec: docs/specs/profile-store.spec.md#preferences
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent user toggles, not exclusive states (BP-RUST-003)"
+)]
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Preferences {
+    /// Interface scale in percent, one of [`SCALES`].
+    pub scale: u16,
+    /// Grid columns, one of [`COLUMNS`].
+    pub columns: u8,
+    /// Skip sponsor segments.
+    pub sponsorblock: bool,
+    /// Replace titles and thumbnails with community versions.
+    pub dearrow: bool,
+    /// Reduce interface motion.
+    pub reduced_motion: bool,
+    /// Show captions when available.
+    pub captions: bool,
+    /// Playback speed in percent, one of [`SPEEDS`].
+    pub speed: u16,
+    /// Home categories in display order, each key from [`CATEGORY_KEYS`] once.
+    pub categories: Vec<Category>,
+}
+
+impl Default for Preferences {
+    fn default() -> Self {
+        Self {
+            scale: 100,
+            columns: 5,
+            sponsorblock: false,
+            dearrow: false,
+            reduced_motion: false,
+            captions: false,
+            speed: 100,
+            categories: CATEGORY_KEYS
+                .iter()
+                .map(|key| Category {
+                    key: (*key).to_owned(),
+                    label: None,
+                    visible: true,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// One home category's placement and presentation.
+/// spec: docs/specs/profile-store.spec.md#preferences
+#[derive(Serialize, Deserialize, Clone, PartialEq, Eq, Debug)]
+#[serde(deny_unknown_fields)]
+pub struct Category {
+    /// Stable category key from [`CATEGORY_KEYS`].
+    pub key: String,
+    /// Custom name, or `None` for the app's default name.
+    pub label: Option<String>,
+    /// Whether home shows the category.
+    pub visible: bool,
+}
+
+/// Check every rule against already trimmed labels.
+fn valid(preferences: &Preferences) -> bool {
+    let mut seen = BTreeSet::new();
+    SCALES.contains(&preferences.scale)
+        && COLUMNS.contains(&preferences.columns)
+        && SPEEDS.contains(&preferences.speed)
+        && preferences.categories.len() == CATEGORY_KEYS.len()
+        && preferences.categories.iter().all(|category| {
+            CATEGORY_KEYS.contains(&category.key.as_str())
+                && seen.insert(category.key.as_str())
+                && category
+                    .label
+                    .as_deref()
+                    .is_none_or(|label| valid_text(label, LABEL_LIMIT))
+        })
+        && preferences
+            .categories
+            .iter()
+            .any(|category| category.visible)
+}
+
+/// Trim custom labels, validate the whole value and encode it for one update.
+/// spec: docs/specs/profile-store.spec.md#preferences
+pub(super) fn encode(preferences: &Preferences) -> Result<String, StoreError> {
+    let mut trimmed = preferences.clone();
+    for category in &mut trimmed.categories {
+        if let Some(label) = category.label.as_mut() {
+            *label = label.trim().to_owned();
+        }
+    }
+    if !valid(&trimmed) {
+        return Err(StoreError::InvalidPreferences);
+    }
+    let json = serde_json::to_string(&trimmed).map_err(storage_error)?;
+    // Valid values stay far below the bound; keep the write side symmetric with reads.
+    if json.len() > STORED_LIMIT {
+        return Err(StoreError::InvalidPreferences);
+    }
+    Ok(json)
+}
+
+/// Parse bounded stored text and return it only when every rule still holds.
+/// spec: docs/specs/profile-store.spec.md#preferences
+pub(super) fn decode(json: &str) -> Result<Preferences, StoreError> {
+    if json.len() > STORED_LIMIT {
+        return Err(StoreError::InvalidData);
+    }
+    let preferences: Preferences =
+        serde_json::from_str(json).map_err(|_| StoreError::InvalidData)?;
+    if valid(&preferences) {
+        Ok(preferences)
+    } else {
+        Err(StoreError::InvalidData)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! Disposable SQLite stores verify defaults, isolation, restarts and corruption handling.
+    use super::{CATEGORY_KEYS, Preferences, STORED_LIMIT};
+    use crate::{MIGRATIONS, ProfileStore, StoreError, profile};
+    use diesel::{connection::SimpleConnection, prelude::*};
+    use diesel_migrations::MigrationHarness;
+    use std::path::Path;
+    use yaai_services::queue::ProfileId;
+
+    /// Independently open the fixture file to read or corrupt stored rows.
+    fn fixture(directory: &Path) -> SqliteConnection {
+        let path = directory.join("device.sqlite3");
+        SqliteConnection::establish(path.to_str().expect("unicode fixture path"))
+            .expect("open fixture")
+    }
+
+    /// Write raw column text, returning whether SQLite accepted it.
+    fn write_raw(directory: &Path, owner: ProfileId, json: &str) -> bool {
+        diesel::update(profile::table.find(i64::try_from(owner.0).expect("fixture id")))
+            .set(profile::preferences_json.eq(json))
+            .execute(&mut fixture(directory))
+            .is_ok()
+    }
+
+    /// Non-default values in every field, reordered with a custom label and a hidden category.
+    fn custom() -> Preferences {
+        let mut preferences = Preferences {
+            scale: 110,
+            columns: 4,
+            sponsorblock: true,
+            dearrow: true,
+            reduced_motion: true,
+            captions: true,
+            speed: 175,
+            ..Preferences::default()
+        };
+        preferences.categories.reverse();
+        if let Some(first) = preferences.categories.first_mut() {
+            first.label = Some("  Songs ".to_owned());
+            first.visible = false;
+        }
+        preferences
+    }
+
+    /// `custom` as it reads back, with the label trimmed.
+    fn stored() -> Preferences {
+        let mut preferences = custom();
+        if let Some(first) = preferences.categories.first_mut() {
+            first.label = Some("Songs".to_owned());
+        }
+        preferences
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#preferences
+    #[test]
+    fn defaults_follow_the_spec_and_saves_survive_restart_per_profile() {
+        let defaults = Preferences::default();
+        assert_eq!(
+            (
+                defaults.scale,
+                defaults.columns,
+                defaults.speed,
+                defaults.sponsorblock,
+                defaults.dearrow,
+                defaults.reduced_motion,
+                defaults.captions,
+            ),
+            (100, 5, 100, false, false, false, false)
+        );
+        assert_eq!(
+            defaults
+                .categories
+                .iter()
+                .map(|category| (
+                    category.key.as_str(),
+                    category.label.as_deref(),
+                    category.visible
+                ))
+                .collect::<Vec<_>>(),
+            CATEGORY_KEYS
+                .iter()
+                .map(|key| (*key, None, true))
+                .collect::<Vec<_>>()
+        );
+        let dir = tempfile::tempdir().expect("temporary data directory");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let a = store.create("A").expect("first profile").id;
+        let b = store.create("B").expect("second profile").id;
+        assert_eq!(store.preferences(a).expect("unsaved A"), defaults);
+        store.save_preferences(a, &custom()).expect("save A");
+        drop(store);
+        let mut store = ProfileStore::open(dir.path()).expect("reopen");
+        assert_eq!(store.preferences(a).expect("restored A"), stored());
+        assert_eq!(store.preferences(b).expect("isolated B"), defaults);
+        store.save_preferences(a, &defaults).expect("replace A");
+        assert_eq!(store.preferences(a).expect("replaced A"), defaults);
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#preferences
+    #[test]
+    fn migration_reads_old_rows_as_defaults() {
+        let mut conn = SqliteConnection::establish(":memory:").expect("disposable store");
+        for version in ["20261212000000", "20261212000001", "20261212000002"] {
+            let applied = conn.run_next_migration(MIGRATIONS).expect("older schema");
+            assert_eq!(applied.to_string(), version);
+        }
+        let id: i64 = diesel::insert_into(profile::table)
+            .values(profile::display_name.eq("Existing"))
+            .returning(profile::id)
+            .get_result(&mut conn)
+            .expect("original profile");
+        let mut store = ProfileStore::from_connection(conn).expect("upgrade");
+        let owner = ProfileId(id.unsigned_abs());
+        assert_eq!(
+            store.preferences(owner).expect("old row"),
+            Preferences::default()
+        );
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#preferences
+    #[test]
+    fn invalid_values_missing_profiles_and_failed_writes_keep_the_saved_value() {
+        let dir = tempfile::tempdir().expect("temporary data directory");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let a = store.create("A").expect("profile").id;
+        store.save_preferences(a, &custom()).expect("baseline");
+        let change = |edit: &dyn Fn(&mut Preferences)| {
+            let mut preferences = Preferences::default();
+            edit(&mut preferences);
+            preferences
+        };
+        let label = |text: &str| {
+            let text = text.to_owned();
+            change(&move |p: &mut Preferences| {
+                if let Some(first) = p.categories.first_mut() {
+                    first.label = Some(text.clone());
+                }
+            })
+        };
+        let rejected = [
+            change(&|p| p.scale = 95),
+            change(&|p| p.columns = 7),
+            change(&|p| p.speed = 200),
+            change(&|p| p.categories.iter_mut().for_each(|c| c.visible = false)),
+            change(&|p| drop(p.categories.pop())),
+            change(&|p| p.categories.push(p.categories[0].clone())),
+            change(&|p| {
+                if let Some(last) = p.categories.last_mut() {
+                    last.key = "resume".to_owned();
+                }
+            }),
+            change(&|p| {
+                if let Some(last) = p.categories.last_mut() {
+                    last.key = "trending".to_owned();
+                }
+            }),
+            label("   "),
+            label("a\tb"),
+            label(&"é".repeat(33)),
+        ];
+        for preferences in rejected {
+            assert!(matches!(
+                store.save_preferences(a, &preferences),
+                Err(StoreError::InvalidPreferences)
+            ));
+        }
+        for id in [ProfileId(999), ProfileId(u64::MAX)] {
+            assert!(matches!(
+                store.preferences(id),
+                Err(StoreError::MissingProfile)
+            ));
+            assert!(matches!(
+                store.save_preferences(id, &Preferences::default()),
+                Err(StoreError::MissingProfile)
+            ));
+        }
+        // Fixture trigger forces SQLite to abort the update.
+        fixture(dir.path())
+            .batch_execute(
+                "CREATE TRIGGER fail_preferences BEFORE UPDATE OF preferences_json ON profile \
+                 BEGIN SELECT RAISE(ABORT, 'fixture'); END;",
+            )
+            .expect("failure trigger");
+        assert!(matches!(
+            store.save_preferences(a, &Preferences::default()),
+            Err(StoreError::Storage(_))
+        ));
+        assert_eq!(store.preferences(a).expect("kept after failures"), stored());
+        fixture(dir.path())
+            .batch_execute("DROP TRIGGER fail_preferences;")
+            .expect("drop trigger");
+        let longest = label(&"é".repeat(32));
+        store.save_preferences(a, &longest).expect("32 characters");
+        assert_eq!(store.preferences(a).expect("longest"), longest);
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#preferences
+    #[test]
+    fn corrupt_rows_fail_closed_without_reset_or_crossing_profiles() {
+        let dir = tempfile::tempdir().expect("temporary data directory");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let a = store.create("A").expect("first profile").id;
+        let b = store.create("B").expect("second profile").id;
+        store.save_preferences(b, &custom()).expect("save B");
+        let valid = serde_json::to_string(&stored()).expect("fixture json");
+        let corrupt = [
+            "{}".to_owned(),
+            valid.replacen('{', r#"{"extra":1,"#, 1),
+            valid.replacen(r#""scale":110"#, r#""scale":120"#, 1),
+            valid.replacen(r#""columns":4"#, r#""columns":300"#, 1),
+            valid.replacen(r#""music""#, r#""resume""#, 1),
+            valid.replacen(r#""Songs""#, r#"" Songs""#, 1),
+            valid.replace(r#""visible":true"#, r#""visible":false"#),
+        ];
+        for json in &corrupt {
+            assert!(write_raw(dir.path(), a, json), "fixture accepted");
+            assert!(matches!(store.preferences(a), Err(StoreError::InvalidData)));
+            let raw: Option<String> = profile::table
+                .find(i64::try_from(a.0).expect("A id"))
+                .select(profile::preferences_json)
+                .first(&mut fixture(dir.path()))
+                .expect("raw column");
+            assert_eq!(raw.as_deref(), Some(json.as_str()), "read never resets");
+        }
+        let oversized = format!(r#"{{"pad":"{}"}}"#, "x".repeat(STORED_LIMIT));
+        for json in ["[]", "not json", oversized.as_str()] {
+            assert!(!write_raw(dir.path(), a, json), "SQLite rejects {json:.8}");
+        }
+        assert!(matches!(
+            super::decode(&oversized),
+            Err(StoreError::InvalidData)
+        ));
+        assert_eq!(store.preferences(b).expect("unaffected B"), stored());
+        store
+            .save_preferences(a, &Preferences::default())
+            .expect("explicit save replaces corrupt value");
+        assert_eq!(
+            store.preferences(a).expect("repaired"),
+            Preferences::default()
+        );
+    }
+}

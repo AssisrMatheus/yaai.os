@@ -1,5 +1,5 @@
 ---
-description: How device profiles keep grants, playback queues and recent searches separate across restarts.
+description: How device profiles keep grants, playback queues, recent searches and TV preferences separate across restarts.
 tags: [specs, data, profiles]
 ---
 
@@ -36,6 +36,13 @@ platform-private yaai.os data directory. See [[specs/device-store.spec]] and [[a
 
 - `profile.searches_json` is required JSON array text defaulting to `[]`. Keep the latest 20 distinct search strings per profile, newest first. Compare trimmed searches exactly. A repeated search moves to the front.
 - Accept 1 to 256 Unicode scalar values after trimming, without control characters. Read and update the list in one immediate transaction. Clearing history changes only that profile's searches.
+
+### Preferences
+
+- Migration `20261212000003` adds nullable `profile.preferences_json`, JSON object text of at most 4096 bytes. Existing rows start with null, which reads as the defaults below. A failed read never resets the value.
+- One profile's preferences are a single value: `scale` (90, 100 or 110 percent, default 100), `columns` (4, 5 or 6, default 5), `sponsorblock`, `dearrow`, `reduced_motion` and `captions` (default off) and `speed` (75, 100, 125, 150 or 175 percent, default 100).
+- `categories` lists each home category key exactly once in display order: `resume`, `youtube`, `subscriptions`, `later`, `recent` and `music` by default, all visible. At least one stays visible. A custom `label` is trimmed to 1 to 32 Unicode scalar values without control characters; none means the app's default name.
+- Save validates the whole value and replaces it in one update, or writes nothing. Reads check the length before parsing, reject unknown fields and revalidate every rule. Invalid stored data is an error, never a silent default; only an explicit save replaces it.
 
 ### Provider grants
 

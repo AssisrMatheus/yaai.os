@@ -1,5 +1,5 @@
-//! Device profiles, provider grants, playback queues, queue labels and recent searches for the
-//! database worker.
+//! Device profiles, provider grants, playback queues, queue labels, recent searches and TV
+//! preferences for the database worker.
 //! spec: docs/specs/profile-store.spec.md
 //!
 //! One worker serializes calls. The app supplies its private data directory.
@@ -8,6 +8,7 @@
 
 pub mod grants;
 mod labels;
+pub mod preferences;
 mod queue;
 
 use diesel::{connection::SimpleConnection, prelude::*};
@@ -15,6 +16,8 @@ use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use libsqlite3_sys as _;
 use std::{fmt, fs, path::Path};
 use yaai_services::queue::{EntryId, ProfileId, Queue, QueueError};
+
+use preferences::Preferences;
 
 /// Profile migrations share the device store's version history.
 const MIGRATIONS: EmbeddedMigrations = embed_migrations!();
@@ -39,6 +42,8 @@ diesel::table! {
         searches_json -> Text,
         /// Display labels matching `queue_json`, when saved with it.
         queue_labels_json -> Nullable<Text>,
+        /// TV preferences, when saved.
+        preferences_json -> Nullable<Text>,
     }
 }
 
@@ -62,6 +67,11 @@ pub enum StoreError {
     /// Labels missing, duplicated, invalid or not matching the queue entries.
     #[error("label each queue entry once with 1 to 512 characters without control characters")]
     InvalidLabel,
+    /// Preferences outside the supported values.
+    #[error(
+        "choose supported preferences with each category once, one visible, and labels of 1 to 32 characters without control characters"
+    )]
+    InvalidPreferences,
     /// Invalid history entry.
     #[error("enter a search of 1 to 256 characters without control characters")]
     InvalidSearch,
@@ -333,6 +343,43 @@ impl ProfileStore {
             Some(json) => queue::decode(owner, &json),
             None => Ok(Queue::new(owner)),
         }
+    }
+
+    /// Read one profile's TV preferences, or the defaults when none were saved.
+    /// spec: docs/specs/profile-store.spec.md#preferences
+    ///
+    /// # Errors
+    ///
+    /// Reports a missing profile, storage failure or invalid stored preferences.
+    pub fn preferences(&mut self, id: ProfileId) -> Result<Preferences, StoreError> {
+        let data: Option<String> = profile::table
+            .find(key(id)?)
+            .select(profile::preferences_json)
+            .first(&mut self.connection)?;
+        data.map_or_else(
+            || Ok(Preferences::default()),
+            |json| preferences::decode(&json),
+        )
+    }
+
+    /// Replace one profile's TV preferences in a single update, trimming custom labels.
+    /// spec: docs/specs/profile-store.spec.md#preferences
+    ///
+    /// # Errors
+    ///
+    /// Rejects unsupported values and reports a missing profile or storage failure. Nothing is
+    /// written on error.
+    pub fn save_preferences(
+        &mut self,
+        id: ProfileId,
+        preferences: &Preferences,
+    ) -> Result<(), StoreError> {
+        let data = preferences::encode(preferences)?;
+        updated(
+            diesel::update(profile::table.find(key(id)?))
+                .set(profile::preferences_json.eq(data))
+                .execute(&mut self.connection)?,
+        )
     }
 
     /// Read recent searches, newest first.
@@ -856,10 +903,12 @@ mod tests {
             .expect("labeled save");
         drop(store);
         let mut conn = fixture(dir.path());
-        let reverted = conn
-            .revert_last_migration(super::MIGRATIONS)
-            .expect("revert label column");
-        assert_eq!(reverted.to_string(), "20261212000002");
+        for version in ["20261212000003", "20261212000002"] {
+            let reverted = conn
+                .revert_last_migration(super::MIGRATIONS)
+                .expect("revert to the label column");
+            assert_eq!(reverted.to_string(), version);
+        }
         drop(conn);
         let mut store = ProfileStore::open(dir.path()).expect("reapply migration");
         assert_eq!(

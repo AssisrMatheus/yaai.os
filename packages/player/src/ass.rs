@@ -104,15 +104,36 @@ pub struct Run {
 /// INV-PLAYBACK-001
 #[must_use]
 pub fn styled(header: &str, sample: &str) -> Vec<Line> {
+    let mut lines = Vec::new();
+    parse_sample(header, sample, |_, line| {
+        lines.extend(line);
+    });
+    lines
+}
+
+/// Match original dialogue fields with their speech. Empty or drawing-only fields
+/// have no line. Oversized fields are omitted so native playback retains the full text.
+/// spec: docs/specs/player.spec.md#styled-dialogue
+#[must_use]
+pub fn mapped<'a>(header: &str, sample: &'a str) -> Vec<(&'a str, Option<Line>)> {
+    let mut entries = Vec::new();
+    parse_sample(header, sample, |field, line| {
+        if field.len() <= MAX_LINE_BYTES {
+            entries.push((field, line));
+        }
+    });
+    entries
+}
+
+/// Share the same header state and override budgets between both consumers.
+fn parse_sample<'a>(header: &str, sample: &'a str, emit: impl FnMut(&'a str, Option<Line>)) {
     if header.len() > MAX_HEADER_BYTES || sample.len() > MAX_SAMPLE_BYTES {
-        return Vec::new();
+        return;
     }
     let mut state = ParserState::new();
-    parse_document(&mut state, header, false);
-    // Reset active section so bare `Format:` / `Dialogue:` in `sample` never inherits a header styles section.
+    parse_document(&mut state, header, false, |_, _| {});
     state.section = Section::None;
-    parse_document(&mut state, sample, true);
-    state.lines
+    parse_document(&mut state, sample, true, emit);
 }
 
 /// Active INI-style section while scanning an ASS/SSA document.
@@ -369,8 +390,6 @@ struct ParserState {
     events_format: EventsFormat,
     /// Named styles indexed by canonical lowercase name (deterministic ordering).
     styles: BTreeMap<String, StyleAttrs>,
-    /// Emitted styled lines from `sample`.
-    lines: Vec<Line>,
 }
 
 impl ParserState {
@@ -382,7 +401,6 @@ impl ParserState {
             style_format: StyleFormat::v4_plus(),
             events_format: EventsFormat::default_ass(),
             styles: BTreeMap::new(),
-            lines: Vec::new(),
         }
     }
 }
@@ -538,7 +556,13 @@ fn canonical_style_key(raw: &str) -> Option<String> {
 }
 
 /// Parse an ASS/SSA document (either header or sample), optionally emitting dialogue lines.
-fn parse_document(state: &mut ParserState, input: &str, emit_dialogue: bool) {
+fn parse_document<'a>(
+    state: &mut ParserState,
+    input: &'a str,
+    emit_dialogue: bool,
+    mut emit: impl FnMut(&'a str, Option<Line>),
+) {
+    let mut count = 0_usize;
     for raw_line in input.trim_start_matches('\u{feff}').lines() {
         let trimmed_start = raw_line.trim_start();
         let trimmed = trimmed_start.trim_end();
@@ -558,12 +582,13 @@ fn parse_document(state: &mut ParserState, input: &str, emit_dialogue: bool) {
                 } else if emit_dialogue
                     && let Some(rest) = strip_ascii_prefix(trimmed_start, "Dialogue:")
                 {
-                    if state.lines.len() >= MAX_LINES {
+                    if count >= MAX_LINES {
                         break;
                     }
                     let payload = rest.strip_prefix(' ').unwrap_or(rest);
-                    if let Some(line) = parse_dialogue_line(state, payload) {
-                        state.lines.push(line);
+                    if let Some((field, line)) = parse_dialogue_line(state, payload) {
+                        count = count.saturating_add(1);
+                        emit(field, line);
                     }
                 }
             }
@@ -666,7 +691,10 @@ fn parse_style_definition(state: &mut ParserState, payload: &str) {
 }
 
 /// Extract the `Style` and `Text` columns from a `Dialogue:` payload and build its styled [`Line`].
-fn parse_dialogue_line(state: &ParserState, payload: &str) -> Option<Line> {
+fn parse_dialogue_line<'a>(
+    state: &ParserState,
+    payload: &'a str,
+) -> Option<(&'a str, Option<Line>)> {
     let fmt = state.events_format;
     let text_col = fmt.text?;
     if fmt.columns == 0 || text_col >= fmt.columns {
@@ -692,7 +720,7 @@ fn parse_dialogue_line(state: &ParserState, payload: &str) -> Option<Line> {
 
     let mut builder = LineBuilder::new(&state.styles, base_style, state.hard_soft_break);
     scan_dialogue_text(&mut builder, dialogue_text);
-    builder.finish()
+    Some((dialogue_text, builder.finish()))
 }
 
 /// Scan dialogue text in a single linear pass, processing `{...}` override blocks and text escapes.
@@ -1484,5 +1512,21 @@ Dialogue: 0,0:00:00.00,0:00:02.00,Default,,0,0,0,,{\\fs0\\fs-5\\fs99999\\fs65535
         let brace_lines = styled("", &braces);
         assert_eq!(brace_lines.len(), 1);
         assert_eq!(brace_lines[0].text.len(), MAX_LINE_BYTES);
+    }
+    /// Native matching must never lose speech adjacent to vector art or truncate long text.
+    /// spec: docs/specs/player.spec.md#styled-dialogue
+    #[test]
+    fn maps_mixed_drawings_without_truncating_native_cues() {
+        let mixed = r"{\p1}m 0 0 l 1 1{\p0}Hello";
+        let drawing = r"{\p1}m 0 1";
+        let sample = format!(
+            "Format: Text\nDialogue: {mixed}\nDialogue: {drawing}\nDialogue: {}",
+            "x".repeat(17 * 1024)
+        );
+        let lines = super::mapped("", &sample);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].0, mixed);
+        assert_eq!(lines[0].1.as_ref().unwrap().text, "Hello");
+        assert_eq!(lines[1], (drawing, None));
     }
 }

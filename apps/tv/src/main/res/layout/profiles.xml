@@ -1,6 +1,6 @@
 <!-- screen: docs/screens/tv-home.screen.md#library -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:orientation="vertical" android:gravity="center" android:background="@drawable/settings_canvas"
+    android:orientation="vertical" android:gravity="center" android:id="@+id/profile_canvas" android:background="@drawable/settings_canvas"
     android:layout_width="match_parent" android:layout_height="match_parent">
     <TextView style="@style/VisionDisplay" android:id="@+id/profile_heading"
         android:layout_width="wrap_content" android:layout_height="wrap_content" android:accessibilityHeading="true"

@@ -11,9 +11,7 @@ import android.widget.SeekBar
 internal class PlaybackTimeline(context: Context, attrs: AttributeSet) : SeekBar(context, attrs) {
     private val rail = context.getColor(R.color.transport_rail)
     private val buffer = context.getColor(R.color.transport_buffer)
-    private val played = android.util.TypedValue().let {
-        if (context.theme.resolveAttribute(R.attr.viewerPrimary, it, true)) it.data else context.getColor(R.color.played)
-    }
+    private val played = context.viewerPrimary()
     private val paper = context.getColor(R.color.foreground)
     private val ink = context.getColor(R.color.on_selected)
     private val track = resources.getDimension(R.dimen.transport_track)

@@ -32,6 +32,9 @@ internal class VisionGallery : Activity() {
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        val color = ViewerColor.entries.firstOrNull { it.key == intent.getStringExtra("primary") } ?: ViewerColor.SEA
+        theme.applyStyle(color.style, true)
+        specimen.theme.applyStyle(color.style, true)
         when (val example = intent.getStringExtra("case")) {
             "settings" -> settings()
             "lens" -> lens()
@@ -71,6 +74,7 @@ internal class VisionGallery : Activity() {
             "speed":100,"captions":false,"subtitle_language":"","subtitle_scale":100,
             "dearrow":false,"sponsorblock":false,"categories":[]
         }""")
+        prefs.put("primary_color", intent.getStringExtra("primary") ?: ViewerColor.SEA.key)
         for (key in listOf("resume", "youtube", "subscriptions", "later", "recent", "watched", "music")) {
             prefs.getJSONArray("categories").put(org.json.JSONObject().put("key", key).put("visible", key != "watched"))
         }

@@ -1,10 +1,9 @@
 <!-- spec: docs/architecture/vision.md#native-roles -->
 <resources>
-    <color name="played">@color/sea_glass</color>
-    <color name="glass_depth">#EF101923</color>
-    <color name="glass_light">#EA243342</color>
+    <color name="glass_depth">#EF111319</color>
+    <attr name="viewerGlass" format="color"/>
+    <attr name="viewerTool" format="color"/>
     <color name="glass_rim">#4DFFFFFF</color>
-    <color name="glass_navigation">#D20C1521</color>
     <color name="track_shadow">#C0000000</color>
     <dimen name="display_title">38sp</dimen>
     <dimen name="credit_size">16sp</dimen>
@@ -41,7 +40,6 @@
     <color name="duration_ink">#E3090C11</color>
     <dimen name="duration_size">13sp</dimen>
     <color name="live_plate">#BC173D</color>
-    <color name="video_history">#FF355A</color>
     <color name="video_remaining">#BB777982</color>
     <integer-array name="profile_colors">
         <item>0xFF237067</item><item>0xFF854734</item><item>0xFF51457A</item>
@@ -52,9 +50,29 @@
     <color name="lilac">#C9AEFF</color>
     <color name="rose">#FFA8BD</color>
     <color name="amber">#FFD183</color>
-    <style name="PrimarySea"><item name="viewerPrimary">@color/sea_glass</item></style>
-    <style name="PrimarySky"><item name="viewerPrimary">@color/sky</item></style>
-    <style name="PrimaryLilac"><item name="viewerPrimary">@color/lilac</item></style>
-    <style name="PrimaryRose"><item name="viewerPrimary">@color/rose</item></style>
-    <style name="PrimaryAmber"><item name="viewerPrimary">@color/amber</item></style>
+    <style name="PrimarySea">
+        <item name="viewerPrimary">@color/sea_glass</item>
+        <item name="viewerGlass">#EA1E2F32</item>
+        <item name="viewerTool">#A81E2F32</item>
+    </style>
+    <style name="PrimarySky">
+        <item name="viewerPrimary">@color/sky</item>
+        <item name="viewerGlass">#EA1F2C3A</item>
+        <item name="viewerTool">#A81F2C3A</item>
+    </style>
+    <style name="PrimaryLilac">
+        <item name="viewerPrimary">@color/lilac</item>
+        <item name="viewerGlass">#EA28273A</item>
+        <item name="viewerTool">#A828273A</item>
+    </style>
+    <style name="PrimaryRose">
+        <item name="viewerPrimary">@color/rose</item>
+        <item name="viewerGlass">#EA30262F</item>
+        <item name="viewerTool">#A830262F</item>
+    </style>
+    <style name="PrimaryAmber">
+        <item name="viewerPrimary">@color/amber</item>
+        <item name="viewerGlass">#EA302C26</item>
+        <item name="viewerTool">#A8302C26</item>
+    </style>
 </resources>

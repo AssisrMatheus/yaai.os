@@ -52,10 +52,12 @@ internal fun sleeveRequest(media: String, image: String, header: String, value: 
 
 // screen: docs/screens/now-playing.screen.md
 internal class NowPlaying(private val layer: View) {
+    private val accent = VisionAccent(layer.context)
     private val panel = layer.findViewById<ViewStub>(R.id.musicStub).inflate()
     private var pending: Call? = null
 
     fun show(plan: JSONObject, worker: Executor) {
+        accent.tintCanvas(panel)
         layer.findViewById<View>(R.id.videoTitle).visibility = View.GONE
         layer.findViewById<View>(R.id.strip).background = null
         listOf(R.id.artist to "artist", R.id.song to "title", R.id.album to "album").forEach { (id, key) ->
@@ -86,7 +88,8 @@ internal class NowPlaying(private val layer: View) {
                 pending = null
                 if (bitmap == null || tint == null) return@post
                 val base = panel.context.getColor(R.color.background)
-                val shade = Color.rgb(Color.red(tint) / 3, Color.green(tint) / 3, Color.blue(tint) / 3)
+                val hue = accent.atmosphere(tint)
+                val shade = Color.rgb(Color.red(hue) / 3, Color.green(hue) / 3, Color.blue(hue) / 3)
                 panel.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(shade, base))
                 panel.findViewById<ImageView>(R.id.cover).apply {
                     clipToOutline = true
@@ -150,7 +153,7 @@ internal class NowPlaying(private val layer: View) {
                     val highlight = start >= 0 && end > start && end <= text.length
                     line.setTextColor(line.context.getColor(if (highlight) R.color.credit else R.color.foreground))
                     line.text = if (!highlight) text else SpannableString(text).apply {
-                        setSpan(ForegroundColorSpan(Color.WHITE), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        setSpan(ForegroundColorSpan(accent.primary), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                     }
                 }
                 val fraction = result.optDouble("progress", -1.0)

@@ -4,7 +4,7 @@
         <shape><solid android:color="@color/selected"/><corners android:radius="@dimen/radius_control"/></shape>
     </item>
     <item android:state_pressed="true">
-        <shape><solid android:color="@color/glass_light"/><corners android:radius="@dimen/radius_control"/></shape>
+        <shape><solid android:color="?attr/viewerGlass"/><corners android:radius="@dimen/radius_control"/></shape>
     </item>
     <item>
         <shape><solid android:color="@color/surface"/><corners android:radius="@dimen/radius_control"/></shape>

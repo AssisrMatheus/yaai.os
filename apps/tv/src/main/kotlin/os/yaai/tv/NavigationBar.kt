@@ -30,6 +30,13 @@ internal fun diffuse(source: Bitmap, maximumWidth: Int = 48): Bitmap {
 internal class NavigationBar(context: Context, attributes: AttributeSet) : LinearLayout(context, attributes) {
     private val density = resources.displayMetrics.density
     private val bounds = RectF()
+    private var navigation = VisionAccent(context).navigation
+
+    fun accent(palette: VisionAccent) {
+        navigation = palette.navigation
+        invalidate()
+    }
+
     private val tint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -126,7 +133,7 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
         super.onDraw(canvas)
         val radius = bounds.height() / 2
         if (glass && photo.shader != null) canvas.drawRoundRect(bounds, radius, radius, photo)
-        tint.color = if (glass) context.getColor(R.color.glass_navigation) else context.getColor(R.color.surface)
+        tint.color = if (glass) navigation else context.getColor(R.color.surface)
         canvas.drawRoundRect(bounds, radius, radius, tint)
         if (glass && bevel.shader != null) {
             val innerRadius = inset.height() / 2

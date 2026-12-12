@@ -91,7 +91,9 @@ internal class SettingsPage(private val host: Activity) {
         art.visibility = if (viewer == null) View.VISIBLE else View.GONE
         art.setImageResource(rows.first().icon)
         fun preview(position: Int) {
-            art.imageTintList = host.getColorStateList(rows.getOrNull(position)?.swatch ?: primary)
+            val color = rows.getOrNull(position)?.swatch ?: primary
+            art.imageTintList = host.getColorStateList(color)
+            VisionAccent(host, host.getColor(color)).tintCanvas(root)
         }
         preview(target)
         if (rows.first().swatch != null) {

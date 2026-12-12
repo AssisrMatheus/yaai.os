@@ -11,7 +11,7 @@ Vision gallery, development builds only.
 
 ## Description
 
-Inspect the real TV controls without starting a provider session or saving viewer preferences.
+Inspect the real TV controls without starting a provider session or saving viewer preferences. Pass a stored color name using `--es primary rose` to compare the same case with another viewer accent.
 
 ## View
 

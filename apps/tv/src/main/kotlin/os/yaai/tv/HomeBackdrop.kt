@@ -23,6 +23,13 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
     private val frame = RectF()
     private var image: Bitmap? = null
     private var full = false
+    private var accent = VisionAccent(context)
+
+    fun accent(value: VisionAccent) {
+        accent = value
+        frameArtwork()
+        invalidate()
+    }
 
     fun show(next: Bitmap?, wide: Boolean, motion: Boolean) {
         if (image === next && full == wide) return
@@ -55,7 +62,7 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
             frame.set(width - scale * bitmap.width, top, width.toFloat(), height - top)
         } else {
             // Only software-decoded artwork reaches this view. Sample inside the cover edges.
-            val highlight = bitmap.getPixel(bitmap.width / 3, bitmap.height / 3)
+            val highlight = accent.atmosphere(bitmap.getPixel(bitmap.width / 3, bitmap.height / 3))
             ambient.shader = RadialGradient(width * 0.75f, height * 0.47f, width * 0.6f,
                 (highlight and 0xFFFFFF) or 0x75000000, transparent, Shader.TileMode.CLAMP)
         }

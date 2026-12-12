@@ -1,7 +1,6 @@
 <!-- screen: docs/screens/youtube-playback-controls.screen.md#android-tv -->
 <resources>
     <color name="transport_sponsor">#32DC63</color>
-    <color name="transport_tool">#88243140</color>
     <color name="transport_edge">#40FAF8F2</color>
     <color name="transport_rail">#65FAF8F2</color>
     <color name="transport_buffer">#83FAF8F2</color>

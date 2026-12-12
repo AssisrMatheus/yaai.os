@@ -3,7 +3,7 @@
     android:id="@+id/recording" android:gravity="center_vertical"
     android:paddingHorizontal="62dp" android:paddingBottom="90dp"
     android:layout_width="match_parent" android:layout_height="match_parent"
-    android:background="@color/background">
+    android:background="@drawable/settings_canvas">
     <FrameLayout android:layout_width="270dp" android:layout_height="270dp"
         android:background="@drawable/sleeve" android:elevation="10dp">
         <TextView android:id="@+id/initial" android:gravity="center"

@@ -11,6 +11,9 @@
     <color name="surface">@color/slate</color>
     <style name="vision" parent="@android:style/Theme.Material.NoActionBar.Fullscreen">
         <item name="viewerPrimary">@color/sea_glass</item>
+        <item name="viewerGlass">#EA1E2F32</item>
+        <item name="viewerTool">#A81E2F32</item>
+        <item name="android:colorAccent">?attr/viewerPrimary</item>
         <item name="android:alertDialogTheme">@style/Sheet</item>
         <item name="android:fontFamily">@font/allo</item>
     </style>
@@ -44,7 +47,7 @@
     <style name="Sheet" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:windowBackground">@drawable/sheet</item>
         <item name="android:fontFamily">@font/allo</item>
-        <item name="android:colorAccent">@color/played</item>
+        <item name="android:colorAccent">?attr/viewerPrimary</item>
         <item name="android:colorControlActivated">@color/foreground</item>
         <item name="android:buttonBarButtonStyle">@style/SheetAction</item>
         <item name="android:colorControlHighlight">@android:color/transparent</item>

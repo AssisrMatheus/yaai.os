@@ -2761,7 +2761,7 @@ class HomeActivity : Activity() {
         fun bind(image: android.graphics.Bitmap) {
             val width = thumbnailWidth(grid)
             val overlay = button.getTag(R.id.duration_label) as? VideoOverlay
-            val drawable = TileArt(resources, image, progress = (overlay?.watched ?: 0) / 100f,
+            val drawable = TileArt(resources, image, viewerPrimary(), progress = (overlay?.watched ?: 0) / 100f,
                 duration = overlay?.clock, live = overlay?.live == true, youtube = true)
             drawable.magnification = button.scaleX.coerceAtLeast(1f)
             drawable.setBounds(0, 0, width, width * 9 / 16)
@@ -2868,7 +2868,7 @@ class HomeActivity : Activity() {
                             val artWidth = thumbnailWidth(grid)
                             val clock = if (timed && bitmap.width > bitmap.height)
                                 android.text.format.DateUtils.formatElapsedTime(duration) else null
-                            val drawable = TileArt(resources, bitmap, sample, progress, duration = clock).apply { accent(getColor(ViewerColor.from(preferences).color)) }
+                            val drawable = TileArt(resources, bitmap, viewerPrimary(), sample, progress, duration = clock)
                             drawable.magnification = card.scaleX.coerceAtLeast(1f)
                             drawable.setBounds(0, 0, artWidth, artWidth * 9 / 16)
                             card.setCompoundDrawables(null, drawable, null, null)
@@ -3106,6 +3106,9 @@ class HomeActivity : Activity() {
         preferences = value
         val accent = ViewerColor.from(value)
         theme.applyStyle(accent.style, true)
+        val palette = VisionAccent(this)
+        findViewById<HomeBackdrop>(R.id.backdrop).accent(palette)
+        findViewById<NavigationBar>(R.id.navigation).accent(palette)
         findViewById<Button>(R.id.feature_start).background = getDrawable(R.drawable.primary_action)
         for (tab in controls.take(tabs)) tab.background = getDrawable(R.drawable.navigation)
         for (card in controls.drop(tabs)) {

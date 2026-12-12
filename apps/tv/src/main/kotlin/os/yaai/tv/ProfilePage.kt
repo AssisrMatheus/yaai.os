@@ -11,6 +11,7 @@ internal fun Activity.profilePage(names: List<String>, current: Int, scale: Floa
     val page = Dialog(this, R.style.vision)
     page.setContentView(R.layout.profiles)
     val row = page.findViewById<LinearLayout>(R.id.profile_row)
+    VisionAccent(this).tintCanvas(page.findViewById(R.id.profile_canvas))
     val palette = resources.getIntArray(R.array.profile_colors)
     page.findViewById<TextView>(R.id.profile_heading).textSize = 34 * scale
     val density = resources.displayMetrics.density

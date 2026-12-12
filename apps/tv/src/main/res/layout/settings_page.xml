@@ -11,12 +11,12 @@
         <LinearLayout android:layout_width="0dp" android:layout_weight="46" android:layout_height="wrap_content"
             android:paddingStart="0dp" android:paddingEnd="34dp" android:orientation="vertical" android:gravity="center">
             <ImageView android:id="@+id/setting_art" android:layout_width="176dp" android:layout_height="176dp"
-                android:importantForAccessibility="no" android:tint="@color/played"/>
+                android:importantForAccessibility="no" android:tint="?attr/viewerPrimary"/>
             <TextView android:id="@+id/setting_brand" style="@style/VisionDisplay"
                 android:layout_height="wrap_content" android:layout_width="wrap_content" android:textSize="66sp"
                 android:letterSpacing="-0.055" android:fontVariationSettings="'wght' 820, 'ROND' 50, 'opsz' 60"
                 android:text="@string/brand" android:importantForAccessibility="no"/>
-            <TextView android:id="@+id/setting_viewer" android:textColor="@color/played"
+            <TextView android:id="@+id/setting_viewer" android:textColor="?attr/viewerPrimary"
                 android:fontFamily="@font/allo" android:textSize="22sp" android:maxLines="1" android:ellipsize="end"
                 android:layout_height="wrap_content" android:layout_width="wrap_content"/>
         </LinearLayout>

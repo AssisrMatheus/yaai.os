@@ -12,7 +12,7 @@ import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 
 // screen: docs/screens/tv-home.screen.md#featured-artwork
-internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitmap? = null, private var progress: Float = 0f, duration: String? = null, live: Boolean = false, youtube: Boolean = false) : BitmapDrawable(resources, image) {
+internal class TileArt(resources: Resources, image: Bitmap, private var played: Int, val diffusion: Bitmap? = null, private var progress: Float = 0f, duration: String? = null, live: Boolean = false, youtube: Boolean = false) : BitmapDrawable(resources, image) {
     private val time = duration?.takeIf { it.isNotBlank() }?.let { TimeLabel(resources, it, live) }
     var magnification = 1f
         set(value) {
@@ -22,7 +22,6 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
         }
     private val radius = resources.getDimension(R.dimen.radius_art)
     private val channel = youtube
-    private var played = resources.getColor(if (youtube) R.color.video_history else R.color.played, null)
     private val shadow = resources.getColor(if (youtube) R.color.video_remaining else R.color.track_shadow, null)
     private val frame = RectF()
     private val pixels = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
@@ -40,7 +39,7 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
     }
 
     fun accent(color: Int) {
-        if (!channel && rail != null && played != color) {
+        if (rail != null && played != color) {
             played = color
             invalidateSelf()
         }

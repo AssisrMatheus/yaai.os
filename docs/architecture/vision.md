@@ -42,8 +42,7 @@ The Android build resolves the same typed Vision canvas, content, accent, second
 artwork, control and panel radii as GPUI. Generate platform resource names from those roles.
 Keep Android-specific type rendering and material alpha in its adapter.
 
-Use ink for the canvas, deep blue for panels, warm paper for text and focus, mist for credits
-and sea glass for played progress. Use Allo with system fallback. Keep numeric clocks tabular.
+Use ink for the canvas, warm paper for text and focus, mist for credits and the viewer accent for played progress. Diffuse the accent into ink at 16% for glass panels and tool backings. Keep opaque panels solid. Use Allo with system fallback. Keep numeric clocks tabular.
 Display titles use tight tracking and a three-line ceiling. Use a quieter, one-line credit.
 Keep the same weight on focus. Use existing licensed Nucleo shapes with monochrome tint.
 Group transport by purpose as in [Apple Music on TV](https://support.apple.com/en-gb/guide/tv/atvbef12564e/tvos).
@@ -88,7 +87,7 @@ Use the selected still at the right edge of a full-screen ink canvas. Keep the o
 
 ## Skip bands
 
-SmartTube's SponsorBlockController.toSeekBarSegments computes start and end ratios against playback duration. SponsorBlockData maps sponsor to green. Use a vivid green band with square time boundaries and a narrow dark separation against sea-glass played progress. Paint above elapsed and buffered ranges but below the thumb. Keep the original accepted ranges after a skip. No second lookup, per-tick JNI call for display, or viewer identity crosses this boundary. Apply the same two-second duration tolerance as [[specs/youtube-source.spec]]. The existing provider only requests sponsor skips. Never invent categories or shade unreported gaps.
+SmartTube's SponsorBlockController.toSeekBarSegments computes start and end ratios against playback duration. SponsorBlockData maps sponsor to green. Use a vivid green band with square time boundaries and a narrow dark separation against the profile’s played progress. Paint above elapsed and buffered ranges but below the thumb. Keep the original accepted ranges after a skip. No second lookup, per-tick JNI call for display, or viewer identity crosses this boundary. Apply the same two-second duration tolerance as [[specs/youtube-source.spec]]. The existing provider only requests sponsor skips. Never invent categories or shade unreported gaps.
 
 ## Focused rail
 
@@ -122,7 +121,7 @@ Use the same ink, heading face, two-line titles and paper focus as discovery. On
 
 ## Viewer color
 
-Sea is the original accent. Sky, lilac, rose and amber are equal alternatives for the active route, settings artwork and played media. Pair each with the dark canvas and always name a swatch in the viewer’s language. Keep paper for focus, dark ink for focused content, red for live, green for skipped sponsors and the YouTube history line independent. Preview by tinting the Settings artwork locally. Only saved values affect the rest of the theme.
+Sea is the original accent. Sky, lilac, rose and amber are equal alternatives for the active route, settings artwork and played media. Pair each with the dark canvas and always name a swatch in the viewer’s language. Keep paper for focus, dark ink for focused content, red for live, green for skipped sponsors and neutral buffer and remaining ranges. Use the same viewer accent on all elapsed tracks, including YouTube history, video and audio, the current lyric, progress indicators, primary actions and active navigation. Mix the viewer color into ink at 24% near the Settings illustration and 9% at midpoint. Music and featured video blend the accent into the artwork sample at 35% before darkening. Preserve original artwork, legibility masks and native video pixels. Preview by tinting the Settings artwork and backdrop locally. Only saved values affect the rest of the theme.
 
 ## Collection navigation
 

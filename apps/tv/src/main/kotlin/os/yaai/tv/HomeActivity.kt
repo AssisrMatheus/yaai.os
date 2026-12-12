@@ -490,6 +490,8 @@ class HomeActivity : Activity() {
         field.requestFocus()
     }
 
+    // screen: docs/screens/tv-home.screen.md#library
+    private var libraryHeading: String? = null
     private var emptyLibrary = false
 
     // A navigation change cancels browsing, but a final playback report still belongs to its account.
@@ -514,6 +516,7 @@ class HomeActivity : Activity() {
         boundPage = null
         boundVideos = null
         emptyLibrary = false
+        libraryHeading = null
         controls = controls.take(tabs)
         findViewById<GridLayout>(R.id.grid).removeAllViews()
         cancelBrowsing()
@@ -2517,7 +2520,6 @@ class HomeActivity : Activity() {
     private fun libraryRequest(action: String, index: Int = 0, term: String = "", profile: Long = owner) {
         if (libraryBusy || active != 2) return
         val playbackRequest = starts.generation
-        val previousHeading = status.text
         val ticket = ++request
         libraryBusy = true
         status.text = message(R.string.library_busy)
@@ -2546,8 +2548,11 @@ class HomeActivity : Activity() {
                     pairing?.dismiss()
                     pairing = null
                 }
-                status.text = if (kind == "play") previousHeading else if (provider.isEmpty()) message(R.string.library) else
-                    message(if (provider == "plex") R.string.plex else R.string.jellyfin)
+                status.text = when {
+                    kind == "play" -> libraryHeading ?: providerTitle()
+                    provider.isEmpty() -> message(R.string.library)
+                    else -> providerTitle()
+                }
                 if (action == "cancel" && setupReturn != null) {
                     enterHome(category)
                     return@runOnUiThread
@@ -2653,11 +2658,14 @@ class HomeActivity : Activity() {
         status.text = viewer
     }
 
+    private fun providerTitle() = message(if (provider == "plex") R.string.plex else R.string.jellyfin)
+
     // spec: docs/specs/tv-library.spec.md#browse
     private fun bindLibrary(reply: JSONObject) {
-        reply.optString("heading").takeIf { it.isNotBlank() }?.let { status.text = it }
         focusLibrary()
         resetGrid()
+        libraryHeading = reply.optString("heading").takeIf { it.isNotBlank() }
+        status.text = libraryHeading ?: providerTitle()
         val grid = findViewById<GridLayout>(R.id.grid)
         val rows = reply.getJSONArray("rows")
         val size = rows.length() + if (reply.getBoolean("more")) 1 else 0
@@ -2696,7 +2704,8 @@ class HomeActivity : Activity() {
         controls = controls + buttons
         if (buttons.isEmpty()) {
             emptyLibrary = true
-            status.text = message(R.string.library_empty)
+            val empty = message(R.string.library_empty)
+            status.text = libraryHeading?.let { getString(R.string.setting_summary, it, empty) } ?: empty
             return
         }
         controls[selected].isSelected = false

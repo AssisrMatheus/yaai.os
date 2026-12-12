@@ -25,7 +25,7 @@ Use [[specs/television-oauth.spec]] for installed TVs. The dedicated client uses
 
 ## Development account handoff
 
-For a local Shield verification build, the owner can supply the proof-of-concept YouTube grant and client configuration through an app-private, one-use pipe on the authorized test device. Use only in a debuggable installation. Read the grant on the account worker, never the UI thread. Keep the client secret and short-lived session in memory. Do not include either in the APK, logs, UI state or saved instance data. A process restart requires another handoff. This tests the Android source independently of permanent profile onboarding.
+For a local Shield verification build, the owner can supply the proof-of-concept YouTube refresh grant and public client identifier through an app-private, one-use pipe on the authorized test device. Use only in a debuggable installation. Read the grant on the account worker, never the UI thread. Check the client identifier against the installation, authorize the grant through the paired host and save it only for the explicitly assigned original viewer when no grant exists. Never import a client secret, overwrite another grant or log the handoff. A restart restores the grant from the profile store.
 
 ## Android extraction
 

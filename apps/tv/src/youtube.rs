@@ -1,5 +1,7 @@
 //! One account per worker lifetime. Its credential never crosses the UI callback.
 //! screen: docs/screens/youtube-home.screen.md
+mod grants;
+use grants::Viewer;
 use jni::{
     EnvUnowned, JValue,
     errors::ThrowRuntimeExAndDefault,
@@ -7,6 +9,7 @@ use jni::{
     objects::{JObject, JString},
 };
 use serde_json::{Value, json};
+use yaai_services::queue::ProfileId;
 use yaai_youtube_source::{
     AccessToken, Collection, PlaybackNonce, PlaybackSession, Rating, SourceError, Video, VideoId,
     YouTubeClient,
@@ -38,20 +41,16 @@ fn worker_time() -> std::time::Instant {
 }
 
 impl Account {
-    /// Consume the private local handoff once.
-    fn restore(data: &str) -> Result<Self, SourceError> {
-        let [id, secret, grant]: [String; 3] =
-            serde_json::from_str(data).map_err(|_| SourceError::MissingConfiguration)?;
-        let client = YouTubeClient::new(id, secret)?;
-        let token = client.restore(&grant)?;
-        Ok(Self {
+    /// Enter a verified profile session after the grant is durably stored.
+    fn new(client: YouTubeClient, token: AccessToken) -> Self {
+        Self {
             client,
             token,
             issued: worker_time(),
             videos: Vec::new(),
             next: None,
             history: None,
-        })
+        }
     }
 
     /// Replace the feed or append to this account's active page on demand.
@@ -131,34 +130,6 @@ impl Account {
         Ok(json!({"reported":true}))
     }
 
-    /// Renew proactively. Only reads may retry after a provider rejection.
-    /// screen: docs/screens/youtube-home.screen.md#android-account-check
-    fn authorized(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
-        let renewing =
-            self.issued.elapsed().as_secs() >= self.token.expires_in.as_secs().saturating_sub(60);
-        if renewing {
-            self.renew()?;
-        }
-        match self.request(action, index, term) {
-            Err(SourceError::Unauthorized) if !renewing => {
-                self.renew()?;
-                if matches!(action, 0 | 1 | 5 | 7) {
-                    self.request(action, index, term)
-                } else {
-                    Err(SourceError::Unauthorized)
-                }
-            }
-            other => other,
-        }
-    }
-
-    /// A failed exchange leaves the existing grant available for recovery.
-    fn renew(&mut self) -> Result<(), SourceError> {
-        self.token = self.client.refresh(&self.token)?;
-        self.issued = worker_time();
-        Ok(())
-    }
-
     /// Read membership and verify explicit changes against the same account.
     /// spec: docs/specs/youtube-source.spec.md#watch-later-membership
     fn save_later(&self, action: i32, id: &VideoId) -> Result<Value, SourceError> {
@@ -228,12 +199,20 @@ impl Account {
 extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
     mut unowned: EnvUnowned<'local>,
     host: JObject<'local>,
+    directory: JString<'local>,
     data: JString<'local>,
 ) {
     unowned.with_env(|env| -> jni::errors::Result<()> {
-        let mut account = Account::restore(&data.to_string());
+        let directory = std::path::PathBuf::from(directory.to_string());
+        let data = data.to_string();
+        let mut handoff = (!data.is_empty()).then_some(data);
+        let mut active: Option<Viewer> = None;
         loop {
             let action = env.call_method(&host, jni_str!("nextAction"), jni_sig!("()I"), &[])?.i()?;
+            if action == -2 {
+                active = None;
+                continue;
+            }
             if action < 0 {
                 return Ok(());
             }
@@ -242,9 +221,15 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
                 let value = frame.call_method(&host, jni_str!("itemQuery"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
                 Ok(frame.cast_local::<JString<'_>>(value)?.to_string())
             })?;
-            let reply = account.as_mut().map_err(|error| *error)
-                .and_then(|session| session.authorized(action,index,&query))
-                .unwrap_or_else(|error| json!({"error":true,"signIn":matches!(error, SourceError::Unauthorized | SourceError::Revoked | SourceError::MissingConfiguration)}));
+            let raw = env.call_method(&host, jni_str!("itemOwner"), jni_sig!("()J"), &[])?.j()?;
+            let owner = ProfileId(u64::try_from(raw).unwrap_or_default());
+            let reply = (|| {
+                if !active.as_ref().is_some_and(|session|session.matches(owner)) {
+                    active = None;
+                    active = Some(Viewer::open(&directory,owner)?);
+                }
+                active.as_mut().ok_or(SourceError::InvalidResponse)?.run(action,index,&query,&mut handoff)
+            })().unwrap_or_else(|error| json!({"error":true,"signIn":matches!(error, SourceError::Revoked | SourceError::NoRefreshToken | SourceError::InsufficientScope),"unpaired":error==SourceError::MissingConfiguration}));
             env.with_local_frame(4, |frame| -> jni::errors::Result<()> {
                 let payload = JString::from_str(frame, reply.to_string())?;
                 let _ = frame.call_method(&host, jni_str!("deliver"), jni_sig!("(Ljava/lang/String;)V"), &[JValue::Object(&payload)])?;

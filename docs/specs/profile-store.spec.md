@@ -5,7 +5,7 @@ tags: [specs, data, profiles]
 
 # Profile store
 
-One background database worker owns the profile repository. The composition root supplies its absolute,
+Each profile repository has a single background owner. The TV account worker opens its own connection only for YouTube grants. The library worker owns viewer selection and other profile writes. The composition root supplies its absolute,
 platform-private yaai.os data directory. See [[specs/device-store.spec]] and [[architecture/layers]].
 
 ## Rules

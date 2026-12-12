@@ -192,7 +192,7 @@ class HomeActivity : Activity() {
             3 -> launch(original?.let { Intent.makeMainActivity(it) })
             5 -> when {
                 owner == 0L -> profilePicker(forYouTube = true)
-                active == 1 && started && owner == 1L -> collections()
+                active == 1 && signedIn -> collections()
                 else -> openFeed()
             }
             6 -> if (active == 2 && owner != 0L) libraryMenu() else profilePicker()
@@ -282,15 +282,16 @@ class HomeActivity : Activity() {
     }
 
     // screen: docs/screens/youtube-home.screen.md
-    private external fun account(data: String)
+    private external fun account(directory: String, data: String)
     private external fun thumbnail(url: String): ByteArray?
     private val accountWorker = Executors.newSingleThreadExecutor()
     private val artwork = Executors.newFixedThreadPool(3)
-    private data class Action(val kind: Int, val index: Int, val generation: Long, val term: String = "")
+    private data class Action(val kind: Int, val index: Int, val generation: Long, val term: String = "", val viewerId: Long = 0)
     private val actions = LinkedBlockingQueue<Action>()
     private lateinit var current: Action
     private var active = 0
     private var started = false
+    private var signedIn = false
     private var busy = false
     private var dialog: AlertDialog? = null
 
@@ -299,6 +300,7 @@ class HomeActivity : Activity() {
         return current.kind
     }
 
+    private fun itemOwner() = current.viewerId
     private fun itemIndex() = current.index
     private fun itemQuery() = current.term
     private var section = 0
@@ -308,8 +310,12 @@ class HomeActivity : Activity() {
 
     private fun collections() {
         dialog = AlertDialog.Builder(this).setTitle(R.string.yt_collections)
-            .setItems(sections.map { message(it) }.toTypedArray()) { _, index ->
-                if (index == sections.lastIndex) search() else openFeed(index)
+            .setItems((sections + R.string.yt_disconnect).map { message(it) }.toTypedArray()) { _, index ->
+                when (index) {
+                    sections.size -> disconnectYouTube()
+                    sections.lastIndex -> search()
+                    else -> openFeed(index)
+                }
             }.show()
     }
 
@@ -342,7 +348,7 @@ class HomeActivity : Activity() {
 
     // A navigation change cancels browsing, but a final playback report still belongs to its account.
     private fun cancelBrowsing() {
-        actions.removeIf { it.kind != 6 }
+        actions.removeIf { it.kind >= 0 && it.kind != 6 && it.kind != 12 }
     }
 
     private fun resetGrid() {
@@ -361,7 +367,7 @@ class HomeActivity : Activity() {
         if (busy) return
         busy = true
         if (kind == 5) status.text = message(R.string.yt_loading)
-        actions.offer(Action(kind, index, request, term))
+        actions.offer(Action(kind, index, request, term, owner))
     }
 
     private fun openFeed(index: Int = 0, query: String = "") {
@@ -375,10 +381,6 @@ class HomeActivity : Activity() {
         controls[selected].isSelected = true
         controls[selected].requestFocus()
         status.text = message(R.string.yt_loading)
-        if (owner != 1L) {
-            status.text = message(R.string.yt_account)
-            return
-        }
         startAccount()
         submit(0, section)
     }
@@ -391,18 +393,61 @@ class HomeActivity : Activity() {
                 val data = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && pipe.exists()) {
                     runCatching { pipe.bufferedReader().use { it.readLine() } }.getOrNull()
                 } else null
-                if (data != null) {
-                    account(data)
-                } else {
-                    runOnUiThread {
-                        started = false
-                        busy = false
-                        actions.clear()
-                        if (combined) page?.let { it.account(null); renderSearch(it) }
-                        if (active == 1) status.text = message(R.string.yt_account)
-                    }
-                }
+                account(filesDir.absolutePath, data.orEmpty())
             }
+        }
+    }
+
+    private fun connectYouTube() {
+        status.text = message(R.string.yt_account)
+        dialog = AlertDialog.Builder(this).setTitle(R.string.youtube).setMessage(R.string.yt_account)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.connect) { _, _ ->
+                status.text = message(R.string.yt_check)
+                submit(10, 0)
+            }.show()
+    }
+
+    private fun disconnectYouTube() {
+        dialog = AlertDialog.Builder(this).setTitle(R.string.yt_disconnect)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.disconnect) { _, _ -> submit(13, 0) }.show()
+    }
+
+    private fun youtubePairing(action: Action, result: JSONObject) {
+        val ticket = action.generation
+        if (result.has("delay")) {
+            if (result.has("code")) {
+                val body = MessageFormat(getString(R.string.link_youtube), resources.configuration.locales[0])
+                    .format(arrayOf(result.getString("url"), result.getString("code")))
+                dialog = AlertDialog.Builder(this).setTitle(R.string.youtube).setMessage(body)
+                    .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
+                    .setOnCancelListener {
+                        if (request == ticket) {
+                            request++
+                            busy = false
+                            actions.offer(Action(12, 0, request, viewerId = owner))
+                            status.text = message(R.string.yt_account)
+                        }
+                    }.show()
+            }
+            status.postDelayed({
+                if (ticket == request && active == 1 && dialog?.isShowing == true && !isDestroyed) submit(11, 0)
+            }, result.getLong("delay").coerceIn(1, 3600) * 1000)
+            return
+        }
+        dialog?.dismiss()
+        when {
+            result.optBoolean("connected") -> { signedIn = true; openFeed() }
+            result.optBoolean("disconnected") -> {
+                signedIn = false
+                request++
+                resetGrid()
+                status.text = message(R.string.yt_account)
+            }
+            result.optBoolean("cancelled") -> status.text = message(R.string.yt_account)
+            result.optBoolean("expired") -> status.text = message(R.string.library_expired)
+            else -> status.text = message(R.string.yt_failed)
         }
     }
 
@@ -410,6 +455,7 @@ class HomeActivity : Activity() {
         val result = JSONObject(data)
         val action = current
         runOnUiThread {
+            if (action.viewerId != owner || isDestroyed) return@runOnUiThread
             if (action.kind == 6) {
                 if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                     android.util.Log.d("YaaiPlayback", if (result.optBoolean("reported")) "History acknowledged" else "History unavailable")
@@ -427,6 +473,7 @@ class HomeActivity : Activity() {
                 return@runOnUiThread
             }
             if (action.generation != request || isDestroyed) return@runOnUiThread
+            if (action.kind == 0) signedIn = result.has("videos")
             if (combined) {
                 busy = false
                 page?.let { it.account(result); renderSearch(it) }
@@ -435,7 +482,8 @@ class HomeActivity : Activity() {
             if (active != 1) return@runOnUiThread
             busy = false
             when {
-                result.optBoolean("signIn") -> status.text = message(R.string.yt_account)
+                action.kind in 10..13 -> youtubePairing(action, result)
+                result.optBoolean("signIn") -> { signedIn = false; connectYouTube() }
                 action.kind in 7..9 -> accountResult(action, result)
                 result.optBoolean("error") && action.kind == 5 -> status.text = message(R.string.yt_more_failed)
                 result.optBoolean("error") -> status.text = message(if (action.kind == 0) R.string.yt_failed else R.string.yt_error)
@@ -455,11 +503,11 @@ class HomeActivity : Activity() {
             return
         }
         val video = youtubePlaying ?: return
-        if (!started || owner != 1L) { notifyViewer(R.string.yt_account); return }
+        if (!signedIn) { notifyViewer(R.string.yt_account); return }
         if (accountPending) return
         accountPending = true
         notifyViewer(R.string.yt_check)
-        actions.offer(Action(kind, -1, playbackGeneration, video))
+        actions.offer(Action(kind, -1, playbackGeneration, video, owner))
     }
 
     private fun accountSheet(index: Int, builder: AlertDialog.Builder) {
@@ -693,7 +741,7 @@ class HomeActivity : Activity() {
         reportingProvider = local?.optString("provider", provider) ?: "youtube"
         val ticket = ++playbackGeneration
         if (local != null) timeline = local.getString("session")
-        else if (owner == 1L) {
+        else if (signedIn) {
             startAccount()
             youtubePlaying = id
             timeline = java.util.UUID.randomUUID().toString()
@@ -837,7 +885,7 @@ class HomeActivity : Activity() {
             if (rates.isNotEmpty()) add(R.string.speed)
             if (player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
             if (recordingCaptions != null || player.choices(C.TRACK_TYPE_TEXT).isNotEmpty()) add(R.string.track_text)
-            if (youtubePlaying != null && started) add(R.string.youtube)
+            if (youtubePlaying != null && signedIn) add(R.string.youtube)
             if (occurrence == 0L) add(R.string.queue_add) else {
                 add(R.string.queue_next)
                 add(R.string.queue_previous)
@@ -981,11 +1029,11 @@ class HomeActivity : Activity() {
         nextReport = now + 10000
         lastTransport = state
         youtubePlaying?.let { video ->
-            if (!started || owner != 1L) return
+            if (!signedIn) return
             val seed = session.replace("-", "").take(24).chunked(2).map { it.toInt(16) }
             val progress = org.json.JSONArray().put(video).put(org.json.JSONArray(seed))
                 .put(player.positionMs).put(player.durationMs).put(stopped)
-            actions.offer(Action(6, 0, playbackGeneration, progress.toString()))
+            actions.offer(Action(6, 0, playbackGeneration, progress.toString(), owner))
             return
         }
         val payload = JSONObject().put("action", "timeline").put("owner", owner).put("term", "")
@@ -1063,10 +1111,8 @@ class HomeActivity : Activity() {
         val home = SearchPage(++request, term)
         page = home
         status.text = message(R.string.home_pending)
-        if (owner == 1L) {
-            startAccount()
-            submit(0, 0)
-        } else home.account(null)
+        startAccount()
+        submit(0, 0)
         pollResults(home, "home")
     }
 
@@ -1134,10 +1180,8 @@ class HomeActivity : Activity() {
         page = search
         term = query
         status.text = message(R.string.find_pending)
-        if (owner == 1L) {
-            startAccount()
-            submit(0, sections.lastIndex)
-        } else search.account(null)
+        startAccount()
+        submit(0, sections.lastIndex)
         pollResults(search, "find")
     }
 
@@ -1493,6 +1537,8 @@ class HomeActivity : Activity() {
     }
 
     private fun clearProfilePresentation() {
+        signedIn = false
+        if (started) actions.offer(Action(-2, 0, 0))
         cancelQueue()
         page = null
         rendered = emptyList()

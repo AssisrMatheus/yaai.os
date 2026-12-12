@@ -110,4 +110,6 @@
     <string name="yt_remove_later">Remove from Watch later</string>
     <string name="yt_added_later">Added to Watch later</string>
     <string name="yt_removed_later">Removed from Watch later</string>
+    <string name="link_youtube">Visit {0} and enter this code\n\n{1}</string>
+    <string name="yt_disconnect">Disconnect YouTube</string>
 </resources>

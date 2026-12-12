@@ -1,7 +1,7 @@
 //! The HTTP port and its reqwest implementation.
 
 use std::fmt;
-use std::io::Read as _;
+use std::io::{self, Read};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -213,26 +213,71 @@ impl Transport for HttpTransport {
             })
             .timeout(request.timeout);
         let response = builder.send()?;
-        let status = response.status();
-        if status.is_redirection() {
-            return Err(TransportError::new(TransportFailure::Redirect));
-        }
-        let mut body = Vec::new();
+        read_response(response.status(), response)
+    }
+}
+
+/// Never let a truncated error body turn an HTTP refusal into a retryable read.
+/// spec: docs/specs/plex-source.spec.md#transport
+fn read_response(
+    status: reqwest::StatusCode,
+    response: impl Read,
+) -> Result<Response, TransportError> {
+    if status.is_redirection() {
+        return Err(TransportError::new(TransportFailure::Redirect));
+    }
+    let mut body = Vec::new();
+    if status.is_success() {
         let read = response
             .take(MAX_BODY_BYTES.saturating_add(1))
             .read_to_end(&mut body)
-            .map_err(|error| TransportError {
-                kind: TransportFailure::Other,
-                source: Some(Box::new(error)),
-            })?;
+            .map_err(body_error)?;
         if u64::try_from(read).map_or(true, |read| read > MAX_BODY_BYTES) {
             return Err(TransportError::new(TransportFailure::BodyTooLarge));
         }
-        Ok(Response {
-            status: status.as_u16(),
-            body,
-        })
     }
+    Ok(Response {
+        status: status.as_u16(),
+        body,
+    })
+}
+
+/// Blocking reqwest wraps a body deadline in an I/O error of kind Other.
+fn body_error(error: io::Error) -> TransportError {
+    let error = match error.downcast::<reqwest::Error>() {
+        Ok(source) => return source.into(),
+        Err(error) => error,
+    };
+    let kind = if error.kind() == io::ErrorKind::TimedOut {
+        TransportFailure::Timeout
+    } else {
+        TransportFailure::Other
+    };
+    TransportError {
+        kind,
+        source: Some(Box::new(error)),
+    }
+}
+
+/// spec: docs/specs/plex-source.spec.md#transport
+#[test]
+fn status_precedes_body_failure_and_a_stall_stays_a_timeout() {
+    use reqwest::StatusCode;
+    struct Stall;
+    impl Read for Stall {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            Err(io::ErrorKind::TimedOut.into())
+        }
+    }
+    for status in [StatusCode::UNAUTHORIZED, StatusCode::SERVICE_UNAVAILABLE] {
+        let response = read_response(status, Stall).expect("status already known");
+        assert_eq!(response.status, status.as_u16());
+        assert_eq!(response.body.len(), 0);
+    }
+    assert_eq!(
+        read_response(StatusCode::OK, Stall).unwrap_err().kind,
+        TransportFailure::Timeout
+    );
 }
 
 #[cfg(test)]

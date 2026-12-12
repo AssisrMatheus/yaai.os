@@ -67,7 +67,7 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 
 ### Transport
 
-- Use HTTPS with verified TLS, no redirects and no plaintext fallback. Bound each request to 15 seconds and each response body to 4 MiB.
+- Use HTTPS with verified TLS, no redirects and no plaintext fallback. Bound each request to 15 seconds and each response body to 4 MiB. Classify non-success statuses before reading any body. Preserve timeouts while reading successful replies.
 - Carry tokens only in the `X-Plex-Token` header, never in a URL (BP-SEC-019). Send the account token only to `plex.tv` and `clients.plex.tv`, and a server token only to the chosen connection. The player receives the stream URL and the token header separately.
 - Distinguish rejected tokens, missing items, other HTTP failures, transport failures, malformed responses, invalid inputs, unreachable servers, unavailable direct playback and unavailable alternatives. Keep tokens, URLs and response bodies out of error text.
 

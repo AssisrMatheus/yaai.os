@@ -1,16 +1,55 @@
 package os.yaai.tv
 
 import android.app.AlertDialog
+import android.content.Context
 import android.content.DialogInterface
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.ArrayAdapter
+import android.widget.ListView
 
 // screen: docs/screens/tv-home.screen.md#typography
 internal fun AlertDialog.Builder.choices(
     labels: Array<out CharSequence>, select: DialogInterface.OnClickListener
-): AlertDialog.Builder = setAdapter(ArrayAdapter(context, R.layout.choice, labels), select)
+): AlertDialog.Builder = setAdapter(ChoiceRows(context, R.layout.choice, labels), select)
 
 internal fun AlertDialog.Builder.checkedChoices(
     labels: Array<out CharSequence>, selected: Int, select: DialogInterface.OnClickListener
 ): AlertDialog.Builder = setSingleChoiceItems(
-    ArrayAdapter(context, R.layout.checked_choice, labels), selected, select
+    ChoiceRows(context, R.layout.checked_choice, labels), selected, select
 )
+
+// Android restores touch mode across activities. Give the remote a target on first layout.
+private class ChoiceRows(context: Context, layout: Int, labels: Array<out CharSequence>) :
+    ArrayAdapter<CharSequence>(context, layout, labels) {
+    private var opened = false
+
+    override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
+        if (!opened && parent is ListView) {
+            opened = true
+            parent.post {
+                if (!parent.isAttachedToWindow) return@post
+                if (parent.hasWindowFocus()) focus(parent)
+                else parent.viewTreeObserver.addOnWindowFocusChangeListener(
+                    object : ViewTreeObserver.OnWindowFocusChangeListener {
+                        override fun onWindowFocusChanged(hasFocus: Boolean) {
+                            if (!hasFocus) return
+                            parent.viewTreeObserver.removeOnWindowFocusChangeListener(this)
+                            focus(parent)
+                        }
+                    }
+                )
+            }
+        }
+        return super.getView(position, convertView, parent)
+    }
+
+    private fun focus(list: ListView) {
+        if (!list.isInTouchMode || list.count == 0) return
+        val row = list.selectedItemPosition.takeIf { it >= 0 }
+            ?: list.checkedItemPosition.coerceAtLeast(0)
+        list.requestFocusFromTouch()
+        list.setSelection(row)
+    }
+}

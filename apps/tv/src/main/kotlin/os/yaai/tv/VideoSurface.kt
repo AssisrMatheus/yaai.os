@@ -523,13 +523,14 @@ class VideoSurface(
             val sources = streams.map {
                 val direct = it.item.localConfiguration?.mimeType == null
                 val data = storage?.source(it.upstream, downloading = false, readOnly = direct) ?: it.upstream
+                val library = if (direct && !broadcast && headers.isNotEmpty()) LibraryExtractors() else null
                 if (direct && !broadcast && it === streams.first()) {
                     val uri = inputs.first()
-                    previewSource = { PreviewFrames(data, Uri.parse(uri.toString())) }
+                    previewSource = { PreviewFrames(data, Uri.parse(uri.toString()), library?.preview) }
                 }
                 if (broadcast) HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists()).createMediaSource(it.item)
-                else if (direct && headers.isNotEmpty()) DefaultMediaSourceFactory(
-                    DataSource.Factory { LibraryWindow(data.createDataSource()) }, LibraryExtractors()
+                else if (library != null) DefaultMediaSourceFactory(
+                    DataSource.Factory { LibraryWindow(data.createDataSource()) }, library
                 )
                     .setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)
                 else DefaultMediaSourceFactory(data).setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)

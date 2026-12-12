@@ -29,7 +29,7 @@ internal const val PREVIEW_HEIGHT = 216
  * scrubbing forward.
  */
 @UnstableApi
-internal class PreviewFrames(factory: DataSource.Factory, uri: Uri) : Closeable {
+internal class PreviewFrames(factory: DataSource.Factory, uri: Uri, private val indexed: IndexedPreview?) : Closeable {
     private val bytes = PreviewBytes(SourceWindow(factory, uri))
     private val media = object : MediaDataSource() {
         override fun readAt(position: Long, buffer: ByteArray, offset: Int, size: Int) =
@@ -46,6 +46,14 @@ internal class PreviewFrames(factory: DataSource.Factory, uri: Uri) : Closeable 
     fun frame(positionMs: Long, current: () -> Boolean): Bitmap? {
         if (closed || unsupported || positionMs < 0 || !current()) return null
         bytes.begin(current)
+        if (indexed != null) {
+            val image = try { indexed.frame(bytes, positionMs, current) } catch (_: IOException) { null }
+                catch (_: RuntimeException) { null }
+            if (image == null) return null
+            if (current()) return bounded(image)
+            image.recycle()
+            return null
+        }
         val reader = retriever ?: prepare() ?: return null
         val image = try {
             reader.getScaledFrameAtTime(

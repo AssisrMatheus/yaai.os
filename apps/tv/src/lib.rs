@@ -248,6 +248,8 @@ mod tests {
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_os = "android")]
+mod preview;
+#[cfg(target_os = "android")]
 mod styled;
 
 #[cfg(target_os = "android")]

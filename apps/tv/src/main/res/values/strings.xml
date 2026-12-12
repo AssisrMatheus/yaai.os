@@ -112,4 +112,10 @@
     <string name="yt_removed_later">Removed from Watch later</string>
     <string name="link_youtube">Visit {0} and enter this code\n\n{1}</string>
     <string name="yt_disconnect">Disconnect YouTube</string>
+    <string name="comments">Comments</string>
+    <string name="replies">Replies</string>
+    <string name="comments_loading">Loading discussion…</string>
+    <string name="comments_disabled">Comments are turned off for this video.</string>
+    <string name="comments_empty">No comments yet</string>
+    <string name="comments_failed">Couldn’t confirm with YouTube. Open Comments to try again.</string>
 </resources>

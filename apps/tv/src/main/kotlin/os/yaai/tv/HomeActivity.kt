@@ -80,6 +80,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onStop() {
+        discussion.close()
         cancelQueue()
         closeVideo()
         super.onStop()
@@ -353,6 +354,7 @@ class HomeActivity : Activity() {
     }
 
     private fun resetGrid() {
+        discussion.close()
         findViewById<View>(R.id.feature).visibility = View.GONE
         findViewById<android.widget.ImageView>(R.id.feature_art).setImageDrawable(null)
         findViewById<TextView>(R.id.headline).text = ""
@@ -452,11 +454,19 @@ class HomeActivity : Activity() {
         }
     }
 
+    private val discussion = Discussion(this) { kind, index, ticket, video ->
+        actions.offer(Action(kind, index, ticket, video, owner))
+    }
+
     private fun deliver(data: String) {
         val result = JSONObject(data)
         val action = current
         runOnUiThread {
             if (action.viewerId != owner || isDestroyed) return@runOnUiThread
+            if (action.kind in 20..27) {
+                discussion.receive(action.generation, action.kind, result)
+                return@runOnUiThread
+            }
             if (action.kind == 6) {
                 if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
                     android.util.Log.d("YaaiPlayback", if (result.optBoolean("reported")) "History acknowledged" else "History unavailable")
@@ -543,12 +553,17 @@ class HomeActivity : Activity() {
             add(if (liked) R.string.yt_unlike else R.string.yt_like)
             add(if (disliked) R.string.yt_undislike else R.string.yt_dislike)
             add(R.string.yt_later)
+            add(R.string.comments)
         }
         val title = if (index < 0) message(R.string.youtube) else controls[index + tabs].text
         accountSheet(index, AlertDialog.Builder(this).setTitle(title)
             .setItems(labels.map { message(it) }.toTypedArray()) { _, choice ->
                 when (labels[choice]) {
                     R.string.play -> playVideo(index)
+                    R.string.comments -> {
+                        val id = if (index < 0) youtubePlaying else controls.getOrNull(index + tabs)?.tag as? String
+                        id?.let { discussion.open(it) }
+                    }
                     R.string.yt_later -> accountAction(7, index)
                     R.string.yt_like -> accountAction(2, index)
                     R.string.yt_dislike -> accountAction(4, index)
@@ -819,6 +834,7 @@ class HomeActivity : Activity() {
         val layer = videoLayer ?: return
         optionsDialog?.dismiss()
         optionsDialog = null
+        discussion.close()
         reportClock(true)
         recordingCaptions?.choose(0)
         recordingCaptions = null
@@ -886,7 +902,7 @@ class HomeActivity : Activity() {
             if (rates.isNotEmpty()) add(R.string.speed)
             if (player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
             if (recordingCaptions != null || player.choices(C.TRACK_TYPE_TEXT).isNotEmpty()) add(R.string.track_text)
-            if (youtubePlaying != null && signedIn) add(R.string.youtube)
+            if (youtubePlaying != null && signedIn) { add(R.string.youtube); add(R.string.comments) }
             if (occurrence == 0L) add(R.string.queue_add) else {
                 add(R.string.queue_next)
                 add(R.string.queue_previous)
@@ -902,6 +918,7 @@ class HomeActivity : Activity() {
             if (surface !== player) return@setItems
             val title = items[item]
             when (title) {
+                R.string.comments -> { youtubePlaying?.let { discussion.open(it) }; return@setItems }
                 R.string.youtube -> { accountAction(1, -1); return@setItems }
                 R.string.queue_add -> { addToQueue(playbackIndex); return@setItems }
                 R.string.queue -> { showQueue(); return@setItems }

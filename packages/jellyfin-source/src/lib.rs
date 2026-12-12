@@ -337,6 +337,29 @@ mod tests {
         client
     }
 
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    #[test]
+    fn queue_resolution_checks_the_server_item_against_the_requested_id() {
+        let client = session(|request| {
+            assert_eq!(request.url().path(), "/jellyfin/Items");
+            let query = request.url().query().unwrap();
+            assert!(query.contains("UserId=user"));
+            assert!(query.contains("Recursive=true"));
+            assert!(query.contains("Ids=track") || query.contains("Ids=other"));
+            success(
+                &json!({"TotalRecordCount":1,"Items":[{"Type":"Audio","Id":"track","Name":"Song"}]}),
+            )
+        });
+        assert_eq!(
+            client.queued(&"track".parse().unwrap()).unwrap().title,
+            "Song"
+        );
+        assert!(matches!(
+            client.queued(&"other".parse().unwrap()),
+            Err(Error::InvalidResponse)
+        ));
+    }
+
     /// Successful JSON response.
     fn success(value: &Value) -> (StatusCode, Vec<u8>) {
         (StatusCode::OK, serde_json::to_vec(value).unwrap())

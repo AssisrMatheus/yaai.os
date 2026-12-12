@@ -721,27 +721,10 @@ impl<B: Backend> Core<B> {
                         Err(error) => error,
                     },
                     Kind::Movie | Kind::Episode | Kind::Video | Kind::Audio => {
-                        match client.playback(item) {
-                            Ok(direct) => {
-                                let music = item.kind == Kind::Audio;
-                                browse.timeline =
-                                    Some(Timeline::new(item.id.clone(), direct.source.clone()));
-                                let stream = Stream {
-                                    title: item.title.clone(),
-                                    url: direct.url,
-                                    header: AUTH_HEADER,
-                                    value: client.authorization().to_owned(),
-                                    position: resume_ms(item.position),
-                                    artist: music.then(|| item.artists.join(", ")),
-                                    album: item.album.clone(),
-                                    cover: item.artwork.clone(),
-                                    music,
-                                };
-                                browse.active = Some(ActiveMedia {
-                                    id: item.id.clone(),
-                                    music,
-                                    duration: item.duration,
-                                });
+                        match prepare(client, item) {
+                            Ok((stream, active, timeline)) => {
+                                browse.active = Some(active);
+                                browse.timeline = Some(timeline);
                                 view.focus = index;
                                 return Reply::Play(stream);
                             }
@@ -867,6 +850,34 @@ impl<B: Backend> Core<B> {
     }
 }
 
+/// Prepare both clock reporting and presentation from the same verified title.
+/// spec: docs/specs/tv-library.spec.md#queue
+fn prepare(
+    client: &impl ClientApi,
+    item: &Item,
+) -> Result<(Stream, ActiveMedia, Timeline), SourceError> {
+    let direct = client.playback(item)?;
+    let music = item.kind == Kind::Audio;
+    let timeline = Timeline::new(item.id.clone(), direct.source);
+    let stream = Stream {
+        title: item.title.clone(),
+        url: direct.url,
+        header: AUTH_HEADER,
+        value: client.authorization().to_owned(),
+        position: resume_ms(item.position),
+        artist: music.then(|| item.artists.join(", ")),
+        album: item.album.clone(),
+        cover: item.artwork.clone(),
+        music,
+    };
+    let active = ActiveMedia {
+        id: item.id.clone(),
+        music,
+        duration: item.duration,
+    };
+    Ok((stream, active, timeline))
+}
+
 /// Worker-owned Jellyfin session for one profile.
 /// spec: docs/specs/tv-library.spec.md
 pub struct Jellyfin {
@@ -881,6 +892,46 @@ impl fmt::Debug for Jellyfin {
 }
 
 impl Jellyfin {
+    /// Retain only playable keys in the queue.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[must_use]
+    pub fn queue_item(&self, index: usize) -> Option<(String, String, bool)> {
+        let State::Connected(connection) = &self.core.state else {
+            return None;
+        };
+        let item = connection.browse.current.as_ref()?.items.get(index)?;
+        is_playable(item.kind).then(|| {
+            (
+                item.id.as_ref().to_owned(),
+                item.title.clone(),
+                item.kind == Kind::Audio,
+            )
+        })
+    }
+
+    /// Open a fresh item without moving focus or replacing the current page.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    pub fn queue_play(&mut self, key: &str) -> Reply {
+        let State::Connected(connection) = &mut self.core.state else {
+            return Reply::Failed;
+        };
+        let Ok(id) = key.parse() else {
+            return Reply::Failed;
+        };
+        let Ok(item) = connection.client.queued(&id) else {
+            return Reply::Failed;
+        };
+        if !is_playable(item.kind) {
+            return Reply::Failed;
+        }
+        let Ok((stream, active, timeline)) = prepare(&connection.client, &item) else {
+            return Reply::Failed;
+        };
+        connection.browse.active = Some(active);
+        connection.browse.timeline = Some(timeline);
+        Reply::Play(stream)
+    }
+
     /// Read only the current music selection, independently of stream startup.
     /// spec: docs/specs/tv-library.spec.md#lyrics
     #[cfg(target_os = "android")]

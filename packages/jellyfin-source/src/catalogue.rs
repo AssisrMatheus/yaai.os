@@ -735,6 +735,25 @@ impl Jellyfin {
         )
     }
 
+    /// Revalidate the exact item before resolving a saved playback reference.
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    /// # Errors
+    /// Rejects failed requests and missing or mismatched entries.
+    pub fn queued(&self, id: &ItemId) -> Result<Item, Error> {
+        let mut page = self.page(
+            "Items",
+            &[("Ids", id.as_ref()), ("Recursive", "true")],
+            None,
+        )?;
+        if page.next.is_some() || page.items.len() != 1 {
+            return Err(Error::InvalidResponse);
+        }
+        page.items
+            .pop()
+            .filter(|item| item.id == *id)
+            .ok_or(Error::InvalidResponse)
+    }
+
     /// Load the newest playable items.
     /// spec: docs/specs/jellyfin-source.spec.md#library-pages
     /// # Errors

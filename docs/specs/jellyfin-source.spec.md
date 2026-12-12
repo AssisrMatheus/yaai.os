@@ -23,6 +23,8 @@ The adapter reads the configured household server on a blocking worker. The comp
 
 ### Library pages
 
+For queued playback reload the single item through the authenticated recursive Items query with its exact Ids filter. Reject missing, mismatched, ambiguous or paged replies before resolving playback.
+
 - Ask for child counts. Skip only ordinary folders explicitly reporting zero children, without changing raw cursor advancement. Keep albums, user views, collection folders and unknown counts.
 
 - List `UserViews`, browse immediate children through `Items`, search recursively with a nonblank encoded term, and request recent playable items in descending creation order. Use `UserItems/Resume` for the user's resume list.

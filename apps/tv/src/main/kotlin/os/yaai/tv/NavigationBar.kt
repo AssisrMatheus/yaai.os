@@ -14,9 +14,10 @@ import android.widget.LinearLayout
 
 // screen: docs/screens/tv-home.screen.md#liquid-glass
 /** Downsample wide stills on the artwork worker. Retain only the coarsest level. */
-internal fun diffuse(source: Bitmap): Bitmap {
+internal fun diffuse(source: Bitmap, maximumWidth: Int = 48): Bitmap {
+    require(maximumWidth > 0)
     var image = source
-    while (image.width > 48) {
+    while (image.width > maximumWidth) {
         val next = Bitmap.createScaledBitmap(image, image.width / 2, (image.height / 2).coerceAtLeast(1), true)
         if (image !== source) image.recycle()
         image = next
@@ -24,6 +25,7 @@ internal fun diffuse(source: Bitmap): Bitmap {
     return image
 }
 
+// spec: docs/architecture/vision.md#retained-navigation-lens
 /** A static artwork sample behind the tabs. Focus and clock changes never rebuild the sample. */
 internal class NavigationBar(context: Context, attributes: AttributeSet) : LinearLayout(context, attributes) {
     private val density = resources.displayMetrics.density
@@ -34,6 +36,16 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
         strokeWidth = density
     }
     private val photo = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val bevel = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = resources.getDimension(R.dimen.lens_bevel)
+        alpha = resources.getInteger(R.integer.lens_strength)
+    }
+    private val inset = RectF()
+    private val transform = Matrix()
+    private val bendX = resources.getDimension(R.dimen.lens_bend_x)
+    private val bendY = resources.getDimension(R.dimen.lens_bend_y)
+    private var shift = 0f
     private var image: Bitmap? = null
     var glass = true
         set(value) {
@@ -55,10 +67,16 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
         findViewById<android.widget.TextView>(R.id.nav_name)?.text = null
     }
 
-    fun sample(bitmap: Bitmap?) {
-        if (image === bitmap) return
-        image = bitmap
-        updateShader()
+    fun sample(bitmap: Bitmap?, refract: Boolean = true, offset: Float = 0f) {
+        val next = if (glass) bitmap else null
+        val lens = next != null && refract
+        if (image !== next || (bevel.shader != null) != lens) {
+            image = next
+            photo.shader = next?.let { BitmapShader(it, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) }
+            bevel.shader = if (refract && next != null) BitmapShader(next, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP) else null
+        } else if (shift == offset) return
+        shift = offset
+        alignSample()
         invalidate()
     }
 
@@ -69,8 +87,14 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
         brand.visibility = if (fits) VISIBLE else INVISIBLE
         val first = findViewById<android.view.View>(R.id.feed)
         val last = findViewById<android.view.View>(R.id.original)
-        bounds.set(minOf(first.left, last.left) - 4 * density, density / 2,
-            maxOf(first.right, last.right) + 4 * density, height - density / 2)
+        val start = minOf(first.left, last.left) - 4 * density
+        val end = maxOf(first.right, last.right) + 4 * density
+        if (!changed && start == bounds.left && end == bounds.right) return
+        bounds.set(start, density / 2, end, height - density / 2)
+        inset.set(bounds)
+        inset.inset(bevel.strokeWidth / 2, bevel.strokeWidth / 2)
+        alignSample()
+        invalidate()
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldWidth: Int, oldHeight: Int) {
@@ -79,23 +103,23 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
         rim.shader = LinearGradient(0f, 0f, 0f, h.toFloat(),
             intArrayOf(0x69FFFFFF, 0x18FFFFFF, 0x0EFFFFFF, 0x33FFFFFF),
             floatArrayOf(0f, 0.24f, 0.76f, 1f), Shader.TileMode.CLAMP)
-        updateShader()
     }
 
-    private fun updateShader() {
-        val bitmap = image
-        photo.shader = if (bitmap == null || width == 0) null else {
-            // Match HomeBackdrop's right-aligned, vertically centred artwork in window coordinates.
-            val w = resources.displayMetrics.widthPixels.toFloat()
-            val h = resources.getDimension(R.dimen.media_height)
-            val scale = maxOf(h / bitmap.height, w * 0.76f / bitmap.width)
-            BitmapShader(bitmap, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-                setLocalMatrix(Matrix().apply {
-                    setScale(scale, scale)
-                    postTranslate(w - bitmap.width * scale - left, (h - bitmap.height * scale) / 2 - top)
-                })
-            }
-        }
+    private fun alignSample() {
+        val bitmap = image ?: return
+        if (bounds.isEmpty) return
+        // HomeBackdrop's still is right-aligned and vertically centred under the content padding.
+        val w = rootView.width.toFloat()
+        val h = resources.getDimensionPixelSize(R.dimen.media_height)
+        val scale = maxOf(h.toFloat() / bitmap.height, w * 0.76f / bitmap.width)
+        transform.setScale(scale, scale)
+        transform.postTranslate(w - bitmap.width * scale - left + shift, (h - bitmap.height * scale) / 2 - top)
+        photo.shader?.setLocalMatrix(transform)
+        val edge = bevel.shader ?: return
+        // Inverse lookup compresses the rim toward the centre, bounded even for narrow bars.
+        transform.postScale(1 + 2 * bendX / bounds.width(), 1 + 2 * bendY / bounds.height(),
+            bounds.centerX(), bounds.centerY())
+        edge.setLocalMatrix(transform)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -104,6 +128,10 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
         if (glass && photo.shader != null) canvas.drawRoundRect(bounds, radius, radius, photo)
         tint.color = if (glass) context.getColor(R.color.glass_navigation) else context.getColor(R.color.surface)
         canvas.drawRoundRect(bounds, radius, radius, tint)
+        if (glass && bevel.shader != null) {
+            val innerRadius = inset.height() / 2
+            canvas.drawRoundRect(inset, innerRadius, innerRadius, bevel)
+        }
         if (glass) canvas.drawRoundRect(bounds, radius, radius, rim)
     }
 }

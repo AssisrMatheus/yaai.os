@@ -20,7 +20,7 @@ A specimen uses the available screen. Direct entry chooses navigation, choices, 
 ## Data
 
 Use local labels, fixed progress with past and future sponsor bands in the video specimen and a long mixed-script title. Never open household data.
-The lens specimen uses the production navigation over a fixed local contrast chart. Compare glass, flat diffusion and opaque material at 90, 100 and 110 percent. Moving repeats a horizontal pass over 180 frames. Reduced motion holds the image still.
+The lens specimen uses the production navigation over a fixed local contrast chart. Compare glass, flat diffusion and opaque material at 90, 100 and 110 percent. Compare a 48 or 96 pixel sample width with optional separable smoothing. Moving repeats a horizontal pass over 180 frames. Reduced motion holds the image still.
 
 ## States
 

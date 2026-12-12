@@ -2,8 +2,14 @@ package os.yaai.tv
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.KeyEvent
+import android.view.View
 import android.widget.Button
 import android.widget.TextView
 
@@ -19,12 +25,16 @@ internal class VisionGallery : Activity() {
     private var strip: PlayerStrip? = null
     private var playing = false
     private var selected = 1
-
+    private val percent by lazy { intent.getIntExtra("scale", 100).coerceIn(90, 110) }
+    private val opaque by lazy { intent.getBooleanExtra("opaque", false) || intent.getStringExtra("material") == "opaque" }
+    private val reduced by lazy { intent.getBooleanExtra("reduced", false) }
+    private var test: LensTest? = null
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
         when (val example = intent.getStringExtra("case")) {
             "settings" -> settings()
+            "lens" -> lens()
             "music", "playback" -> transport(example == "music")
             else -> navigation(example == "choices")
         }
@@ -37,7 +47,7 @@ internal class VisionGallery : Activity() {
     private fun settings() {
         navigation(false)
         val prefs = org.json.JSONObject("""{
-            "scale":100,"columns":5,"reduced_motion":false,"liquid_glass":true,
+            "scale":$percent,"columns":5,"reduced_motion":$reduced,"liquid_glass":${!opaque},
             "speed":100,"captions":false,"subtitle_language":"","subtitle_scale":100,
             "dearrow":false,"sponsorblock":false,"categories":[]
         }""")
@@ -52,15 +62,44 @@ internal class VisionGallery : Activity() {
     private fun navigation(open: Boolean) {
         setContentView(layoutInflater.cloneInContext(specimen).inflate(R.layout.home, findViewById(android.R.id.content), false))
         val bar = findViewById<NavigationBar>(R.id.navigation)
-        bar.glass = !intent.getBooleanExtra("opaque", false)
+        bar.glass = !opaque
         findViewById<TextView>(R.id.status).setText(R.string.settings)
         for (index in 0 until bar.childCount) {
             val button = bar.getChildAt(index) as? Button ?: continue
+            button.setTextSize(TypedValue.COMPLEX_UNIT_PX, button.textSize * percent / 100f)
             button.setOnFocusChangeListener { view, focused -> view.isSelected = focused }
             button.setOnClickListener { choices() }
         }
         findViewById<Button>(R.id.feed).requestFocusFromTouch()
         if (open) bar.post { if (!isFinishing && !isDestroyed) choices() }
+    }
+
+    private fun lens() {
+        navigation(false)
+        findViewById<TextView>(R.id.status).visibility = View.GONE
+        val bar = findViewById<NavigationBar>(R.id.navigation)
+        val backdrop = findViewById<HomeBackdrop>(R.id.backdrop)
+        val pan = intent.getBooleanExtra("moving", false) && !reduced
+        val refract = intent.getStringExtra("material") != "flat"
+        val sample = !opaque
+        val width = if (intent.getIntExtra("sampleWidth", 48) == 96) 96 else 48
+        val smooth = intent.getBooleanExtra("smooth", false)
+        worker.execute {
+            val chart = lensChart()
+            val retained = if (sample) diffuse(chart, width).let { if (smooth) softenChart(it) else it } else null
+            runOnUiThread {
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                backdrop.show(chart, wide = true, motion = false)
+                bar.sample(retained, refract)
+                test = LensTest(bar, backdrop, retained, refract, pan)
+                if (hasWindowFocus()) test?.start()
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) test?.start() else test?.stop()
     }
 
     private fun choices() {
@@ -98,7 +137,7 @@ internal class VisionGallery : Activity() {
                 playing = !playing
                 renderActions()
             }
-        }, {}, intent.getIntExtra("scale", 100).coerceIn(90, 110) / 100f)
+        }, {}, percent / 100f)
         renderActions()
     }
 
@@ -122,8 +161,90 @@ internal class VisionGallery : Activity() {
     }
 
     override fun onDestroy() {
+        test?.stop()
+        test = null
         worker.shutdownNow()
         strip?.dismiss()
         super.onDestroy()
     }
+}
+
+// screen: docs/screens/vision-gallery.screen.md
+// Repaint both views for matched frame counts, including a static control workload.
+private class LensTest(
+    private val bar: NavigationBar,
+    private val backdrop: HomeBackdrop,
+    private val sample: Bitmap?,
+    private val refract: Boolean,
+    private val moving: Boolean
+) : Runnable {
+    private var frame = 0
+
+    fun start() {
+        stop()
+        bar.postOnAnimation(this)
+    }
+
+    fun stop() {
+        bar.removeCallbacks(this)
+    }
+
+    override fun run() {
+        if (!bar.hasWindowFocus()) return
+        if (moving) {
+            val shift = (1 - kotlin.math.cos(frame * Math.PI / 90)).toFloat() * backdrop.width * 0.06f
+            backdrop.translationX = shift
+            bar.sample(sample, refract, shift)
+            frame = (frame + 1) % 180
+        }
+        backdrop.invalidate()
+        bar.invalidate()
+        bar.postOnAnimation(this)
+    }
+}
+
+// Synthetic input, never a replacement for the production navigation or its rendering.
+private fun lensChart(): Bitmap {
+    val bitmap = Bitmap.createBitmap(768, 432, Bitmap.Config.ARGB_8888)
+    val chart = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    val patches = intArrayOf(Color.BLACK, 0xFF1D54BC.toInt(), 0xFFFF8630.toInt(), Color.WHITE,
+        0xFF461B50.toInt(), 0xFF0C846E.toInt(), 0xFFDE224C.toInt(), Color.BLACK)
+    for ((index, color) in patches.withIndex()) {
+        paint.color = color
+        chart.drawRect(index * 96f, 0f, (index + 1) * 96f, 432f, paint)
+    }
+    paint.strokeWidth = 5f
+    for (x in 0..864 step 32) {
+        paint.color = if (x % 64 == 0) Color.WHITE else Color.BLACK
+        chart.drawLine(x.toFloat(), 0f, x - 96f, 432f, paint)
+    }
+    return bitmap
+}
+
+// Fixed three-tap reference for the opaque synthetic chart. Only runs on the fixture worker.
+private fun softenChart(image: Bitmap): Bitmap {
+    val width = image.width
+    val height = image.height
+    val pixels = IntArray(width * height)
+    val rows = IntArray(pixels.size)
+    image.getPixels(pixels, 0, width, 0, 0, width, height)
+    fun average(a: Int, b: Int, c: Int): Int = (a + 2 * b + c + 2) / 4
+    fun filter(a: Int, b: Int, c: Int) = Color.rgb(
+        average(Color.red(a), Color.red(b), Color.red(c)),
+        average(Color.green(a), Color.green(b), Color.green(c)),
+        average(Color.blue(a), Color.blue(b), Color.blue(c))
+    )
+    for (y in 0 until height) {
+        val start = y * width
+        for (i in start until start + width) {
+            rows[i] = filter(pixels[maxOf(start, i - 1)], pixels[i], pixels[minOf(start + width - 1, i + 1)])
+        }
+    }
+    for (i in rows.indices) {
+        val above = if (i < width) i else i - width
+        val below = if (i >= rows.size - width) i else i + width
+        pixels[i] = filter(rows[above], rows[i], rows[below])
+    }
+    return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888)
 }

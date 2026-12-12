@@ -45,6 +45,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
     current: i32,
     active: i32,
     count: i32,
+    columns: i32,
     key: i32,
     index: i32,
     restored: i32,
@@ -57,6 +58,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
                 .unwrap_or_default(),
             ..Home::default()
         };
+        home.set_columns(usize::try_from(columns).unwrap_or_default());
         home.installed(usize::try_from(count).unwrap_or_default(), None);
         home.focus = usize::try_from(current)
             .ok()

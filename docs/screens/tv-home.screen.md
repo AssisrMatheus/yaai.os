@@ -33,6 +33,10 @@ Use the same dark rounded surface and filled focus treatment for TV choice lists
 
 Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Open Font License. Set the wordmark at weight 820, headings at 660 and interactive labels at 570. Use optical sizes matched to the role with moderate roundness. Keep system glyph fallback for unsupported scripts. Preserve caption styling separately.
 
+### Preferences
+
+Use four, five or six columns. Keep remote navigation and nearby artwork aligned with that count. Default to five. Let the viewer adjust interface size to 90, 100 or 110 percent, reduce motion, choose a default video speed and request captions. Offer independent DeArrow and SponsorBlock controls. Community lookups require opt-in. Keep device settings available on failure. Apply saved changes to this viewer only. Restore them on selection and restart.
+
 ### Queue
 
 Open [[screens/tv-queue.screen]] for the current viewer. Hold OK on a media tile to add it to the queue. Menu and Info provide shortcuts on remotes that deliver these keys.
@@ -43,7 +47,7 @@ Library opens a profile picker, including an option to create a named profile. S
 
 Pick Plex or Jellyfin. If disconnected, pair through the provider's short-lived code screen. Never store a pairing code. Back cancels pairing. For a connected server browse libraries, open folders, use search or resume and return to the same selection. Show more extends the collection without replacing prior items. Keep server choices and sign-out in the library menu.
 
-Keep card widths and row alignment stable even if fewer than five results load. In an empty folder, keep Library focused and let Back return to the parent collection. Omit a folder only if the source explicitly reports zero children.
+Keep card widths and row alignment stable even if fewer than a full row of results load. In an empty folder, keep Library focused and let Back return to the parent collection. Omit a folder only if the source explicitly reports zero children.
 
 ## Data
 
@@ -78,7 +82,7 @@ Left and Right move within the row. Up and Down move between rows, clamping the 
 Back in the grid or navigation focuses the active tab.
 
 **Activate**  
-OK on an application opens it. Settings opens device settings. Original Home opens the system launcher without changing defaults. OK on Apps refreshes the list. YouTube opens the configured Home feed. Down enters the video grid, Back returns to the active tab.
+OK on an application opens it. Settings always offers device settings, even without a selected viewer. With a viewer selected it also opens their preferences. Original Home opens the system launcher without changing defaults. OK on Apps refreshes the list. YouTube opens the configured Home feed. Down enters the video grid, Back returns to the active tab.
 
 ## Navigation
 

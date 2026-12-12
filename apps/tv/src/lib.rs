@@ -56,9 +56,16 @@ pub struct Home {
     active: usize,
     /// Length of the current package snapshot.
     count: usize,
+    /// Validated viewer preference, absent for the standard layout.
+    columns: Option<usize>,
 }
 
 impl Home {
+    /// Match navigation to the rendered grid, falling back for invalid input.
+    pub fn set_columns(&mut self, columns: usize) {
+        self.columns = (4..=6).contains(&columns).then_some(columns);
+    }
+
     /// Selected control in presentation order.
     #[must_use]
     pub const fn focus(self) -> Position {
@@ -127,14 +134,18 @@ impl Home {
         let total = self.count.saturating_add(TABS);
         let index = self.focus;
         let grid = index >= TABS;
+        let columns = self.columns.unwrap_or(COLUMNS);
         let column = if grid {
-            (index.saturating_sub(TABS)) % COLUMNS
+            index
+                .saturating_sub(TABS)
+                .checked_rem(columns)
+                .unwrap_or_default()
         } else {
             index
         };
         let start = index.saturating_sub(column);
         let width = if grid {
-            COLUMNS.min(total.saturating_sub(start))
+            columns.min(total.saturating_sub(start))
         } else {
             TABS
         };
@@ -149,10 +160,10 @@ impl Home {
                     .map_or(index, |change| start.saturating_add(change.value.0))
             }
             Direction::Up if grid && start == TABS => self.active,
-            Direction::Up if grid => index.saturating_sub(COLUMNS),
+            Direction::Up if grid => index.saturating_sub(columns),
             Direction::Down if !grid && self.count > 0 => TABS,
-            Direction::Down if grid && total.saturating_sub(start) > COLUMNS => {
-                index.saturating_add(COLUMNS).min(total.saturating_sub(1))
+            Direction::Down if grid && total.saturating_sub(start) > columns => {
+                index.saturating_add(columns).min(total.saturating_sub(1))
             }
             Direction::Up | Direction::Down => index,
         };
@@ -162,6 +173,26 @@ impl Home {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Changing density preserves vertical alignment and short-row clamping.
+    #[test]
+    fn density() {
+        for (requested, width) in [(0, 5), (4, 4), (5, 5), (6, 6), (usize::MAX, 5)] {
+            let mut model = Home::default();
+            model.set_columns(requested);
+            model.installed(width * 2 + 1, None);
+            assert_eq!(
+                model.update(Input::Click(Position(TABS + 2))),
+                Some(Command::Launch(Position(2)))
+            );
+            for target in [TABS + width + 2, TABS + width * 2] {
+                assert_eq!(model.update(Input::Move(Direction::Down)), None);
+                assert_eq!(model.focus(), Position(target));
+            }
+            assert_eq!(model.update(Input::Move(Direction::Up)), None);
+            assert_eq!(model.focus(), Position(TABS + width));
+        }
+    }
 
     /// Browse through a short last row, activate and recover after uninstall.
     #[test]

@@ -33,7 +33,7 @@ import org.json.JSONObject
 // screen: docs/screens/tv-home.screen.md
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class HomeActivity : Activity() {
-    private external fun input(current: Int, active: Int, count: Int, key: Int, index: Int, restored: Int): Long
+    private external fun input(current: Int, active: Int, count: Int, columns: Int, key: Int, index: Int, restored: Int): Long
 
     private data class Tile(val component: ComponentName, val label: String, val icon: Drawable)
     private val worker = Executors.newSingleThreadExecutor()
@@ -178,7 +178,7 @@ class HomeActivity : Activity() {
             openFeed()
             return
         }
-        val result = input(selected, active, controls.size - tabs, key, index, restored)
+        val result = input(selected, active, controls.size - tabs, findViewById<GridLayout>(R.id.grid).columnCount, key, index, restored)
         controls.getOrNull(selected)?.isSelected = false
         selected = result.toInt()
         controls[selected].apply {
@@ -1238,10 +1238,11 @@ class HomeActivity : Activity() {
 
     private fun loadNearby() {
         if (!combined && active != 2) return
-        val first = (selected - tabs).coerceAtLeast(0) / 5 * 5
+        val width = findViewById<GridLayout>(R.id.grid).columnCount
+        val first = (selected - tabs).coerceAtLeast(0) / width * width
         val ticket = request
         val grid = findViewById<GridLayout>(R.id.grid)
-        val visible = controls.subList(tabs + maxOf(0, first - 5), minOf(tabs + first + 15, controls.size))
+        val visible = controls.subList(tabs + maxOf(0, first - width), minOf(tabs + first + 3 * width, controls.size))
         pictured.removeIf { card ->
             if (card in visible) false else {
                 card.setCompoundDrawables(null, null, null, null)

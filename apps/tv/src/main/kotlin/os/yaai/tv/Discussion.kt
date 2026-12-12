@@ -101,7 +101,7 @@ internal class Discussion(
             }
             .setOnCancelListener { back(page) }.show()
         sheet = dialog
-        dialog.listView.setSelection(page.focus)
+        dialog.listView.restoreRow(page.focus)
     }
 
     private fun detail(page: Page) {

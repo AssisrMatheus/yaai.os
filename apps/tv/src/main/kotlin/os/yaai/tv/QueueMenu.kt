@@ -62,7 +62,7 @@ internal class QueueMenu(
                     }
                 }.setOnCancelListener { show(rows) }.show()
         }.show()
-        surface.listView.setSelection(target.coerceAtLeast(0))
+        surface.listView.restoreRow(target.coerceAtLeast(0))
         sheet = surface
     }
 }

@@ -125,7 +125,7 @@ internal class ViewerSettings(
                         persist(ticket, next) { show(viewer, if (it) next else prefs, index, youtube) }
                     }.show()
                 sheet = picker
-                picker.listView.setSelection(selected)
+                picker.listView.restoreRow(selected)
             }
             val item = options[index]
             if (item.key != "subtitle_language") pick(item)
@@ -146,7 +146,7 @@ internal class ViewerSettings(
             }
         }.show()
         sheet = menu
-        menu.listView.setSelection(focus)
+        menu.listView.restoreRow(focus)
     }
 
     private fun persist(ticket: Long, next: JSONObject, done: (Boolean) -> Unit) {
@@ -210,7 +210,7 @@ internal class ViewerSettings(
                             }
                         }
                     }.show()
-            }.show().also { it.listView.setSelection(focus) }
+            }.show().also { it.listView.restoreRow(focus) }
     }
 
     private fun rename(title: String, back: () -> Unit, accept: (String) -> Unit) {

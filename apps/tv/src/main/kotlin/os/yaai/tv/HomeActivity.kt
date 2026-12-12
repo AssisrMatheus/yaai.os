@@ -1566,7 +1566,7 @@ class HomeActivity : Activity() {
         val labels = listOf(message(R.string.for_you)) + items.map { it.title }
         dialog = AlertDialog.Builder(this).setTitle(R.string.yt_home)
             .choices(labels.toTypedArray()) { _, index -> enterHome(items.getOrNull(index - 1)?.key) }
-            .show().also { it.listView.setSelection(items.indexOfFirst { item -> item.key == category } + 1) }
+            .show().also { it.listView.restoreRow(items.indexOfFirst { item -> item.key == category } + 1) }
     }
 
     private fun enterHome(chosen: String? = null) {

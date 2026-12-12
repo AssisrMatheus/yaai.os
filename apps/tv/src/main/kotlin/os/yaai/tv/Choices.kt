@@ -20,9 +20,16 @@ internal fun AlertDialog.Builder.checkedChoices(
     ChoiceRows(context, R.layout.checked_choice, labels), selected, select
 )
 
+// Android hides selectedItemPosition in touch mode until the window owns focus.
+internal fun ListView.restoreRow(row: Int) {
+    (adapter as? ChoiceRows)?.restore = row
+    setSelection(row)
+}
+
 // Android restores touch mode across activities. Give the remote a target on first layout.
 private class ChoiceRows(context: Context, layout: Int, labels: Array<out CharSequence>) :
     ArrayAdapter<CharSequence>(context, layout, labels) {
+    var restore: Int? = null
     private var opened = false
 
     override fun getView(position: Int, convertView: View?, parent: ViewGroup): View {
@@ -47,9 +54,9 @@ private class ChoiceRows(context: Context, layout: Int, labels: Array<out CharSe
 
     private fun focus(list: ListView) {
         if (!list.isInTouchMode || list.count == 0) return
-        val row = list.selectedItemPosition.takeIf { it >= 0 }
-            ?: list.checkedItemPosition.coerceAtLeast(0)
+        val row = restore ?: list.checkedItemPosition.takeIf { it >= 0 }
+            ?: list.selectedItemPosition.coerceAtLeast(0)
         list.requestFocusFromTouch()
-        list.setSelection(row)
+        list.setSelection(row.coerceIn(0, list.count - 1))
     }
 }

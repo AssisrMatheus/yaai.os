@@ -63,7 +63,14 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 
 // spec: docs/specs/android-video.spec.md#lifetime-and-playback
-internal fun sampleTarget(heap: Long) = minOf(heap / 4, 48L * 1024 * 1024).toInt()
+private const val MIB = 1024 * 1024
+private const val RECORDING_AHEAD_MS = 15 * 60 * 1000
+
+internal fun sampleTarget(heap: Long, live: Boolean = false): Int =
+    if (live || heap < 192L * MIB) minOf(heap / 4, 48L * MIB).toInt()
+    else minOf(heap / 8 * 3, 72L * MIB).toInt()
+
+internal fun bufferWindow(live: Boolean) = if (live) 50_000 else RECORDING_AHEAD_MS
 
 private const val MAX_REDIRECTS = 5
 private const val FRAGMENT = 2L * 1024 * 1024
@@ -132,8 +139,12 @@ private fun Uri.manifestMime(): String? {
 
 // spec: docs/specs/android-video.spec.md#disk-read-ahead
 internal fun backgroundRate(playing: Boolean, height: Int, aheadMs: Long): Long {
-    val constrained = playing && (height >= 2160 || aheadMs < 8000)
-    return (if (constrained) 1L else 6L) * 1024 * 1024
+    return when {
+        !playing -> 12L
+        height >= 2160 || aheadMs < 8_000 -> 1L
+        aheadMs < 20_000 -> 6L
+        else -> 12L
+    } * MIB
 }
 
 /** Debt never carries over from a slow network interval or a completed download. */
@@ -513,7 +524,10 @@ class VideoSurface(
             PlaybackTrace(android.os.SystemClock.elapsedRealtime()) else null
         val player = ExoPlayer.Builder(context)
             .setLoadControl(DefaultLoadControl.Builder()
-                .setTargetBufferBytes(sampleTarget(Runtime.getRuntime().maxMemory()))
+                .setBufferDurationsMsForStreaming(bufferWindow(broadcast), bufferWindow(broadcast),
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+                    DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+                .setTargetBufferBytes(sampleTarget(Runtime.getRuntime().maxMemory(), broadcast))
                 .setPrioritizeTimeOverSizeThresholdsForStreaming(false)
                 .build())
             .setAudioAttributes(AudioAttributes.DEFAULT, true)

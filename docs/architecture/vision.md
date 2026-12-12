@@ -162,3 +162,7 @@ Use the same diffuse-to-sharp transition for a Home library feature as for a pos
 ### Queue artwork
 
 Reserve the same landscape footprint in the drawer and below transport. Request the queued video’s own backdrop first, then its primary image. Crop portrait fallback artwork to a landscape detail off the UI thread. Keep the square album sleeve intact over a diffuse extension and the full authored YouTube image visible. An occurrence’s opaque server key and media kind determine its request, never the displayed title.
+
+### Buffered extent
+
+The playback rail layers a low-luminance remaining track, a neutral buffered span, the viewer’s primary played span and a paper playhead. Use a perpendicular end mark to make a short buffer legible on a long recording. Preserve true positions. Sponsor bands sit above the track and below the playhead. Keep sampling the buffered end while paused. A full rail requires the end of the playable range or verified cache completion for every direct stream.

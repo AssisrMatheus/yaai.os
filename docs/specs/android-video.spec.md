@@ -56,7 +56,7 @@ Use the native subtitle parser for sample timing, alignment and position. For SS
 
 ### Lifetime and playback
 
-- Target at most a quarter of the managed heap or 48 MiB for Media3 sample queues, whichever is smaller. Give the size target priority over time on high bitrate recordings. Keep the independent disk budget and lower download thread priority. The 192 MiB Shield heap reached 168 MiB with default buffering during 79 Mbps playback.
+- For on-demand video and music keep requesting up to fifteen minutes ahead. Target the smaller of three eighths of the managed heap or 72 MiB, reserving 120 MiB on the household Shield. Below 192 MiB or on live playback keep the smaller of one quarter or 48 MiB. Leave live latency and the one-second start and two-second restart thresholds unchanged. Give the size target priority over time on high bitrate recordings. Keep the independent disk budget and lower download thread priority. The 192 MiB Shield heap reached 168 MiB with default buffering during 79 Mbps playback.
 - Confirm speed changes against the player clock settings. Warn when the audio output reverts to normal speed and omit unachievable choices for that session.
 
 - The activity calls on the main thread. Replacing or releasing playback cancels read-ahead and network requests and detaches the old player. Ignore callbacks from old sessions. Release is terminal and repeatable.
@@ -70,7 +70,7 @@ On debuggable builds record first frame latency from native player open, readine
 
 ### Disk read-ahead
 
-During foreground buffering give playback first access to the link. Pace independent downloads on the non-Pro Shield at 1 MiB/s for 4K or a low buffer and 6 MiB/s otherwise per stream. Reevaluate with the observed buffer, including paused playback. Keep the disk target and continue from the beginning.
+During foreground buffering give playback first access to the link. Pace independent downloads on the non-Pro Shield at 1 MiB/s per stream for playing 4K or less than eight seconds ahead, 6 MiB/s until twenty seconds ahead, then 12 MiB/s. Use 12 MiB/s while paused. Reevaluate with the observed buffer, including paused playback. Keep the disk target and continue from the beginning.
 
 Write direct files through a session-owned cache writer. Check retirement before starting a queued download and before counting its completion. Cancellation, interruption and network failure leave a download incomplete. None may escape the worker or mark the recording fully buffered. Restore the worker interrupt flag on interruption.
 

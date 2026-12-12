@@ -39,7 +39,13 @@ internal class PlaybackTimeline(context: Context, attrs: AttributeSet) : SeekBar
         val x = start + progress * unit
         if (secondaryProgress > progress) {
             paint.color = buffer
-            canvas.drawLine(start, middle, start + secondaryProgress * unit, middle, paint)
+            val frontier = start + secondaryProgress * unit
+            canvas.drawLine(start, middle, frontier, middle, paint)
+            if (secondaryProgress < max) {
+                paint.strokeWidth = track / 2
+                canvas.drawLine(frontier, middle - track, frontier, middle + track, paint)
+                paint.strokeWidth = if (isActivated) activeTrack else track
+            }
         }
         paint.color = played
         canvas.drawLine(start, middle, x, middle, paint)

@@ -2,8 +2,8 @@
 <resources>
     <color name="transport_sponsor">#32DC63</color>
     <color name="transport_edge">#40FAF8F2</color>
-    <color name="transport_rail">#65FAF8F2</color>
-    <color name="transport_buffer">#83FAF8F2</color>
+    <color name="transport_rail">#42FAF8F2</color>
+    <color name="transport_buffer">#A0FAF8F2</color>
     <dimen name="transport_target">54dp</dimen>
     <dimen name="transport_min_target">48dp</dimen>
     <dimen name="transport_primary">58dp</dimen>

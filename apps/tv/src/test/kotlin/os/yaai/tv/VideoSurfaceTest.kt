@@ -66,8 +66,9 @@ class VideoSurfaceTest {
         val mib = 1024L * 1024
         assertEquals(mib, backgroundRate(true, 2160, 20000))
         assertEquals(mib, backgroundRate(true, 1080, 3000))
-        assertEquals(6 * mib, backgroundRate(true, 1080, 20000))
-        assertEquals(6 * mib, backgroundRate(false, 2160, 0))
+        assertEquals(6 * mib, backgroundRate(true, 1080, 19999))
+        assertEquals(12 * mib, backgroundRate(true, 1080, 20000))
+        assertEquals(12 * mib, backgroundRate(false, 2160, 0))
         val pacer = ReadPacer()
         assertEquals(0L, pacer.delayMs(0, 8192, mib))
         assertEquals(250L, pacer.delayMs(0, mib / 4, mib))
@@ -116,8 +117,11 @@ class VideoSurfaceTest {
     @Test fun sampleQueuesLeaveRoomForArtworkAndDecoding() {
         val mib = 1024 * 1024
         assertEquals(32 * mib, sampleTarget(128L * mib))
-        assertEquals(48 * mib, sampleTarget(192L * mib))
-        assertEquals(48 * mib, sampleTarget(Long.MAX_VALUE))
+        assertEquals(48 * mib, sampleTarget(192L * mib, live = true))
+        assertEquals(72 * mib, sampleTarget(192L * mib))
+        assertEquals(72 * mib, sampleTarget(Long.MAX_VALUE))
+        assertEquals(900_000, bufferWindow(false))
+        assertEquals(50_000, bufferWindow(true))
     }
 
     // spec: docs/specs/android-video.spec.md#disk-read-ahead

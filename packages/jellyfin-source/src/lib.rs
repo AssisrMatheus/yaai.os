@@ -992,4 +992,202 @@ mod tests {
         assert_eq!(item.version, None);
         assert_eq!(item.imdb.as_deref(), Some("tt0123456"));
     }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    /// spec: docs/specs/identity.spec.md#evidence
+    #[test]
+    fn raw_bytes_duplicate_provider_id_keys_preserve_conflicts_non_strings_and_repeats() {
+        /// Raw JSON page exercising exact duplicate keys inside `ProviderIds`.
+        const BODY: &[u8] = br#"{"Items":[
+            {"Id":"exact-conflict","Name":"Conflict","Type":"Movie","ProviderIds":{"Imdb":"tt0123456","Imdb":"tt7654321","Tmdb":"42","Tmdb":"99","Tvdb":"10","Tvdb":"20"}},
+            {"Id":"exact-conflict-aba","Name":"ConflictAba","Type":"Movie","ProviderIds":{"Imdb":"tt0123456","Imdb":"tt7654321","Imdb":"tt0123456","Tmdb":"42"}},
+            {"Id":"escaped-duplicate","Name":"Escaped","Type":"Movie","ProviderIds":{"Imdb":"tt0123456","Imd\u0062":"tt7654321"}},
+            {"Id":"non-string-then-valid","Name":"BadFirst","Type":"Movie","ProviderIds":{"Imdb":123,"Imdb":"tt0123456","Tmdb":null,"Tmdb":"42","Tvdb":["7"],"Tvdb":"7"}},
+            {"Id":"valid-then-non-string","Name":"BadSecond","Type":"Movie","ProviderIds":{"Imdb":"tt0123456","Imdb":null,"Tmdb":"42","Tmdb":{"nested":42},"Tvdb":"7","Tvdb":true}},
+            {"Id":"empty-and-valid","Name":"EmptyConflict","Type":"Movie","ProviderIds":{"Imdb":"","Imdb":"tt0123456","Tmdb":"42","Tmdb":""}},
+            {"Id":"identical-repeats","Name":"Repeats","Type":"Series","ProviderIds":{"Imdb":"tt0123456","Imdb":"tt0123456","imdb":"tt0123456","Tmdb":"007","Tmdb":"007","Tvdb":"88","Tvdb":"88","TvMaze":"1","TvMaze":"2"}},
+            {"Id":"identical-bad-verbatim","Name":"VerbatimRepeat","Type":"Movie","ProviderIds":{"Imdb":"TT0123456","Imdb":"TT0123456"}},
+            {"Id":"safe-valid","Name":"Safe Film","Type":"Movie","ProductionYear":2024,"ProviderIds":{"Imdb":"tt1111111","Tmdb":"555","Tvdb":"999"}}
+        ],"TotalRecordCount":9}"#;
+        let client = session(|_| (StatusCode::OK, BODY.to_vec()));
+
+        let items = client
+            .children(&"movies".parse().unwrap(), None)
+            .unwrap()
+            .items;
+        assert_eq!(items.len(), 9);
+
+        assert_eq!(
+            (
+                items[0].imdb.as_deref(),
+                items[0].tmdb.as_deref(),
+                items[0].tvdb.as_deref()
+            ),
+            (Some(""), Some(""), Some(""))
+        );
+        assert_eq!(
+            (
+                items[1].imdb.as_deref(),
+                items[1].tmdb.as_deref(),
+                items[1].tvdb.as_deref()
+            ),
+            (Some(""), Some("42"), None)
+        );
+        assert_eq!(items[2].imdb.as_deref(), Some(""));
+        for bad in &items[3..5] {
+            assert_eq!(
+                (
+                    bad.imdb.as_deref(),
+                    bad.tmdb.as_deref(),
+                    bad.tvdb.as_deref()
+                ),
+                (Some(""), Some(""), Some(""))
+            );
+        }
+        assert_eq!(
+            (items[5].imdb.as_deref(), items[5].tmdb.as_deref()),
+            (Some(""), Some(""))
+        );
+        assert_eq!(
+            (
+                items[6].imdb.as_deref(),
+                items[6].tmdb.as_deref(),
+                items[6].tvdb.as_deref()
+            ),
+            (Some("tt0123456"), Some("007"), Some("88"))
+        );
+        assert_eq!(items[7].imdb.as_deref(), Some("TT0123456"));
+        assert_eq!(items[8].id.as_ref(), "safe-valid");
+        assert_eq!(items[8].year, Some(2024));
+        assert_eq!(
+            (
+                items[8].imdb.as_deref(),
+                items[8].tmdb.as_deref(),
+                items[8].tvdb.as_deref()
+            ),
+            (Some("tt1111111"), Some("555"), Some("999"))
+        );
+
+        let resumed = client.resume(None).unwrap().items;
+        assert_eq!(resumed[0].imdb.as_deref(), Some(""));
+        assert_eq!(resumed[6].imdb.as_deref(), Some("tt0123456"));
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    /// spec: docs/specs/identity.spec.md#evidence
+    #[test]
+    fn raw_bytes_duplicate_item_provider_year_and_type_fields_withhold_ids() {
+        /// Raw JSON page exercising duplicate `ProviderIds`, `ProductionYear` and `Type` keys.
+        const BODY: &[u8] = br#"{"Items":[
+            {"Id":"dup-provider-conflict","Name":"DupObjConflict","Type":"Movie","ProviderIds":{"Imdb":"tt0123456"},"ProviderIds":{"Imdb":"tt7654321"}},
+            {"Id":"dup-provider-partial","Name":"DupObjPartial","Type":"Movie","ProviderIds":{"Imdb":"tt0123456"},"ProviderIds":{"Tmdb":"42"}},
+            {"Id":"dup-provider-non-object","Name":"DupObjArray","Type":"Movie","ProviderIds":["tt0123456"],"ProviderIds":{"Imdb":"tt0123456"}},
+            {"Id":"dup-provider-null","Name":"DupObjNull","Type":"Movie","ProviderIds":null,"ProviderIds":{"Imdb":"tt0123456"}},
+            {"Id":"dup-provider-identical","Name":"DupObjSame","Type":"Movie","ProviderIds":{"Imdb":"tt0123456"},"ProviderIds":{"Imdb":"tt0123456"}},
+            {"Id":"dup-year-conflict","Name":"DupYearConflict","Type":"Movie","ProductionYear":2020,"ProductionYear":2024,"ProviderIds":{"Imdb":"tt0123456"}},
+            {"Id":"dup-year-bad-first","Name":"DupYearBadFirst","Type":"Movie","ProductionYear":"2020","ProductionYear":2024,"ProviderIds":{"Imdb":"tt0123456"}},
+            {"Id":"dup-year-null-first","Name":"DupYearNullFirst","Type":"Movie","ProductionYear":null,"ProductionYear":2024,"ProviderIds":{"Imdb":"tt0123456"}},
+            {"Id":"dup-year-zero-second","Name":"DupYearZeroSecond","Type":"Movie","ProductionYear":2024,"ProductionYear":0,"ProviderIds":{"Imdb":"tt0123456"}},
+            {"Id":"dup-year-identical","Name":"DupYearSame","Type":"Movie","ProductionYear":2024,"ProductionYear":2024,"ProviderIds":{"Imdb":"tt0123456"}},
+            {"Id":"dup-type-conflict","Name":"DupTypeConflict","Type":"Series","Type":"Movie","ProviderIds":{"Imdb":"tt0123456"}},
+            {"Id":"dup-type-identical","Name":"DupTypeSame","Type":"Movie","Type":"Movie","ProviderIds":{"Imdb":"tt0123456"}}
+        ],"TotalRecordCount":12}"#;
+        let client = session(|_| (StatusCode::OK, BODY.to_vec()));
+
+        let items = client
+            .children(&"lib".parse().unwrap(), None)
+            .unwrap()
+            .items;
+        assert_eq!(items.len(), 12);
+
+        for withheld in &items[0..4] {
+            assert_eq!(
+                (&withheld.imdb, &withheld.tmdb, &withheld.tvdb),
+                (&None, &None, &None)
+            );
+        }
+        assert_eq!(items[4].imdb.as_deref(), Some("tt0123456"));
+
+        for bad_year in &items[5..9] {
+            assert_eq!(bad_year.year, None);
+            assert_eq!(
+                (&bad_year.imdb, &bad_year.tmdb, &bad_year.tvdb),
+                (&None, &None, &None)
+            );
+        }
+        assert_eq!(items[9].year, Some(2024));
+        assert_eq!(items[9].imdb.as_deref(), Some("tt0123456"));
+
+        assert_eq!(items[10].kind, Kind::Other);
+        assert_eq!(
+            (&items[10].imdb, &items[10].tmdb, &items[10].tvdb),
+            (&None, &None, &None)
+        );
+        assert_eq!(items[11].kind, Kind::Movie);
+        assert_eq!(items[11].imdb.as_deref(), Some("tt0123456"));
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    /// spec: docs/specs/identity.spec.md#evidence
+    #[test]
+    fn raw_bytes_duplicate_episode_fields_and_unrenderable_rows_preserve_valid_siblings() {
+        /// Raw JSON page exercising duplicate episode coordinates, conflicting `Id` and non-object rows.
+        const BODY: &[u8] = br#"{"Items":[
+            {"Id":"dup-ep-season","Name":"DupEpSeason","Type":"Episode","ParentIndexNumber":1,"ParentIndexNumber":2,"IndexNumber":1,"ProviderIds":{"Tvdb":"101"}},
+            {"Id":"dup-ep-index","Name":"DupEpIndex","Type":"Episode","ParentIndexNumber":1,"IndexNumber":1,"IndexNumber":2,"ProviderIds":{"Tvdb":"102"}},
+            {"Id":"dup-ep-end-conflict","Name":"DupEpEnd","Type":"Episode","ParentIndexNumber":1,"IndexNumber":1,"IndexNumberEnd":2,"IndexNumberEnd":3,"ProviderIds":{"Tvdb":"103"}},
+            {"Id":"dup-ep-end-bad-first","Name":"DupEpEndBad","Type":"Episode","ParentIndexNumber":1,"IndexNumber":1,"IndexNumberEnd":"2","IndexNumberEnd":3,"ProviderIds":{"Tvdb":"104"}},
+            {"Id":"dup-ep-identical","Name":"DupEpSame","Type":"Episode","ParentIndexNumber":1,"ParentIndexNumber":1,"IndexNumber":2,"IndexNumber":2,"IndexNumberEnd":3,"IndexNumberEnd":3,"ProviderIds":{"Tvdb":"105"}},
+            {"Id":"first-id","Id":"second-id","Name":"DroppedConflictingId","Type":"Movie","ProviderIds":{"Imdb":"tt0123456"}},
+            null,
+            42,
+            ["nested"],
+            {"Id":"safe-tail","Name":"Valid Tail","Type":"Movie","Overview":"Synopsis","ProductionYear":2023,"RunTimeTicks":100000000,"UserData":{"PlaybackPositionTicks":25000000},"ImageTags":{"Primary":"tag1"},"ProviderIds":{"Imdb":"tt9999999"}}
+        ],"TotalRecordCount":15}"#;
+        let client = session(|_| (StatusCode::OK, BODY.to_vec()));
+
+        let page = client.children(&"show".parse().unwrap(), None).unwrap();
+        // 10 raw elements total, 4 dropped (conflicting Id + 3 non-objects), 6 valid rows kept.
+        assert_eq!(page.items.len(), 6);
+        assert!(page.next.is_some());
+
+        assert_eq!(
+            (page.items[0].parent_index, page.items[0].tvdb.as_deref()),
+            (None, None)
+        );
+        assert_eq!(
+            (page.items[1].index, page.items[1].tvdb.as_deref()),
+            (None, None)
+        );
+        assert_eq!(
+            (page.items[2].index_end, page.items[2].tvdb.as_deref()),
+            (None, None)
+        );
+        assert_eq!(
+            (page.items[3].index_end, page.items[3].tvdb.as_deref()),
+            (None, None)
+        );
+        assert_eq!(
+            (
+                page.items[4].parent_index,
+                page.items[4].index,
+                page.items[4].index_end,
+                page.items[4].tvdb.as_deref(),
+            ),
+            (Some(1), Some(2), Some(3), Some("105"))
+        );
+
+        let tail = &page.items[5];
+        assert_eq!(tail.id.as_ref(), "safe-tail");
+        assert_eq!(tail.title, "Valid Tail");
+        assert_eq!(tail.overview.as_deref(), Some("Synopsis"));
+        assert_eq!(tail.year, Some(2023));
+        assert_eq!(tail.duration, Some(Duration::from_secs(10)));
+        assert_eq!(tail.position, Some(Duration::from_millis(2500)));
+        assert_eq!(
+            tail.artwork.as_deref(),
+            Some("https://media.invalid/jellyfin/Items/safe-tail/Images/Primary?tag=tag1")
+        );
+        assert_eq!(tail.imdb.as_deref(), Some("tt9999999"));
+    }
 }

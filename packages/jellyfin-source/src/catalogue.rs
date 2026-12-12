@@ -2,9 +2,12 @@
 //! spec: docs/specs/jellyfin-source.spec.md#library-pages
 
 use super::{Error, Jellyfin, MAX_FIELD, Server, valid_id};
-use serde::Deserialize;
+use serde::{
+    Deserialize, Deserializer,
+    de::{IgnoredAny, MapAccess, SeqAccess, Visitor, value},
+};
 use serde_json::Value;
-use std::time::Duration;
+use std::{fmt, time::Duration};
 
 /// Number of raw records requested at once.
 const PAGE_SIZE: u32 = 50;
@@ -126,8 +129,8 @@ struct Records {
     start_index: u32,
     /// Total before paging.
     total_record_count: u32,
-    /// Raw rows including unrenderable ones.
-    items: Vec<Value>,
+    /// Raw rows decoded before `Value` map collapse, including unrenderable ones.
+    items: Vec<RawRow>,
 }
 
 /// Convert 100 ns units, excluding unset and impossible values.
@@ -139,52 +142,22 @@ fn duration(value: &Value) -> Option<Duration> {
     .filter(|d| !d.is_zero())
 }
 
-/// Item-level external identifiers for validation by the catalogue identity service.
-/// spec: docs/specs/jellyfin-source.spec.md#library-pages
-#[derive(Debug, Default)]
-struct ExternalIds {
-    /// `IMDb` title ID.
-    imdb: Option<String>,
-    /// `TMDb` ID.
-    tmdb: Option<String>,
-    /// TVDB ID.
-    tvdb: Option<String>,
+/// Ignore missing or blank optional labels.
+pub(super) fn label(value: &Value) -> Option<String> {
+    let text = value.as_str()?.trim();
+    (!text.is_empty()).then(|| text.to_owned())
 }
 
-impl ExternalIds {
-    /// Extract supported namespaces without dropping malformed or conflicting entries.
-    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
-    fn parse(value: Option<&Value>) -> Self {
-        let Some(entries) = value.and_then(Value::as_object) else {
-            return Self::default();
-        };
-        let mut ids = Self::default();
-        for (key, raw) in entries {
-            let slot = if key.eq_ignore_ascii_case("imdb") {
-                &mut ids.imdb
-            } else if key.eq_ignore_ascii_case("tmdb") {
-                &mut ids.tmdb
-            } else if key.eq_ignore_ascii_case("tvdb") {
-                &mut ids.tvdb
-            } else {
-                continue;
-            };
-            match raw.as_str() {
-                Some(text) => match slot {
-                    Some(previous) if previous != text => previous.clear(),
-                    Some(_) => {}
-                    None => *slot = Some(text.to_owned()),
-                },
-                None => *slot = Some(String::new()),
-            }
-        }
-        ids
-    }
+/// Drain every element of an ignored JSON array so streaming stays aligned.
+fn drain_seq<'de, A: SeqAccess<'de>>(mut seq: A) -> Result<(), A::Error> {
+    while seq.next_element::<IgnoredAny>()?.is_some() {}
+    Ok(())
 }
 
-/// Parsed state of an optional field whose malformed value must block matching.
+/// Parsed state of a single JSON field value, distinguishing absence from malformed input.
+#[derive(Debug, PartialEq, Eq)]
 enum OptionalField<T> {
-    /// Missing, null, or explicitly unset.
+    /// Explicit `null` or unset sentinel.
     Absent,
     /// Valid parsed value.
     Value(T),
@@ -192,69 +165,476 @@ enum OptionalField<T> {
     Malformed,
 }
 
-impl<T> OptionalField<T> {
-    /// Return the parsed value, or `None` when absent or malformed.
-    fn value(self) -> Option<T> {
-        match self {
-            Self::Value(value) => Some(value),
-            Self::Absent | Self::Malformed => None,
+/// Parse one optional string value, distinguishing `null` from non-string types.
+fn optional_string(value: &Value) -> OptionalField<String> {
+    match value {
+        Value::Null => OptionalField::Absent,
+        Value::String(text) => OptionalField::Value(text.clone()),
+        Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
+            OptionalField::Malformed
+        }
+    }
+}
+
+/// Parse one optional unsigned 64-bit integer, distinguishing `null` from malformed input.
+fn optional_u64(value: &Value) -> OptionalField<u64> {
+    match value {
+        Value::Null => OptionalField::Absent,
+        Value::Number(number) => number
+            .as_u64()
+            .map_or(OptionalField::Malformed, OptionalField::Value),
+        Value::Bool(_) | Value::String(_) | Value::Array(_) | Value::Object(_) => {
+            OptionalField::Malformed
+        }
+    }
+}
+
+/// Parse one optional unsigned 32-bit integer, distinguishing `null` from malformed input.
+fn optional_u32(value: &Value) -> OptionalField<u32> {
+    match optional_u64(value) {
+        OptionalField::Absent => OptionalField::Absent,
+        OptionalField::Value(number) => {
+            u32::try_from(number).map_or(OptionalField::Malformed, OptionalField::Value)
+        }
+        OptionalField::Malformed => OptionalField::Malformed,
+    }
+}
+
+/// Parse one optional release year, treating zero as absent and non-`u16` values as malformed.
+fn optional_year(value: &Value) -> OptionalField<u16> {
+    match optional_u64(value) {
+        OptionalField::Absent | OptionalField::Value(0) => OptionalField::Absent,
+        OptionalField::Value(number) => {
+            u16::try_from(number).map_or(OptionalField::Malformed, OptionalField::Value)
+        }
+        OptionalField::Malformed => OptionalField::Malformed,
+    }
+}
+
+/// Accumulated state across zero or more wire occurrences of one JSON object key.
+#[derive(Debug, Default, PartialEq, Eq)]
+enum FieldState<T> {
+    /// Key has not appeared on this object.
+    #[default]
+    Unseen,
+    /// Key appeared only as `null` or an unset sentinel.
+    Absent,
+    /// Key appeared with one value (or identical repeats).
+    Value(T),
+    /// Key carried a malformed value or conflicting repeated occurrences.
+    Malformed,
+}
+
+impl<T: PartialEq> FieldState<T> {
+    /// Merge the next occurrence of this key before any map collapses duplicates.
+    fn record(&mut self, next: OptionalField<T>) {
+        match (&*self, next) {
+            (Self::Unseen | Self::Absent, OptionalField::Absent) => *self = Self::Absent,
+            (Self::Unseen, OptionalField::Value(value)) => *self = Self::Value(value),
+            (Self::Value(previous), OptionalField::Value(value)) if *previous == value => {}
+            (
+                Self::Unseen | Self::Absent | Self::Value(_) | Self::Malformed,
+                OptionalField::Absent | OptionalField::Value(_) | OptionalField::Malformed,
+            ) => *self = Self::Malformed,
         }
     }
 
-    /// True when the field held a non-null malformed value.
+    /// Return the unambiguous parsed value, or `None` when unseen, absent or malformed.
+    fn value(self) -> Option<T> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Unseen | Self::Absent | Self::Malformed => None,
+        }
+    }
+
+    /// Borrow the unambiguous parsed value when present.
+    const fn as_value(&self) -> Option<&T> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Unseen | Self::Absent | Self::Malformed => None,
+        }
+    }
+
+    /// True when the field held a malformed value or conflicting duplicate keys.
     const fn is_malformed(&self) -> bool {
         matches!(self, Self::Malformed)
     }
 }
 
-/// Parse an optional unsigned 32-bit integer, distinguishing absence from malformed input.
-fn optional_u32(value: Option<&Value>) -> OptionalField<u32> {
-    match value {
-        None | Some(Value::Null) => OptionalField::Absent,
-        Some(raw) => raw
-            .as_u64()
-            .and_then(|v| u32::try_from(v).ok())
-            .map_or(OptionalField::Malformed, OptionalField::Value),
+/// Tri-state for one supported external identifier namespace in `ProviderIds`.
+/// spec: docs/specs/jellyfin-source.spec.md#library-pages
+#[derive(Debug, Default, PartialEq, Eq)]
+enum IdSlot {
+    /// No entry seen for this namespace.
+    #[default]
+    Absent,
+    /// One raw string (or identical repeats) seen verbatim.
+    Value(String),
+    /// Conflicting string values or a non-string entry seen.
+    Invalid,
+}
+
+impl IdSlot {
+    /// Record one raw string entry for this namespace before map collapse.
+    fn record_str(&mut self, text: &str) {
+        match self {
+            Self::Absent => *self = Self::Value(text.to_owned()),
+            Self::Value(previous) if previous == text => {}
+            Self::Value(_) | Self::Invalid => *self = Self::Invalid,
+        }
+    }
+
+    /// Mark this namespace invalid after seeing a non-string entry.
+    fn record_invalid(&mut self) {
+        *self = Self::Invalid;
+    }
+
+    /// Convert to [`Item`]'s optional ID, mapping invalid entries to `Some("")`.
+    fn into_option(self) -> Option<String> {
+        match self {
+            Self::Absent => None,
+            Self::Value(text) => Some(text),
+            Self::Invalid => Some(String::new()),
+        }
     }
 }
 
-/// Parse an optional release year, treating zero as absent and non-`u16` values as malformed.
-fn optional_year(value: Option<&Value>) -> OptionalField<u16> {
-    match value {
-        None | Some(Value::Null) => OptionalField::Absent,
-        Some(raw) => match raw.as_u64().and_then(|v| u16::try_from(v).ok()) {
-            Some(0) => OptionalField::Absent,
-            Some(year) => OptionalField::Value(year),
-            None => OptionalField::Malformed,
-        },
+/// Item-level external identifiers for validation by the catalogue identity service.
+/// spec: docs/specs/jellyfin-source.spec.md#library-pages
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ExternalIds {
+    /// `IMDb` title ID.
+    imdb: IdSlot,
+    /// `TMDb` ID.
+    tmdb: IdSlot,
+    /// TVDB ID.
+    tvdb: IdSlot,
+}
+
+/// Single raw `ProviderIds` value decoded directly from the JSON token stream.
+/// spec: docs/specs/jellyfin-source.spec.md#library-pages
+#[derive(Debug, PartialEq, Eq)]
+enum RawProviderIds {
+    /// JSON object inspected in raw wire order without collapsing duplicate keys.
+    Object(ExternalIds),
+    /// Non-object JSON value (`null`, primitive or array).
+    NotObject,
+}
+
+impl<'de> Deserialize<'de> for RawProviderIds {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        /// Visitor reading supported `ProviderIds` namespaces in wire order.
+        struct ProviderIdsVisitor;
+
+        impl<'de> Visitor<'de> for ProviderIdsVisitor {
+            type Value = RawProviderIds;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("any JSON value")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut ids = ExternalIds::default();
+                while let Some(key) = map.next_key::<String>()? {
+                    let slot = if key.eq_ignore_ascii_case("imdb") {
+                        &mut ids.imdb
+                    } else if key.eq_ignore_ascii_case("tmdb") {
+                        &mut ids.tmdb
+                    } else if key.eq_ignore_ascii_case("tvdb") {
+                        &mut ids.tvdb
+                    } else {
+                        let _: IgnoredAny = map.next_value()?;
+                        continue;
+                    };
+                    let raw = map.next_value::<Value>()?;
+                    if let Some(text) = raw.as_str() {
+                        slot.record_str(text);
+                    } else {
+                        slot.record_invalid();
+                    }
+                }
+                Ok(RawProviderIds::Object(ids))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(RawProviderIds::NotObject)
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(RawProviderIds::NotObject)
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(RawProviderIds::NotObject)
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(RawProviderIds::NotObject)
+            }
+
+            fn visit_i128<E>(self, _: i128) -> Result<Self::Value, E> {
+                Ok(RawProviderIds::NotObject)
+            }
+
+            fn visit_u128<E>(self, _: u128) -> Result<Self::Value, E> {
+                Ok(RawProviderIds::NotObject)
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(RawProviderIds::NotObject)
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(RawProviderIds::NotObject)
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+                drain_seq(seq)?;
+                Ok(RawProviderIds::NotObject)
+            }
+        }
+
+        deserializer.deserialize_any(ProviderIdsVisitor)
     }
 }
 
-/// Ignore missing or blank optional labels.
-pub(super) fn label(value: &Value) -> Option<String> {
-    let text = value.as_str()?.trim();
-    (!text.is_empty()).then(|| text.to_owned())
+/// Accumulated state across zero or more `ProviderIds` keys on one item row.
+/// spec: docs/specs/jellyfin-source.spec.md#library-pages
+#[derive(Debug, Default)]
+enum ProviderIdsField {
+    /// No `ProviderIds` key seen yet.
+    #[default]
+    Unseen,
+    /// One object (or identical repeated objects) seen.
+    Object(ExternalIds),
+    /// Non-object or inconsistent repeated `ProviderIds` seen; withhold all IDs.
+    Withheld,
+}
+
+impl ProviderIdsField {
+    /// Merge one wire occurrence of the item-level `ProviderIds` key.
+    fn record(&mut self, next: RawProviderIds) {
+        match (&*self, next) {
+            (Self::Unseen, RawProviderIds::Object(ids)) => *self = Self::Object(ids),
+            (Self::Object(previous), RawProviderIds::Object(next)) if *previous == next => {}
+            (
+                Self::Unseen | Self::Object(_) | Self::Withheld,
+                RawProviderIds::Object(_) | RawProviderIds::NotObject,
+            ) => *self = Self::Withheld,
+        }
+    }
+
+    /// Return the parsed external identifiers, or all absent when withheld.
+    fn into_ids(self) -> ExternalIds {
+        match self {
+            Self::Object(ids) => ids,
+            Self::Unseen | Self::Withheld => ExternalIds::default(),
+        }
+    }
+}
+
+/// Wire fields of one Jellyfin `BaseItemDto` row decoded without `Value` map collapse.
+/// spec: docs/specs/jellyfin-source.spec.md#library-pages
+#[derive(Default)]
+struct RawItem {
+    /// Item identifier; conflicting repeats drop the row.
+    id: FieldState<String>,
+    /// Trimmed display name.
+    name: Option<String>,
+    /// Raw Jellyfin `Type` string; conflicting repeats prevent matching.
+    raw_type: FieldState<String>,
+    /// Fallback folder flag when `Type` maps to `Other`.
+    is_folder: bool,
+    /// Folder child count; conflicting repeats become unknown rather than zero.
+    child_count: FieldState<u64>,
+    /// Optional summary text.
+    overview: Option<String>,
+    /// Optional series title.
+    series: Option<String>,
+    /// Optional album title.
+    album: Option<String>,
+    /// Optional parent album identifier for audio artwork fallback.
+    album_id: Option<String>,
+    /// Optional parent album artwork tag for audio artwork fallback.
+    album_tag: Option<String>,
+    /// Credit-order performer labels.
+    artists: Vec<String>,
+    /// Primary image tag from `ImageTags.Primary`.
+    primary_tag: Option<String>,
+    /// Optional release year.
+    year: FieldState<u16>,
+    /// External provider identifiers.
+    provider_ids: ProviderIdsField,
+    /// Optional season or disc number.
+    parent_index: FieldState<u32>,
+    /// Optional episode or track number.
+    index: FieldState<u32>,
+    /// Optional inclusive multi-episode end bound.
+    index_end: FieldState<u32>,
+    /// Optional total duration from `RunTimeTicks`.
+    duration: Option<Duration>,
+    /// Optional resume position from `UserData.PlaybackPositionTicks`.
+    position: Option<Duration>,
+}
+
+impl RawItem {
+    /// Decode one raw wire key-value pair into this row.
+    fn read_field<'de, A: MapAccess<'de>>(
+        &mut self,
+        key: &str,
+        map: &mut A,
+    ) -> Result<(), A::Error> {
+        match key {
+            "Id" => self.id.record(optional_string(&map.next_value::<Value>()?)),
+            "Name" => self.name = label(&map.next_value::<Value>()?),
+            "Type" => self
+                .raw_type
+                .record(optional_string(&map.next_value::<Value>()?)),
+            "IsFolder" => self.is_folder = map.next_value::<Value>()? == true,
+            "ChildCount" => self
+                .child_count
+                .record(optional_u64(&map.next_value::<Value>()?)),
+            "Overview" => self.overview = label(&map.next_value::<Value>()?),
+            "SeriesName" => self.series = label(&map.next_value::<Value>()?),
+            "Album" => self.album = label(&map.next_value::<Value>()?),
+            "AlbumId" => {
+                self.album_id = map.next_value::<Value>()?.as_str().map(str::to_owned);
+            }
+            "AlbumPrimaryImageTag" => self.album_tag = label(&map.next_value::<Value>()?),
+            "Artists" => {
+                self.artists = map
+                    .next_value::<Value>()?
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(label)
+                    .collect();
+            }
+            "ImageTags" => {
+                self.primary_tag = map
+                    .next_value::<Value>()?
+                    .pointer("/Primary")
+                    .and_then(label);
+            }
+            "ProductionYear" => self.year.record(optional_year(&map.next_value::<Value>()?)),
+            "ProviderIds" => self
+                .provider_ids
+                .record(map.next_value::<RawProviderIds>()?),
+            "ParentIndexNumber" => self
+                .parent_index
+                .record(optional_u32(&map.next_value::<Value>()?)),
+            "IndexNumber" => self.index.record(optional_u32(&map.next_value::<Value>()?)),
+            "IndexNumberEnd" => self
+                .index_end
+                .record(optional_u32(&map.next_value::<Value>()?)),
+            "RunTimeTicks" => self.duration = duration(&map.next_value::<Value>()?),
+            "UserData" => {
+                self.position = map
+                    .next_value::<Value>()?
+                    .pointer("/PlaybackPositionTicks")
+                    .and_then(duration);
+            }
+            _ => {
+                let _: IgnoredAny = map.next_value()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// One raw element in a Jellyfin `Items` array, retaining non-objects for cursor counting.
+enum RawRow {
+    /// Decoded JSON object row.
+    Object(Box<RawItem>),
+    /// Non-object JSON value dropped during item mapping.
+    Unrenderable,
+}
+
+impl<'de> Deserialize<'de> for RawRow {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        /// Visitor decoding object rows in wire order and ignoring non-object elements.
+        struct RowVisitor;
+
+        impl<'de> Visitor<'de> for RowVisitor {
+            type Value = RawRow;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("any JSON value")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut row = RawItem::default();
+                while let Some(key) = map.next_key::<String>()? {
+                    row.read_field(&key, &mut map)?;
+                }
+                Ok(RawRow::Object(Box::new(row)))
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(RawRow::Unrenderable)
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(RawRow::Unrenderable)
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(RawRow::Unrenderable)
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(RawRow::Unrenderable)
+            }
+
+            fn visit_i128<E>(self, _: i128) -> Result<Self::Value, E> {
+                Ok(RawRow::Unrenderable)
+            }
+
+            fn visit_u128<E>(self, _: u128) -> Result<Self::Value, E> {
+                Ok(RawRow::Unrenderable)
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(RawRow::Unrenderable)
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(RawRow::Unrenderable)
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+                drain_seq(seq)?;
+                Ok(RawRow::Unrenderable)
+            }
+        }
+
+        deserializer.deserialize_any(RowVisitor)
+    }
 }
 
 /// Convert a record without trusting any server-supplied URL.
 /// spec: docs/specs/jellyfin-source.spec.md#library-pages
-fn item(server: &Server, row: &Value) -> Option<Item> {
-    if row["Type"] == "Folder" && row["ChildCount"].as_u64() == Some(0) {
+fn item(server: &Server, row: RawRow) -> Option<Item> {
+    let RawRow::Object(boxed) = row else {
+        return None;
+    };
+    let row = *boxed;
+    let raw_type = row.raw_type;
+    if raw_type.as_value().map(String::as_str) == Some("Folder")
+        && row.child_count.as_value() == Some(&0)
+    {
         return None;
     }
-    let id: ItemId = row["Id"].as_str()?.parse().ok()?;
-    let title = label(&row["Name"])?;
-    let cover = row
-        .pointer("/ImageTags/Primary")
-        .and_then(label)
-        .map(|tag| (id.clone(), tag))
-        .or_else(|| {
-            if row["Type"] != "Audio" {
-                return None;
-            }
-            let album: ItemId = row["AlbumId"].as_str()?.parse().ok()?;
-            Some((album, label(&row["AlbumPrimaryImageTag"])?))
-        });
+    let id: ItemId = row.id.value()?.parse().ok()?;
+    let title = row.name?;
+    let is_audio = raw_type.as_value().map(String::as_str) == Some("Audio");
+    let cover = row.primary_tag.map(|tag| (id.clone(), tag)).or_else(|| {
+        if !is_audio {
+            return None;
+        }
+        let album: ItemId = row.album_id?.parse().ok()?;
+        Some((album, row.album_tag?))
+    });
     let artwork = cover.and_then(|(image_id, tag)| {
         let mut url = server
             .endpoint(&format!("Items/{}/Images/Primary", image_id.as_ref()))
@@ -263,21 +643,31 @@ fn item(server: &Server, row: &Value) -> Option<Item> {
         let _ = url.query_pairs_mut().append_pair("tag", &tag);
         Some(url.into())
     });
-    let kind = Kind::deserialize(&row["Type"]).unwrap_or(Kind::Other);
-    let kind = if kind == Kind::Other && row["IsFolder"] == true {
+    let parsed_kind = raw_type.as_value().map_or(Kind::Other, |raw| {
+        Kind::deserialize(value::StrDeserializer::<value::Error>::new(raw)).unwrap_or(Kind::Other)
+    });
+    let kind = if parsed_kind == Kind::Other && row.is_folder {
         Kind::Folder
     } else {
-        kind
+        parsed_kind
     };
-    let year = optional_year(row.get("ProductionYear"));
-    let index_end = if kind == Kind::Episode {
-        optional_u32(row.get("IndexNumberEnd"))
+    let is_episode = kind == Kind::Episode;
+    let index_end = if is_episode {
+        row.index_end
     } else {
-        OptionalField::Absent
+        FieldState::Unseen
     };
+    let episode_coords_malformed = is_episode
+        && (row.parent_index.is_malformed()
+            || row.index.is_malformed()
+            || index_end.is_malformed());
     let supports_matching = matches!(kind, Kind::Movie | Kind::Series | Kind::Episode);
-    let ids = if supports_matching && !year.is_malformed() && !index_end.is_malformed() {
-        ExternalIds::parse(row.get("ProviderIds"))
+    let ids = if supports_matching
+        && !raw_type.is_malformed()
+        && !row.year.is_malformed()
+        && !episode_coords_malformed
+    {
+        row.provider_ids.into_ids()
     } else {
         ExternalIds::default()
     };
@@ -286,32 +676,21 @@ fn item(server: &Server, row: &Value) -> Option<Item> {
         title,
         kind,
         artwork,
-        overview: label(&row["Overview"]),
-        series: label(&row["SeriesName"]),
-        album: label(&row["Album"]),
-        artists: row["Artists"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(label)
-            .collect(),
-        year: year.value(),
-        imdb: ids.imdb,
-        tmdb: ids.tmdb,
-        tvdb: ids.tvdb,
+        overview: row.overview,
+        series: row.series,
+        album: row.album,
+        artists: row.artists,
+        year: row.year.value(),
+        imdb: ids.imdb.into_option(),
+        tmdb: ids.tmdb.into_option(),
+        tvdb: ids.tvdb.into_option(),
         edition: None,
         version: None,
-        parent_index: row["ParentIndexNumber"]
-            .as_u64()
-            .and_then(|v| u32::try_from(v).ok()),
-        index: row["IndexNumber"]
-            .as_u64()
-            .and_then(|v| u32::try_from(v).ok()),
+        parent_index: row.parent_index.value(),
+        index: row.index.value(),
         index_end: index_end.value(),
-        duration: duration(&row["RunTimeTicks"]),
-        position: row
-            .pointer("/UserData/PlaybackPositionTicks")
-            .and_then(duration),
+        duration: row.duration,
+        position: row.position,
     })
 }
 
@@ -324,7 +703,7 @@ impl Jellyfin {
         let records: Records = self.read(self.server.endpoint("UserViews")?)?;
         Ok(records
             .items
-            .iter()
+            .into_iter()
             .filter_map(|row| item(&self.server, row))
             .collect())
     }
@@ -408,7 +787,7 @@ impl Jellyfin {
         let next = (count != 0 && end < records.total_record_count).then_some(Cursor(end));
         let items = records
             .items
-            .iter()
+            .into_iter()
             .filter_map(|row| item(&self.server, row))
             .collect();
         Ok(Page { items, next })
@@ -423,12 +802,18 @@ mod tests {
     #[test]
     fn cover_from_parent_album() {
         let server = Server::new("https://example.invalid/media", "tv").unwrap();
-        let mut row = serde_json::json!({"Name":"Song","Id":"track","Type":"Audio","AlbumId":"album","AlbumPrimaryImageTag":"a&b"});
+        let valid: RawRow = serde_json::from_slice(
+            br#"{"Name":"Song","Id":"track","Type":"Audio","AlbumId":"album","AlbumPrimaryImageTag":"a&b"}"#,
+        )
+        .unwrap();
         assert_eq!(
-            item(&server, &row).unwrap().artwork.as_deref(),
+            item(&server, valid).unwrap().artwork.as_deref(),
             Some("https://example.invalid/media/Items/album/Images/Primary?tag=a%26b")
         );
-        row["AlbumId"] = Value::String("../private".into());
-        assert!(item(&server, &row).unwrap().artwork.is_none());
+        let traversal: RawRow = serde_json::from_slice(
+            br#"{"Name":"Song","Id":"track","Type":"Audio","AlbumId":"../private","AlbumPrimaryImageTag":"a&b"}"#,
+        )
+        .unwrap();
+        assert!(item(&server, traversal).unwrap().artwork.is_none());
     }
 }

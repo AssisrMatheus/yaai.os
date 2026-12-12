@@ -290,6 +290,10 @@ class HomeActivity : Activity() {
         val result = input(selected, active, controls.size - tabs, findViewById<GridLayout>(R.id.grid).columnCount, key, index, restored)
         controls.getOrNull(selected)?.isSelected = false
         selected = result.toInt()
+        if (active == 0 && selected >= tabs) {
+            val grid = findViewById<GridLayout>(R.id.grid)
+            if (selected - tabs >= grid.childCount) attachHomeBatch(grid)
+        }
         controls[selected].apply {
             isSelected = true
             requestFocus()
@@ -2176,7 +2180,7 @@ class HomeActivity : Activity() {
     private var boundPage: SearchPage? = null
     private var boundVideos: JSONObject? = null
 
-    private fun arrangeHome(grid: GridLayout, first: SearchChoice?) {
+    private fun arrangeHome(first: SearchChoice?) {
         val local = controls.drop(tabs).take(rendered.size)
         val videos = controls.drop(tabs + local.size)
         val order = homeOrder(rendered, videos.size, first)
@@ -2185,10 +2189,26 @@ class HomeActivity : Activity() {
         val sources = order.map { if (it == null) emptyList() else rendered[it] }
         ordered.forEachIndexed { i, card ->
             card.setOnClickListener { send(-1, tabs + i) }
-            grid.addView(card)
         }
         rendered = sources
         controls = controls.take(tabs) + ordered
+    }
+
+    // screen: docs/screens/tv-home.screen.md#for-you
+    private fun attachHomeBatch(grid: GridLayout) {
+        val end = homeBatch(controls.size - tabs, grid.columnCount, grid.childCount, selected - tabs)
+        for (i in grid.childCount until end) grid.addView(controls[tabs + i])
+    }
+
+    private fun layOutHome(grid: GridLayout) {
+        val batch = controls
+        fun more() {
+            if (controls !== batch || active != 0 || isDestroyed) return
+            attachHomeBatch(grid)
+            if (grid.childCount < batch.size - tabs) grid.postOnAnimation { more() }
+        }
+        attachHomeBatch(grid)
+        if (grid.childCount < batch.size - tabs) grid.post { grid.postOnAnimation { more() } }
     }
 
     // screen: docs/screens/youtube-home.screen.md
@@ -2196,13 +2216,17 @@ class HomeActivity : Activity() {
         @Volatile var cancelled = false
     }
 
+    // The next Home row can finish decoding before its first layout pass.
+    private fun ownsCard(grid: GridLayout, card: Button) =
+        card.parent === grid || (active == 0 && card.parent == null && card in pictured && card in controls)
+
     private fun loadVideoArt(grid: GridLayout, button: Button, id: String, mark: ArtworkRequest) {
         val width = thumbnailWidth(grid)
         val height = width * 9 / 16
         fun current() = !mark.cancelled && mark.ticket == request
         if (preferences?.optBoolean("dearrow") == true) {
             community.replace(id, ::current) { title, image ->
-                if (current() && button.parent === grid) {
+                if (current() && ownsCard(grid, button)) {
                     if (title != null) button.text = if (active == 3) message(R.string.youtube) + "\n" + title else title
                     if (image != null) {
                         val frame = TileArt(resources, image)
@@ -2223,7 +2247,7 @@ class HomeActivity : Activity() {
             val drawable = TileArt(resources, image)
             drawable.setBounds(0, 0, width, height)
             runOnUiThread {
-                if (current() && button.parent === grid && button.getTag(R.id.community_frame) == null) {
+                if (current() && ownsCard(grid, button) && button.getTag(R.id.community_frame) == null) {
                     button.setCompoundDrawables(null, drawable, null, null)
                     if (active == 0 && button === featuredCard()) feature()
                 }
@@ -2294,7 +2318,7 @@ class HomeActivity : Activity() {
                         val bitmap = loadCardImage(plan) { !mark.cancelled && ticket == request } ?: return@image
                         val sample = if (sampleGlass && bitmap.width >= bitmap.height * 1.45f) diffuse(bitmap) else null
                         runOnUiThread {
-                            if (ticket != request || card.parent !== grid || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@runOnUiThread
+                            if (ticket != request || !ownsCard(grid, card) || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@runOnUiThread
                             val artWidth = thumbnailWidth(grid)
                             val drawable = TileArt(resources, bitmap, sample, progress)
                             drawable.setBounds(0, 0, artWidth, artWidth * 9 / 16)
@@ -2359,7 +2383,7 @@ class HomeActivity : Activity() {
         boundPage = search
         boundVideos = search.videos
         if (active == 0) {
-            arrangeHome(grid, first)
+            arrangeHome(first)
             if (controls.size == tabs) showHomeActions(grid, search.feedback())
         } else if (controls.size == tabs && search.feedback() == R.string.find_failed) {
             showHomeActions(grid, R.string.find_failed)
@@ -2381,6 +2405,7 @@ class HomeActivity : Activity() {
             selected = controls.indexOfFirst { it.tag == setupReturn }.takeIf { it >= tabs } ?: selected
             setupReturn = null
         }
+        if (active == 0 && grid.childCount == 0) layOutHome(grid)
         controls[selected].isSelected = true
         controls[selected].requestFocus()
         loadNearby()

@@ -5,6 +5,18 @@ import org.junit.Test
 
 // screen: docs/screens/tv-search.screen.md#states
 class SearchPageTest {
+    // screen: docs/screens/tv-home.screen.md#for-you
+    @Test fun firstLayoutIncludesTheFocusedRowAndNeverTruncatesAShortTail() {
+        for (width in 4..6) {
+            assertEquals(0, homeBatch(0, width, 0, -1))
+            assertEquals(2 * width, homeBatch(40, width, 0, -1))
+            assertEquals(3 * width, homeBatch(40, width, 2 * width, 0))
+            assertEquals(6 * width, homeBatch(40, width, 0, 4 * width + 1))
+            assertEquals(39, homeBatch(39, width, 0, 38))
+            assertEquals(39, homeBatch(39, width, 36, 0))
+        }
+    }
+
     @Test fun identifyOnlyFailedServices() {
         assertEquals(listOf(R.string.plex), failedServices(listOf("failed", "ready"), "offline"))
         assertEquals(listOf(R.string.jellyfin, R.string.youtube), failedServices(listOf("ready", "failed"), "failed"))

@@ -82,3 +82,10 @@ internal fun homeOrder(rows: List<List<SearchChoice>>, videos: Int, first: Searc
 // Provider row indices are meaningful only inside one request.
 internal fun continuesPress(previous: Long?, ticket: Long, held: SearchChoice?, choices: List<SearchChoice>?): Boolean =
     previous == ticket && held != null && held in choices.orEmpty()
+
+// screen: docs/screens/tv-home.screen.md#for-you
+/** A fresh grid starts with two rows. Always include the focus row and its successor. */
+internal fun homeBatch(size: Int, columns: Int, attached: Int, focus: Int): Int {
+    val required = (focus.coerceAtLeast(0) / columns + 2) * columns
+    return minOf(size, maxOf(attached + columns, required))
+}

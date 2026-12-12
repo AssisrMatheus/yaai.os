@@ -48,3 +48,5 @@ SHA-256 of appended message with final LF is 531b0530754548eff5bd6c97b24c6f683af
 Both briefs govern acceptance. See .agents/state/handoff/2026-12-12-vision.md for the open comparison matrix.
 Owner addition. YouTube seek bar displays colored bands for skipped parts as in SmartTube. Preserve opt-in and ignore different cuts.
 Revision 37. See handoff/2026-12-12-vision.md for independent acceptances, household digest, captures and remaining performance work.
+
+Revision 59. See handoff for the retained single recording, memory plus cache frontier, SD stalls, timed outage and installed household evidence. Private target/debug 21,020,220 KiB before cleanup, inspected clean59.log only disposable dev paths, cargo clean --profile dev removed 45,205 files, 0 KiB afterwards. No release builds or captures removed.

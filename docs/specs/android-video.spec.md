@@ -120,3 +120,12 @@ Use an instrumentation-only ASS sample with adjacent four-second lines, an overl
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackTrace.kt`
 - `apps/tv/src/test/kotlin/os/yaai/tv/PlaybackTraceTest.kt`
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/BufferedRange.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/BufferedRangeTest.kt`
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/RecordingCache.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/RecordingCacheTest.kt`
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackRecovery.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/PlaybackRecoveryTest.kt`

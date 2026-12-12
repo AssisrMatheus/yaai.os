@@ -1,0 +1,124 @@
+{
+  "continuationContents": {
+    "itemSectionContinuation": {
+      "contents": [
+        {
+          "commentRenderer": {
+            "commentId": "tv-with-replies",
+            "authorText": { "simpleText": "@viewer" },
+            "contentText": { "simpleText": "Has replies" },
+            "publishedTimeText": { "simpleText": "2 days ago" },
+            "isLiked": true,
+            "actionButtons": {
+              "commentActionButtonsRenderer": {
+                "likeButton": {
+                  "toggleButtonRenderer": {
+                    "isToggled": true,
+                    "isDisabled": false,
+                    "defaultServiceEndpoint": {
+                      "performCommentActionEndpoint": {
+                        "action": "act-like-resolved-opaque"
+                      }
+                    },
+                    "toggledServiceEndpoint": {
+                      "performCommentActionEndpoint": {
+                        "action": "act-unlike-resolved-opaque"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "commentThreadRenderer": {
+            "comment": {
+              "commentRenderer": {
+                "commentId": "tv-reply-1",
+                "authorText": { "simpleText": "@responder1" },
+                "contentText": { "simpleText": "First reply" },
+                "publishedTimeText": { "simpleText": "5 hours ago" },
+                "isLiked": false,
+                "actionButtons": {
+                  "commentActionButtonsRenderer": {
+                    "likeButton": {
+                      "toggleButtonRenderer": {
+                        "isToggled": false,
+                        "defaultServiceEndpoint": {
+                          "authDeterminedCommand": {
+                            "authenticatedCommand": {
+                              "performCommentActionEndpoint": {
+                                "action": "act-reply1-like-opaque"
+                              }
+                            }
+                          }
+                        },
+                        "toggledServiceEndpoint": {
+                          "commandExecutorCommand": {
+                            "commands": [
+                              {
+                                "performCommentActionEndpoint": {
+                                  "action": "act-reply1-unlike-opaque"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "commentThreadRenderer": {
+            "comment": {
+              "commentRenderer": {
+                "commentId": "tv-reply-2",
+                "authorText": { "simpleText": "@responder2" },
+                "contentText": { "simpleText": "Second reply" },
+                "detailViewEndpoint": {
+                  "openPopupAction": {
+                    "popup": {
+                      "overlaySectionRenderer": {
+                        "overlay": {
+                          "overlayTwoPanelRenderer": {
+                            "actionPanel": {
+                              "overlayPanelRenderer": {
+                                "content": {
+                                  "itemSectionRenderer": {
+                                    "continuations": [
+                                      {
+                                        "reloadContinuationData": {
+                                          "continuation": "tv-reply2-detail-opaque"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "continuations": [
+        {
+          "nextContinuationData": {
+            "continuation": "tv-replies-next-opaque"
+          }
+        }
+      ]
+    }
+  }
+}

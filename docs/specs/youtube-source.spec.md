@@ -58,8 +58,10 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 
 ### Comments
 
-- Find the top-comments continuation in the video's comments engagement panel. A video without that panel has disabled comments, distinct from a failed request.
-- Each page returns comment identifiers, authors, text and optional published labels in provider order, plus the continuation for the next page.
+- Find the top-comments continuation in the video's comments engagement panel (`panelIdentifier` or `identifier.tag` equal to `comment-item-section`), checking the panel's sort menu before panel content continuations. A video without that panel has disabled comments, distinct from a failed request or an error-bearing response.
+- Read top-level comment pages and reply pages from validated provider continuation roots (`itemSectionContinuation`, `commentRepliesContinuation`, or `onResponseReceivedEndpoints` / `onResponseReceivedActions` body items). Support both classic `commentRenderer` and modern `commentViewModel` with `frameworkUpdates.entityBatchUpdate` payloads. Reject blank cursors before sending and reject unrecognized or error-bearing roots.
+- Each page returns comment identifiers, authors, text, optional published labels, reported liked state, optional reply cursor and provider-issued vote capability on comments and replies in provider order, plus only that list's own continuation for the next page. Keep inline replies, active TV detail parent comments and nested comment tokens out of parent and reply lists, and keep opaque continuation and action tokens out of `Debug`.
+- Support comment and reply like and unlike exclusively through provider-issued `performCommentActionEndpoint` tokens sent to `comment/perform_comment_action` — directly when present on the comment or its toolbar surface, or resolved once from the comment's TV `detailViewEndpoint` continuation after verifying the active comment identifier matches. Reject disabled or unsupported vote states without sending a mutation, and confirm `STATUS_SUCCEEDED` in `actionResults` before reporting success.
 
 ### Playback history
 

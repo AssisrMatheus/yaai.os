@@ -1,0 +1,161 @@
+{
+  "continuationContents": {
+    "itemSectionContinuation": {
+      "contents": [
+        {
+          "handoffInstructionRenderer": {
+            "text": { "runs": [{ "text": "Open the mobile app to comment." }] }
+          }
+        },
+        {
+          "commentThreadRenderer": {
+            "comment": {
+              "commentRenderer": {
+                "commentId": "tv-pinned",
+                "authorText": { "simpleText": "@creator" },
+                "contentText": { "runs": [{ "text": "Pinned note" }] },
+                "publishedTimeText": { "simpleText": "3 days ago" },
+                "isLiked": false,
+                "voteStatus": "INDIFFERENT",
+                "detailViewEndpoint": {
+                  "showEngagementPanelEndpoint": {
+                    "engagementPanel": {
+                      "engagementPanelSectionListRenderer": {
+                        "content": {
+                          "sectionListRenderer": {
+                            "contents": [
+                              {
+                                "itemSectionRenderer": {
+                                  "continuations": [
+                                    {
+                                      "reloadContinuationData": {
+                                        "continuation": "tv-detail-pinned-opaque"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "commentThreadRenderer": {
+            "comment": {
+              "commentRenderer": {
+                "commentId": "tv-with-replies",
+                "authorText": { "simpleText": "@viewer" },
+                "contentText": { "simpleText": "Has replies" },
+                "publishedTimeText": { "simpleText": "2 days ago" },
+                "isLiked": true,
+                "voteStatus": "LIKE",
+                "replyCount": 25,
+                "repliesCount": { "simpleText": "25" },
+                "detailViewEndpoint": {
+                  "showEngagementPanelEndpoint": {
+                    "engagementPanel": {
+                      "engagementPanelSectionListRenderer": {
+                        "content": {
+                          "sectionListRenderer": {
+                            "contents": [
+                              {
+                                "itemSectionRenderer": {
+                                  "continuations": [
+                                    {
+                                      "reloadContinuationData": {
+                                        "continuation": "tv-detail-replies-opaque"
+                                      }
+                                    }
+                                  ]
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "commentThreadRenderer": {
+            "comment": {
+              "commentRenderer": {
+                "commentId": "tv-direct-vote",
+                "authorText": { "simpleText": "@direct" },
+                "contentText": { "simpleText": "Inline buttons" },
+                "publishedTimeText": { "simpleText": "1 day ago" },
+                "actionButtons": {
+                  "commentActionButtonsRenderer": {
+                    "likeButton": {
+                      "toggleButtonRenderer": {
+                        "isToggled": false,
+                        "isDisabled": false,
+                        "defaultServiceEndpoint": {
+                          "performCommentActionEndpoint": {
+                            "action": "act-like-direct-opaque"
+                          }
+                        },
+                        "toggledServiceEndpoint": {
+                          "performCommentActionEndpoint": {
+                            "action": "act-unlike-direct-opaque"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "commentThreadRenderer": {
+            "comment": {
+              "commentRenderer": {
+                "commentId": "tv-disabled-vote",
+                "authorText": { "simpleText": "@locked" },
+                "contentText": { "simpleText": "Voting disabled" },
+                "actionButtons": {
+                  "commentActionButtonsRenderer": {
+                    "likeButton": {
+                      "toggleButtonRenderer": {
+                        "isToggled": false,
+                        "isDisabled": true,
+                        "defaultServiceEndpoint": {
+                          "performCommentActionEndpoint": {
+                            "action": "act-disabled-should-not-use"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "detailViewEndpoint": {
+                  "nextContinuationData": { "continuation": "tv-disabled-detail" }
+                }
+              }
+            }
+          }
+        }
+      ],
+      "continuations": [
+        {
+          "nextContinuationData": {
+            "continuation": "tv-next-page-opaque"
+          }
+        }
+      ]
+    }
+  }
+}

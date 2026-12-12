@@ -1,0 +1,194 @@
+{
+  "onResponseReceivedEndpoints": [
+    {
+      "reloadContinuationItemsCommand": {
+        "slot": "RELOAD_CONTINUATION_SLOT_HEADER",
+        "continuationItems": [
+          {
+            "commentsHeaderRenderer": {
+              "countText": { "runs": [{ "text": "42 Comments" }] }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "reloadContinuationItemsCommand": {
+        "slot": "RELOAD_CONTINUATION_SLOT_BODY",
+        "continuationItems": [
+          {
+            "commentThreadRenderer": {
+              "commentViewModel": {
+                "commentViewModel": {
+                  "commentId": "mod-1",
+                  "commentKey": "ek-comment-1",
+                  "toolbarStateKey": "ek-state-1",
+                  "toolbarSurfaceKey": "ek-surface-1"
+                }
+              },
+              "replies": {
+                "commentRepliesRenderer": {
+                  "contents": [
+                    {
+                      "continuationItemRenderer": {
+                        "continuationEndpoint": {
+                          "continuationCommand": {
+                            "token": "mod-1-replies-opaque"
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "commentThreadRenderer": {
+              "commentViewModel": {
+                "commentViewModel": {
+                  "commentId": "mod-2",
+                  "commentKey": "ek-comment-2",
+                  "toolbarStateKey": "ek-state-2",
+                  "commentSurfaceKey": "ek-surface-2"
+                }
+              }
+            }
+          },
+          {
+            "commentThreadRenderer": {
+              "commentViewModel": {
+                "commentViewModel": {
+                  "commentId": "mod-missing-payload",
+                  "commentKey": "ek-missing"
+                }
+              }
+            }
+          },
+          {
+            "continuationItemRenderer": {
+              "continuationEndpoint": {
+                "continuationCommand": {
+                  "token": "mod-next-page-opaque"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "frameworkUpdates": {
+    "entityBatchUpdate": {
+      "mutations": [
+        {
+          "entityKey": "ek-comment-1",
+          "payload": {
+            "commentEntityPayload": {
+              "key": "ek-comment-1",
+              "properties": {
+                "commentId": "mod-1",
+                "content": { "content": "Modern top comment" },
+                "publishedTime": "4 hours ago"
+              },
+              "author": {
+                "displayName": "@modern1"
+              },
+              "toolbar": {
+                "replyCount": "3"
+              }
+            }
+          }
+        },
+        {
+          "entityKey": "ek-state-1",
+          "payload": {
+            "engagementToolbarStateEntityPayload": {
+              "key": "ek-state-1",
+              "likeState": "TOOLBAR_LIKE_STATE_INDIFFERENT"
+            }
+          }
+        },
+        {
+          "entityKey": "ek-surface-1",
+          "payload": {
+            "engagementToolbarSurfaceEntityPayload": {
+              "key": "ek-surface-1",
+              "likeCommand": {
+                "innertubeCommand": {
+                  "performCommentActionEndpoint": {
+                    "action": "act-mod1-like-opaque"
+                  }
+                }
+              },
+              "unlikeCommand": {
+                "serialCommand": {
+                  "commands": [
+                    {
+                      "innertubeCommand": {
+                        "performCommentActionEndpoint": {
+                          "action": "act-mod1-unlike-opaque"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "entityKey": "ek-comment-2",
+          "payload": {
+            "commentEntityPayload": {
+              "key": "ek-comment-2",
+              "properties": {
+                "commentId": "mod-2",
+                "content": { "content": "Only like token issued" },
+                "publishedTime": "1 hour ago"
+              },
+              "author": {
+                "displayName": "@modern2"
+              }
+            }
+          }
+        },
+        {
+          "entityKey": "ek-state-2",
+          "payload": {
+            "engagementToolbarStateEntityPayload": {
+              "key": "ek-state-2",
+              "likeState": "TOOLBAR_LIKE_STATE_LIKED"
+            }
+          }
+        },
+        {
+          "entityKey": "ek-surface-2",
+          "payload": {
+            "commentSurfaceEntityPayload": {
+              "key": "ek-surface-2",
+              "likeButton": {
+                "toggleButtonViewModel": {
+                  "toggleButtonViewModel": {
+                    "isToggled": true,
+                    "defaultButtonViewModel": {
+                      "buttonViewModel": {
+                        "onTap": {
+                          "innertubeCommand": {
+                            "performCommentActionEndpoint": {
+                              "action": "act-mod2-like-opaque"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -10,7 +10,10 @@ use super::{
 use serde_json::{Map, Value, json};
 use std::{fmt, time::Duration};
 
+mod comments;
 mod feeds;
+
+pub use comments::{Comment, CommentId, CommentPage, Comments};
 
 /// Base of the TV client endpoints.
 const INNERTUBE_URL: &str = "https://www.youtube.com/youtubei/v1/";
@@ -24,8 +27,6 @@ const TV_USER_AGENT: &str = "Mozilla/5.0 (Linux armeabi-v7a; Android 7.1.2; Fire
 const INNERTUBE_LIMIT: usize = 4 * 1024 * 1024;
 /// Account Watch later playlist.
 const WATCH_LATER_PLAYLIST: &str = "WL";
-/// Identifier of the watch-next comments panel.
-const COMMENTS_PANEL: &str = "comment-item-section";
 /// Tile content type of a playable video.
 const VIDEO_TILE: &str = "TILE_CONTENT_TYPE_VIDEO";
 /// Bytes of nonce seed; twelve bytes encode to the provider's sixteen-character nonce.
@@ -103,49 +104,6 @@ pub enum Rating {
     Like,
     /// Disliked by the account.
     Dislike,
-}
-
-/// A provider comment identifier.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct CommentId(String);
-
-impl CommentId {
-    /// The provider's opaque identifier.
-    #[must_use]
-    pub fn as_str(&self) -> &str {
-        &self.0
-    }
-}
-
-/// One top-level comment on a video.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Comment {
-    /// Provider identifier, stable across pages.
-    pub id: CommentId,
-    /// Author's display name, when the provider supplies one.
-    pub author: Option<String>,
-    /// Comment text as the provider renders it.
-    pub text: String,
-    /// Provider-localised age label, such as "2 days ago".
-    pub published: Option<String>,
-}
-
-/// One page of comments in provider order.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CommentPage {
-    /// Comments on this page.
-    pub comments: Vec<Comment>,
-    /// Opaque token for the next page, if one exists.
-    pub next_page_token: Option<String>,
-}
-
-/// First comments request: disabled comments are distinct from a failed request.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Comments {
-    /// The video has no comments panel.
-    Disabled,
-    /// The first page of top comments.
-    Page(CommentPage),
 }
 
 /// Client playback nonce that links watch-time reports to one viewing.
@@ -318,34 +276,6 @@ impl super::YouTubeClient {
         };
         let payload = json!({ "target": { "videoId": video.as_str() } });
         innertube(token, endpoint, payload).map(drop)
-    }
-
-    /// Request the first page of top comments, or learn that comments are disabled.
-    /// Makes two requests: watch-next for the comments panel, then its first page.
-    ///
-    /// # Errors
-    /// Returns an error for authorization, transport or malformed responses.
-    // spec: docs/specs/youtube-source.spec.md#comments
-    pub fn comments(&self, token: &AccessToken, video: &VideoId) -> Result<Comments, SourceError> {
-        let response = innertube(token, "next", json!({ "videoId": video.as_str() }))?;
-        let Some(continuation) = comments_token(&response) else {
-            return Ok(Comments::Disabled);
-        };
-        self.more_comments(token, &continuation).map(Comments::Page)
-    }
-
-    /// Request the comments page after `page_token`.
-    ///
-    /// # Errors
-    /// Returns an error for authorization, transport or malformed responses.
-    // spec: docs/specs/youtube-source.spec.md#comments
-    pub fn more_comments(
-        &self,
-        token: &AccessToken,
-        page_token: &str,
-    ) -> Result<CommentPage, SourceError> {
-        let response = innertube(token, "next", json!({ "continuation": page_token }))?;
-        Ok(comment_page(&response))
     }
 
     /// Begin reporting watch history for one viewing of the video.
@@ -708,57 +638,6 @@ fn watch_later_state(response: &Value) -> Result<bool, SourceError> {
     }
 }
 
-/// The top-comments continuation, or `None` when the video has no comments panel.
-fn comments_token(response: &Value) -> Option<String> {
-    let panel = renderers(response, "engagementPanelSectionListRenderer")
-        .into_iter()
-        .find(|panel| {
-            panel.get("panelIdentifier").and_then(Value::as_str) == Some(COMMENTS_PANEL)
-        })?;
-    let sorted = panel
-        .pointer("/header/engagementPanelTitleHeaderRenderer/menu/sortFilterSubMenuRenderer/subMenuItems/0/continuation")
-        .and_then(|continuation| {
-            continuation
-                .pointer("/reloadContinuationData/continuation")
-                .or_else(|| continuation.pointer("/nextContinuationData/continuation"))
-        })
-        .and_then(Value::as_str)
-        .filter(|token| !token.is_empty())
-        .map(str::to_owned);
-    sorted.or_else(|| panel.get("content").and_then(shallowest_continuation))
-}
-
-/// Map a comments continuation response to its top-level comments and next token.
-fn comment_page(response: &Value) -> CommentPage {
-    let threads = without(response, &["replies"]);
-    let comments = renderers(&threads, "commentRenderer")
-        .into_iter()
-        .filter_map(comment)
-        .collect();
-    let next_page_token = shallowest_continuation(&without(
-        response,
-        &["commentThreadRenderer", "commentRenderer"],
-    ));
-    CommentPage {
-        comments,
-        next_page_token,
-    }
-}
-
-/// One renderable comment; entries without an identifier or text are dropped.
-fn comment(renderer: &Value) -> Option<Comment> {
-    let id = renderer
-        .get("commentId")
-        .and_then(Value::as_str)
-        .filter(|id| !id.is_empty())?;
-    Some(Comment {
-        id: CommentId(id.to_owned()),
-        author: text(renderer.get("authorText")),
-        text: text(renderer.get("contentText"))?,
-        published: text(renderer.get("publishedTimeText")),
-    })
-}
-
 /// Refuse a mismatched or ambiguous video before sending authorized statistics.
 /// spec: docs/specs/youtube-source.spec.md#playback-history
 fn recording_session(
@@ -901,10 +780,9 @@ fn with_params(base: &url::Url, params: &[(&str, &str)]) -> url::Url {
 mod tests {
     //! Provider fixtures follow the shapes `SmartTube` parses at `MediaServiceCore` 04c8dff.
     use super::{
-        Collection, CommentId, Comments, PlaybackNonce, PlaybackSession, Rating, VIDEO_TILE,
-        VideoId, collection_page, comment_page, comments_token, home_page, like_status,
-        progress_reports, rating_endpoint, request_body, tracking_urls, watch_later_edit,
-        watch_later_state,
+        Collection, CommentPage, Comments, PlaybackNonce, PlaybackSession, Rating, VIDEO_TILE,
+        VideoId, collection_page, comments, home_page, like_status, progress_reports,
+        rating_endpoint, request_body, tracking_urls, watch_later_edit, watch_later_state,
     };
     use crate::{SourceError, bearer_host};
     use serde_json::{Value, json};
@@ -1093,37 +971,22 @@ mod tests {
     #[test]
     fn finds_comments_panel() {
         let next = fixture(include_str!("../tests/fixtures/next.json"));
-        assert_eq!(comments_token(&next).as_deref(), Some("top-comments"));
-        assert_eq!(like_status(&next), Rating::Like);
-        assert_eq!(comments_token(&json!({ "engagementPanels": [] })), None);
-        assert_ne!(Comments::Disabled, Comments::Page(comment_page(&json!({}))));
-    }
-
-    /// Top-level comments keep order; replies and their tokens stay out of the page.
-    #[test]
-    fn maps_comment_page() {
-        let page = comment_page(&fixture(include_str!("../tests/fixtures/comments.json")));
-        let comments = page
-            .comments
-            .iter()
-            .map(|comment| {
-                (
-                    comment.id.as_str(),
-                    comment.author.as_deref(),
-                    comment.text.as_str(),
-                    comment.published.as_deref(),
-                )
-            })
-            .collect::<Vec<_>>();
         assert_eq!(
-            comments,
-            vec![
-                ("c1", Some("Ada"), "Hello there", Some("2 days ago")),
-                ("c2", None, "Second", None),
-            ]
+            comments::comments_token(&next),
+            Ok(Some("top-comments".into()))
         );
-        assert_eq!(page.next_page_token.as_deref(), Some("comments-next"));
-        assert_eq!(CommentId("c1".into()).as_str(), "c1");
+        assert_eq!(like_status(&next), Rating::Like);
+        assert_eq!(
+            comments::comments_token(&json!({ "engagementPanels": [] })),
+            Ok(None)
+        );
+        assert_ne!(
+            Comments::Disabled,
+            Comments::Page(CommentPage {
+                comments: Vec::new(),
+                next_page_token: None,
+            })
+        );
     }
 
     /// Tracking addresses must be the provider's statistics endpoints.

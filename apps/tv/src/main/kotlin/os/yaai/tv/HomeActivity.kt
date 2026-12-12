@@ -934,7 +934,7 @@ class HomeActivity : Activity() {
         } else if (state == "ended") closeVideo() else reveal()
     }
 
-    private fun playVideo(index: Int, local: JSONObject? = null, queued: JSONObject? = null) {
+    private fun playVideo(index: Int, local: JSONObject? = null, queued: JSONObject? = null, prior: SourceTracks? = null) {
         closeVideo()
         val item = if (index >= 0) controls.getOrNull(index + tabs) else null
         val id = queued?.getString("video") ?: (item?.tag as? String) ?: if (local != null) "" else return
@@ -1023,12 +1023,12 @@ class HomeActivity : Activity() {
                     playerEvent(layer, "failed")
                     return@runOnUiThread
                 }
-                var defaultsPending = musicView == null && local?.has("speed") != true
+                var defaultsPending = musicView == null
                 val player = VideoSurface(this, layer.findViewById(R.id.picture)) { state ->
                     if (ticket == playbackGeneration) {
                         if (defaultsPending && state == "ready") {
                             defaultsPending = false
-                            applyPlaybackDefaults()
+                            if (prior == null) applyPlaybackDefaults() else surface?.let(prior::restore)
                         }
                         if (resolutions?.handle(state) != true) playerEvent(layer, state)
                     }
@@ -1356,8 +1356,9 @@ class HomeActivity : Activity() {
                     val position = player.positionMs
                     val autoplay = player.autoplay
                     val speed = player.ratePercent
+                    val prior = SourceTracks(player)
                     closeVideo()
-                    openChoice(choices[index], position, autoplay, speed)
+                    openChoice(choices[index], position, autoplay, speed, prior)
                 }
             })
         } else if (title == R.string.speed) {
@@ -1893,7 +1894,7 @@ class HomeActivity : Activity() {
             .choices(choices.map { sourceName(it) }.toTypedArray()) { _, choice -> openChoice(choices[choice]) }.show()
     }
 
-    private fun openChoice(choice: SearchChoice, position: Long? = null, autoplay: Boolean = true, speed: Int = 100) {
+    private fun openChoice(choice: SearchChoice, position: Long? = null, autoplay: Boolean = true, speed: Int = 100, prior: SourceTracks? = null) {
         if (page == null) return
         val session = java.util.UUID.randomUUID().toString()
         val operation = ++opening
@@ -1909,7 +1910,7 @@ class HomeActivity : Activity() {
                 "page" -> { request++; page = null; bindLibrary(result) }
                 "play" -> {
                     if (position != null) result.put("position", position).put("autoplay", autoplay).put("speed", speed)
-                    playVideo(index, result.put("session", session))
+                    playVideo(index, result.put("session", session), prior = prior)
                 }
                 else -> status.text = message(R.string.library_error)
             }

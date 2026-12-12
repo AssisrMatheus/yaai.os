@@ -83,7 +83,7 @@ Use the Allo family from [[screens/tv-home.screen]] with tabular digits for elap
 
 When opening playback reserve the title, timeline and control positions. After a brief wait show a compact activity indicator while opening or buffering. Keep the last frame if available, respect reduced motion with stationary feedback, announce the operation and clear it on recovery, failure or exit.
 
-On video and [[screens/now-playing.screen]], refresh the visible timeline and clock independently of actions. Sample elapsed and buffered positions from the player, including buffering while paused. Leave the thumb to the viewer during a seek. Stop presentation updates when hidden or closed.
+On video and [[screens/now-playing.screen]], refresh the visible timeline and clock independently of actions. Sample elapsed and buffered positions from the player, including buffering while paused. The neutral span ends at the last continuously playable instant across memory and verified local storage, including a mounted card. Keep the viewer colour for elapsed time and leave gaps unfilled. Leave the thumb to the viewer during a seek. Stop presentation updates when hidden or closed.
 
 Keep the title to two lines above a continuous rounded track. Below it, give Play, Pause or Retry the largest circle. Separate the quieter circular tools on the far side with flexible space. Keep targets at least 48 logical units across at every interface size. Show focus with a paper disc and dark symbol, and press with an immediate change of fill. Focus and clock changes never move neighbouring controls or animate, including in reduced motion.
 

@@ -32,7 +32,9 @@ internal fun attachmentEnd(position: Long, size: Int, length: Long): Long? =
 
 /** Keep the normal sniff order and the same styled subtitle parser on every container. */
 @UnstableApi
-internal class LibraryExtractors : ExtractorsFactory {
+internal class LibraryExtractors(private val library: Boolean = true) : ExtractorsFactory {
+    @Volatile var index: SeekMap? = null
+        private set
     @Volatile var preview: IndexedPreview? = null
         private set
     private val defaults = DefaultExtractorsFactory().setSubtitleParserFactory(StyledParsers())
@@ -44,7 +46,18 @@ internal class LibraryExtractors : ExtractorsFactory {
 
     private fun wrap(extractors: Array<Extractor>): Array<Extractor> {
         for (index in extractors.indices) {
-            if (extractors[index] is MatroskaExtractor) extractors[index] = RangeReader(LibraryMatroska()) { preview = it }
+            val source = if (library && extractors[index] is MatroskaExtractor)
+                RangeReader(LibraryMatroska()) { preview = it } else extractors[index]
+            extractors[index] = object : ForwardingExtractor(source) {
+                override fun init(output: ExtractorOutput) {
+                    super.init(object : ForwardingExtractorOutput(output) {
+                        override fun seekMap(map: SeekMap) {
+                            this@LibraryExtractors.index = map.takeIf { it.isSeekable }
+                            super.seekMap(map)
+                        }
+                    })
+                }
+            }
         }
         return extractors
     }

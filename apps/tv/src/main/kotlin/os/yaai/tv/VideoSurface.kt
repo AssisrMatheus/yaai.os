@@ -11,6 +11,10 @@ import android.view.SurfaceView
 import android.view.View
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.util.UriUtil
+import androidx.media3.exoplayer.hls.HlsManifest
+import androidx.media3.exoplayer.hls.offline.HlsDownloader
+import androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist
 import androidx.media3.exoplayer.hls.HlsMediaSource
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
@@ -221,10 +225,29 @@ private class PlaybackCache(
         return if (uri.manifestMime() == null) key else MANIFEST_PREFIX + key
     }
 
-    fun covers(uri: Uri): Boolean {
+    fun covers(uri: Uri, offset: Long = 0, size: Long = C.LENGTH_UNSET.toLong()): Boolean {
         val key = cacheKey(uri)
-        val length = ContentMetadata.getContentLength(storage.getContentMetadata(key))
-        return length > 0 && storage.isCached(key, 0L, length)
+        val length = if (size >= 0) size else ContentMetadata.getContentLength(storage.getContentMetadata(key)) - offset
+        return length > 0 && storage.isCached(key, offset, length)
+    }
+
+    fun contiguous(uri: Uri, position: Long) =
+        storage.getCachedLength(cacheKey(uri), position, Long.MAX_VALUE)
+
+    fun playlistEnd(manifest: HlsManifest, memory: Long): Long {
+        val playlist = manifest.mediaPlaylist
+        val master = manifest.multivariantPlaylist
+        if (!playlist.hasEndTag || master.variants.size != 1 ||
+            master.audios.any { it.url != null } || master.videos.any { it.url != null }) return memory
+        fun present(part: HlsMediaPlaylist.Segment): Boolean =
+            !part.hasGapTag && part.drmInitData == null && part.fullSegmentEncryptionKeyUri == null &&
+                covers(UriUtil.resolveToUri(playlist.baseUri, part.url), part.byteRangeOffset, part.byteRangeLength)
+        val parts = playlist.segments
+        return segmentEnd(memory * 1000, parts.size, { parts[it].relativeStartTimeUs },
+            { parts[it].durationUs }) {
+            val part = parts[it]
+            present(part) && part.initializationSegment?.let(::present) != false
+        } / 1000
     }
 
     fun checkVolume() {
@@ -424,7 +447,7 @@ class VideoSurface(
     val bufferedMs: Long get() {
         val session = current ?: return 0L
         if (session.complete && durationMs > 0) return durationMs
-        return session.player.bufferedPosition.coerceAtLeast(0)
+        return session.bufferedEnd()
     }
     val autoplay get() = current?.player?.playWhenReady == true
     val playing get() = current?.player?.isPlaying == true
@@ -493,6 +516,7 @@ class VideoSurface(
 
     fun seekTo(ms: Long) {
         val session = current ?: return
+        session.resetCoverage()
         session.startPosition = ms.coerceAtLeast(0)
         if (session.player.mediaItemCount > 0) session.player.seekTo(session.startPosition)
     }
@@ -639,10 +663,50 @@ class VideoSurface(
             override fun run() {
                 if (current !== this@Session) return
                 rate = backgroundRate(player.isPlaying, player.videoSize.height, player.bufferedPosition - player.currentPosition)
-                if (complete) cache?.let { storage -> disk.execute { storage.checkVolume() } }
+                cache?.let { measureCoverage(it) }
                 main.postDelayed(this, 500)
             }
         }
+        private var scanning = false
+        private var generation = 0L
+        private var anchor = 0L
+        private var frontier = 0L
+
+        fun resetCoverage() {
+            generation++
+            frontier = 0
+        }
+
+        fun bufferedEnd(): Long {
+            val memory = player.bufferedPosition.coerceAtLeast(0)
+            return if (memory >= anchor && cache?.available == true) maxOf(memory, frontier) else memory
+        }
+
+        private fun measureCoverage(storage: PlaybackCache) {
+            if (scanning || !storage.available) return
+            val memory = player.bufferedPosition.coerceAtLeast(0)
+            val duration = player.duration
+            val manifest = player.currentManifest as? HlsManifest
+            val version = generation
+            scanning = true
+            disk.execute {
+                if (retired) return@execute
+                storage.checkVolume()
+                val end = when {
+                    !storage.available || complete || duration <= memory -> memory
+                    manifest != null && streams.size == 1 -> storage.playlistEnd(manifest, memory)
+                    else -> streams.minOfOrNull { it.coveredEnd(storage, memory, duration) } ?: memory
+                }
+                main.post {
+                    scanning = false
+                    if (current === this && version == generation && player.currentManifest === manifest) {
+                        anchor = memory
+                        frontier = end.coerceAtMost(duration)
+                    }
+                }
+            }
+        }
+
         private val completed = AtomicInteger()
         private var cache: PlaybackCache? = null
         private var streams = emptyList<Stream>()
@@ -701,14 +765,15 @@ class VideoSurface(
                 val direct = it.item.localConfiguration?.mimeType == null
                 val cached = storage?.source(it.upstream, downloading = false, readOnly = direct) ?: it.upstream
                 val data = if (direct && !broadcast) it.observe(cached) else cached
-                val library = if (direct && !broadcast && headers.isNotEmpty()) LibraryExtractors() else null
+                val library = if (direct && !broadcast) LibraryExtractors(headers.isNotEmpty()) else null
+                it.extractors = library
                 if (direct && !broadcast && it === streams.first()) {
                     val uri = inputs.first()
                     previewSource = { PreviewFrames(cached, Uri.parse(uri.toString()), library?.preview, trace) }
                 }
                 if (broadcast) HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists()).createMediaSource(it.item)
                 else if (library != null) DefaultMediaSourceFactory(
-                    DataSource.Factory { LibraryWindow(data.createDataSource()) }, library
+                    if (headers.isEmpty()) data else DataSource.Factory { LibraryWindow(data.createDataSource()) }, library
                 )
                     .setLoadErrorHandlingPolicy(loads)
                     .setSubtitleParserFactory(StyledParsers()).createMediaSource(it.item)
@@ -836,10 +901,20 @@ class VideoSurface(
 
         private fun download(storage: PlaybackCache, stream: Stream, request: DownloadRequest?) {
             val source = storage.source(stream.upstream, true)
-            val downloader = request?.let {
-                DefaultDownloaderFactory(source, Executor { it.run() }).createDownloader(it)
+            val executor = Executor { it.run() }
+            val resumeUs = player.currentPosition.coerceAtLeast(0) * 1000
+            val passes = when {
+                request == null -> emptyList()
+                request.mimeType == MimeTypes.APPLICATION_M3U8 && resumeUs > 0 -> {
+                    val item = request.toMediaItem()
+                    listOf(
+                        HlsDownloader.Factory(source).setExecutor(executor).setStartPositionUs(resumeUs).create(item),
+                        HlsDownloader.Factory(source).setExecutor(executor).setDurationUs(resumeUs).create(item)
+                    )
+                }
+                else -> listOf(DefaultDownloaderFactory(source, executor).createDownloader(request))
             }
-            if (downloader != null) downloads.add(downloader)
+            downloads.addAll(passes)
             workers.execute {
                 android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
                 val pacer = ReadPacer()
@@ -850,8 +925,12 @@ class VideoSurface(
                     if (delay > 0) Thread.sleep(delay)
                 }
                 val finished = readAhead({ retired }) {
-                    if (downloader != null) {
-                        downloader.download { _, bytes, _ -> pace(bytes) }
+                    if (passes.isNotEmpty()) {
+                        for (pass in passes) {
+                            recoverRead({ retired }, Thread::sleep, { it.responseStatus() }) {
+                                pass.download { _, bytes, _ -> pace(bytes) }
+                            }
+                        }
                     } else {
                         // Media3 1.11.1 ProgressiveDownloader assumes a task exists even if cancelled
                         // before its first iteration. Own the synchronous writer on this worker instead.
@@ -871,7 +950,7 @@ class VideoSurface(
                     }
                 }
                 // An adaptive download can choose a different rendition.
-                if (finished && downloader == null) completed.incrementAndGet()
+                if (finished && passes.isEmpty()) completed.incrementAndGet()
             }
         }
 
@@ -898,6 +977,17 @@ class VideoSurface(
     }
 
     private class Stream(val item: MediaItem, val upstream: DataSource.Factory) {
+        var extractors: LibraryExtractors? = null
+        fun coveredEnd(storage: PlaybackCache, memory: Long, duration: Long): Long {
+            val uri = item.localConfiguration?.uri ?: return memory
+            if (storage.covers(uri)) return duration
+            val index = extractors?.index ?: return memory
+            return indexedEnd(memory, duration, { time ->
+                val point = index.getSeekPoints(time * 1000).first
+                MediaBoundary(point.timeUs / 1000, point.position)
+            }) { position -> storage.contiguous(uri, position) }
+        }
+
         @Volatile var offset = 0L
 
         /** Observe only the foreground extractor. Artwork and preview seeks use the original factory. */

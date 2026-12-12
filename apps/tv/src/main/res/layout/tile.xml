@@ -1,0 +1,5 @@
+<Button xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/Control" android:layout_width="0dp" android:layout_height="114dp"
+    android:layout_columnWeight="1" android:layout_margin="6dp"
+    android:padding="10dp" android:drawablePadding="6dp"
+    android:maxLines="1" android:ellipsize="end" android:textSize="15sp"/>

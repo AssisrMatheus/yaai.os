@@ -19,6 +19,10 @@ The Shield host starts Rust and forwards lifecycle and input. Rust controls focu
 
 The Netflix sequence keeps top navigation stationary while selection changes below. Use that anchor and reserve a contrasting material for the active control. Avoid live background filtering until measured on the 32-bit Shield.
 
+## Covers
+
+- `apps/tv/build.gradle.kts`
+
 ## References
 
 - [Netflix TV interaction](https://downloads.ctfassets.net/4cd45et68cgf/61IUzZnwqhPnnjpf5OhOmf/400fcfd2c00744f7375bac0b584cd8b4/Wednesday-slide16.gif?w=2000)

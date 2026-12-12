@@ -171,3 +171,6 @@ mod tests {
         assert_eq!(model.focus(), Position(0));
     }
 }
+
+#[cfg(target_os = "android")]
+mod android;

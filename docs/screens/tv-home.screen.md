@@ -72,3 +72,5 @@ Use four directions, OK and Back as above. Pointer activation selects the same t
 ## Covers
 
 - `apps/tv/src/lib.rs`
+- `apps/tv/src/android.rs`
+- `apps/tv/src/main/`

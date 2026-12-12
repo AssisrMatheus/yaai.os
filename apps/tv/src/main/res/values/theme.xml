@@ -1,0 +1,23 @@
+<resources>
+    <color name="ink">#0B0D12</color>
+    <color name="snow">#FAFBFF</color>
+    <color name="slate">#222630</color>
+    <color name="background">@color/ink</color>
+    <color name="foreground">@color/snow</color>
+    <color name="surface">@color/slate</color>
+    <color name="selected">@color/snow</color>
+    <color name="on_selected">@color/ink</color>
+    <style name="Control" parent="@android:style/Widget.Material.Button">
+        <item name="android:background">@drawable/control</item>
+        <item name="android:textColor">@color/label</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:paddingHorizontal">16dp</item>
+        <item name="android:stateListAnimator">@null</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">44dp</item>
+        <item name="android:layout_marginHorizontal">4dp</item>
+        <item name="android:pointerIcon">hand</item>
+    </style>
+</resources>

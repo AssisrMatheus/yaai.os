@@ -1,0 +1,11 @@
+<resources>
+    <string name="brand">yaai.os</string>
+    <string name="apps">Apps</string>
+    <string name="settings">Settings</string>
+    <string name="original">Original Home</string>
+    <string name="loading">Finding apps…</string>
+    <string name="installed">Your apps</string>
+    <string name="empty">No TV apps found. Select Apps to refresh.</string>
+    <string name="failed">Couldn’t load apps. Select Apps to retry.</string>
+    <string name="unavailable">Couldn’t open this app. Choose another or try again.</string>
+</resources>

@@ -1,0 +1,13 @@
+{
+  "name": "@yaai/tv",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "test": "cargo test --locked -p yaai-tv",
+    "lint": "../../bin/lint apps/tv"
+  },
+  "dependencies": {
+    "@yaai/ui-behaviours": "workspace:*",
+    "@yaai/ui-kernel": "workspace:*"
+  }
+}

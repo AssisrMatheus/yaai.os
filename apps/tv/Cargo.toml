@@ -1,0 +1,19 @@
+[package]
+name = "yaai-tv"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+ui-kernel = { version = "0.1.0", path = "../../packages/ui-kernel" }
+ui-behaviours = { version = "0.1.0", path = "../../packages/ui-behaviours" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni-sys = "0.4.1"

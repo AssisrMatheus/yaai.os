@@ -118,6 +118,8 @@ fn the_row_must_be_the_requested_track_with_a_direct_part() {
     let (result, _) = fetch(&[(200, &unsafe_part)]);
     assert!(matches!(result, Err(PlexError::NoDirectPlay)));
     let (result, _) = fetch(&[(200, r#"{"MediaContainer":{"Metadata":[]}}"#)]);
+    assert!(matches!(result, Err(PlexError::Malformed("metadata item"))));
+    let (result, _) = fetch(&[(404, "")]);
     assert!(matches!(result, Err(PlexError::NotFound)));
 }
 

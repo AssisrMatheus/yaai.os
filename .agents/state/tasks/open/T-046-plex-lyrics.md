@@ -3,7 +3,7 @@
 - Goal: G3
 - Agent: Claude Opus 5.5
 - Oracle: cargo test --offline -p yaai-plex-source and scoped all-target Clippy
-- Attempts: 2/3
+- Attempts: 3/3
 - Depends on: T-005
 - Children: none
 
@@ -36,3 +36,11 @@ f14a43b + c4d4bef. All 45 tests and Clippy passed. Missing id on first type-4 st
 ### Attempt 2, Codex
 
 Added both regressions (failed before change, work/g3-r72-red). Select first positive duration and first type-4 entry before strict decoding. Removed unused 404 from script after verifying no subsequent request. 47 pass, Clippy and doc-links clean work/g3-r72. Scope restricted to lyrics.rs, lyrics/tests.rs. Await fresh validation.
+
+### Validation 2026-12-12, Codex, attempt 2, FAIL
+
+4e9d600..97e7b8d. Both prior findings resolved. 47 pass, scoped Clippy and formatting clean. Empty metadata under HTTP 200 must report malformed. Actual NotFound.
+
+### Attempt 3, Codex
+
+Separated HTTP 404 (NotFound) from empty 200 metadata (Malformed) with both cases tested.

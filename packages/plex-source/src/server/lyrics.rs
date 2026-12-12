@@ -95,7 +95,7 @@ impl<T: Transport> PlexServerClient<T> {
         let container =
             self.container(&self.request(&format!("/library/metadata/{}", item.as_str()))?)?;
         let Some(row) = container.metadata.into_iter().next() else {
-            return Err(PlexError::NotFound);
+            return Err(PlexError::Malformed("metadata item"));
         };
         let row: Metadata =
             serde_json::from_value(row).map_err(|_| PlexError::Malformed("metadata"))?;

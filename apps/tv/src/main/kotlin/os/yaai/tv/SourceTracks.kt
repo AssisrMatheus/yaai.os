@@ -1,25 +1,28 @@
 package os.yaai.tv
 
 import androidx.media3.common.C
+import java.util.Locale
+import java.util.MissingResourceException
 
 // screen: docs/screens/tv-search.screen.md#behaviours
-internal data class TrackIdentity(val language: String?, val role: Int, val label: String?) {
+internal data class TrackIdentity(val language: String?, val role: Int, val label: String?, val forced: Boolean = false) {
     fun match(options: List<TrackIdentity>): Int? {
         if (language.isNullOrBlank() || language == "und") return null
         val matches = options.indices.filter { index ->
             val other = options[index]
-            language.equals(other.language, ignoreCase = true) && role == other.role
+            language.equals(other.language, ignoreCase = true) && role == other.role && forced == other.forced
         }
         return matches.singleOrNull() ?: matches.singleOrNull { !label.isNullOrBlank() && label == options[it].label }
     }
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-private fun VideoSurface.Choice.identity() = TrackIdentity(format.language, format.roleFlags, format.label)
+private fun VideoSurface.Choice.identity() = TrackIdentity(format.language, format.roleFlags, format.label,
+    format.selectionFlags and C.SELECTION_FLAG_FORCED != 0)
 
 /** A source switch never retains Media3 groups, streams or their credentials. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal class SourceTracks(player: VideoSurface) {
+internal class SourceTracks(player: VideoSurface, val file: TrackIdentity? = null) {
     private val audio = player.choices(C.TRACK_TYPE_AUDIO).singleOrNull { it.selected }?.identity()
     private val text = player.choices(C.TRACK_TYPE_TEXT).singleOrNull { it.selected }?.identity()
 
@@ -33,4 +36,21 @@ internal class SourceTracks(player: VideoSurface) {
         restore(C.TRACK_TYPE_AUDIO, audio)
         if (includeText) restore(C.TRACK_TYPE_TEXT, text)
     }
+}
+
+// screen: docs/screens/tv-search.screen.md#behaviours
+internal fun fileIdentity(tag: String, name: String, forced: Boolean = false, hearing: Boolean = false): TrackIdentity {
+    val locale = Locale.forLanguageTag(tag.replace('_', '-'))
+    val language = try {
+        locale.isO3Language.takeIf { it.length == 3 && it != "und" }?.let {
+            listOf(it, locale.script, locale.country).joinToString("-")
+        }
+    } catch (_: MissingResourceException) { null }
+    val words = name.lowercase(Locale.ROOT).split(Regex("[^a-z]+"))
+    var role = 0
+    if ("commentary" in words) role = role or C.ROLE_FLAG_COMMENTARY
+    if (hearing || "sdh" in words || "cc" in words || ("hearing" in words && "impaired" in words)) {
+        role = role or C.ROLE_FLAG_CAPTION
+    }
+    return TrackIdentity(language, role, name, forced || "forced" in words)
 }

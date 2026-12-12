@@ -1134,7 +1134,7 @@ class HomeActivity : Activity() {
                 if ((reportingProvider == "jellyfin" || reportingProvider == "plex") && local != null && musicView == null) {
                     delivery = LibraryDelivery(player, local.getString("video"), headers, local.getBoolean("expectsAudio"),
                         local.optLong("position"), local.optBoolean("autoplay", true), local.optInt("speed", 100),
-                        local.optJSONArray("files") ?: org.json.JSONArray())
+                        local.optJSONArray("files") ?: org.json.JSONArray(), prior?.file)
                 }
                 player.open(result.getString("video"), if (result.isNull("audio")) null else result.getString("audio"),
                     headers, startPosition, if (local == null) result.getString("agent") else null, result.optBoolean("live"))
@@ -1153,7 +1153,7 @@ class HomeActivity : Activity() {
     private inner class LibraryDelivery(
         private val player: VideoSurface, private val original: String, private val headers: Map<String, String>, private val expectsAudio: Boolean,
         private var position: Long, private var autoplay: Boolean, private var speed: Int,
-        private val files: org.json.JSONArray
+        private val files: org.json.JSONArray, priorFile: TrackIdentity?
     ) {
         var mode = VideoDelivery.ORIGINAL
             private set
@@ -1162,9 +1162,20 @@ class HomeActivity : Activity() {
         private var previous: VideoDelivery? = null
         private var tracks: SourceTracks? = null
         private var audio: Pair<Int, Int>? = null
-        private var remux = true
+        private val remux = RemuxAvailability()
         private var captions = org.json.JSONArray()
-        private var selectedFile: Int? = null
+        private fun identityAt(index: Int): TrackIdentity {
+            val row = files.getJSONObject(index)
+            return fileIdentity(row.optString("language"), row.optString("name"),
+                row.optBoolean("forced"), row.optBoolean("hearingImpaired"))
+        }
+
+        fun currentFile(): TrackIdentity? {
+            val index = (recordingCaptions?.selected ?: 0) - 1 - captions.length()
+            return index.takeIf { it in 0 until files.length() }?.let(::identityAt)
+        }
+
+        private var selectedFile = priorFile?.match(List(files.length(), ::identityAt))
         private var textSelection: Pair<Int, List<String?>>? = null
 
         private fun rememberText() {
@@ -1228,7 +1239,7 @@ class HomeActivity : Activity() {
         }
 
         val modes get() = VideoDelivery.entries.filter {
-            it != VideoDelivery.REPACK || (if (mode == VideoDelivery.ORIGINAL) player.remuxSupported() else remux)
+            it != VideoDelivery.REPACK || remux.available(if (mode == VideoDelivery.ORIGINAL) player.remuxSupported() else null)
         }
 
         fun select(next: VideoDelivery) {
@@ -1239,7 +1250,7 @@ class HomeActivity : Activity() {
             if (mode == VideoDelivery.ORIGINAL) {
                 tracks = SourceTracks(player)
                 audio = player.audioSelection()
-                remux = player.remuxSupported()
+                remux.observe(player.remuxSupported())
             }
             rememberText()
             previous = mode
@@ -1252,7 +1263,7 @@ class HomeActivity : Activity() {
         fun handle(event: String): Boolean {
             if (event == "ready" && !ready) {
                 if (!player.hasSelected(C.TRACK_TYPE_VIDEO) || (expectsAudio && !player.hasSelected(C.TRACK_TYPE_AUDIO))) {
-                    if (mode == VideoDelivery.REPACK) remux = false
+                    remux.reject(mode)
                     val retry = recover(true)
                     if (retry != null) change(retry, rollback = previous != null)
                     else {
@@ -1266,6 +1277,7 @@ class HomeActivity : Activity() {
                 restoreText()
             }
             if (event != "failed" && event != "unsupported") return false
+            if (event == "unsupported") remux.reject(mode)
             val next = recover(event == "unsupported") ?: return false
             change(next, rollback = previous != null)
             return true
@@ -1625,7 +1637,7 @@ class HomeActivity : Activity() {
                     val position = player.positionMs
                     val autoplay = player.autoplay
                     val speed = player.ratePercent
-                    val prior = SourceTracks(player)
+                    val prior = SourceTracks(player, delivery?.currentFile())
                     beginChange()
                     closeVideo()
                     openChoice(choices[index], position, autoplay, speed, prior)
@@ -1676,7 +1688,9 @@ class HomeActivity : Activity() {
                 }
             }
             val offset = if (text) 1 else 0
-            val files = if (text) captions?.labels?.drop(1).orEmpty().map { getString(R.string.track_file, it) } else emptyList()
+            val files = if (text) captions?.labels?.drop(1).orEmpty().map {
+                if (it.endsWith(" - External", ignoreCase = true)) it else getString(R.string.track_file, it)
+            } else emptyList()
             val labels = if (text) listOf(message(R.string.track_off)) + names + files else names
             val selected = if (text && captions != null && captions.selected > 0) tracks.size + captions.selected
                 else tracks.indexOfFirst { it.selected } + offset

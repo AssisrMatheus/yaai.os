@@ -33,3 +33,16 @@ internal fun incompatibleStream(code: Int): Boolean = when (code) {
 internal fun transportStreamCompatible(video: String?, audio: String?) =
     video in listOf("video/avc", "video/hevc", "video/mpeg2") &&
         audio in listOf(null, "audio/mp4a-latm", "audio/ac3", "audio/eac3", "audio/mpeg")
+
+/** A failed remux stays unavailable after returning to a compatible original. */
+// spec: docs/specs/tv-library.spec.md#jellyfin-video-compatibility
+internal class RemuxAvailability {
+    private var rejected = false
+    private var compatible = true
+
+    fun observe(supported: Boolean) { compatible = supported }
+    fun reject(mode: VideoDelivery) {
+        if (mode == VideoDelivery.REPACK) rejected = true
+    }
+    fun available(current: Boolean?) = !rejected && (current ?: compatible)
+}

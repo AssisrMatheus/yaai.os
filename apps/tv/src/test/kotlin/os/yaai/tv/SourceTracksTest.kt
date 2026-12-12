@@ -6,6 +6,20 @@ import org.junit.Test
 
 // screen: docs/screens/tv-search.screen.md#behaviours
 class SourceTracksTest {
+    @Test fun externalFilesFollowLanguageAndRoleAcrossProviders() {
+        val english = fileIdentity("eng", "English SDH")
+        val hearing = fileIdentity("en", "English - Hearing Impaired - SUBRIP - External")
+        val plain = fileIdentity("en", "English")
+        assertNull(plain.match(listOf(fileIdentity("en", "English", forced = true))))
+        assertEquals(0, english.match(listOf(fileIdentity("en", "English", hearing = true))))
+        assertEquals(2, english.match(listOf(plain, fileIdentity("fr", "French SDH"), hearing)))
+        assertEquals(0, hearing.match(listOf(english)))
+        assertNull(english.match(listOf(hearing, hearing)))
+        assertNull(plain.match(listOf(hearing, fileIdentity("en", "Forced"), fileIdentity("en", "Commentary"))))
+        assertNull(plain.match(listOf(fileIdentity("en-GB", "English"))))
+        assertNull(fileIdentity("und", "Unknown").match(listOf(fileIdentity("und", "Unknown"))))
+    }
+
     @Test fun restoreByLanguageAndRoleAfterSourceReordersTracks() {
         val english = TrackIdentity("en", 0, "English")
         val commentary = english.copy(role = 8)

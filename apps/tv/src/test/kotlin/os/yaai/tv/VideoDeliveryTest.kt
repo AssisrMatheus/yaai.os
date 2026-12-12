@@ -9,6 +9,17 @@ import org.junit.Test
 
 // spec: docs/specs/android-video.spec.md#transport
 class VideoDeliveryTest {
+    @Test fun rollbackDoesNotOfferAFailedRepackAgain() {
+        val option = RemuxAvailability()
+        option.observe(true)
+        assertTrue(option.available(null))
+        option.reject(VideoDelivery.REPACK)
+        assertFalse(option.available(true))
+        option.observe(true)
+        assertFalse(option.available(null))
+        assertTrue(RemuxAvailability().available(true))
+    }
+
     @Test fun onlyRecognizedStandaloneTextFilesReachAParser() {
         val subRip = "1\n00:00:01,000 --> 00:00:03,000\nHello".toByteArray()
         assertTrue(readTextBytes(subRip.inputStream(), subRip.size).contentEquals(subRip))

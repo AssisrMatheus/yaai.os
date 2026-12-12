@@ -152,6 +152,18 @@ impl Lineup {
         self.queue.snapshot(self.owner).ok()
     }
 
+    /// Available entries on each side of the playing occurrence, excluding failed items.
+    #[must_use]
+    pub fn neighbors(&self, id: EntryId) -> Option<(bool, bool)> {
+        let entries = &self.snapshot()?.entries;
+        let at = entries.iter().position(|entry| entry.id == id)?;
+        let (before, remaining) = entries.split_at(at);
+        let (_, after) = remaining.split_first()?;
+        let available =
+            |entry: &Entry| entry.availability == yaai_services::queue::Availability::Available;
+        Some((before.iter().any(available), after.iter().any(available)))
+    }
+
     /// Old snapshots have no label sidecar.
     #[must_use]
     pub fn label(&self, entry: &Entry) -> &str {
@@ -253,10 +265,17 @@ mod persistence {
             Origin::Plex.source(&mut store, owner)
         );
         let id = first.id;
+        assert_eq!(queue.neighbors(id), Some((false, true)));
         let Some(Change::Play(next)) = queue.edit(&mut store, Action::Failed(id)) else {
             panic!("expected next")
         };
         assert_eq!(Origin::decode(next.media.source), Some(Origin::YouTube));
+        let updated = Lineup::load(&mut store, owner).unwrap();
+        assert_eq!(updated.neighbors(next.id), Some((false, false)));
+        assert_ne!(
+            Origin::YouTube.source(&mut store, owner),
+            Origin::YouTube.source(&mut store, other)
+        );
         assert_eq!(
             Lineup::load(&mut store, other)
                 .unwrap()

@@ -55,7 +55,7 @@ Hold OK on a result or use the playback icon row. Choose the source for a matche
 Open Queue, choose an occurrence and select Play, Move up, Move down or Remove. Omit moves that would leave the list.
 
 **Play**  
-Start playback from Queue. Use Previous and Next to go to an earlier or later item. At the end return to discovery without wrapping.
+Start playback from Queue. Offer Previous and Next only when there is an available occurrence on that side. Refresh the controls after edits. Never interrupt playback for a missing neighbor. At the end return to discovery without wrapping.
 
 ## Navigation
 

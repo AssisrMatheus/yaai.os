@@ -39,7 +39,7 @@ Run at most one search per server at a time. The library worker lends the sessio
 
 ### Queue
 
-Resolve a playable row against the current account and collection. Store only opaque source and title identifiers in [[specs/queue.spec]], keeping display labels separately in [[specs/profile-store.spec]]. Bind saved references to the original server and viewer. Recheck the connection before resolving fresh metadata by item key. Never reopen by a row position after leaving the collection. Keep the browse stack unchanged during queued playback.
+Resolve a playable row against the current account and collection. Store only opaque source and title identifiers in [[specs/queue.spec]], keeping display labels separately in [[specs/profile-store.spec]]. Bind saved references to the original server and viewer. Recheck the connection before resolving fresh metadata by item key. Never reopen by a row position after leaving the collection. Keep the browse stack unchanged during queued playback. Scope public YouTube IDs to each viewer. Derive previous and next availability from the ordered snapshot, ignoring failed entries.
 
 ### Timeline
 

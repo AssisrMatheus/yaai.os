@@ -43,7 +43,7 @@ fn add(
             Origin::Jellyfin,
             selected(&mut viewer.jellyfin, query, index)?.queue_item(index),
         ),
-        "youtube" if viewer.id.0 == 1 => {
+        "youtube" => {
             let id = yaai_youtube_source::VideoId::try_from(input.get("video")?.as_str()?).ok()?;
             (
                 Origin::YouTube,
@@ -94,7 +94,7 @@ fn resolve(
         Origin::Plex => ready(&mut viewer.plex, store)?.queue_play(key),
         Origin::Jellyfin => ready(&mut viewer.jellyfin, store)?.queue_play(key),
         Origin::YouTube => {
-            if viewer.id.0 != 1 || entry.media.kind != MediaKind::Video {
+            if entry.media.kind != MediaKind::Video {
                 return None;
             }
             return Some(
@@ -136,7 +136,14 @@ pub(super) fn handle(
                 "failed":entry.availability==Availability::Failed,
                 "provider":Origin::decode(entry.media.source).map(Origin::name)
             })).collect::<Vec<_>>();
-            return Some(json!({"kind":"queue","rows":rows}));
+            let (previous, next) = snapshot
+                .selected
+                .and_then(|id| queue.neighbors(id))
+                .unwrap_or_default();
+            return Some(
+                json!({"kind":"queue","rows":rows,"current":snapshot.selected.map(|id|id.0),
+                "previous":previous,"next":next}),
+            );
         }
         "add" => return add(viewer, store, queue, input),
         "remove" => Action::Remove(id?),
@@ -153,10 +160,13 @@ pub(super) fn handle(
         Change::Play(entry) => {
             let label = Lineup::load(store, viewer.id)?;
             let session = input.get("session")?.as_str()?;
-            Some(
-                resolve(viewer, store, &entry, session, label.label(&entry))
-                    .unwrap_or_else(|| json!({"kind":"unavailable","entry":entry.id.0})),
-            )
+            let (previous, next) = label.neighbors(entry.id)?;
+            let mut result = resolve(viewer, store, &entry, session, label.label(&entry))
+                .unwrap_or_else(|| json!({"kind":"unavailable","entry":entry.id.0}));
+            let fields = result.as_object_mut()?;
+            let _ = fields.insert("previous".into(), json!(previous));
+            let _ = fields.insert("next".into(), json!(next));
+            Some(result)
         }
     }
 }

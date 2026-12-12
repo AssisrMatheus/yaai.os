@@ -801,6 +801,8 @@ class HomeActivity : Activity() {
     private var choosingForQueue = false
     private var queueTicket = 0L
     private var queueBusy = false
+    private var hasPrevious = false
+    private var hasNext = false
     private var occurrence = 0L
     private var reportingProvider = ""
     private val queueMenu = QueueMenu(this) { verb, entry, index -> queueAction(verb, entry, index) }
@@ -868,7 +870,16 @@ class HomeActivity : Activity() {
                     }
                     "notPlayable" -> notifyViewer(R.string.queue_not_playable)
                     "edited" -> showQueue()
-                    "queue" -> queueMenu.show(result.getJSONArray("rows"))
+                    "queue" -> {
+                        val rows = result.getJSONArray("rows")
+                        if (occurrence != 0L) {
+                            if (result.optLong("current") != occurrence) occurrence = 0L
+                            hasPrevious = result.optBoolean("previous")
+                            hasNext = result.optBoolean("next")
+                            videoLayer?.let(::renderPlayback)
+                        }
+                        queueMenu.show(rows)
+                    }
                     "play" -> playVideo(-1, local = result)
                     "queued" -> playVideo(-1, queued = result)
                     "unavailable" -> {
@@ -900,6 +911,8 @@ class HomeActivity : Activity() {
         val item = if (index >= 0) controls.getOrNull(index + tabs) else null
         val id = queued?.getString("video") ?: (item?.tag as? String) ?: if (local != null) "" else return
         occurrence = (queued ?: local)?.optLong("entry") ?: 0L
+        hasPrevious = (queued ?: local)?.optBoolean("previous") == true
+        hasNext = (queued ?: local)?.optBoolean("next") == true
         reportingProvider = local?.optString("provider", provider) ?: "youtube"
         val ticket = ++playbackGeneration
         val resume = if (local == null && signedIn) CompletableFuture<Long>() else null
@@ -1174,9 +1187,9 @@ class HomeActivity : Activity() {
         if (playbackState == "opening") return@buildList
         if (playbackState == "failed") { add(R.string.retry); return@buildList }
         if (player == null) return@buildList
-        if (occurrence != 0L) add(R.string.queue_previous)
+        if (occurrence != 0L && hasPrevious) add(R.string.queue_previous)
         add(if (player.autoplay) R.string.pause else R.string.play)
-        if (occurrence != 0L) add(R.string.queue_next)
+        if (occurrence != 0L && hasNext) add(R.string.queue_next)
         if (musicView != null) add(if (musicView?.reading == true) R.string.credits else R.string.lyrics)
         if (player.behind) add(R.string.jump_live)
         if (occurrence == 0L && combined && (rendered.getOrNull(playbackIndex)?.size ?: 0) > 1) add(R.string.find_source)
@@ -1188,7 +1201,7 @@ class HomeActivity : Activity() {
             add(R.string.yt_later)
             add(R.string.yt_playlists)
         }
-        if (occurrence == 0L) add(R.string.queue_add)
+        if (occurrence == 0L && playbackIndex >= 0) add(R.string.queue_add)
         add(R.string.queue)
         if (!fixedRate && !player.live) add(R.string.speed)
         if (player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)

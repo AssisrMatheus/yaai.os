@@ -1779,6 +1779,8 @@ class HomeActivity : Activity() {
         if (active == 0) {
             arrangeHome(grid)
             if (controls.size == tabs) showHomeActions(grid, search.feedback())
+        } else if (controls.size == tabs && search.feedback() == R.string.find_failed) {
+            showHomeActions(grid, R.string.find_failed)
         }
         selected = when {
             old != null -> rendered.indexOfFirst { old in it }.takeIf { it >= 0 }?.plus(tabs) ?: active
@@ -1804,7 +1806,14 @@ class HomeActivity : Activity() {
             }
             status.text = if (feedback == R.string.for_you) visibleCategories.firstOrNull { it.key == category }?.title
                 ?: message(feedback) else message(feedback)
-        } else status.text = listOfNotNull(search.text, search.feedback()?.let { message(it) }).joinToString("  ·  ")
+        }
+        val failed = search.failedServices()
+        val label = if (search.feedback() == R.string.find_failed && failed.isNotEmpty()) {
+            getString(R.string.find_unavailable, failed.joinToString(", ") { message(it) })
+        } else null
+        if (active == 3) {
+            status.text = listOfNotNull(search.text, label ?: search.feedback()?.let { message(it) }).joinToString("  ·  ")
+        } else if (label != null) status.text = label
     }
 
     private fun activateSearch(index: Int) {
@@ -1812,7 +1821,14 @@ class HomeActivity : Activity() {
         val action = controls.getOrNull(index + tabs)?.tag as? HomeAction
         if (action != null) {
             when (action) {
-                HomeAction.RETRY -> enterHome(category)
+                HomeAction.RETRY -> if (active == 3) {
+                    val query = page?.text ?: return
+                    resetGrid()
+                    selected = active
+                    controls[selected].isSelected = true
+                    controls[selected].requestFocusFromTouch()
+                    findMedia(query)
+                } else enterHome(category)
                 HomeAction.YOUTUBE -> { setupReturn = action; openFeed() }
                 HomeAction.PLEX, HomeAction.JELLYFIN -> openLibrary(action == HomeAction.PLEX)
                 HomeAction.SEARCH -> enterSearch()

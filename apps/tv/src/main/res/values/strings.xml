@@ -80,6 +80,7 @@
     <string name="find_clear">Clear search history</string>
     <string name="find_pending">Searching…</string>
     <string name="find_failed">Some services couldn’t respond</string>
+    <string name="find_unavailable">%1$s unavailable</string>
     <string name="find_empty">No matches</string>
     <string name="find_offline">Connect a service to search</string>
     <string name="find_source">Choose source</string>

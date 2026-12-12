@@ -29,7 +29,7 @@ Select a sole viewer automatically. For multiple viewers, ask before showing per
 
 ### Getting started and recovery
 
-On an empty Home wait for enabled services to settle. If disconnected, offer YouTube, Plex and Jellyfin directly. Start connection only on an explicit selection. If loading failed, offer Try again for the same category. For an empty collection offer Search and a category choice. Preserve the top navigation and allow Back from every action. Never treat recovery actions as titles. Cancelling setup from Home returns to the selected service.
+On an empty Home wait for enabled services to settle. If disconnected, offer YouTube, Plex and Jellyfin directly. Start connection only on an explicit selection. Name the failed service when known. If loading failed, offer Try again for the same category. For an empty collection offer Search and a category choice. Preserve the top navigation and allow Back from every action. Never treat recovery actions as titles. Cancelling setup from Home returns to the selected service.
 
 ### Featured artwork
 

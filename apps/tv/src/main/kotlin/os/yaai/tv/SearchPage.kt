@@ -42,6 +42,8 @@ internal class SearchPage(val ticket: Long, val text: String, libraryEnabled: Bo
         }
     }
 
+    fun failedServices() = failedServices(states, youtube)
+
     fun feedback(): Int? = when {
         pending || youtube == "pending" -> R.string.find_pending
         "failed" in states || youtube == "failed" -> R.string.find_failed
@@ -49,4 +51,13 @@ internal class SearchPage(val ticket: Long, val text: String, libraryEnabled: Bo
         rows.isEmpty() && (videos?.getJSONArray("videos")?.length() ?: 0) == 0 -> R.string.find_empty
         else -> null
     }
+}
+
+// Rust returns the two library states in Plex, Jellyfin order. Never name an ambiguous failure.
+internal fun failedServices(states: List<String>, youtube: String): List<Int> = buildList {
+    if (states.size == 2) {
+        if (states[0] == "failed") add(R.string.plex)
+        if (states[1] == "failed") add(R.string.jellyfin)
+    } else if ("failed" in states) return emptyList()
+    if (youtube == "failed") add(R.string.youtube)
 }

@@ -27,7 +27,7 @@ Search only the active profile’s connections. Remember the most recent twenty 
 
 ## States
 
-Offer text entry, recent searches and clear history. Announce loading while providers are pending. Keep available results and indicate partial failure. Give empty results, unavailable accounts and failure distinct feedback. Repeat a search from the navigation to retry.
+Offer text entry, recent searches and clear history. Announce loading while providers are pending. Keep available results and name a service that failed when known. When a failed search has no results, offer Try again for the same query. Give empty results, unavailable accounts and failure distinct feedback. Repeat a search from the navigation to retry.
 
 ## Lifecycle
 
@@ -51,7 +51,7 @@ A submitted query starts one request per available provider. Opening a folder ha
 Choose Search or use the remote Search key. Pick a recent term or enter one with the system keyboard. Confirm to search. A blank query leaves the keyboard open. Clear history affects only the active viewer.
 
 **Browse**  
-Down enters results. Use the directions to move and OK to open. For more than one source choose one explicitly before playback. Back in the results stops pending updates and focuses Search. Keep displayed results actionable. In playback, open options and choose another matching source to carry over the playback position, pause state and speed where supported.
+Down enters results. Use the directions to move and OK to open. For more than one source choose one explicitly before playback. Back in the results stops pending updates and focuses Search. Keep displayed results actionable. In playback, use the source icon to choose another matching source to carry over the playback position, pause state and speed where supported.
 
 ## Navigation
 

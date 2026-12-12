@@ -15,12 +15,82 @@ const EVENTS: usize = 65_536;
 /// Maximum size after adding timing and escaping markup.
 const OUTPUT: usize = 8 * 1024 * 1024;
 
+/// Keep native cue styling work bounded even for animation-heavy subtitles.
+const COLORS: usize = 16;
+
+/// Convert opaque script colors to local, numeric class names only.
+fn color_class(colors: &mut Vec<u32>, color: u32) -> Option<usize> {
+    if color & super::OPAQUE_ALPHA_MASK != super::OPAQUE_ALPHA_MASK {
+        return None;
+    }
+    if let Some(index) = colors.iter().position(|value| *value == color) {
+        return Some(index);
+    }
+    if colors.len() >= COLORS {
+        return None;
+    }
+    let index = colors.len();
+    colors.push(color);
+    Some(index)
+}
+
+/// Traverse scalar boundaries once. The parser reports UTF-16 offsets, not byte indices.
+fn cue(line: &super::Line, colors: &mut Vec<u32>) -> String {
+    let mut out = String::with_capacity(line.text.len());
+    let mut chars = line.text.chars();
+    let mut units = 0_usize;
+    // Escape source text before it can become a cue tag or timestamp.
+    let mut write_until = |target, output: &mut String| {
+        while units < target {
+            let Some(ch) = chars.next() else { break };
+            units = units.saturating_add(ch.len_utf16());
+            match ch {
+                '&' => output.push_str("&amp;"),
+                '<' => output.push_str("&lt;"),
+                '>' => output.push_str("&gt;"),
+                _ => output.push(ch),
+            }
+        }
+    };
+    for run in &line.runs {
+        write_until(run.start, &mut out);
+        let class = run.color.and_then(|value| color_class(colors, value));
+        if let Some(index) = class {
+            // Writing into a String is infallible.
+            let _ = write!(out, "<c.p{index}>");
+        }
+        let tags = [
+            (run.bold, "<b>", "</b>"),
+            (run.italic, "<i>", "</i>"),
+            (run.underline, "<u>", "</u>"),
+        ];
+        for (enabled, open, _) in tags {
+            if enabled == Some(true) {
+                out.push_str(open);
+            }
+        }
+        write_until(run.end, &mut out);
+        for (enabled, _, close) in tags.into_iter().rev() {
+            if enabled == Some(true) {
+                out.push_str(close);
+            }
+        }
+        if class.is_some() {
+            out.push_str("</c>");
+        }
+    }
+    write_until(usize::MAX, &mut out);
+    out
+}
+
 /// In-memory text for a single request. Drop on cancellation or input error.
 /// spec: docs/specs/player.spec.md#styled-dialogue
 #[derive(Default)]
 pub struct Sidecar {
     /// Parser state shared across line boundaries.
     parser: ParserState,
+    /// Opaque colors assigned a bounded generated class.
+    colors: Vec<u32>,
     /// A partial line, capped independently of the caller's read size.
     partial: Vec<u8>,
     /// Number of raw input bytes seen.
@@ -75,8 +145,9 @@ impl Sidecar {
             }
             parse_document(&mut self.parser, record, true, |event| {
                 if let (Some((start, end)), Some(line)) = (event.interval, event.line) {
-                    self.speech = self.speech.saturating_add(line.text.len());
-                    self.events.push((line.text, start, end));
+                    let rendered = cue(&line, &mut self.colors);
+                    self.speech = self.speech.saturating_add(rendered.len());
+                    self.events.push((rendered, start, end));
                 }
             });
         }
@@ -102,17 +173,18 @@ impl Sidecar {
         });
         self.events.sort_by_key(|(_, start, end)| (*start, *end));
         let mut out = String::from("WEBVTT\n\n");
+        if !self.colors.is_empty() {
+            out.push_str("STYLE\n");
+            for (index, color) in self.colors.into_iter().enumerate() {
+                let rgb = color & !super::OPAQUE_ALPHA_MASK;
+                writeln!(out, "::cue(.p{index}) {{ color: #{rgb:06X}; }}").ok()?;
+            }
+            out.push('\n');
+        }
         for (text, start, end) in self.events {
             writeln!(out, "{} --> {}", clock(start), clock(end)).ok()?;
             for line in text.lines().filter(|line| !line.trim().is_empty()) {
-                writeln!(
-                    out,
-                    "{}",
-                    line.replace('&', "&amp;")
-                        .replace('<', "&lt;")
-                        .replace('>', "&gt;")
-                )
-                .ok()?;
+                writeln!(out, "{line}").ok()?;
             }
             out.push('\n');
             if out.len() > OUTPUT {
@@ -140,6 +212,24 @@ mod tests {
 
     /// spec: docs/specs/player.spec.md#styled-dialogue
     #[test]
+    fn streamed_style_boundaries_preserve_surrogates_and_escape_literal_tags() {
+        let mut track = Sidecar::default();
+        let source = concat!(
+            "[Events]\nFormat: Start, End, Text\n",
+            r"Dialogue: 0:00:01.00,0:00:02.00,🌕{\c&H332211&\i1\b1\u1}字 <b>{\r}!",
+            "\n",
+            r"Dialogue: 0:00:02.00,0:00:03.00,🌕字 <b>!",
+            "\n"
+        );
+        assert!(track.push(source.as_bytes()));
+        let vtt = String::from_utf8(track.finish().unwrap()).unwrap();
+        assert!(vtt.contains("::cue(.p0) { color: #112233; }"));
+        assert!(vtt.contains("🌕<c.p0><b><i><u>字 &lt;b&gt;</u></i></b></c>!"));
+        assert_eq!(vtt.matches(" --> ").count(), 2);
+    }
+
+    /// spec: docs/specs/player.spec.md#styled-dialogue
+    #[test]
     fn inv_playback_001_streaming_skips_drawings_and_preserves_timed_speech() {
         let data = concat!(
             "[Events]\r\nFormat: Start, End, Text\n",
@@ -155,6 +245,26 @@ mod tests {
             }
             assert_eq!(sidecar.finish().unwrap(), "WEBVTT\n\n00:00:01.000 --> 00:00:03.500\nA &amp; &lt;B&gt;\n字\n\n00:00:01.250 --> 00:00:02.250\nHello\n\n".as_bytes());
         }
+    }
+
+    /// spec: docs/specs/player.spec.md#styled-dialogue
+    #[test]
+    fn palette_overflow_keeps_text_and_existing_colors() {
+        let mut colors = Vec::new();
+        for value in 0..16 {
+            assert_eq!(
+                color_class(&mut colors, 0xff00_0000 | value),
+                usize::try_from(value).ok()
+            );
+        }
+        assert_eq!(color_class(&mut colors, 0xff00_0010), None);
+        assert_eq!(color_class(&mut colors, 0xff00_000a), Some(10));
+        assert_eq!(color_class(&mut colors, 0x1100_000a), None);
+        let line = super::super::styled(
+            "",
+            r"Dialogue: 0,0:00:00.00,0:00:01.00,Default,,0,0,0,,{\c&HFF0000&}OK",
+        );
+        assert_eq!(cue(line.first().expect("line"), &mut colors), "OK");
     }
 
     /// spec: docs/specs/player.spec.md#styled-dialogue

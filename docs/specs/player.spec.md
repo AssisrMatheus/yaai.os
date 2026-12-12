@@ -58,7 +58,7 @@ Look up any playback position by binary search without allocating or tracking ea
 
 ### Styled dialogue
 
-When a converted video needs a separate ASS or SSA track, stream the original through the portable parser and produce a plain WebVTT fallback. Preserve overlapping dialogue and line breaks, escape markup, omit drawings, and collapse adjacent or overlapping repetitions of the same text. Bound input to 64 MiB, a single record to 64 KiB, retained dialogue to 4 MiB and 65,536 events, and output to 8 MiB. Drop oversized individual records, reject malformed encoding or an exhausted document budget. Direct playback retains embedded styling.
+When a converted video needs a separate ASS or SSA track, stream the original through the portable parser and produce a WebVTT fallback. Preserve overlapping dialogue and line breaks, escape source markup, omit drawings, and collapse adjacent or overlapping repetitions with identical rendered text and style. Retain bold, italic, underline and up to 16 opaque foreground colors as generated cue classes. Use default color for other runs. Count generated markup toward the retained dialogue budget. Never interpolate source markup, names or font data into CSS. Bound input to 64 MiB, a single record to 64 KiB, retained dialogue to 4 MiB and 65,536 events, and output to 8 MiB. Drop oversized individual records, reject malformed encoding or an exhausted document budget. Direct playback retains embedded styling.
 
 Native players keep ownership of subtitle timing, placement and text rendering. Portable Rust styling parses ASS and SSA header styles and inline override blocks into UTF-16 half-open runs for Android and Swift text spans without bitmap output or vector drawings. See [[invariants/playback.invariants]].
 

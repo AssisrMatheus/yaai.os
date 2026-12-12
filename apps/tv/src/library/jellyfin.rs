@@ -113,7 +113,7 @@ trait ClientApi {
         cursor: Option<Self::Cursor>,
     ) -> Result<Batch<Self::Cursor>, SourceError>;
     /// Resolve a direct static playback plan for a playable item.
-    fn playback(&self, item: &Item) -> Result<Direct, SourceError>;
+    fn playback(&self, item: &Item) -> Result<Vec<(Option<u32>, Direct)>, SourceError>;
     /// Report one observed state for the active timeline.
     fn report(
         &self,
@@ -222,8 +222,8 @@ impl ClientApi for SourceClient {
         })
     }
 
-    fn playback(&self, item: &Item) -> Result<Direct, SourceError> {
-        SourceClient::playback(self, item)
+    fn playback(&self, item: &Item) -> Result<Vec<(Option<u32>, Direct)>, SourceError> {
+        SourceClient::play_versions(self, item)
     }
 
     fn report(
@@ -914,10 +914,50 @@ fn prepare(
     client: &impl ClientApi,
     item: &Item,
 ) -> Result<(Stream, ActiveMedia, Timeline), SourceError> {
-    let direct = client.playback(item)?;
+    use super::versions::{Version, detail};
+    let mut plans = client.playback(item)?.into_iter();
+    let (height, direct) = plans.next().ok_or(SourceError::Unavailable)?;
+    if plans.len() == 0 || item.kind == Kind::Audio {
+        return Ok(prepare_file(client, item, direct));
+    }
+    let describe = |height, direct: &Direct| {
+        detail(
+            height,
+            direct.video_codec.as_deref(),
+            direct.dynamic_range.as_deref(),
+            direct.audio.iter().filter_map(|a| a.language.as_deref()),
+        )
+    };
+    let label = describe(height, &direct);
+    let (mut stream, active, timeline) = prepare_file(client, item, direct);
+    stream.versions.push(Version::from_stream(
+        &stream,
+        label,
+        Some(Box::new((active.clone(), timeline.clone()))),
+    ));
+    for (height, plan) in plans {
+        let label = describe(height, &plan);
+        let (other, media, clock) = prepare_file(client, item, plan);
+        stream.versions.push(Version::from_stream(
+            &other,
+            label,
+            Some(Box::new((media, clock))),
+        ));
+    }
+    Ok((stream, active, timeline))
+}
+
+/// Build one file and its source-bound clock together.
+/// spec: docs/specs/tv-library.spec.md#direct-versions
+fn prepare_file(
+    client: &impl ClientApi,
+    item: &Item,
+    direct: Direct,
+) -> (Stream, ActiveMedia, Timeline) {
     let music = item.kind == Kind::Audio;
     let timeline = Timeline::new(item.id.clone(), direct.source);
     let stream = Stream {
+        versions: Vec::new(),
         title: item.title.clone(),
         url: direct.url,
         header: AUTH_HEADER,
@@ -952,7 +992,7 @@ fn prepare(
         subtitles: direct.subtitles.into_boxed_slice(),
         duration: item.duration,
     };
-    Ok((stream, active, timeline))
+    (stream, active, timeline)
 }
 
 /// Worker-owned Jellyfin session for one profile.
@@ -973,6 +1013,38 @@ impl Jellyfin {
     #[cfg(target_os = "android")]
     pub(super) fn heading(&self) -> Option<&str> {
         self.core.heading()
+    }
+
+    /// Rebind reporting and external text to the selected file together.
+    /// spec: docs/specs/tv-library.spec.md#direct-versions
+    #[cfg(target_os = "android")]
+    pub(super) fn select_version(
+        &mut self,
+        active: &ActiveMedia,
+        clock: &Timeline,
+        session: &str,
+        position: Option<u64>,
+    ) -> Option<()> {
+        let State::Connected(Connected { client, browse }) = &mut self.core.state else {
+            return None;
+        };
+        if active.music || browse.active.as_ref()?.id != active.id || browse.job.is_some() {
+            return None;
+        }
+        if let Some(time) = position {
+            // A missed final report cannot prevent retiring the previous source.
+            let _ = client.report(
+                browse.timeline.as_mut()?,
+                PlaybackState::Stopped,
+                Duration::from_millis(time),
+                active.duration.unwrap_or_default(),
+                session,
+            );
+        }
+        browse.active = Some(Box::new(active.clone()));
+        browse.original = Some(Box::new(clock.clone()));
+        browse.timeline = Some(clock.clone());
+        Some(())
     }
 
     /// Replace the stream only after a complete plan has been validated.
@@ -1563,10 +1635,10 @@ mod tests {
             Harness::take(&self.harness.resume, "resume")
         }
 
-        fn playback(&self, item: &Item) -> Result<Direct, SourceError> {
+        fn playback(&self, item: &Item) -> Result<Vec<(Option<u32>, Direct)>, SourceError> {
             self.harness
                 .record(Call::Playback(item.id.as_ref().to_owned()));
-            Harness::take(&self.harness.playback, "playback")
+            Harness::take(&self.harness.playback, "playback").map(|direct| vec![(None, direct)])
         }
 
         fn report(

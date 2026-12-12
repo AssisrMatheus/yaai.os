@@ -55,6 +55,10 @@ Send Plex or Jellyfin the observed media clock only after playback starts. Use o
 
 Send external text tracks with the original movie or episode plan, separate from the embedded stream list. Use only validated [[specs/plex-source.spec#Direct playback]] stream paths for Plex or generated [[specs/jellyfin-source.spec#Direct playback]] text addresses for Jellyfin. Pass a label, language, forced and hearing-impaired flags where supplied, and decoder format with each address. Keep the address in the playback host only. Offer SubRip, WebVTT, SSA/ASS and TTML files. Reuse that inventory for the same source across delivery changes. A sidecar must never require video conversion or change a server selection.
 
+### Direct versions
+
+Resolve all eligible versions on video open from a single provider response, including queued items. Start the first. Keep alternate endpoints, sidecars and Jellyfin report handles inside the current viewer’s library worker. Offer only compact technical metadata (height, codec, range and audio languages when known) and the ordinal. Do not derive labels from file paths. Match the active session and require the original transport before changing files. On Jellyfin, close the old timeline and bind progress to the selected source. Do not run default-file conversion against a different version. Retire choices on stop, replacement or viewer change.
+
 ### Plex video compatibility
 
 For the active Plex video only, use the same player controls and exact viewer and playback session checks as Jellyfin. Resolve an alternate against the original rating key on the same authenticated machine. A new server job gets a separate UUID and a checked decision from [[specs/plex-source.spec#Server alternatives]]. Report progress with the server job identifier during HLS. Stop the previous job on replacement, cancellation, profile change, disconnect and end. A rejected decision may advance automatic compatibility recovery. Other errors stop automatic retries. Never change the server’s subtitle or audio selection.

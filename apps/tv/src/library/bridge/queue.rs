@@ -1,6 +1,6 @@
 //! Queue messages on the serialized library worker.
 //! spec: docs/specs/tv-library.spec.md#queue
-use super::{Viewer, encode};
+use super::{Viewer, play};
 use crate::library::{
     Reply, Request, Session,
     lineup::{Change, Lineup, Origin},
@@ -110,7 +110,7 @@ fn resolve(
     }
     viewer.timeline = Some((origin.name().to_owned(), session.to_owned()));
     viewer.lyrics = None;
-    let mut response = encode(Reply::Play(stream));
+    let mut response = play(viewer, stream);
     let fields = response.as_object_mut()?;
     let _ = fields.insert("provider".into(), json!(origin.name()));
     let _ = fields.insert("session".into(), json!(session));

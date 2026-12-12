@@ -13,6 +13,8 @@ pub mod plex;
 pub mod search;
 /// Home shortcuts to server libraries.
 pub mod shortcuts;
+/// File choices retained for one playback session.
+pub mod versions;
 
 /// A viewer-scoped discovery query, kept separate from typed search terms.
 /// spec: docs/specs/tv-library.spec.md#discovery
@@ -163,6 +165,7 @@ pub struct Row {
 
 /// An approved text file bound to the original authenticated playback transport.
 /// spec: docs/specs/tv-library.spec.md#external-subtitles
+#[derive(Clone)]
 pub struct TextFile {
     /// Forced role independent of the presentation label.
     pub forced: bool,
@@ -180,6 +183,8 @@ pub struct TextFile {
 
 /// Passed directly to the media transport. Never format or persist.
 pub struct Stream {
+    /// Direct file choices for this title only. Empty for a single file.
+    pub versions: Vec<versions::Version>,
     /// Media name for the overlay.
     pub title: String,
     /// Direct media endpoint.

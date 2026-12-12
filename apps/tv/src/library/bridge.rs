@@ -33,6 +33,12 @@ struct Worker {
 
 /// Both providers share the same immutable profile ID.
 struct Viewer {
+    /// Transport plans for this session only, invisible to the renderer.
+    versions: Vec<super::versions::Version>,
+    /// A secondary original must never use the primary part's conversion path.
+    selected_version: usize,
+    /// Require direct delivery for a file change.
+    converted: bool,
     /// Current profile, verified against each host request.
     id: ProfileId,
     /// Authenticated server or an in-flight pairing.
@@ -94,15 +100,46 @@ fn encode(message: Reply) -> Value {
             "rows":rows.into_iter().map(|row|json!({"title":row.title,"detail":row.detail,"playable":row.playable,"section":row.section})).collect::<Vec<_>>()}),
         Reply::Play(stream) => json!({"kind":"play","title":stream.title,"video":stream.url,
             "header":stream.header,"value":stream.value,"position":stream.position,"music":stream.music,"expectsAudio":stream.expects_audio,
-            "files":stream.files.into_iter().map(|file|json!({"url":file.url,"format":file.format,
-                "forced":file.forced,"hearingImpaired":file.hearing_impaired,
-                "name":file.name.as_deref().or(file.language.as_deref()).unwrap_or(file.format),
-                "language":file.language.as_deref().unwrap_or("und"),"automatic":false})).collect::<Vec<_>>(),
+            "files":files(&stream.files),
             "artist":stream.artist,"album":stream.album,"cover":stream.cover}),
         Reply::Exit => json!({"kind":"exit"}),
         Reply::Failed => json!({"kind":"failed"}),
         Reply::Storage => json!({"kind":"storage"}),
     }
+}
+
+/// Only the chosen file's validated text tracks cross the transport boundary.
+/// spec: docs/specs/tv-library.spec.md#external-subtitles
+fn files(tracks: &[super::TextFile]) -> Vec<Value> {
+    tracks
+        .iter()
+        .map(|file| {
+            json!({"url":file.url,"format":file.format,
+        "forced":file.forced,"hearingImpaired":file.hearing_impaired,
+        "name":file.name.as_deref().or(file.language.as_deref()).unwrap_or(file.format),
+        "language":file.language.as_deref().unwrap_or("und"),"automatic":false})
+        })
+        .collect()
+}
+
+/// Bind plans once for both queue and discovery opens.
+/// spec: docs/specs/tv-library.spec.md#direct-versions
+fn play(viewer: &mut Viewer, mut stream: super::Stream) -> Value {
+    viewer.versions = std::mem::take(&mut stream.versions);
+    viewer.selected_version = 0;
+    viewer.converted = false;
+    let mut value = encode(Reply::Play(stream));
+    if !viewer.versions.is_empty()
+        && let Some(fields) = value.as_object_mut()
+    {
+        let labels = viewer
+            .versions
+            .iter()
+            .map(|v| &v.detail)
+            .collect::<Vec<_>>();
+        drop(fields.insert("versions".into(), json!(labels)));
+    }
+    value
 }
 
 impl Worker {
@@ -127,6 +164,9 @@ impl Worker {
             previous.cancel_job();
         }
         self.active = Some(Viewer {
+            versions: Vec::new(),
+            selected_version: 0,
+            converted: false,
             id: owner,
             plex: Slot::new(Plex::new(owner, device.clone())),
             jellyfin: Slot::new(Jellyfin::new(owner, device)),
@@ -222,12 +262,13 @@ impl Worker {
         let request = command(action, term, index)?;
         let provider = input.get("provider")?.as_str()?;
         let reply = navigate(viewer, &mut self.store, provider, query, index, request)?;
-        if matches!(reply, Reply::Play(_)) {
+        if let Reply::Play(stream) = reply {
             viewer.lyrics = None;
             viewer.timeline = input
                 .get("session")
                 .and_then(Value::as_str)
                 .map(|id| (provider.to_owned(), id.to_owned()));
+            return Some(play(viewer, stream));
         }
         Some(encode_collection(viewer, &mut self.store, provider, reply))
     }
@@ -439,6 +480,7 @@ fn delivery(viewer: &mut Viewer, input: &Value, retire: bool) -> Option<Value> {
             _ => return None,
         }
         viewer.timeline = None;
+        viewer.versions.clear();
         return Some(json!({"kind":"saved"}));
     }
     let job = input.get("job")?.as_str()?;
@@ -446,23 +488,57 @@ fn delivery(viewer: &mut Viewer, input: &Value, retire: bool) -> Option<Value> {
         return None;
     }
     let mode = input.get("mode")?.as_str()?;
-    if provider == "plex" {
-        return viewer.plex.transport()?.delivery(mode, job);
+    if mode == "version" {
+        return change_version(viewer, input);
     }
-    if provider != "jellyfin" {
+    if viewer.selected_version != 0 {
         return None;
     }
-    viewer.jellyfin.transport()?.delivery(
-        mode,
-        job,
-        session,
-        input.get("position").and_then(Value::as_u64),
-        input.get("audio").and_then(|pair| {
-            Some((
-                usize::try_from(pair.get(0)?.as_u64()?).ok()?,
-                usize::try_from(pair.get(1)?.as_u64()?).ok()?,
-            ))
-        }),
+    let result = match provider.as_str() {
+        "plex" => viewer.plex.transport()?.delivery(mode, job)?,
+        "jellyfin" => viewer.jellyfin.transport()?.delivery(
+            mode,
+            job,
+            session,
+            input.get("position").and_then(Value::as_u64),
+            input.get("audio").and_then(|pair| {
+                Some((
+                    usize::try_from(pair.get(0)?.as_u64()?).ok()?,
+                    usize::try_from(pair.get(1)?.as_u64()?).ok()?,
+                ))
+            }),
+        )?,
+        _ => return None,
+    };
+    if result.get("kind")?.as_str()? == "delivery" {
+        viewer.converted = mode != "direct";
+    }
+    Some(result)
+}
+
+/// Caller has checked the host session. No file locator is accepted from Android.
+/// spec: docs/specs/tv-library.spec.md#direct-versions
+fn change_version(viewer: &mut Viewer, input: &Value) -> Option<Value> {
+    if viewer.converted {
+        return None;
+    }
+    let (provider, session) = viewer.timeline.as_ref()?;
+    let index = usize::try_from(input.get("version")?.as_u64()?).ok()?;
+    let version = viewer.versions.get(index)?;
+    match (provider.as_str(), version.reporting.as_deref()) {
+        ("jellyfin", Some((active, clock))) => viewer.jellyfin.transport()?.select_version(
+            active,
+            clock,
+            session,
+            input.get("position").and_then(Value::as_u64),
+        )?,
+        ("plex", None) => {}
+        _ => return None,
+    }
+    viewer.selected_version = index;
+    Some(
+        json!({"kind":"delivery","video":version.url, "files":files(&version.files),
+        "expectsAudio":version.expects_audio}),
     )
 }
 
@@ -503,6 +579,7 @@ fn report(viewer: &mut Viewer, input: &Value) -> Option<Value> {
     };
     if state == PlaybackState::Stopped {
         viewer.timeline = None;
+        viewer.versions.clear();
         viewer.lyrics = None;
     }
     Some(json!({"kind":if ok {"saved"} else {"failed"}}))

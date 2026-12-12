@@ -804,8 +804,15 @@ impl<T: Transport> Browser<T> {
         let folder = match entry {
             Entry::Section(section) => Folder::Section(section.key.clone()),
             Entry::Media(item) if playable(item.kind) => {
-                let direct = self.client.direct_play(&item.key)?;
-                let stream = stream(&self.client, item, direct)?;
+                let stream = if item.kind == ItemKind::Track {
+                    stream(&self.client, item, self.client.direct_play(&item.key)?)?
+                } else {
+                    let (fresh, plans) = self.client.play_versions(&item.key)?;
+                    if fresh.kind != item.kind {
+                        return Ok(Reply::Failed);
+                    }
+                    video_stream(&self.client, item, plans)?
+                };
                 let key = item.key.clone();
                 page.focus = index;
                 self.stop_encoding();
@@ -857,13 +864,13 @@ impl<T: Transport> Browser<T> {
         let Ok(key) = ItemKey::new(key) else {
             return Reply::Failed;
         };
-        let Ok((item, direct)) = self.client.play_item(&key) else {
+        let Ok((item, plans)) = self.client.play_versions(&key) else {
             return Reply::Failed;
         };
         if !playable(item.kind) {
             return Reply::Failed;
         }
-        let Ok(stream) = stream(&self.client, &item, direct) else {
+        let Ok(stream) = video_stream(&self.client, &item, plans) else {
             return Reply::Failed;
         };
         self.stop_encoding();
@@ -871,6 +878,49 @@ impl<T: Transport> Browser<T> {
         self.active = Some(item.key);
         Reply::Play(stream)
     }
+}
+
+/// Keep each original part's subtitle URLs and audio requirements separate.
+/// spec: docs/specs/tv-library.spec.md#direct-versions
+fn video_stream<T: Transport>(
+    client: &PlexServerClient<T>,
+    item: &Item,
+    plans: Vec<(Option<u32>, DirectPlay)>,
+) -> Result<Stream, PlexError> {
+    use super::versions::{Version, detail};
+    use yaai_plex_source::DynamicRange;
+    let mut plans = plans.into_iter();
+    let (height, first) = plans.next().ok_or(PlexError::NoDirectPlay)?;
+    if plans.len() == 0 || item.kind == ItemKind::Track {
+        return stream(client, item, first);
+    }
+    let describe = |height, direct: &DirectPlay| {
+        let range = direct.dynamic_range.map(|value| match value {
+            DynamicRange::Sdr => "SDR",
+            DynamicRange::Hdr10 => "HDR10",
+            DynamicRange::Hlg => "HLG",
+            DynamicRange::DolbyVision => "DV",
+        });
+        detail(
+            height,
+            direct.video_codec.as_deref(),
+            range,
+            direct.audio.iter().filter_map(|a| a.language.as_deref()),
+        )
+    };
+    let label = describe(height, &first);
+    let mut output = stream(client, item, first)?;
+    output
+        .versions
+        .push(Version::from_stream(&output, label, None));
+    for (height, direct) in plans {
+        let label = describe(height, &direct);
+        let other = stream(client, item, direct)?;
+        output
+            .versions
+            .push(Version::from_stream(&other, label, None));
+    }
+    Ok(output)
 }
 
 /// The player handoff for a resolved title. The token travels apart from the URL.
@@ -883,6 +933,7 @@ fn stream<T: Transport>(
     let position = u64::try_from(direct.resume.unwrap_or_default().as_millis())
         .map_err(|_| PlexError::Malformed("resume position"))?;
     Ok(Stream {
+        versions: Vec::new(),
         title: item.title.clone(),
         url: direct.url.into(),
         header,

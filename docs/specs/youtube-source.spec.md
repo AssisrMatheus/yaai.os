@@ -42,6 +42,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 
 - Use the signed-in TV client for both reads. Send a trimmed nonblank `query` to `search` or `browseId` of `FEsubscriptions` to `browse`. Subsequent calls send only the opaque continuation and client context to the same endpoint. Reject blank terms and blank cursors before sending.
 - Search reads the first result shelf's horizontal list and its own continuation. Exclude later shelves, including recommendations and related searches. Continue through the horizontal list or grid returned by the search endpoint.
+- Accept direct video tiles and direct `lockupViewModel` video entries only. For the latter require a title and matching content and tap target identifiers. Skip sponsored entries, channels, Shorts and nested menu targets.
 - Subscriptions reads the account's `FEsubscriptions` tab or its direct TV surface. Accept a standalone upload grid or untitled upload shelves of up to three items each. Ignore mixed-layout recommendation grids, titled shelves, long shelves and other tabs. Continue through the section list or grid using only the list's own token.
 - Keep playable video tiles with valid identifiers and titles in source order. Ignore ads, promotions, Shorts, channels, nested menu actions and their cursors. Preserve empty lists, reject unrecognized roots and propagate request failures. Never substitute another feed.
 

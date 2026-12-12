@@ -88,15 +88,51 @@ impl Feed<'_> {
 /// Accept only direct video tiles within a result list. INV-PRODUCT-001
 /// spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
 fn video(item: &Value) -> Option<Video> {
-    let tile = item.get("tileRenderer")?;
-    if tile.get("contentType")?.as_str()? != VIDEO_TILE
-        || tile.get("adInfo").is_some()
+    let tile = item
+        .get("tileRenderer")
+        .or_else(|| item.get("lockupViewModel"))?;
+    if tile.get("adInfo").is_some()
         || tile.get("adTrackingParams").is_some()
         || tile.get("isSponsored").is_some_and(|v| v == true)
     {
         return None;
     }
-    tile_video(tile)
+    match tile.get("contentType")?.as_str()? {
+        VIDEO_TILE => tile_video(tile),
+        "LOCKUP_CONTENT_TYPE_VIDEO" => lockup_video(tile),
+        _ => None,
+    }
+}
+
+/// The visible result and its primary watch action must name the same video.
+/// spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
+fn lockup_video(entry: &Value) -> Option<Video> {
+    let id = entry.get("contentId")?.as_str()?;
+    let target = entry
+        .pointer("/rendererContext/commandContext/onTap/innertubeCommand/watchEndpoint/videoId")?;
+    let title = entry
+        .pointer("/metadata/lockupMetadataViewModel/title/content")?
+        .as_str()?
+        .trim();
+    if target != id || title.is_empty() {
+        return None;
+    }
+    let thumbnail = entry
+        .pointer("/contentImage/thumbnailViewModel/image/sources")
+        .and_then(Value::as_array)
+        .and_then(|images| {
+            images
+                .iter()
+                .rev()
+                .filter_map(|image| image.get("url")?.as_str())
+                .map(super::absolute_url)
+                .find(|url| crate::approved_thumbnail(url))
+        });
+    Some(Video::new(
+        crate::VideoId::try_from(id).ok()?,
+        title.to_owned(),
+        thumbnail,
+    ))
 }
 
 /// Pair a result list with only its direct continuation.
@@ -238,6 +274,28 @@ mod tests {
     /// An ordinary horizontal shelf.
     fn shelf(items: &[Value]) -> Value {
         json!({"shelfRenderer":{"content":{"horizontalListRenderer":{"items":items}}}})
+    }
+
+    /// spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
+    #[test]
+    fn inv_product_001_lockups_require_matching_direct_video_actions() {
+        let entry = |kind: &str, id: &str, sponsored: bool| {
+            json!({"lockupViewModel":{
+                "contentType":kind, "contentId":"first", "isSponsored":sponsored,
+                "metadata":{"lockupMetadataViewModel":{"title":{"content":"Flight"}}},
+                "rendererContext":{"commandContext":{"onTap":{"innertubeCommand":{
+                    "watchEndpoint":{"videoId":id}
+                }}}}
+            }})
+        };
+        let kind = "LOCKUP_CONTENT_TYPE_VIDEO";
+        assert_eq!(
+            video(&entry(kind, "first", false)).map(|v| v.title),
+            Some("Flight".into())
+        );
+        assert!(video(&entry(kind, "other", false)).is_none());
+        assert!(video(&entry(kind, "first", true)).is_none());
+        assert!(video(&entry("LOCKUP_CONTENT_TYPE_CHANNEL", "first", false)).is_none());
     }
 
     /// Identifiers expose provider order and any leaked promotions.

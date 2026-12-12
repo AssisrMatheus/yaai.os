@@ -29,6 +29,10 @@ For music supply artist, album and optional same-origin sleeve (including the pa
 
 Run at most one search per server at a time. The library worker lends the session exclusively to its provider task until completion. Replace queued queries with the newest. The active viewer owns the result receivers. Drop stale pages before publishing. Use fresh worker-local database connections and retain provider keys inside Rust. Reconcile complete and partial result sets with [[specs/identity.spec]]. Resolve an activation against the current query, provider and original row only.
 
+### Queue
+
+Resolve a playable row against the current account and collection. Store only opaque source and title identifiers in [[specs/queue.spec]], keeping display labels separately in [[specs/profile-store.spec]]. Bind saved references to the original server and viewer. Recheck the connection before resolving fresh metadata by item key. Never reopen by a row position after leaving the collection. Keep the browse stack unchanged during queued playback.
+
 ### Timeline
 
 Send Plex or Jellyfin the observed media clock only after playback starts. Use one new session ID per open, report playing every ten seconds plus pause, resume and stop, and reject a changed owner, different provider or stale session. Never infer watched time from read-ahead. Keep network writes off the video and input threads.

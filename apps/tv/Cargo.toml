@@ -12,6 +12,7 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [dependencies]
+sha2 = { version = "0.10", default-features = false }
 yaai-jellyfin-source = { version = "0.1.0", path = "../../packages/jellyfin-source" }
 yaai-plex-source = { version = "0.1.0", path = "../../packages/plex-source" }
 yaai-profile-store = { version = "0.1.0", path = "../../packages/profile-store" }

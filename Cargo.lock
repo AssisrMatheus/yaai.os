@@ -7851,6 +7851,7 @@ dependencies = [
  "jni",
  "jni-sys 0.4.1",
  "serde_json",
+ "sha2",
  "tempfile",
  "ui-behaviours",
  "ui-kernel",

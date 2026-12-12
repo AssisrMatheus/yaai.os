@@ -16,7 +16,7 @@ Start at the main navigation. Installed television applications and device contr
 ## View
 
 ```text
- yaai.os                 [Apps]    YouTube    Library    Search    Settings    Original Home
+ yaai.os                 [Apps]    YouTube    Library    Search    Queue    Settings    Original Home
 
  Applications
  [icon and name] [icon and name] [icon and name] ...
@@ -26,6 +26,10 @@ Start at the main navigation. Installed television applications and device contr
 ### Typography
 
 Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Open Font License. Set the wordmark at weight 820, headings at 660 and interactive labels at 570. Use optical sizes matched to the role with moderate roundness. Keep system glyph fallback for unsupported scripts. Preserve caption styling separately.
+
+### Queue
+
+Open [[screens/tv-queue.screen]] for the current viewer. Menu on a media tile opens actions for the focused item.
 
 ### Library
 

@@ -1,0 +1,66 @@
+---
+description: Add, order and play one viewer’s music and video across connected sources.
+tags: [screens, tv, playback]
+---
+
+# TV queue
+
+## Name
+
+Queue in TV Home and playback options.
+
+## Description
+
+Line up music and videos, including repeated items, without leaving the current collection.
+
+## View
+
+```text
+Queue
+  Track · Jellyfin
+  Episode · Plex
+  Video · YouTube
+```
+
+## Data
+
+Read only the active viewer’s [[specs/queue.spec]] snapshot and display labels. See [[specs/tv-library.spec#Queue]] for source identity.
+
+## States
+
+Empty, loading, ready, unavailable title and storage failure. Preserve the old order on failure. Keep unavailable entries available for manual retry.
+
+## Lifecycle
+
+Dismiss on viewer change or Home. Ignore stale player completions. Reopen at the selected occurrence after a restart.
+
+## Props
+
+Receive ordered occurrences and a selection. The row’s title and service identify it.
+
+## Events
+
+Add, remove, move earlier or later, select, next and previous. End advances. Failure skips that occurrence.
+
+## Hooks and callbacks
+
+Each play resolves the item afresh. Queue edits alone never start playback.
+
+## Behaviours
+
+**Add**  
+Press Menu on a result or use playback options. Choose the source for a matched result. Adding an occurrence keeps the current selection.
+
+**Manage**  
+Open Queue, choose an occurrence and select Play, Move up, Move down or Remove. Omit moves that would leave the list.
+
+**Play**  
+Start playback from Queue. Use options to go to an earlier or later item. At the end return to discovery without wrapping.
+
+## Navigation
+
+Open from [[screens/tv-home.screen]], [[screens/tv-search.screen]] or playback options. Back dismisses the current menu and restores focus.
+
+## Input and accessibility
+
+Use directions, OK and Back. Announce edits and failures. Distinguish the selected item and unavailable items in text.

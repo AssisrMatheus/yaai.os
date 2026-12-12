@@ -94,6 +94,10 @@ class HomeActivity : Activity() {
             if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || key in 19..22)) control(key)
             return true
         }
+        if (key == KeyEvent.KEYCODE_SEARCH && active == 1 && started) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) search()
+            return true
+        }
         if (key != KeyEvent.KEYCODE_BACK && key !in 19..23 && key != KeyEvent.KEYCODE_ENTER) {
             return super.dispatchKeyEvent(event)
         }

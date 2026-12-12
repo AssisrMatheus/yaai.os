@@ -190,6 +190,9 @@ fn plex_url(url: &str) -> Result<Url, PlexError> {
 
 /// A usable server from a resource, or `None`.
 fn server(resource: Resource) -> Option<PlexServer> {
+    if !resource.owned {
+        return None;
+    }
     let provides_server = resource
         .provides
         .split(',')

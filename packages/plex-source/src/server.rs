@@ -383,11 +383,7 @@ impl<T: Transport> PlexServerClient<T> {
     ) -> Result<(), PlexError> {
         let session = crate::header_value(session, "session")?;
         let duration = millis(duration);
-        let time = if duration > 0 {
-            millis(position).min(duration)
-        } else {
-            millis(position)
-        };
+        let time = millis(position).min(duration);
         let mut request = self.request("/:/timeline")?;
         let _ = request
             .url
@@ -572,12 +568,13 @@ impl<T: Transport> PlexServerClient<T> {
     /// `path` on the chosen origin when it starts with `prefix` and holds no traversal, query or fragment.
     fn on_server(&self, path: &str, prefix: &str) -> Option<Url> {
         let safe = path.starts_with(prefix)
+            && !path.chars().any(char::is_control)
             && !path.contains(['?', '#', '\\', '%'])
             && path
                 .split('/')
                 .all(|segment| segment != ".." && segment != ".");
         let url = safe.then(|| self.base.join(path).ok()).flatten()?;
-        (url.origin() == self.base.origin()).then_some(url)
+        (url.origin() == self.base.origin() && url.path().starts_with(prefix)).then_some(url)
     }
 
     /// An authorized GET of `path` on the chosen origin.

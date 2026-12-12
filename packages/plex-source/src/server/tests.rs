@@ -438,7 +438,7 @@ fn direct_play_detects_dolby_vision_and_audio_only_media() {
 
 #[test]
 fn direct_play_rejects_items_without_a_safe_part() {
-    let unsafe_part = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":"A","Media":[{"Part":[{"key":"https://evil.example/file.mkv"}]},{"Part":[{"key":"/library/parts/../../x"}]}]}]}}"#;
+    let unsafe_part = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"1","title":"A","Media":[{"Part":[{"key":"https://evil.example/file.mkv"}]},{"Part":[{"key":"/library/parts/../../x"},{"key":"/library/parts/.\t./x"}]}]}]}}"#;
     let fake = FakeTransport::default()
         .reply(200, &identity_reply("abc123"))
         .reply(200, unsafe_part)
@@ -462,4 +462,30 @@ fn direct_play_rejects_items_without_a_safe_part() {
         client.direct_play(&key("1")),
         Err(PlexError::Unauthorized)
     ));
+}
+
+/// Even an unknown duration cannot produce a timeline beyond the supplied end.
+#[test]
+fn zero_duration_clamps_progress() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, "");
+    let client = connected(&fake);
+    assert!(
+        client
+            .report_progress(
+                &key("101"),
+                PlaybackState::Stopped,
+                Duration::from_secs(3),
+                Duration::ZERO,
+                "session-1"
+            )
+            .is_ok()
+    );
+    assert!(
+        fake.request(1)
+            .url
+            .query_pairs()
+            .any(|(k, v)| k == "time" && v == "0")
+    );
 }

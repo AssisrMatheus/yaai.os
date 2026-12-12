@@ -3,7 +3,7 @@
 - Goal: G3
 - Agent: plex worker
 - Oracle: cargo test and clippy for owned package, inspect real implementation and deterministic edge tests
-- Attempts: 1/3
+- Attempts: 2/3
 - Depends on: none
 - Children: none
 
@@ -31,3 +31,11 @@ Changed: `packages/plex-source/` (Cargo.toml, package.json, README.md, src/{lib,
 Oracle: root manifest untouched, so checks ran in ignored scratch workspace `work/plex-check` (copy of root workspace lints/clippy/rustfmt/toolchain with only this member): `cargo fmt --check` ok; `cargo clippy -p yaai-plex-source --all-targets -- -D warnings` 0 findings; `cargo test -p yaai-plex-source` 21 passed; `cargo doc -D warnings` clean; `bin/doc-links check docs/specs/plex-source.spec.md` ok. `bin/lint packages/plex-source` on the root lockfile: cargo-deny rejects licences of ring, rustls-webpki, untrusted (ISC) and webpki-roots (CDLA-Permissive-2.0), shared with jellyfin-source, plus pre-existing duplicates.
 Self-review: fixed BP-RUST-019 (macros replaced by plain types), BP-RUST-008 (named key and stream limits), secret-bearing Debug for Response and PinCode, BP-TEST-009 test name, spec drift. Justified: BP-SEC-010 wrong-CA test needs a local TLS server and dev-dependencies, deferred to parent integration; BP-RUST-063/INV-LOGGING-001 logging absent because the workspace has no shared logger crate yet (siblings likewise).
 Next (parent T-003): register `packages/plex-source` workspace member, update lockfile, add spec row to `docs/specs/SKILL.md`, add cargo-deny licence exceptions in `packages/lints/cargo-deny.toml`, rerun checks in the real workspace, live PIN/server checks.
+
+### Validation 2026-12-12 Codex Astra attempt 1 FAIL
+
+Fresh review vs c8775ec found missing ownership check, normalization of controls in paths and identity, and progress beyond a zero duration. The 21 passing tests missed these inputs.
+
+### Attempt 2, 2026-12-12 Codex Astra
+
+Reject missing or false ownership, validate controls before normalization, recheck the normalized part prefix and clamp progress including zero. Regression inputs in account fixtures and server and identity tests. cargo test -p yaai-plex-source passed 22, cargo clippy -p yaai-plex-source --all-targets -- -D warnings passed. Changed TLS to native-tls with vendored Android OpenSSL and verified platform roots. No account or hardware exercised in this scope.

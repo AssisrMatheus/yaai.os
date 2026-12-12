@@ -1,4 +1,6 @@
 [
+  {"name":"Shared","provides":"server","clientIdentifier":"not-owned","owned":false,"accessToken":"shared","connections":[{"uri":"https://shared.example"}]},
+  {"name":"Unknown","provides":"server","clientIdentifier":"missing-owner","accessToken":"unknown","connections":[{"uri":"https://unknown.example"}]},
   {
     "name": "Basement",
     "product": "Plex Media Server",

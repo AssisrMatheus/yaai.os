@@ -109,7 +109,7 @@ impl ClientIdentity {
 
 /// Accepts a nonblank value of visible ASCII and spaces, trimmed.
 fn header_value(value: &str, field: &'static str) -> Result<String, PlexError> {
-    let value = value.trim();
+    let value = value.trim_matches(' ');
     if value.is_empty() || !value.chars().all(|c| c == ' ' || c.is_ascii_graphic()) {
         return Err(PlexError::InvalidInput(field));
     }
@@ -257,6 +257,7 @@ mod tests {
 
     #[test]
     fn identity_rejects_blank_and_non_ascii_fields() {
+        assert!(ClientIdentity::new("yaai", "1", "id\n", "TV", "Android").is_err());
         assert!(matches!(
             ClientIdentity::new("yaai", "1", " ", "tv", "Android"),
             Err(PlexError::InvalidInput("client identifier"))

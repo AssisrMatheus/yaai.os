@@ -1,0 +1,35 @@
+package os.yaai.tv
+
+import androidx.media3.common.PlaybackException
+
+// spec: docs/specs/android-video.spec.md#transport
+// spec: docs/specs/tv-library.spec.md#jellyfin-video-compatibility
+internal enum class VideoDelivery(val wire: String, val label: Int) {
+    ORIGINAL("direct", R.string.original_stream),
+    REPACK("remux", R.string.remux_stream),
+    AUDIO("audio", R.string.convert_audio),
+    VIDEO("video", R.string.convert_video);
+
+    /** Escalate a startup format failure only. A failed manual choice returns to the original once. */
+    fun recovery(unsupported: Boolean, manual: Boolean, ready: Boolean): VideoDelivery? = when {
+        ready -> null
+        manual -> if (this == ORIGINAL) null else ORIGINAL
+        !unsupported -> null
+        else -> entries.getOrNull(ordinal + 1)
+    }
+}
+
+internal fun incompatibleStream(code: Int): Boolean = when (code) {
+    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES,
+    PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED,
+    PlaybackException.ERROR_CODE_DECODING_FAILED,
+    PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED -> true
+    else -> false
+}
+
+/** Only codecs the MPEG-TS extractor can identify without container-private stream types. */
+internal fun transportStreamCompatible(video: String?, audio: String?) =
+    video in listOf("video/avc", "video/hevc", "video/mpeg2") &&
+        audio in listOf(null, "audio/mp4a-latm", "audio/ac3", "audio/eac3", "audio/mpeg")

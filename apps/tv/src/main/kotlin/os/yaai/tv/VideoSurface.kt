@@ -404,6 +404,21 @@ class VideoSurface(
     class Choice(val format: androidx.media3.common.Format, val selected: Boolean,
                  val override: TrackSelectionOverride)
 
+    /** Preserve source order including unsupported tracks. Never reuse a renderer group index. */
+    internal fun audioSelection(): Pair<Int, Int>? {
+        val groups = current?.player?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_AUDIO } ?: return null
+        val selected = groups.flatMap { group -> List(group.length) { group.isTrackSelected(it) } }
+        return selected.indices.singleOrNull { selected[it] }?.let { it to selected.size }
+    }
+
+    internal fun remuxSupported(): Boolean {
+        val audio = choices(C.TRACK_TYPE_AUDIO).firstOrNull { it.selected }?.format?.sampleMimeType
+        val video = choices(C.TRACK_TYPE_VIDEO).firstOrNull { it.selected }?.format?.sampleMimeType
+        return transportStreamCompatible(video, audio)
+    }
+
+    internal fun hasSelected(type: Int) = current?.player?.currentTracks?.isTypeSelected(type) == true
+
     fun choices(type: Int): List<Choice> {
         val player = current?.player ?: return emptyList()
         if (type != C.TRACK_TYPE_AUDIO && type != C.TRACK_TYPE_TEXT && type != C.TRACK_TYPE_VIDEO) return emptyList()
@@ -438,6 +453,9 @@ class VideoSurface(
         stop()
         subtitles = null
     }
+
+    // Stop network work before the library worker changes the server delivery session.
+    internal fun suspendSource() = stop()
 
     private fun stop() {
         val session = current
@@ -561,7 +579,7 @@ class VideoSurface(
         override fun onPlayerError(error: PlaybackException) {
             if (current !== this) return
             stop()
-            onState("failed")
+            onState(if (incompatibleStream(error.errorCode)) "unsupported" else "failed")
         }
 
         override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo, newPosition: Player.PositionInfo, reason: Int) {

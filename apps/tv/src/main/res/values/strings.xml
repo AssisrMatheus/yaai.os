@@ -143,6 +143,11 @@
     <string name="jump_live">Jump to live</string>
     <string name="quality">Video quality</string>
     <string name="quality_loading">Switching quality…</string>
+    <string name="original_stream">Original file</string>
+    <string name="remux_stream">Repackage original video and audio</string>
+    <string name="convert_audio">Original video with stereo AAC</string>
+    <string name="convert_video">Convert video up to 1080p</string>
+    <string name="original_retry">Trying the original file again…</string>
     <string name="resolution">%1$dp</string>
     <string name="live_offset">%1$s behind live</string>
     <string name="mono">Mono</string>

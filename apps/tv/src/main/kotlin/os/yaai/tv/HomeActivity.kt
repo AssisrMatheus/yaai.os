@@ -1052,8 +1052,10 @@ class HomeActivity : Activity() {
                     return@runOnUiThread
                 }
                 var defaultsPending = musicView == null
-                val player = VideoSurface(this, layer.findViewById(R.id.picture)) { state ->
+                val player = VideoSurface(this, layer.findViewById(R.id.picture)) { event ->
+                    val state = if (event == "unsupported") "failed" else event
                     if (ticket == playbackGeneration) {
+                        if (delivery?.handle(event) == true) return@VideoSurface
                         if (defaultsPending && state == "ready") {
                             defaultsPending = false
                             if (prior == null) applyPlaybackDefaults() else surface?.let(prior::restore)
@@ -1073,10 +1075,100 @@ class HomeActivity : Activity() {
                         resolver, tracks, { index -> caption(id, index) }, ::notifyViewer)
                 } else player.bindSubtitles(layer.findViewById(R.id.captions))
                 val headers = if (local == null) emptyMap() else mapOf(result.getString("header") to result.getString("value"))
+                if (reportingProvider == "jellyfin" && local != null && musicView == null) {
+                    delivery = LibraryDelivery(player, local.getString("video"), headers, local.getBoolean("expectsAudio"),
+                        local.optLong("position"), local.optBoolean("autoplay", true), local.optInt("speed", 100))
+                }
                 player.open(result.getString("video"), if (result.isNull("audio")) null else result.getString("audio"),
                     headers, result.optLong("position"), if (local == null) result.getString("agent") else null, result.optBoolean("live"))
                 if (local != null && !local.optBoolean("autoplay", true)) player.toggle()
                 if (local != null && local.has("speed")) player.speed(local.getInt("speed") / 100f)
+            }
+        }
+    }
+
+    // spec: docs/specs/tv-library.spec.md#jellyfin-video-compatibility
+    private var delivery: LibraryDelivery? = null
+
+    /** Lives only as long as this player. Never publish transport values to views or saved state. */
+    private inner class LibraryDelivery(
+        private val player: VideoSurface, private val original: String, private val headers: Map<String, String>, private val expectsAudio: Boolean,
+        private var position: Long, private var autoplay: Boolean, private var speed: Int
+    ) {
+        var mode = VideoDelivery.ORIGINAL
+            private set
+        var ready = false
+            private set
+        private var manual = false
+        private var tracks: SourceTracks? = null
+        private var audio: Pair<Int, Int>? = null
+        private var remux = true
+        val modes get() = VideoDelivery.entries.filter {
+            it != VideoDelivery.REPACK || (if (mode == VideoDelivery.ORIGINAL) player.remuxSupported() else remux)
+        }
+
+        fun select(next: VideoDelivery) {
+            if (!ready || next == mode) return
+            position = player.positionMs
+            autoplay = player.autoplay
+            speed = player.ratePercent
+            if (mode == VideoDelivery.ORIGINAL) {
+                tracks = SourceTracks(player)
+                audio = player.audioSelection()
+                remux = player.remuxSupported()
+            }
+            manual = true
+            change(next)
+        }
+
+        fun handle(event: String): Boolean {
+            if (event == "ready" && !ready) {
+                if (!player.hasSelected(C.TRACK_TYPE_VIDEO) || (expectsAudio && !player.hasSelected(C.TRACK_TYPE_AUDIO))) {
+                    val retry = mode.recovery(true, manual, ready)
+                    if (retry != null) change(retry, rollback = manual)
+                    else {
+                        player.suspendSource()
+                        videoLayer?.let { playerEvent(it, "failed") }
+                    }
+                    return true
+                }
+                ready = true
+                if (mode == VideoDelivery.ORIGINAL) tracks?.restore(player)
+            }
+            if (event != "failed" && event != "unsupported") return false
+            val next = mode.recovery(event == "unsupported", manual, ready) ?: return false
+            change(next, rollback = manual)
+            return true
+        }
+
+        private fun change(next: VideoDelivery, rollback: Boolean = false) {
+            val layer = videoLayer ?: return
+            val session = timeline ?: return
+            ready = false
+            player.suspendSource()
+            val payload = JSONObject().put("action", "delivery").put("owner", owner).put("term", "")
+                .put("session", session).put("mode", next.wire).put("job", java.util.UUID.randomUUID().toString())
+            audio?.let { (index, count) -> payload.put("audio", org.json.JSONArray().put(index).put(count)) }
+            if (lastTransport.isNotEmpty()) payload.put("position", position)
+            lastTransport = ""
+            mode = next
+            playbackState = "opening"
+            reveal()
+            notifyViewer(if (rollback) R.string.original_retry else next.label)
+            libraryThread.execute {
+                val plan = JSONObject(library(filesDir.absolutePath, "", payload.toString()))
+                runOnUiThread {
+                    if (delivery !== this || timeline != session || videoLayer !== layer) return@runOnUiThread
+                    if (plan.optString("kind") != "delivery") {
+                        if (manual && next != VideoDelivery.ORIGINAL) change(VideoDelivery.ORIGINAL, rollback = true)
+                        else playerEvent(layer, "failed")
+                        return@runOnUiThread
+                    }
+                    val url = if (next == VideoDelivery.ORIGINAL) original else plan.getString("video")
+                    player.open(url, null, headers, position)
+                    if (!autoplay) player.toggle()
+                    player.speed(speed / 100f)
+                }
             }
         }
     }
@@ -1173,6 +1265,12 @@ class HomeActivity : Activity() {
         discussion.close()
         community.stop()
         reportClock(true)
+        if (delivery != null) {
+            val retire = JSONObject().put("action", "retire").put("owner", owner)
+                .put("term", "").put("session", timeline).toString()
+            libraryThread.execute { library(filesDir.absolutePath, "", retire) }
+            delivery = null
+        }
         recordingCaptions?.choose(0)
         recordingCaptions = null
         resolutions = null
@@ -1317,7 +1415,7 @@ class HomeActivity : Activity() {
         if (!fixedRate && !player.live) add(R.string.speed)
         if (player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
         if (recordingCaptions != null || player.choices(C.TRACK_TYPE_TEXT).isNotEmpty()) add(R.string.track_text)
-        if (resolutions != null || player.choices(C.TRACK_TYPE_VIDEO).size > 1) add(R.string.quality)
+        if (delivery?.ready == true || resolutions != null || player.choices(C.TRACK_TYPE_VIDEO).size > 1) add(R.string.quality)
     }
 
     private fun playbackAction(title: Int) {
@@ -1352,7 +1450,14 @@ class HomeActivity : Activity() {
         val locale = resources.configuration.locales[0]
         val captions = recordingCaptions
         val recording = resolutions
-        if (title == R.string.quality && recording != null) {
+        val libraryVideo = delivery
+        if (title == R.string.quality && libraryVideo != null) {
+            val modes = libraryVideo.modes
+            optionSheet(picker.checkedChoices(modes.map { getString(it.label) }.toTypedArray(), modes.indexOf(libraryVideo.mode)) { menu, index ->
+                menu.dismiss()
+                if (libraryVideo === delivery) libraryVideo.select(modes[index])
+            })
+        } else if (title == R.string.quality && recording != null) {
             val labels = recording.heights.map { getString(R.string.resolution, it) }
             optionSheet(picker.checkedChoices(labels.toTypedArray(), recording.index) { dialog, index ->
                 dialog.dismiss()

@@ -85,6 +85,15 @@ enum Stream {
     Other,
 }
 
+/// Text formats that can be requested without decoding image subtitles.
+/// spec: docs/specs/jellyfin-source.spec.md#direct-playback
+pub(super) fn text_codec(codec: &str) -> bool {
+    matches!(
+        codec.to_ascii_lowercase().as_str(),
+        "srt" | "subrip" | "webvtt" | "vtt" | "ass" | "ssa" | "mov_text"
+    )
+}
+
 /// Select only supported embedded tracks. INV-PLAYBACK-001
 /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
 fn tracks(direct: &mut Direct, streams: &[Value]) {
@@ -117,11 +126,7 @@ fn tracks(direct: &mut Direct, streams: &[Value]) {
         match kind {
             Stream::Audio => direct.audio.push(track),
             Stream::Subtitle
-                if stream["IsTextSubtitleStream"] != false
-                    && matches!(
-                        track.codec.to_ascii_lowercase().as_str(),
-                        "srt" | "subrip" | "webvtt" | "vtt" | "ass" | "ssa" | "mov_text"
-                    ) =>
+                if stream["IsTextSubtitleStream"] != false && text_codec(&track.codec) =>
             {
                 direct.subtitles.push(track);
             }

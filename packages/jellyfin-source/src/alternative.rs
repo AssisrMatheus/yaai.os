@@ -64,6 +64,29 @@ fn valid_uuid(value: &str) -> bool {
 }
 
 impl Jellyfin {
+    /// Build a separate `WebVTT` address for a text track from the direct plan.
+    /// spec: docs/specs/jellyfin-source.spec.md#video-alternatives
+    /// # Errors
+    /// Reject image and unknown codecs, or an invalid server address.
+    pub fn subtitle_address(
+        &self,
+        timeline: &Timeline,
+        track: &super::playback::Track,
+    ) -> Result<String, Error> {
+        if !super::playback::text_codec(&track.codec) {
+            return Err(Error::InvalidInput);
+        }
+        let item = timeline.item().as_ref();
+        let source = timeline.source().as_ref();
+        let TrackIndex(index) = track.index;
+        Ok(self
+            .server
+            .endpoint(&format!(
+                "Videos/{item}/{source}/Subtitles/{index}/Stream.vtt"
+            ))?
+            .into())
+    }
+
     /// Address of a server-converted HLS playlist for the timeline's video,
     /// then bind the timeline to `session` and restart its reports.
     /// No request is sent. The caller's player worker attaches the
@@ -438,5 +461,26 @@ mod tests {
         assert_eq!(failed, Error::Http(500));
         let text = format!("{failed}{failed:?}{client:?}");
         assert!(!text.contains("private-token") && !text.contains("secret"));
+    }
+    /// spec: docs/specs/jellyfin-source.spec.md#video-alternatives
+    #[test]
+    fn subtitle_uses_the_original_source_without_a_token_or_network_request() {
+        let (client, timeline) = start(StatusCode::NO_CONTENT);
+        let mut track = crate::playback::Track {
+            index: TrackIndex(12),
+            codec: "ASS".into(),
+            title: None,
+            language: None,
+        };
+        assert_eq!(
+            client.subtitle_address(&timeline, &track).unwrap(),
+            format!("{BASE}/Videos/film/source/Subtitles/12/Stream.vtt")
+        );
+        track.codec = "pgssub".into();
+        assert!(matches!(
+            client.subtitle_address(&timeline, &track),
+            Err(Error::InvalidInput)
+        ));
+        SEEN.with(|seen| assert!(seen.borrow().is_empty()));
     }
 }

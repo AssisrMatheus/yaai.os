@@ -1220,4 +1220,409 @@ mod tests {
         );
         assert_eq!(tail.imdb.as_deref(), Some("tt9999999"));
     }
+
+    /// Assert common `/jellyfin/Items` auth, path, paging and extra query params.
+    fn assert_items_query(request: &reqwest::blocking::Request, extra: &[(&str, &str)]) {
+        assert_eq!(request.method(), Method::GET);
+        assert_eq!(request.url().path(), "/jellyfin/Items");
+        assert!(request.headers()[AUTHORIZATION].is_sensitive());
+        let header = request.headers()[AUTHORIZATION].to_str().unwrap();
+        assert!(header.contains(r#"DeviceId="tv""#));
+        assert!(header.ends_with(r#"Token="private-token""#));
+        assert!(!request.url().as_str().contains("private-token"));
+        let params = request
+            .url()
+            .query_pairs()
+            .map(|(k, v)| (k.into_owned(), v.into_owned()))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        let mut expected = std::collections::BTreeMap::from([
+            ("EnableUserData".to_owned(), "true".to_owned()),
+            (
+                "Fields".to_owned(),
+                "Overview,ChildCount,ProviderIds".to_owned(),
+            ),
+            ("Limit".to_owned(), "50".to_owned()),
+            ("Recursive".to_owned(), "true".to_owned()),
+            ("SortOrder".to_owned(), "Descending".to_owned()),
+            ("StartIndex".to_owned(), "0".to_owned()),
+            ("UserId".to_owned(), "user".to_owned()),
+        ]);
+        for &(key, value) in extra {
+            let _ = expected.insert(key.to_owned(), value.to_owned());
+        }
+        assert_eq!(params, expected);
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    #[test]
+    fn discovery_collections_build_exact_queries_with_sensitive_header_and_keep_recent_intact() {
+        let recent_client = session(|request| {
+            assert_items_query(
+                request,
+                &[
+                    ("IncludeItemTypes", "Movie,Episode,Video,MusicVideo,Audio"),
+                    ("SortBy", "DateCreated"),
+                ],
+            );
+            success(&json!({
+                "Items": [{"Id": "mix1", "Name": "Clip", "Type": "Video"}],
+                "TotalRecordCount": 1
+            }))
+        });
+        assert_eq!(
+            recent_client.recent(None).unwrap().items[0].id.as_ref(),
+            "mix1"
+        );
+
+        let recent_video_client = session(|request| {
+            assert_items_query(
+                request,
+                &[
+                    ("ExcludeLocationTypes", "Virtual"),
+                    ("IncludeItemTypes", "Movie,Episode"),
+                    ("SortBy", "DateCreated"),
+                ],
+            );
+            success(&json!({
+                "Items": [{"Id": "film1", "Name": "Film", "Type": "Movie"}],
+                "TotalRecordCount": 1
+            }))
+        });
+        assert_eq!(
+            recent_video_client.recent_video(None).unwrap().items[0]
+                .id
+                .as_ref(),
+            "film1"
+        );
+
+        let watched_client = session(|request| {
+            assert_items_query(
+                request,
+                &[
+                    ("ExcludeLocationTypes", "Virtual"),
+                    ("Filters", "IsPlayed"),
+                    ("IncludeItemTypes", "Movie,Episode"),
+                    ("SortBy", "DatePlayed"),
+                ],
+            );
+            success(&json!({
+                "Items": [{"Id": "ep1", "Name": "Pilot", "Type": "Episode", "UserData": {"Played": true}}],
+                "TotalRecordCount": 1
+            }))
+        });
+        assert_eq!(
+            watched_client.watched(None).unwrap().items[0].id.as_ref(),
+            "ep1"
+        );
+
+        let music_client = session(|request| {
+            assert_items_query(
+                request,
+                &[
+                    ("ExcludeLocationTypes", "Virtual"),
+                    ("IncludeItemTypes", "Audio"),
+                    ("SortBy", "DateCreated"),
+                ],
+            );
+            success(&json!({
+                "Items": [{"Id": "track1", "Name": "Song", "Type": "Audio"}],
+                "TotalRecordCount": 1
+            }))
+        });
+        assert_eq!(
+            music_client.music(None).unwrap().items[0].id.as_ref(),
+            "track1"
+        );
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+    /// spec: docs/specs/identity.spec.md#evidence
+    #[test]
+    fn recent_video_filters_unplayable_and_non_video_rows_while_advancing_cursor_and_preserving_identity()
+     {
+        /// Raw page 0 containing only rows that `recent_video` must drop.
+        const PAGE_ZERO: &[u8] = br#"{"Items":[
+            {"Id":"song","Name":"Track","Type":"Audio"},
+            {"Id":"show","Name":"Series","Type":"Series"},
+            {"Id":"clip","Name":"HomeVideo","Type":"Video"},
+            {"Id":"missing-ep","Name":"Unaired","Type":"Episode","LocationType":"Virtual"},
+            {"Id":"offline-film","Name":"Offline","Type":"Movie","LocationType":"Offline"},
+            {"Id":"unknown-loc","Name":"Weird","Type":"Movie","LocationType":"Unknown"},
+            {"Id":"dup-loc","Name":"ConflictLoc","Type":"Movie","LocationType":"Virtual","LocationType":"FileSystem"},
+            {"Id":"disc-stub","Name":"Disc","Type":"Movie","IsPlaceHolder":true},
+            {"Id":"bad-stub","Name":"BadStub","Type":"Movie","IsPlaceHolder":"false"},
+            {"Id":"dup-stub","Name":"DupStub","Type":"Movie","IsPlaceHolder":true,"IsPlaceHolder":false}
+        ],"TotalRecordCount":12,"StartIndex":0}"#;
+
+        /// Raw page 1 starting at raw offset 10 with playable movie and episode rows.
+        const PAGE_ONE: &[u8] = br#"{"Items":[
+            {
+                "Id":"ep-two",
+                "Name":"Two Parter",
+                "Type":"Episode",
+                "LocationType":"FileSystem",
+                "IsPlaceHolder":false,
+                "SeriesName":"Show",
+                "ParentIndexNumber":2,
+                "IndexNumber":4,
+                "IndexNumberEnd":5,
+                "RunTimeTicks":27000000000,
+                "UserData":{"PlaybackPositionTicks":600000000,"Played":false},
+                "ImageTags":{"Primary":"ep&tag"},
+                "ProviderIds":{"Imdb":"tt0123456","Tvdb":"777"}
+            },
+            {
+                "Id":"remote-film",
+                "Name":"Remote Film",
+                "Type":"Movie",
+                "LocationType":"Remote",
+                "ProductionYear":2025,
+                "ProviderIds":{"Tmdb":"42"}
+            }
+        ],"TotalRecordCount":12,"StartIndex":10}"#;
+
+        let client = session(|request| {
+            let params = request
+                .url()
+                .query_pairs()
+                .collect::<std::collections::BTreeMap<_, _>>();
+            match params["StartIndex"].as_ref() {
+                "0" => (StatusCode::OK, PAGE_ZERO.to_vec()),
+                "10" => (StatusCode::OK, PAGE_ONE.to_vec()),
+                _ => panic!("Unexpected StartIndex: {}", params["StartIndex"]),
+            }
+        });
+
+        let first = client.recent_video(None).unwrap();
+        assert_eq!(first.items, []);
+        assert!(first.next.is_some());
+
+        let second = client.recent_video(first.next).unwrap();
+        assert_eq!(second.next, None);
+        assert_eq!(second.items.len(), 2);
+
+        let ep = &second.items[0];
+        assert_eq!(ep.id.as_ref(), "ep-two");
+        assert_eq!(ep.kind, Kind::Episode);
+        assert_eq!(ep.series.as_deref(), Some("Show"));
+        assert_eq!(
+            (ep.parent_index, ep.index, ep.index_end),
+            (Some(2), Some(4), Some(5))
+        );
+        assert_eq!(ep.imdb.as_deref(), Some("tt0123456"));
+        assert_eq!(ep.tvdb.as_deref(), Some("777"));
+        assert_eq!(ep.edition, None);
+        assert_eq!(ep.version, None);
+        assert_eq!(ep.duration, Some(Duration::from_mins(45)));
+        assert_eq!(ep.position, Some(Duration::from_mins(1)));
+        assert_eq!(
+            ep.artwork.as_deref(),
+            Some("https://media.invalid/jellyfin/Items/ep-two/Images/Primary?tag=ep%26tag")
+        );
+
+        let film = &second.items[1];
+        assert_eq!(film.id.as_ref(), "remote-film");
+        assert_eq!(film.kind, Kind::Movie);
+        assert_eq!(film.year, Some(2025));
+        assert_eq!(film.tmdb.as_deref(), Some("42"));
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+    /// spec: docs/specs/identity.spec.md#evidence
+    #[test]
+    fn watched_requires_unambiguous_played_video_rows_and_preserves_identity_and_paging() {
+        /// Raw page 0 mixing valid watched videos, unplayed rows, duplicate conflicts, and non-videos.
+        const PAGE_ZERO: &[u8] = br#"{"Items":[
+            {"Id":"film-played","Name":"Watched Film","Type":"Movie","ProductionYear":2024,"ProviderIds":{"Imdb":"tt1111111","Tmdb":"42"},"UserData":{"Played":true,"PlaybackPositionTicks":0}},
+            {"Id":"ep-repeat-user-data","Name":"Watched Ep","Type":"Episode","ParentIndexNumber":1,"IndexNumber":2,"IndexNumberEnd":3,"ProviderIds":{"Tvdb":"88"},"UserData":{"Played":true},"UserData":{"Played":true}},
+            {"Id":"film-unplayed","Name":"Unplayed","Type":"Movie","UserData":{"Played":false}},
+            {"Id":"film-no-userdata","Name":"NoData","Type":"Movie"},
+            {"Id":"film-no-played","Name":"NoPlayed","Type":"Movie","UserData":{"PlaybackPositionTicks":50000000}},
+            {"Id":"dup-played-inner","Name":"ConflictInner","Type":"Movie","UserData":{"Played":false,"Played":true}},
+            {"Id":"dup-played-outer","Name":"ConflictOuter","Type":"Movie","UserData":{"Played":true},"UserData":{"Played":false}},
+            {"Id":"dup-null-userdata","Name":"NullThenTrue","Type":"Movie","UserData":null,"UserData":{"Played":true}},
+            {"Id":"bad-played-str","Name":"StrPlayed","Type":"Movie","UserData":{"Played":"true"}},
+            {"Id":"bad-userdata-arr","Name":"ArrData","Type":"Movie","UserData":[]},
+            {"Id":"played-audio","Name":"Song","Type":"Audio","UserData":{"Played":true}},
+            {"Id":"played-series","Name":"Show","Type":"Series","UserData":{"Played":true}},
+            {"Id":"played-virtual","Name":"VirtualEp","Type":"Episode","LocationType":"Virtual","UserData":{"Played":true}},
+            {"Id":"played-stub","Name":"StubFilm","Type":"Movie","IsPlaceHolder":true,"UserData":{"Played":true}},
+            {"Id":"played-conflict-id","Name":"ConflictId","Type":"Movie","ProviderIds":{"Imdb":"tt1111111","Imdb":"tt2222222","Tmdb":"99"},"UserData":{"Played":true}}
+        ],"TotalRecordCount":20,"StartIndex":0}"#;
+
+        let client = session(|request| {
+            let params = request
+                .url()
+                .query_pairs()
+                .collect::<std::collections::BTreeMap<_, _>>();
+            match params["StartIndex"].as_ref() {
+                "0" => (StatusCode::OK, PAGE_ZERO.to_vec()),
+                "15" => success(&json!({"Items": [], "TotalRecordCount": 20, "StartIndex": 15})),
+                _ => panic!("Unexpected StartIndex: {}", params["StartIndex"]),
+            }
+        });
+
+        let first = client.watched(None).unwrap();
+        assert_eq!(first.items.len(), 3);
+        assert!(first.next.is_some());
+
+        assert_eq!(first.items[0].id.as_ref(), "film-played");
+        assert_eq!(first.items[0].kind, Kind::Movie);
+        assert_eq!(first.items[0].year, Some(2024));
+        assert_eq!(first.items[0].imdb.as_deref(), Some("tt1111111"));
+        assert_eq!(first.items[0].tmdb.as_deref(), Some("42"));
+        assert_eq!(first.items[0].position, None);
+
+        assert_eq!(first.items[1].id.as_ref(), "ep-repeat-user-data");
+        assert_eq!(first.items[1].kind, Kind::Episode);
+        assert_eq!(first.items[1].index_end, Some(3));
+        assert_eq!(first.items[1].tvdb.as_deref(), Some("88"));
+
+        assert_eq!(first.items[2].id.as_ref(), "played-conflict-id");
+        assert_eq!(first.items[2].imdb.as_deref(), Some(""));
+        assert_eq!(first.items[2].tmdb.as_deref(), Some("99"));
+
+        let empty = client.watched(first.next).unwrap();
+        assert_eq!(empty.items, []);
+        assert_eq!(empty.next, None);
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+    #[test]
+    fn music_keeps_only_playable_audio_with_same_origin_album_artwork_and_no_external_ids() {
+        let client = session(|request| {
+            let params = request
+                .url()
+                .query_pairs()
+                .collect::<std::collections::BTreeMap<_, _>>();
+            match params["StartIndex"].as_ref() {
+                "0" => success(&json!({
+                    "Items": [
+                        {
+                            "Id": "track-own-art",
+                            "Name": "Track One",
+                            "Type": "Audio",
+                            "Album": "Album A",
+                            "Artists": ["Artist A", "Guest"],
+                            "ParentIndexNumber": 1,
+                            "IndexNumber": 3,
+                            "IndexNumberEnd": 4,
+                            "RunTimeTicks": 1_800_000_000_u64,
+                            "UserData": {"PlaybackPositionTicks": 150_000_000_u64},
+                            "ImageTags": {"Primary": "own&tag"},
+                            "ProviderIds": {"Imdb": "tt0123456", "Tmdb": "12", "Tvdb": "34"}
+                        },
+                        {
+                            "Id": "track-album-art",
+                            "Name": "Track Two",
+                            "Type": "Audio",
+                            "AlbumId": "album1",
+                            "AlbumPrimaryImageTag": "alb&tag"
+                        },
+                        {
+                            "Id": "track-bad-album-id",
+                            "Name": "Track Three",
+                            "Type": "Audio",
+                            "AlbumId": "../private",
+                            "AlbumPrimaryImageTag": "secret"
+                        },
+                        {"Id": "film-noise", "Name": "Film", "Type": "Movie"},
+                        {"Id": "album-noise", "Name": "Album", "Type": "MusicAlbum"},
+                        {"Id": "virtual-track", "Name": "Missing", "Type": "Audio", "LocationType": "Virtual"},
+                        {"Id": "stub-track", "Name": "Stub", "Type": "Audio", "IsPlaceHolder": true}
+                    ],
+                    "TotalRecordCount": 8,
+                    "StartIndex": 0
+                })),
+                "7" => success(&json!({
+                    "Items": [{"Id": "track-tail", "Name": "Tail", "Type": "Audio"}],
+                    "TotalRecordCount": 8,
+                    "StartIndex": 7
+                })),
+                _ => panic!("Unexpected StartIndex: {}", params["StartIndex"]),
+            }
+        });
+
+        let first = client.music(None).unwrap();
+        assert_eq!(first.items.len(), 3);
+        assert!(first.next.is_some());
+
+        let t1 = &first.items[0];
+        assert_eq!(t1.id.as_ref(), "track-own-art");
+        assert_eq!(t1.kind, Kind::Audio);
+        assert_eq!(t1.album.as_deref(), Some("Album A"));
+        assert_eq!(t1.artists, ["Artist A", "Guest"]);
+        assert_eq!(
+            (t1.parent_index, t1.index, t1.index_end),
+            (Some(1), Some(3), None)
+        );
+        assert_eq!(t1.duration, Some(Duration::from_mins(3)));
+        assert_eq!(t1.position, Some(Duration::from_secs(15)));
+        assert_eq!((&t1.imdb, &t1.tmdb, &t1.tvdb), (&None, &None, &None));
+        assert_eq!(
+            t1.artwork.as_deref(),
+            Some("https://media.invalid/jellyfin/Items/track-own-art/Images/Primary?tag=own%26tag")
+        );
+
+        let t2 = &first.items[1];
+        assert_eq!(
+            t2.artwork.as_deref(),
+            Some("https://media.invalid/jellyfin/Items/album1/Images/Primary?tag=alb%26tag")
+        );
+
+        let t3 = &first.items[2];
+        assert_eq!(t3.artwork, None);
+
+        let second = client.music(first.next).unwrap();
+        assert_eq!(second.next, None);
+        assert_eq!(second.items.len(), 1);
+        assert_eq!(second.items[0].id.as_ref(), "track-tail");
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+    /// spec: docs/specs/jellyfin-source.spec.md#session
+    #[test]
+    fn discovery_collections_enforce_paging_bounds_and_safe_error_classification() {
+        let mismatched =
+            session(|_| success(&json!({"Items": [], "TotalRecordCount": 1, "StartIndex": 1})));
+        assert_eq!(mismatched.recent_video(None), Err(Error::InvalidResponse));
+        assert_eq!(mismatched.watched(None), Err(Error::InvalidResponse));
+        assert_eq!(mismatched.music(None), Err(Error::InvalidResponse));
+
+        let too_many = session(|_| {
+            let items: Vec<Value> = (0..51)
+                .map(|i| json!({"Id": format!("id{i}"), "Name": "Item", "Type": "Movie"}))
+                .collect();
+            success(&json!({"Items": items, "TotalRecordCount": 51, "StartIndex": 0}))
+        });
+        assert_eq!(too_many.recent_video(None), Err(Error::InvalidResponse));
+        assert_eq!(too_many.watched(None), Err(Error::InvalidResponse));
+        assert_eq!(too_many.music(None), Err(Error::InvalidResponse));
+
+        let denied = session(|_| (StatusCode::UNAUTHORIZED, b"secret-token".to_vec()));
+        for result in [
+            denied.recent_video(None),
+            denied.watched(None),
+            denied.music(None),
+        ] {
+            let err = result.unwrap_err();
+            assert_eq!(err, Error::Unauthorized);
+            assert!(!format!("{err:?}{err}").contains("secret"));
+        }
+
+        let redirected = session(|_| (StatusCode::FOUND, b"https://evil.invalid".to_vec()));
+        assert_eq!(redirected.recent_video(None), Err(Error::Http(302)));
+        assert_eq!(redirected.watched(None), Err(Error::Http(302)));
+        assert_eq!(redirected.music(None), Err(Error::Http(302)));
+
+        let oversized = session(|_| {
+            let mut bytes = br#"{"Items":[],"TotalRecordCount":0}"#.to_vec();
+            bytes.resize(usize::try_from(MAX_BODY + 1).unwrap(), b' ');
+            (StatusCode::OK, bytes)
+        });
+        assert_eq!(oversized.recent_video(None), Err(Error::InvalidResponse));
+        assert_eq!(oversized.watched(None), Err(Error::InvalidResponse));
+        assert_eq!(oversized.music(None), Err(Error::InvalidResponse));
+    }
 }

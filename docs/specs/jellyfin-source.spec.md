@@ -34,6 +34,14 @@ For queued playback reload the single item through the authenticated recursive I
 - Request one page of up to 50 items per call. Advance by the raw number of records received, including dropped rows. Stop on an empty page or reaching the reported total. Reject mismatched offsets.
 - Preserve source order, identity, title, kind, available detail and resume position. Drop rows missing a valid identifier or title. Normalise positive ticks to durations and zero to absence. Construct primary artwork URLs on the configured server only.
 
+### Discovery collections
+
+- Keep `recent` returning mixed recently added playable items in descending creation order.
+- Expose `recent_video(cursor)`, `watched(cursor)` and `music(cursor)` on `Jellyfin` with the same `Option<Cursor>` pagination, `Page` result, `UserId` scoping, authorization header, origin checks, identity-metadata decoding and raw cursor advancement as [[specs/jellyfin-source.spec#Library pages]].
+- `recent_video` queries `Items` recursively with `IncludeItemTypes=Movie,Episode`, `ExcludeLocationTypes=Virtual`, `SortBy=DateCreated` and `SortOrder=Descending`. Keep only playable movies and episodes, dropping other kinds, `LocationType` `Virtual` or `Offline`, placeholders, and malformed or conflicting location or placeholder fields without changing raw cursor advancement.
+- `watched` queries `Items` recursively with `IncludeItemTypes=Movie,Episode`, `ExcludeLocationTypes=Virtual`, `Filters=IsPlayed`, `SortBy=DatePlayed` and `SortOrder=Descending`. Keep only playable movies and episodes whose `UserData.Played` is unambiguously `true` before JSON map collapse, without changing raw cursor advancement.
+- `music` queries `Items` recursively with `IncludeItemTypes=Audio`, `ExcludeLocationTypes=Virtual`, `SortBy=DateCreated` and `SortOrder=Descending`. Keep only playable audio tracks, leaving external IDs absent and keeping same-server primary or parent-album artwork, without changing raw cursor advancement.
+
 ### Direct playback
 
 - Read `Items/{id}/PlaybackInfo` for audio or video. Use the first eligible direct source, with container, video codec and dynamic range when present, audio tracks and embedded text tracks in provider order. Exclude bitmap and unrecognised subtitle formats (INV-PLAYBACK-001).
@@ -56,7 +64,7 @@ For queued playback reload the single item through the authenticated recursive I
 
 ### Accepted couplings
 
-- Follow the Jellyfin API controllers in the local checkout described by [[research/media-sources]]. The adapter depends on PascalCase JSON, 100 ns ticks, `ItemFields.ProviderIds`, `BaseItemDto.IndexNumberEnd`, playstate session routes, total record counts, MediaBrowser authorization, static stream routing and `LyricsController` (`Audio/{id}/Lyrics`, HTTP 404 for absent lyrics, `LyricDto` with UTF-16 cue indices and optional `Metadata.Offset` ticks).
+- Follow the Jellyfin API controllers in the local checkout described by [[research/media-sources]]. The adapter depends on PascalCase JSON, 100 ns ticks, `ItemFields.ProviderIds`, `BaseItemDto.IndexNumberEnd`, `BaseItemDto.LocationType`, `BaseItemDto.IsPlaceHolder`, `ItemFilter.IsPlayed`, `ItemSortBy.DatePlayed`, `LocationType.Virtual` (`ExcludeLocationTypes=Virtual`), `UserItemDataDto.Played`, playstate session routes, total record counts, MediaBrowser authorization, static stream routing and `LyricsController` (`Audio/{id}/Lyrics`, HTTP 404 for absent lyrics, `LyricDto` with UTF-16 cue indices and optional `Metadata.Offset` ticks).
 - Jellyfin's `QuickConnectManager.GetAuthorizedRequest` looks up an already approved session and throws a resource-not-found exception until approval. Poll that exchange directly because the separate status route puts the secret in the query string. An unknown challenge and a pending challenge are indistinguishable until the local deadline.
 
 ## Covers

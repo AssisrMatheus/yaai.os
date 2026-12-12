@@ -176,6 +176,42 @@ fn optional_string(value: &Value) -> OptionalField<String> {
     }
 }
 
+/// Parse one optional boolean value, distinguishing `null` from non-boolean types.
+fn optional_bool(value: &Value) -> OptionalField<bool> {
+    match value {
+        Value::Null => OptionalField::Absent,
+        Value::Bool(flag) => OptionalField::Value(*flag),
+        Value::Number(_) | Value::String(_) | Value::Array(_) | Value::Object(_) => {
+            OptionalField::Malformed
+        }
+    }
+}
+
+/// Playability classification derived from Jellyfin's `LocationType`.
+/// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Location {
+    /// Local or remote media location (`FileSystem` or `Remote`).
+    Playable,
+    /// Virtual or offline location without a playable stream.
+    Unplayable,
+}
+
+/// Parse one optional Jellyfin `LocationType`, distinguishing `null` from unknown values.
+fn optional_location(value: &Value) -> OptionalField<Location> {
+    match value {
+        Value::Null => OptionalField::Absent,
+        Value::String(text) => match text.as_str() {
+            "FileSystem" | "Remote" => OptionalField::Value(Location::Playable),
+            "Virtual" | "Offline" => OptionalField::Value(Location::Unplayable),
+            _ => OptionalField::Malformed,
+        },
+        Value::Bool(_) | Value::Number(_) | Value::Array(_) | Value::Object(_) => {
+            OptionalField::Malformed
+        }
+    }
+}
+
 /// Parse one optional unsigned 64-bit integer, distinguishing `null` from malformed input.
 fn optional_u64(value: &Value) -> OptionalField<u64> {
     match value {
@@ -433,6 +469,93 @@ impl ProviderIdsField {
     }
 }
 
+/// Single raw `UserData` value decoded directly from the JSON token stream.
+/// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+enum RawUserData {
+    /// JSON object inspected in raw wire order without collapsing duplicate keys.
+    Object {
+        /// Positive resume position from `PlaybackPositionTicks`.
+        position: Option<Duration>,
+        /// Watched flag from `Played`.
+        played: FieldState<bool>,
+    },
+    /// Explicit JSON `null`.
+    Null,
+    /// Non-object JSON value (primitive or array).
+    NotObject,
+}
+
+impl<'de> Deserialize<'de> for RawUserData {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        /// Visitor reading `PlaybackPositionTicks` and `Played` in wire order.
+        struct UserDataVisitor;
+
+        impl<'de> Visitor<'de> for UserDataVisitor {
+            type Value = RawUserData;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter.write_str("any JSON value")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut position = None;
+                let mut played = FieldState::default();
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "PlaybackPositionTicks" => {
+                            position = duration(&map.next_value::<Value>()?);
+                        }
+                        "Played" => played.record(optional_bool(&map.next_value::<Value>()?)),
+                        _ => {
+                            let _: IgnoredAny = map.next_value()?;
+                        }
+                    }
+                }
+                Ok(RawUserData::Object { position, played })
+            }
+
+            fn visit_unit<E>(self) -> Result<Self::Value, E> {
+                Ok(RawUserData::Null)
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Self::Value, E> {
+                Ok(RawUserData::NotObject)
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Self::Value, E> {
+                Ok(RawUserData::NotObject)
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Self::Value, E> {
+                Ok(RawUserData::NotObject)
+            }
+
+            fn visit_i128<E>(self, _: i128) -> Result<Self::Value, E> {
+                Ok(RawUserData::NotObject)
+            }
+
+            fn visit_u128<E>(self, _: u128) -> Result<Self::Value, E> {
+                Ok(RawUserData::NotObject)
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Self::Value, E> {
+                Ok(RawUserData::NotObject)
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Self::Value, E> {
+                Ok(RawUserData::NotObject)
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Self::Value, A::Error> {
+                drain_seq(seq)?;
+                Ok(RawUserData::NotObject)
+            }
+        }
+
+        deserializer.deserialize_any(UserDataVisitor)
+    }
+}
+
 /// Wire fields of one Jellyfin `BaseItemDto` row decoded without `Value` map collapse.
 /// spec: docs/specs/jellyfin-source.spec.md#library-pages
 #[derive(Default)]
@@ -445,6 +568,10 @@ struct RawItem {
     raw_type: FieldState<String>,
     /// Fallback folder flag when `Type` maps to `Other`.
     is_folder: bool,
+    /// Playability classification from `LocationType`.
+    location: FieldState<Location>,
+    /// Placeholder flag from `IsPlaceHolder`.
+    is_placeholder: FieldState<bool>,
     /// Folder child count; conflicting repeats become unknown rather than zero.
     child_count: FieldState<u64>,
     /// Optional summary text.
@@ -475,6 +602,8 @@ struct RawItem {
     duration: Option<Duration>,
     /// Optional resume position from `UserData.PlaybackPositionTicks`.
     position: Option<Duration>,
+    /// Watched flag from `UserData.Played`.
+    played: FieldState<bool>,
 }
 
 impl RawItem {
@@ -491,6 +620,12 @@ impl RawItem {
                 .raw_type
                 .record(optional_string(&map.next_value::<Value>()?)),
             "IsFolder" => self.is_folder = map.next_value::<Value>()? == true,
+            "LocationType" => self
+                .location
+                .record(optional_location(&map.next_value::<Value>()?)),
+            "IsPlaceHolder" => self
+                .is_placeholder
+                .record(optional_bool(&map.next_value::<Value>()?)),
             "ChildCount" => self
                 .child_count
                 .record(optional_u64(&map.next_value::<Value>()?)),
@@ -528,12 +663,25 @@ impl RawItem {
                 .index_end
                 .record(optional_u32(&map.next_value::<Value>()?)),
             "RunTimeTicks" => self.duration = duration(&map.next_value::<Value>()?),
-            "UserData" => {
-                self.position = map
-                    .next_value::<Value>()?
-                    .pointer("/PlaybackPositionTicks")
-                    .and_then(duration);
-            }
+            "UserData" => match map.next_value::<RawUserData>()? {
+                RawUserData::Object { position, played } => {
+                    self.position = position;
+                    let next_played = match played {
+                        FieldState::Unseen | FieldState::Absent => OptionalField::Absent,
+                        FieldState::Value(flag) => OptionalField::Value(flag),
+                        FieldState::Malformed => OptionalField::Malformed,
+                    };
+                    self.played.record(next_played);
+                }
+                RawUserData::Null => {
+                    self.position = None;
+                    self.played.record(OptionalField::Absent);
+                }
+                RawUserData::NotObject => {
+                    self.position = None;
+                    self.played.record(OptionalField::Malformed);
+                }
+            },
             _ => {
                 let _: IgnoredAny = map.next_value()?;
             }
@@ -612,9 +760,66 @@ impl<'de> Deserialize<'de> for RawRow {
     }
 }
 
+/// Post-decode row filter applied after raw cursor advancement.
+/// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RowFilter {
+    /// Keep every renderable row produced by [`item`].
+    All,
+    /// Keep only playable movies and episodes.
+    PlayableVideo,
+    /// Keep only watched playable movies and episodes.
+    WatchedVideo,
+    /// Keep only playable audio tracks.
+    PlayableAudio,
+}
+
+impl RowFilter {
+    /// Return whether a decoded row belongs in the requested collection.
+    const fn keeps(
+        self,
+        kind: Kind,
+        location: &FieldState<Location>,
+        is_placeholder: &FieldState<bool>,
+        played: &FieldState<bool>,
+    ) -> bool {
+        let location_playable = match location {
+            FieldState::Unseen | FieldState::Absent | FieldState::Value(Location::Playable) => true,
+            FieldState::Value(Location::Unplayable) | FieldState::Malformed => false,
+        };
+        let not_placeholder = match is_placeholder {
+            FieldState::Unseen | FieldState::Absent | FieldState::Value(false) => true,
+            FieldState::Value(true) | FieldState::Malformed => false,
+        };
+        let playable = location_playable && not_placeholder;
+        let is_played = match played {
+            FieldState::Value(true) => true,
+            FieldState::Unseen
+            | FieldState::Absent
+            | FieldState::Value(false)
+            | FieldState::Malformed => false,
+        };
+        match self {
+            Self::All => true,
+            Self::PlayableVideo => playable && matches!(kind, Kind::Movie | Kind::Episode),
+            Self::WatchedVideo => {
+                playable && is_played && matches!(kind, Kind::Movie | Kind::Episode)
+            }
+            Self::PlayableAudio => playable && matches!(kind, Kind::Audio),
+        }
+    }
+}
+
 /// Convert a record without trusting any server-supplied URL.
 /// spec: docs/specs/jellyfin-source.spec.md#library-pages
 fn item(server: &Server, row: RawRow) -> Option<Item> {
+    item_with_filter(server, row, RowFilter::All)
+}
+
+/// Convert a record and apply a collection filter without changing cursor counts.
+/// spec: docs/specs/jellyfin-source.spec.md#library-pages
+/// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+fn item_with_filter(server: &Server, row: RawRow, filter: RowFilter) -> Option<Item> {
     let RawRow::Object(boxed) = row else {
         return None;
     };
@@ -627,6 +832,17 @@ fn item(server: &Server, row: RawRow) -> Option<Item> {
     }
     let id: ItemId = row.id.value()?.parse().ok()?;
     let title = row.name?;
+    let parsed_kind = raw_type.as_value().map_or(Kind::Other, |raw| {
+        Kind::deserialize(value::StrDeserializer::<value::Error>::new(raw)).unwrap_or(Kind::Other)
+    });
+    let kind = if parsed_kind == Kind::Other && row.is_folder {
+        Kind::Folder
+    } else {
+        parsed_kind
+    };
+    if !filter.keeps(kind, &row.location, &row.is_placeholder, &row.played) {
+        return None;
+    }
     let is_audio = raw_type.as_value().map(String::as_str) == Some("Audio");
     let cover = row.primary_tag.map(|tag| (id.clone(), tag)).or_else(|| {
         if !is_audio {
@@ -643,14 +859,6 @@ fn item(server: &Server, row: RawRow) -> Option<Item> {
         let _ = url.query_pairs_mut().append_pair("tag", &tag);
         Some(url.into())
     });
-    let parsed_kind = raw_type.as_value().map_or(Kind::Other, |raw| {
-        Kind::deserialize(value::StrDeserializer::<value::Error>::new(raw)).unwrap_or(Kind::Other)
-    });
-    let kind = if parsed_kind == Kind::Other && row.is_folder {
-        Kind::Folder
-    } else {
-        parsed_kind
-    };
     let is_episode = kind == Kind::Episode;
     let index_end = if is_episode {
         row.index_end
@@ -756,6 +964,7 @@ impl Jellyfin {
 
     /// Load the newest playable items.
     /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    /// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
     /// # Errors
     /// Returns request or response errors.
     pub fn recent(&self, cursor: Option<Cursor>) -> Result<Page, Error> {
@@ -768,6 +977,64 @@ impl Jellyfin {
                 ("IncludeItemTypes", "Movie,Episode,Video,MusicVideo,Audio"),
             ],
             cursor,
+        )
+    }
+
+    /// Load recently added playable movies and episodes.
+    /// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+    /// # Errors
+    /// Returns request or response errors.
+    pub fn recent_video(&self, cursor: Option<Cursor>) -> Result<Page, Error> {
+        self.page_filtered(
+            "Items",
+            &[
+                ("Recursive", "true"),
+                ("SortBy", "DateCreated"),
+                ("SortOrder", "Descending"),
+                ("IncludeItemTypes", "Movie,Episode"),
+                ("ExcludeLocationTypes", "Virtual"),
+            ],
+            cursor,
+            RowFilter::PlayableVideo,
+        )
+    }
+
+    /// Load watched movies and episodes sorted by recent playback.
+    /// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+    /// # Errors
+    /// Returns request or response errors.
+    pub fn watched(&self, cursor: Option<Cursor>) -> Result<Page, Error> {
+        self.page_filtered(
+            "Items",
+            &[
+                ("Recursive", "true"),
+                ("Filters", "IsPlayed"),
+                ("SortBy", "DatePlayed"),
+                ("SortOrder", "Descending"),
+                ("IncludeItemTypes", "Movie,Episode"),
+                ("ExcludeLocationTypes", "Virtual"),
+            ],
+            cursor,
+            RowFilter::WatchedVideo,
+        )
+    }
+
+    /// Load recently added playable audio tracks.
+    /// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+    /// # Errors
+    /// Returns request or response errors.
+    pub fn music(&self, cursor: Option<Cursor>) -> Result<Page, Error> {
+        self.page_filtered(
+            "Items",
+            &[
+                ("Recursive", "true"),
+                ("SortBy", "DateCreated"),
+                ("SortOrder", "Descending"),
+                ("IncludeItemTypes", "Audio"),
+                ("ExcludeLocationTypes", "Virtual"),
+            ],
+            cursor,
+            RowFilter::PlayableAudio,
         )
     }
 
@@ -786,6 +1053,19 @@ impl Jellyfin {
         path: &str,
         params: &[(&str, &str)],
         cursor: Option<Cursor>,
+    ) -> Result<Page, Error> {
+        self.page_filtered(path, params, cursor, RowFilter::All)
+    }
+
+    /// Advance over raw rows and apply a collection-specific row filter.
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    /// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
+    fn page_filtered(
+        &self,
+        path: &str,
+        params: &[(&str, &str)],
+        cursor: Option<Cursor>,
+        filter: RowFilter,
     ) -> Result<Page, Error> {
         let start = cursor.map_or(0, |c| c.0);
         let mut url = self.server.endpoint(path)?;
@@ -807,7 +1087,7 @@ impl Jellyfin {
         let items = records
             .items
             .into_iter()
-            .filter_map(|row| item(&self.server, row))
+            .filter_map(|row| item_with_filter(&self.server, row, filter))
             .collect();
         Ok(Page { items, next })
     }

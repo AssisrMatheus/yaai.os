@@ -1170,7 +1170,13 @@ class HomeActivity : Activity() {
                         viewer = reply.getString("name")
                         provider = ""
                         clearProfilePresentation()
-                        if (choosingForQueue) showQueue() else if (choosingForSearch) enterSearch() else if (choosingForYouTube) openFeed() else libraryMenu()
+                        if (choosingForQueue) {
+                            controls[selected].isSelected = false
+                            selected = 4
+                            controls[selected].isSelected = true
+                            controls[selected].requestFocus()
+                            showQueue()
+                        } else if (choosingForSearch) enterSearch() else if (choosingForYouTube) openFeed() else libraryMenu()
                         choosingForQueue = false
                         choosingForSearch = false
                         choosingForYouTube = false

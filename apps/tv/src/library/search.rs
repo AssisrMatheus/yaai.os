@@ -24,11 +24,19 @@ pub(super) fn episode(season: Option<u32>, first: Option<u32>, last: Option<u32>
 #[must_use]
 pub fn relevant(row: &Row, term: &str) -> bool {
     let visible = [&row.title, &row.detail].map(|field| {
-        field
-            .chars()
-            .filter(|c| c.is_alphanumeric())
-            .flat_map(char::to_lowercase)
-            .collect::<String>()
+        let mut joined = String::with_capacity(field.len());
+        let mut starts = Vec::new();
+        let mut after_letter = false;
+        for c in field.chars() {
+            if c.is_ascii_alphabetic() && !after_letter {
+                starts.push(joined.len());
+            }
+            after_letter = c.is_ascii_alphabetic();
+            if c.is_alphanumeric() {
+                joined.extend(c.to_lowercase());
+            }
+        }
+        (joined, starts)
     });
     let mut words = term
         .split(|c: char| !c.is_alphanumeric())
@@ -39,7 +47,17 @@ pub fn relevant(row: &Row, term: &str) -> bool {
     }
     words.all(|word| {
         let lower = word.to_lowercase();
-        visible.iter().any(|field| field.contains(&lower))
+        visible.iter().any(|(field, starts)| {
+            if word.bytes().all(|b| b.is_ascii_alphabetic()) {
+                starts.iter().any(|&offset| {
+                    field
+                        .get(offset..)
+                        .is_some_and(|tail| tail.starts_with(&lower))
+                })
+            } else {
+                field.contains(&lower)
+            }
+        })
     })
 }
 
@@ -263,6 +281,25 @@ mod tests {
         row.title = "東京 – Part II".into();
         assert!(relevant(&row, "東京 part-ii"));
         assert!(!relevant(&row, "!!!"));
+    }
+
+    /// screen: docs/screens/tv-search.screen.md#data
+    #[test]
+    fn nasa_excludes_nanasawa_without_losing_initialisms_or_unspaced_titles() {
+        let mut row = movie(1, 2020);
+        row.title = "Shin Nanasawa".into();
+        assert!(!relevant(&row, "NASA"));
+        for title in [
+            "N.A.S.A.",
+            "About NASA’s launch",
+            "NASA",
+            "A NASA-funded mission",
+        ] {
+            row.title = title.into();
+            assert!(relevant(&row, "NASA"));
+        }
+        row.title = "新東京物語 S01E04".into();
+        assert!(relevant(&row, "東京 04"));
     }
 
     /// spec: docs/specs/tv-library.spec.md#search

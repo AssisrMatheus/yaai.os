@@ -23,7 +23,7 @@ Enter a title once. Browse matching household media and YouTube videos as each s
 
 ## Data
 
-Search only the active profile’s connections. Remember the most recent twenty distinct searches per viewer. Reconcile matching household titles using [[specs/identity.spec]]. Preserve each source choice. Never merge by title alone. Require each query word to occur in the displayed title or credits of at least one household source in the group. Ignore punctuation, spacing and letter case. Leave full provider-specific fuzzy matches available in Library. Use the first line below each thumbnail for source labels so long titles cannot hide them. Show title and then available credits in the remaining space. Keep the complete title and credits in Details.
+Search only the active profile’s connections. Remember the most recent twenty distinct searches per viewer. Reconcile matching household titles using [[specs/identity.spec]]. Preserve each source choice. Never merge by title alone. Require each query word to occur in the displayed title or credits of at least one household source in the group. Ignore punctuation, spacing and letter case. Match an English word from the start of a word, so “NASA” finds “N.A.S.A.” and “NASA’s” without finding “Nanasawa”. Keep substring matching for numbers and non-ASCII words, including titles written without spaces. Leave full provider-specific fuzzy matches available in Library. Use the first line below each thumbnail for source labels so long titles cannot hide them. Show title and then available credits in the remaining space. Keep the complete title and credits in Details.
 
 ## States
 

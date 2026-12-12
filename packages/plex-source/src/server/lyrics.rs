@@ -116,15 +116,18 @@ impl<T: Transport> PlexServerClient<T> {
                 Some((media.duration, part))
             })
             .ok_or(PlexError::NoDirectPlay)?;
-        let duration = part
-            .duration
-            .or(media_duration)
-            .or(row_duration)
-            .filter(|ms| *ms > 0);
-        let Some(stream) = wire::rows::<Stream>(part.streams).find(|s| s.kind == LYRIC_STREAM)
-        else {
+        let duration = [part.duration, media_duration, row_duration]
+            .into_iter()
+            .flatten()
+            .find(|ms| *ms > 0);
+        let Some(raw) = part.streams.into_iter().find(|entry| {
+            entry.get("streamType").and_then(serde_json::Value::as_u64)
+                == Some(u64::from(LYRIC_STREAM))
+        }) else {
             return Ok(None);
         };
+        let stream: Stream =
+            serde_json::from_value(raw).map_err(|_| PlexError::Malformed("lyric stream"))?;
         let canonical = format!("{STREAMS}{}", stream.id);
         if stream.key.as_deref() != Some(canonical.as_str())
             || self.on_server(&canonical, STREAMS).is_none()

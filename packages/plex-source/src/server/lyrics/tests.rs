@@ -155,3 +155,21 @@ fn request_failures_propagate() {
     let (result, _) = fetch(&[(403, "")]);
     assert!(matches!(result, Err(PlexError::Unauthorized)));
 }
+
+/// spec: docs/specs/plex-source.spec.md#timed-lyrics
+#[test]
+fn zero_part_duration_does_not_hide_the_known_track_end() {
+    let data = TRACK.replace(r#""Stream":["#, r#""duration":0,"Stream":["#);
+    let late = lyrics(true, r#"{"startOffset":200001,"Span":[]}"#);
+    let (result, _) = fetch(&[(200, &data), (200, &late)]);
+    assert!(matches!(result, Err(PlexError::Malformed("lyric timing"))));
+}
+
+/// spec: docs/specs/plex-source.spec.md#timed-lyrics
+#[test]
+fn missing_id_on_first_lyric_stream_cannot_redirect_to_a_later_one() {
+    let data = TRACK.replace(r#""id":31,"#, "");
+    let (result, fake) = fetch(&[(200, &data)]);
+    assert!(matches!(result, Err(PlexError::Malformed("lyric stream"))));
+    assert_eq!(fake.sent.borrow().len(), 2);
+}

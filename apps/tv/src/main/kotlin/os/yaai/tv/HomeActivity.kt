@@ -145,7 +145,11 @@ class HomeActivity : Activity() {
             val pitch = row.height + row.topMargin + row.bottomMargin
             if (pitch <= 0) return@setOnScrollChangeListener
             val center = scroll.height / 2
-            if ((old + center) / pitch != (y + center) / pitch) loadNearby((y + center) / pitch * grid.columnCount)
+            if ((old + center) / pitch != (y + center) / pitch) {
+                val anchor = (y + center) / pitch * grid.columnCount
+                if (active == 0 && scroll.isInTouchMode && y > old) attachHomeBatch(grid, anchor)
+                loadNearby(anchor)
+            }
         }
         send(-3)
         discover(recoveryOnly = true)
@@ -434,7 +438,7 @@ class HomeActivity : Activity() {
         selected = result.toInt()
         if (active == 0 && selected >= tabs) {
             val grid = findViewById<GridLayout>(R.id.grid)
-            if (selected - tabs >= grid.childCount) attachHomeBatch(grid)
+            attachHomeBatch(grid, selected - tabs)
         }
         controls[selected].apply {
             isSelected = true
@@ -2779,20 +2783,9 @@ class HomeActivity : Activity() {
     }
 
     // screen: docs/screens/tv-home.screen.md#for-you
-    private fun attachHomeBatch(grid: GridLayout) {
-        val end = homeBatch(controls.size - tabs, grid.columnCount, grid.childCount, selected - tabs)
+    private fun attachHomeBatch(grid: GridLayout, anchor: Int) {
+        val end = homeBatch(controls.size - tabs, grid.columnCount, grid.childCount, anchor)
         for (i in grid.childCount until end) grid.addView(controls[tabs + i])
-    }
-
-    private fun layOutHome(grid: GridLayout) {
-        val batch = controls
-        fun more() {
-            if (controls !== batch || active != 0 || isDestroyed) return
-            attachHomeBatch(grid)
-            if (grid.childCount < batch.size - tabs) grid.postOnAnimation { more() }
-        }
-        attachHomeBatch(grid)
-        if (grid.childCount < batch.size - tabs) grid.post { grid.postOnAnimation { more() } }
     }
 
     // screen: docs/screens/youtube-home.screen.md
@@ -3036,7 +3029,7 @@ class HomeActivity : Activity() {
             setupReturn = null
         }
         if (active == 0 && grid.childCount == 0) {
-            layOutHome(grid)
+            attachHomeBatch(grid, selected - tabs)
             grid.post { if (active == 0 && selected >= tabs) alignHomeRow(grid) }
         }
         if (!sidebar.focused && (active != 0 || !featureActions.hasFocus() || selected < tabs ||
@@ -3166,6 +3159,7 @@ class HomeActivity : Activity() {
                     else {
                         if (resize) {
                             controls.drop(tabs).forEachIndexed { index, card -> addCard(grid, card, index < attached) }
+                            if (active == 0) attachHomeBatch(grid, selected - tabs)
                             loadNearby()
                         }
                         if (active == 0) feature()

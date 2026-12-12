@@ -152,3 +152,7 @@ Use the tvOS Settings split for the Library entrance. The leading list owns inpu
 Borrow up to three decoded Home thumbnails per service on entry. Use only the current viewer’s matching source choices. Never request a provider merely by moving focus. Release the borrowed images when leaving this entrance. Swap the illustration immediately with a short opacity settle, or instantly under reduced motion.
 
 A viewer glyph distinguishes the name beneath a service from a destination. Keep pending tiles quiet. Once the provider supplies no usable picture, replace the empty well with a centered monochrome media symbol on the viewer-tinted surface. Preserve the exact artwork bounds and title. A successful late image takes priority.
+
+### Home row mounting
+
+At rest mount the first two rows, enough for the feature and a glimpse of the following row. When the feature collapses, keep the focused row and two successors available. Pointer scrolling advances the window at row boundaries. Preserve attached rows on reversal. Do not enqueue another layout every frame when focus is stationary. The provider list and its stable action mapping remain complete, while decoded artwork stays within the existing five-row window.

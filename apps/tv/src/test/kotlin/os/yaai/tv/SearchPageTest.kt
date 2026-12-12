@@ -7,13 +7,15 @@ import org.junit.Test
 class SearchPageTest {
     // screen: docs/screens/tv-home.screen.md#for-you
     @Test fun firstLayoutIncludesTheFocusedRowAndNeverTruncatesAShortTail() {
-        for (width in 4..6) {
+        for (width in 3..6) {
             assertEquals(0, homeBatch(0, width, 0, -1))
             assertEquals(2 * width, homeBatch(40, width, 0, -1))
-            assertEquals(3 * width, homeBatch(40, width, 2 * width, 0))
-            assertEquals(6 * width, homeBatch(40, width, 0, 4 * width + 1))
+            assertEquals(2 * width, homeBatch(40, width, 2 * width, 0))
+            assertEquals(4 * width, homeBatch(40, width, 2 * width, width))
+            assertEquals(4 * width, homeBatch(40, width, 4 * width, width + 1))
+            assertEquals(minOf(40, 7 * width), homeBatch(40, width, 0, 4 * width + 1))
             assertEquals(39, homeBatch(39, width, 0, 38))
-            assertEquals(39, homeBatch(39, width, 36, 0))
+            assertEquals(36, homeBatch(39, width, 36, 0))
         }
     }
 

@@ -86,6 +86,7 @@ internal fun continuesPress(previous: Long?, ticket: Long, held: SearchChoice?, 
 // screen: docs/screens/tv-home.screen.md#for-you
 /** A fresh grid starts with two rows. Always include the focus row and its successor. */
 internal fun homeBatch(size: Int, columns: Int, attached: Int, focus: Int): Int {
-    val required = (focus.coerceAtLeast(0) / columns + 2) * columns
-    return minOf(size, maxOf(attached + columns, required))
+    val row = focus.coerceAtLeast(0) / columns
+    val required = if (row == 0) 2 * columns else (row + 3) * columns
+    return minOf(size, maxOf(attached, required))
 }

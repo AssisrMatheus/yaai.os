@@ -1017,7 +1017,7 @@ impl Jellyfin {
 
     /// Rebind reporting and external text to the selected file together.
     /// spec: docs/specs/tv-library.spec.md#direct-versions
-    #[cfg(target_os = "android")]
+    #[cfg(any(target_os = "android", test))]
     pub(super) fn select_version(
         &mut self,
         active: &ActiveMedia,
@@ -1832,6 +1832,52 @@ mod tests {
                     .is_none()
             );
         }
+    }
+
+    /// Changes must bind subsequent conversions to the chosen source and reject a stale title.
+    /// spec: docs/specs/tv-library.spec.md#direct-versions
+    #[test]
+    fn switching_files_rebinds_conversion_and_rejects_stale_choices() {
+        const JOB: &str = "c16a1111-aaaa-bbbb-cccc-111111111111";
+        let mut worker = Jellyfin::new(ProfileId(1), "tv".into());
+        let client = SourceClient::restore("https://media.invalid/jf", "tv", "user", "token")
+            .expect("session");
+        let mut connected = Connected::new(client);
+        let movie = item("film", "Title", Kind::Movie);
+        let mut file = direct("https://media.invalid/jf/first", "mkv");
+        let (_, active, original) = prepare_file(&connected.client, &movie, file.clone());
+        connected.browse.active = Some(Box::new(active));
+        connected.browse.timeline = Some(original.clone());
+        connected.browse.original = Some(Box::new(original));
+        file.source = "second".parse().expect("source");
+        let (_, alternate, clock) = prepare_file(&connected.client, &movie, file);
+        worker.core.state = State::Connected(connected);
+        let mut stale = alternate.clone();
+        stale.id = "other".parse().expect("id");
+        assert!(
+            worker
+                .select_version(&stale, &clock, "direct", None)
+                .is_none()
+        );
+        assert!(
+            worker
+                .select_version(&alternate, &clock, "direct", None)
+                .is_some()
+        );
+        let reply = worker
+            .delivery("audio", JOB, "direct", None, None)
+            .expect("plan");
+        assert!(
+            reply["video"]
+                .as_str()
+                .expect("address")
+                .contains("MediaSourceId=second")
+        );
+        assert!(
+            worker
+                .select_version(&alternate, &clock, "direct", None)
+                .is_none()
+        );
     }
 
     /// Build a Jellyfin grant fixture.

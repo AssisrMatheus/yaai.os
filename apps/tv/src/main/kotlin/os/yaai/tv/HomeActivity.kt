@@ -122,7 +122,8 @@ class HomeActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
         if (videoLayer != null) {
-            if (key !in 19..23 && key != 4 && key != 66 && key != 85 && key != KeyEvent.KEYCODE_MENU) return super.dispatchKeyEvent(event)
+            if (handleMediaKey(event)) return true
+            if (key !in 19..23 && key != 4 && key != 66 && key != KeyEvent.KEYCODE_MENU) return super.dispatchKeyEvent(event)
             if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || key in 21..22)) control(key)
             return true
         }
@@ -1152,6 +1153,36 @@ class HomeActivity : Activity() {
         dragging = false
         (layer.parent as? ViewGroup)?.removeView(layer)
         controls.getOrNull(selected)?.requestFocus()
+    }
+
+    // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+    private fun handleMediaKey(event: KeyEvent): Boolean {
+        val key = event.keyCode
+        val step = key == KeyEvent.KEYCODE_MEDIA_REWIND || key == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+        if (!step && key !in KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE..KeyEvent.KEYCODE_MEDIA_PREVIOUS &&
+            key != KeyEvent.KEYCODE_MEDIA_PLAY && key != KeyEvent.KEYCODE_MEDIA_PAUSE) return false
+        if (event.action != KeyEvent.ACTION_DOWN || (!step && event.repeatCount > 0)) return true
+        if (key == KeyEvent.KEYCODE_MEDIA_STOP) {
+            closeVideo()
+            if (combined) page?.let { renderSearch(it) }
+            return true
+        }
+        val player = surface ?: return true
+        if (playbackState == "failed") { reveal(); return true }
+        when (key) {
+            KeyEvent.KEYCODE_MEDIA_PLAY -> if (!player.autoplay) player.toggle()
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> if (player.autoplay) player.toggle()
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> player.toggle()
+            KeyEvent.KEYCODE_MEDIA_NEXT -> if (occurrence != 0L && hasNext) playbackAction(R.string.queue_next)
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (occurrence != 0L && hasPrevious) playbackAction(R.string.queue_previous)
+            else -> if (!player.live && player.durationMs > 0) {
+                val direction = if (key == KeyEvent.KEYCODE_MEDIA_REWIND) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
+                if (dragging) preview?.move(direction, ::transport)
+                else player.seekTo(transport(direction, player.positionMs, player.durationMs, false))
+            }
+        }
+        reveal()
+        return true
     }
 
     private fun control(key: Int) {

@@ -171,8 +171,18 @@ pub struct VideoPage {
 pub struct YouTubeClient {
     /// Configured device client identifier.
     client_id: String,
-    /// Configured device client secret.
-    client_secret: String,
+    /// Only a trusted, directly configured host holds the Google secret.
+    exchange: Exchange,
+}
+
+/// Token operations are separate from all requests using an account bearer.
+#[derive(Clone)]
+enum Exchange {
+    /// Host-controlled client configuration.
+    Direct(String),
+    /// Dedicated HTTPS client with mutually authenticated installation certificates.
+    #[cfg(any(target_os = "android", test))]
+    Paired(android::Paired),
 }
 
 impl fmt::Debug for YouTubeClient {
@@ -192,7 +202,7 @@ impl YouTubeClient {
         }
         Ok(Self {
             client_id,
-            client_secret,
+            exchange: Exchange::Direct(client_secret),
         })
     }
 
@@ -225,15 +235,7 @@ impl YouTubeClient {
     /// # Errors
     /// Returns an unexpected request or response error.
     pub fn poll_sign_in(&self, code: &DeviceCode) -> Result<PollOutcome, SourceError> {
-        let response = post_form(
-            TOKEN_URL,
-            &[
-                ("client_id", self.client_id.as_str()),
-                ("client_secret", self.client_secret.as_str()),
-                ("device_code", code.credential.as_str()),
-                ("grant_type", DEVICE_GRANT),
-            ],
-        )?;
+        let response = self.exchange("device_code", &code.credential, DEVICE_GRANT)?;
         poll_response(&response)
     }
 
@@ -259,16 +261,25 @@ impl YouTubeClient {
     /// # Errors
     /// Returns an authorization, transport or protocol error.
     pub fn restore(&self, credential: &str) -> Result<AccessToken, SourceError> {
-        let response = post_form(
-            TOKEN_URL,
-            &[
-                ("client_id", self.client_id.as_str()),
-                ("client_secret", self.client_secret.as_str()),
-                ("refresh_token", credential),
-                ("grant_type", "refresh_token"),
-            ],
-        )?;
+        let response = self.exchange("refresh_token", credential, "refresh_token")?;
         refresh_response(&response, credential)
+    }
+
+    /// Send only the grant type and its credential to the configured authority.
+    fn exchange(&self, field: &str, value: &str, grant: &str) -> Result<Response, SourceError> {
+        match &self.exchange {
+            Exchange::Direct(secret) => post_form(
+                TOKEN_URL,
+                &[
+                    ("client_id", self.client_id.as_str()),
+                    ("client_secret", secret.as_str()),
+                    (field, value),
+                    ("grant_type", grant),
+                ],
+            ),
+            #[cfg(any(target_os = "android", test))]
+            Exchange::Paired(host) => host.exchange(&self.client_id, field, value),
+        }
     }
 
     /// Request one page of the authenticated user's explicit likes.

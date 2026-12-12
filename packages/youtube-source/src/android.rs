@@ -16,6 +16,7 @@ use super::{Body, Request, SourceError};
 /// spec: docs/specs/youtube-source.spec.md#transport
 static CLIENT: LazyLock<Result<Client, SourceError>> = LazyLock::new(|| {
     Client::builder()
+        .use_native_tls()
         .https_only(true)
         .redirect(Policy::none())
         .build()
@@ -88,12 +89,136 @@ pub(super) fn transfer(request: &Request<'_>) -> Result<super::Response, SourceE
     })
 }
 
+/// The issuer pins its own root. The ordinary Android transport trusts system roots.
+#[derive(Clone)]
+pub(super) struct Paired {
+    /// No redirects, proxies, cookies or platform trust roots.
+    client: Client,
+    /// Installation-local token route.
+    endpoint: url::Url,
+}
+
+/// Private installation file. Neither account data nor the Google secret belong here.
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pairing {
+    /// Exact HTTPS origin.
+    origin: String,
+    /// Public device client.
+    client_id: String,
+    /// Certificate authority dedicated to this installation.
+    ca: String,
+    /// Device certificate chain and PKCS8 key in PEM format.
+    identity: String,
+}
+
+impl super::YouTubeClient {
+    /// Construct an isolated TV client from a privately provisioned pairing.
+    ///
+    /// # Errors
+    /// Rejects malformed origins, certificates, keys and identifiers before I/O.
+    /// spec: docs/specs/television-oauth.spec.md#device
+    pub fn paired(config: &[u8]) -> Result<Self, SourceError> {
+        let invalid = SourceError::MissingConfiguration;
+        let pairing: Pairing = serde_json::from_slice(config).map_err(|_| invalid)?;
+        let endpoint = token_endpoint(&pairing.origin).ok_or(invalid)?;
+        if pairing.client_id.is_empty() || pairing.client_id.contains(char::is_whitespace) {
+            return Err(invalid);
+        }
+        let ca = reqwest::Certificate::from_pem(pairing.ca.as_bytes()).map_err(|_| invalid)?;
+        let identity =
+            reqwest::Identity::from_pem(pairing.identity.as_bytes()).map_err(|_| invalid)?;
+        let client = Client::builder()
+            .use_rustls_tls()
+            .tls_built_in_root_certs(false)
+            .add_root_certificate(ca)
+            .identity(identity)
+            .https_only(true)
+            .no_proxy()
+            .redirect(Policy::none())
+            .timeout(super::REQUEST_TIMEOUT)
+            .build()
+            .map_err(|_| invalid)?;
+        Ok(Self {
+            client_id: pairing.client_id,
+            exchange: super::Exchange::Paired(Paired { client, endpoint }),
+        })
+    }
+}
+
+/// Only accept a canonical origin with no suffix, credentials or query.
+fn token_endpoint(origin: &str) -> Option<url::Url> {
+    let mut url = url::Url::parse(origin).ok()?;
+    if url.scheme() != "https" || url.origin().ascii_serialization() != origin {
+        return None;
+    }
+    url.set_path("/token");
+    Some(url)
+}
+
+impl Paired {
+    /// No account bearer or provider address is accepted by this transport.
+    pub(super) fn exchange(
+        &self,
+        id: &str,
+        field: &str,
+        value: &str,
+    ) -> Result<super::Response, SourceError> {
+        let body = serde_json::json!({"client_id":id,(field):value}).to_string();
+        if body.len() > 16 * 1024 {
+            return Err(SourceError::InvalidResponse);
+        }
+        let response = self
+            .client
+            .post(self.endpoint.clone())
+            .header(CONTENT_TYPE, "application/json")
+            .body(body)
+            .send()
+            .map_err(|_| SourceError::Transport)?;
+        let status = response.status().as_u16();
+        if !matches!(status, 200 | 400 | 401 | 403 | 428 | 429) {
+            return Err(SourceError::Http(status));
+        }
+        Ok(super::Response {
+            status,
+            content_type: None,
+            body: bounded_body(response, 64 * 1024)?,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     //! Inspect Android wire requests on the host without contacting Google.
     use super::*;
     use crate::{REQUEST_TIMEOUT, RESPONSE_LIMIT, THUMBNAIL_LIMIT, THUMBNAIL_TIMEOUT, TOKEN_URL};
     use reqwest::{Method, header::AUTHORIZATION};
+
+    /// spec: docs/specs/television-oauth.spec.md#device
+    #[test]
+    fn token_authority_is_an_exact_origin() {
+        assert_eq!(
+            token_endpoint("https://home.invalid:19191")
+                .unwrap()
+                .as_str(),
+            "https://home.invalid:19191/token"
+        );
+        for bad in [
+            "http://home.invalid",
+            "https://u@home.invalid",
+            "https://home.invalid/",
+            "https://home.invalid/..",
+            "https://home.invalid?a",
+            "https://home.invalid#b",
+        ] {
+            assert!(token_endpoint(bad).is_none());
+        }
+        let bad = br#"{"client_id":"test","origin":"https://home.invalid","ca":"invalid","identity":"secret"}"#;
+        assert!(matches!(
+            crate::YouTubeClient::paired(bad),
+            Err(SourceError::MissingConfiguration)
+        ));
+    }
 
     /// spec: docs/specs/youtube-source.spec.md#transport
     #[test]

@@ -1,4 +1,5 @@
-//! Device profiles, provider grants, playback queues and recent searches for the database worker.
+//! Device profiles, provider grants, playback queues, queue labels and recent searches for the
+//! database worker.
 //! spec: docs/specs/profile-store.spec.md
 //!
 //! One worker serializes calls. The app supplies its private data directory.
@@ -6,13 +7,14 @@
 //! read or write processes one full snapshot. Errors never trigger fallback.
 
 pub mod grants;
+mod labels;
 mod queue;
 
 use diesel::{connection::SimpleConnection, prelude::*};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
 use libsqlite3_sys as _;
 use std::{fmt, fs, path::Path};
-use yaai_services::queue::{ProfileId, Queue, QueueError};
+use yaai_services::queue::{EntryId, ProfileId, Queue, QueueError};
 
 /// Profile migrations share the device store's version history.
 const MIGRATIONS: EmbeddedMigrations = embed_migrations!();
@@ -35,6 +37,8 @@ diesel::table! {
         queue_json -> Nullable<Text>,
         /// Recent searches, newest first.
         searches_json -> Text,
+        /// Display labels matching `queue_json`, when saved with it.
+        queue_labels_json -> Nullable<Text>,
     }
 }
 
@@ -55,6 +59,9 @@ pub enum StoreError {
     /// Name outside the supported range.
     #[error("enter a profile name of 1 to 64 characters without control characters")]
     InvalidName,
+    /// Labels missing, duplicated, invalid or not matching the queue entries.
+    #[error("label each queue entry once with 1 to 512 characters without control characters")]
+    InvalidLabel,
     /// Invalid history entry.
     #[error("enter a search of 1 to 256 characters without control characters")]
     InvalidSearch,
@@ -245,8 +252,9 @@ impl ProfileStore {
         )
     }
 
-    /// Save order, selection and failure flags together.
+    /// Save order, selection and failure flags together, retiring any saved labels.
     /// spec: docs/specs/profile-store.spec.md#queue
+    /// spec: docs/specs/profile-store.spec.md#queue-labels
     ///
     /// # Errors
     ///
@@ -255,9 +263,59 @@ impl ProfileStore {
         let data = queue::encode(queue.snapshot(owner)?)?;
         updated(
             diesel::update(profile::table.find(key(owner)?))
-                .set(profile::queue_json.eq(data))
+                .set((
+                    profile::queue_json.eq(data),
+                    profile::queue_labels_json.eq(None::<String>),
+                ))
                 .execute(&mut self.connection)?,
         )
+    }
+
+    /// Save a queue and exactly one display label per entry in one statement.
+    /// spec: docs/specs/profile-store.spec.md#queue-labels
+    ///
+    /// # Errors
+    ///
+    /// Rejects a different owner or invalid labels and reports a missing profile or storage
+    /// failure. Nothing is written on error.
+    pub fn save_labeled_queue(
+        &mut self,
+        owner: ProfileId,
+        queue: &Queue,
+        labels: &[(EntryId, String)],
+    ) -> Result<(), StoreError> {
+        let snapshot = queue.snapshot(owner)?;
+        let data = queue::encode(snapshot)?;
+        let names = labels::encode(snapshot, labels)?;
+        updated(
+            diesel::update(profile::table.find(key(owner)?))
+                .set((
+                    profile::queue_json.eq(data),
+                    profile::queue_labels_json.eq(names),
+                ))
+                .execute(&mut self.connection)?,
+        )
+    }
+
+    /// Read labels for the saved queue in queue order, empty when none were saved with it.
+    /// spec: docs/specs/profile-store.spec.md#queue-labels
+    ///
+    /// # Errors
+    ///
+    /// Reports a missing profile, storage failure, or labels that do not match the snapshot.
+    pub fn queue_labels(&mut self, owner: ProfileId) -> Result<Vec<(EntryId, String)>, StoreError> {
+        let (data, names): (Option<String>, Option<String>) = profile::table
+            .find(key(owner)?)
+            .select((profile::queue_json, profile::queue_labels_json))
+            .first(&mut self.connection)?;
+        match (data, names) {
+            (_, None) => Ok(Vec::new()),
+            (Some(json), Some(names)) => {
+                let queue = queue::decode(owner, &json)?;
+                labels::decode(queue.snapshot(owner)?, &names)
+            }
+            (None, Some(_)) => Err(StoreError::InvalidData),
+        }
     }
 
     /// Restore the active profile's queue, initially empty.
@@ -629,5 +687,215 @@ mod tests {
             store.load_queue(a).expect("unaffected A").snapshot(a),
             mixed(a).snapshot(a)
         );
+    }
+
+    /// Labels for `mixed`, in reverse queue order.
+    fn names() -> Vec<(EntryId, String)> {
+        vec![
+            (EntryId(u64::MAX), " Song ".to_owned()),
+            (EntryId(1), "Film".to_owned()),
+        ]
+    }
+
+    /// Read the raw sidecar column to prove what is stored.
+    fn raw_labels(directory: &Path, owner: ProfileId) -> Option<String> {
+        profile::table
+            .find(i64::try_from(owner.0).expect("fixture id"))
+            .select(profile::queue_labels_json)
+            .first(&mut fixture(directory))
+            .expect("label column")
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#queue-labels
+    #[test]
+    fn labels_follow_queue_order_per_profile_and_plain_saves_retire_them() {
+        let dir = tempfile::tempdir().expect("temporary data directory");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let a = store.create("A").expect("first profile").id;
+        let b = store.create("B").expect("second profile").id;
+        let mut queue = mixed(a);
+        store.save_queue(a, &queue).expect("unlabeled save");
+        assert_eq!(store.queue_labels(a).expect("no labels"), []);
+        store
+            .save_labeled_queue(a, &queue, &names())
+            .expect("labeled save");
+        assert_eq!(
+            raw_labels(dir.path(), a).as_deref(),
+            Some(r#"[{"id":1,"label":"Film"},{"id":18446744073709551615,"label":"Song"}]"#)
+        );
+        assert!(matches!(
+            store.save_labeled_queue(b, &queue, &names()),
+            Err(StoreError::Queue(QueueError::WrongProfile))
+        ));
+        drop(store);
+        let mut store = ProfileStore::open(dir.path()).expect("reopen");
+        let expected = [
+            (EntryId(1), "Film".to_owned()),
+            (EntryId(u64::MAX), "Song".to_owned()),
+        ];
+        assert_eq!(store.queue_labels(a).expect("restored labels"), expected);
+        assert_eq!(store.queue_labels(b).expect("isolated B"), []);
+        assert_eq!(raw_labels(dir.path(), b), None);
+        assert!(queue.apply(a, Action::Move(EntryId(1), 1)).is_ok());
+        store
+            .save_labeled_queue(a, &queue, &names())
+            .expect("reordered save");
+        assert_eq!(
+            store.queue_labels(a).expect("reordered labels"),
+            [
+                (EntryId(u64::MAX), "Song".to_owned()),
+                (EntryId(1), "Film".to_owned())
+            ]
+        );
+        assert!(queue.apply(a, Action::Remove(EntryId(1))).is_ok());
+        assert!(matches!(
+            store.save_labeled_queue(a, &queue, &names()),
+            Err(StoreError::InvalidLabel)
+        ));
+        store.save_queue(a, &queue).expect("plain save");
+        assert_eq!(store.queue_labels(a).expect("retired labels"), []);
+        assert_eq!(raw_labels(dir.path(), a), None);
+        assert_eq!(
+            store.load_queue(a).expect("queue kept").snapshot(a),
+            queue.snapshot(a)
+        );
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#queue-labels
+    #[test]
+    fn invalid_labels_and_failed_writes_keep_the_previous_pair() {
+        let dir = tempfile::tempdir().expect("temporary data directory");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let a = store.create("A").expect("profile").id;
+        let queue = mixed(a);
+        store
+            .save_labeled_queue(a, &queue, &names())
+            .expect("baseline");
+        let longest = "é".repeat(512);
+        let mut changed = Queue::new(a);
+        let media = Media {
+            source: SourceId(7),
+            title: TitleId::new("other").expect("fixture title"),
+            kind: MediaKind::Video,
+        };
+        assert!(changed.apply(a, Action::Add(EntryId(9), media)).is_ok());
+        let label = |id: u64, text: &str| (EntryId(id), text.to_owned());
+        let rejected = [
+            vec![label(9, "   ")],
+            vec![label(9, "a\nb")],
+            vec![label(9, &"é".repeat(513))],
+            vec![label(9, "x"), label(9, "y")],
+            vec![label(9, "x"), label(1, "y")],
+            vec![label(1, "stale")],
+            vec![],
+        ];
+        for labels in rejected {
+            assert!(matches!(
+                store.save_labeled_queue(a, &changed, &labels),
+                Err(StoreError::InvalidLabel)
+            ));
+        }
+        for id in [ProfileId(999), ProfileId(u64::MAX)] {
+            assert!(matches!(
+                store.queue_labels(id),
+                Err(StoreError::MissingProfile)
+            ));
+            assert!(matches!(
+                store.save_labeled_queue(id, &Queue::new(id), &[]),
+                Err(StoreError::MissingProfile)
+            ));
+        }
+        // Fixture trigger forces SQLite to abort the combined update.
+        fixture(dir.path())
+            .batch_execute(
+                "CREATE TRIGGER fail_labels BEFORE UPDATE OF queue_labels_json ON profile \
+                 BEGIN SELECT RAISE(ABORT, 'fixture'); END;",
+            )
+            .expect("failure trigger");
+        assert!(matches!(
+            store.save_labeled_queue(a, &changed, &[label(9, &longest)]),
+            Err(StoreError::Storage(_))
+        ));
+        assert!(matches!(
+            store.save_queue(a, &changed),
+            Err(StoreError::Storage(_))
+        ));
+        assert_eq!(
+            store.load_queue(a).expect("queue rolled back").snapshot(a),
+            queue.snapshot(a)
+        );
+        assert_eq!(
+            store.queue_labels(a).expect("labels rolled back"),
+            [
+                (EntryId(1), "Film".to_owned()),
+                (EntryId(u64::MAX), "Song".to_owned())
+            ]
+        );
+        fixture(dir.path())
+            .batch_execute("DROP TRIGGER fail_labels;")
+            .expect("drop trigger");
+        store
+            .save_labeled_queue(a, &changed, &[label(9, &longest)])
+            .expect("512 characters");
+        assert_eq!(
+            store.queue_labels(a).expect("longest"),
+            [label(9, &longest)]
+        );
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#queue-labels
+    #[test]
+    fn migration_keeps_old_snapshots_unlabeled_and_mismatched_labels_fail_closed() {
+        use diesel_migrations::MigrationHarness;
+        let dir = tempfile::tempdir().expect("temporary data directory");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let a = store.create("A").expect("first profile").id;
+        let b = store.create("B").expect("second profile").id;
+        store
+            .save_labeled_queue(a, &mixed(a), &names())
+            .expect("labeled save");
+        drop(store);
+        let mut conn = fixture(dir.path());
+        let reverted = conn
+            .revert_last_migration(super::MIGRATIONS)
+            .expect("revert label column");
+        assert_eq!(reverted.to_string(), "20261212000002");
+        drop(conn);
+        let mut store = ProfileStore::open(dir.path()).expect("reapply migration");
+        assert_eq!(
+            store.load_queue(a).expect("old snapshot").snapshot(a),
+            mixed(a).snapshot(a)
+        );
+        assert_eq!(store.queue_labels(a).expect("old snapshot labels"), []);
+        let target = i64::try_from(b.0).expect("B id");
+        let empty = format!(r#"{{"profile":{},"selected":null,"entries":[]}}"#, b.0);
+        let mut conn = fixture(dir.path());
+        assert_eq!(
+            diesel::update(profile::table.find(target))
+                .set((
+                    profile::queue_json.eq(empty),
+                    profile::queue_labels_json.eq(r#"[{"id":1,"label":"x"}]"#),
+                ))
+                .execute(&mut conn)
+                .expect("stale fixture"),
+            1
+        );
+        assert!(matches!(
+            store.queue_labels(b),
+            Err(StoreError::InvalidData)
+        ));
+        for (queue, labels) in [(None, "[]"), (Some("{}"), "{}")] {
+            assert!(
+                diesel::update(profile::table.find(target))
+                    .set((
+                        profile::queue_json.eq(queue),
+                        profile::queue_labels_json.eq(labels),
+                    ))
+                    .execute(&mut conn)
+                    .is_err(),
+                "SQLite rejects orphaned or non-array labels"
+            );
+        }
+        assert_eq!(store.queue_labels(a).expect("unaffected A"), []);
     }
 }

@@ -24,6 +24,14 @@ platform-private yaai.os data directory. See [[specs/device-store.spec]] and [[a
 - `profile.queue_json` is nullable JSON object text. Null means no save yet and loads as an empty queue. Replace it in a single update after checking the active profile against the queue.
 - Persist a whole [[specs/queue.spec#Profile and snapshot]] snapshot because the caller reads it as a unit. Include its profile ID, optional selected ID and ordered entries with occurrence ID, source ID, title ID, kind and availability. Revalidate profile and snapshot on load. Preserve unsigned occurrence and source IDs exactly.
 
+### Queue labels
+
+- Migration `20261212000002` adds nullable `profile.queue_labels_json`, a JSON array text sidecar that keeps display labels out of the opaque queue snapshot. Existing rows keep their snapshot and start with null, which reads as no labels.
+- A labeled save validates the snapshot as above and requires exactly one label per snapshot entry ID. Trim each label and require 1 to 512 Unicode scalar values without control characters. Reject missing, extra or duplicate IDs. Write the snapshot and labels in one update, or neither.
+- Store each label only as its occurrence ID and text, in queue order. Never store endpoints, credentials, artwork or other metadata.
+- An ordinary queue save clears the sidecar in the same update, so labels never outlive the snapshot they describe.
+- Read labels in queue order. Null reads as empty. SQLite rejects labels without a snapshot. Labels that do not match the stored snapshot's entry IDs in order are invalid data.
+
 ### Searches
 
 - `profile.searches_json` is required JSON array text defaulting to `[]`. Keep the latest 20 distinct search strings per profile, newest first. Compare trimmed searches exactly. A repeated search moves to the front.

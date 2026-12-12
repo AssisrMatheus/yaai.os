@@ -20,7 +20,7 @@ internal class SeekPreview(
     private val worker: Executor,
     private val lookup: ((Long, Int) -> ByteArray)?,
     private val video: Boolean,
-    private val change: (Boolean) -> Unit
+    private val change: (Boolean, Boolean) -> Unit
 ) : SeekBar.OnSeekBarChangeListener {
     private val bar = layer.findViewById<SeekBar>(R.id.timeline)
     private val bubble = layer.findViewById<View>(R.id.seekPreview)
@@ -30,6 +30,18 @@ internal class SeekPreview(
     private val minus = android.icu.text.DecimalFormatSymbols.getInstance(layer.resources.configuration.locales[0]).minusSignString
     private var active = false
     private var target = 0L
+    private var adjusted = false
+    val following get() = active && !adjusted
+    private val follow = object : Runnable {
+        override fun run() {
+            if (!active || adjusted) return
+            player()?.let {
+                target = it.positionMs.coerceIn(0L, bar.max.toLong())
+                bar.progress = target.toInt()
+            }
+            layer.postDelayed(this, 100)
+        }
+    }
     @Volatile private var generation = 0L
     private var sheet: Bitmap? = null
     private var sheetId = -1
@@ -69,8 +81,11 @@ internal class SeekPreview(
     fun begin(position: Long) {
         if (bar.max <= 0 || !bar.isEnabled) return
         active = true
-        change(true)
-        show(position)
+        adjusted = false
+        change(true, false)
+        target = position
+        layer.removeCallbacks(follow)
+        follow.run()
     }
 
     fun move(key: Int, command: (Int, Long, Long, Boolean) -> Long) {
@@ -78,6 +93,7 @@ internal class SeekPreview(
     }
 
     private fun show(position: Long) {
+        adjusted = true
         target = position.coerceIn(0, bar.max.toLong())
         bar.progress = target.toInt()
         val remaining = (bar.max - target) / 1000
@@ -135,24 +151,26 @@ internal class SeekPreview(
         return Bitmap.createBitmap(bitmap, cell % cols * width, cell / cols * height, width, height)
     }
 
-    fun finish(commit: Boolean) {
+    fun finish(commit: Boolean, silent: Boolean = false) {
         if (!active) return
         active = false
         bar.stateDescription = null
         generation++
         layer.removeCallbacks(expire)
+        layer.removeCallbacks(follow)
         layer.removeCallbacks(fetch)
         scheduled = false
         bubble.visibility = View.INVISIBLE
         image.visibility = View.GONE
         image.setImageDrawable(null)
-        if (commit) player()?.seekTo(target)
-        change(false)
+        if (commit && adjusted) player()?.seekTo(target)
+        change(false, silent)
     }
 
     fun close() {
         generation++
         layer.removeCallbacks(expire)
+        layer.removeCallbacks(follow)
         layer.removeCallbacks(fetch)
         bar.setOnSeekBarChangeListener(null)
         image.setImageDrawable(null)

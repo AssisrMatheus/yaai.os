@@ -12,9 +12,18 @@ import android.widget.ScrollView
 internal class CollectionSidebar(private val pane: ScrollView) {
     private val rows = pane.findViewById<LinearLayout>(R.id.collection_rows)
     private var current = 0
+    val available get() = rows.childCount > 0
     val visible get() = pane.visibility == View.VISIBLE
     val focused get() = pane.hasFocus()
     val width get() = if (visible) (pane.layoutParams as LinearLayout.LayoutParams).let { it.width + it.marginEnd } else 0
+
+    fun collapse() {
+        pane.visibility = View.GONE
+    }
+
+    fun reveal() {
+        if (available) pane.visibility = View.VISIBLE
+    }
 
     fun hide() {
         pane.visibility = View.GONE

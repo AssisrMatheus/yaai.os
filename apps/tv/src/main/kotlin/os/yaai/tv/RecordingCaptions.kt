@@ -90,8 +90,20 @@ internal class RecordingCaptions(
         }
     }
 
+    /** Shift every line for this playback; the next frame redraws from the shifted clock. */
+    // screen: docs/screens/tv-subtitle-controls.screen.md#behaviours
+    var offsetMs = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            current?.restart()
+            update(lastPosition)
+        }
+    private var lastPosition = 0L
+
     fun update(positionMs: Long) {
-        current?.frame(positionMs)?.let(view::setCues)
+        lastPosition = positionMs
+        current?.frame(captionClock(positionMs, offsetMs))?.let(view::setCues)
     }
 }
 
@@ -102,9 +114,26 @@ internal class CaptionCursor(private val track: Subtitle) {
     private val dialogue = DialogueClock()
     private var event = Int.MIN_VALUE
 
+    // Media3 uses nonnegative indices or -1 for the end of the track.
+    private companion object {
+        const val BEFORE_START = -2
+    }
+
+    /** Forget the drawn event so a jump of the clock redraws even within one event. */
+    fun restart() {
+        event = Int.MIN_VALUE
+        dialogue.clear()
+    }
+
     // Null keeps the previous frame. An empty list explicitly clears the display.
     fun frame(positionMs: Long): List<Cue>? {
-        val position = positionMs.coerceIn(0, Long.MAX_VALUE / 1000)
+        if (positionMs < 0) {
+            if (event == BEFORE_START) return null
+            event = BEFORE_START
+            dialogue.clear()
+            return emptyList()
+        }
+        val position = positionMs.coerceAtMost(Long.MAX_VALUE / 1000)
         val time = position * 1000
         val next = track.getNextEventTimeIndex(time)
         if (event == next) return dialogue.frame(position)

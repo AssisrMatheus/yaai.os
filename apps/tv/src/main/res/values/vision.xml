@@ -9,6 +9,8 @@
     <dimen name="credit_size">16sp</dimen>
     <dimen name="media_height">406dp</dimen>
     <integer name="art_arrival">160</integer>
+    <integer name="row_settle">190</integer>
+    <integer name="collection_slide">200</integer>
     <style name="VisionDisplay" parent="Heading">
         <item name="android:textSize">@dimen/display_title</item>
         <item name="android:letterSpacing">-0.025</item>
@@ -36,6 +38,7 @@
     <dimen name="feature_compact">212dp</dimen>
     <dimen name="feature_regular">238dp</dimen>
     <dimen name="feature_expanded">250dp</dimen>
+    <item name="browse_shelf" type="id"/>
     <item name="duration_label" type="id"/>
     <color name="duration_ink">#E3090C11</color>
     <dimen name="duration_size">13sp</dimen>

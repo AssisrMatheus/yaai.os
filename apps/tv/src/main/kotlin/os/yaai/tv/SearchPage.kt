@@ -6,7 +6,10 @@ import org.json.JSONObject
 // screen: docs/screens/tv-search.screen.md
 internal data class SearchChoice(val provider: String, val index: Int)
 
-internal class SearchPage(val ticket: Long, val text: String, libraryEnabled: Boolean = true, accountEnabled: Boolean = true) {
+internal class SearchPage(
+    val ticket: Long, val text: String, libraryEnabled: Boolean = true, accountEnabled: Boolean = true,
+    private val visibleShelves: Set<String>? = null
+) {
     private var states = if (libraryEnabled) listOf("pending", "pending") else emptyList()
     private var youtube = if (accountEnabled) "pending" else "disabled"
     var videos: JSONObject? = null
@@ -21,7 +24,10 @@ internal class SearchPage(val ticket: Long, val text: String, libraryEnabled: Bo
         if (states == next) return false
         states = next
         val page = result.optJSONArray("rows")
-        rows = if (page == null) emptyList() else List(page.length()) { page.getJSONObject(it) }
+        rows = if (page == null) emptyList() else List(page.length()) { page.getJSONObject(it) }.filter {
+            val shelf = it.opt("shelf") as? String
+            visibleShelves == null || shelf == null || shelf == "for_you" || shelf in visibleShelves
+        }
         return true
     }
 
@@ -32,6 +38,13 @@ internal class SearchPage(val ticket: Long, val text: String, libraryEnabled: Bo
             else -> "ready"
         }
         videos = result?.takeIf { youtube == "ready" }
+    }
+
+    fun append(result: JSONObject) {
+        val items = videos?.optJSONArray("videos") ?: return
+        val batch = result.getJSONArray("videos")
+        for (i in 0 until batch.length()) items.put(batch.getJSONObject(i))
+        videos = JSONObject().put("videos", items)
     }
 
     fun choices(row: Int): List<SearchChoice> {

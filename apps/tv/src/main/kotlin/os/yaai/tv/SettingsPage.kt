@@ -18,6 +18,13 @@ internal class SettingsPage(private val host: Activity) {
     private val art = root.findViewById<ImageView>(R.id.setting_art)
     private val list = root.findViewById<ListView>(R.id.setting_rows)
     private val home = host.findViewById<View>(R.id.home_root)
+    // spec: docs/screens/tv-settings.screen.md#subtitles
+    private var sample: SubtitleSample? = null
+    private fun captionSample(): SubtitleSample = sample ?: SubtitleSample(host).also { view ->
+        val column = art.parent as ViewGroup
+        column.addView(view, column.indexOfChild(art), android.widget.LinearLayout.LayoutParams(-1, -2))
+        sample = view
+    }
     var primary = R.color.sea_glass
     private var back: () -> Unit = {}
 
@@ -43,7 +50,8 @@ internal class SettingsPage(private val host: Activity) {
     }
 
     fun display(title: String, rows: List<SettingRow>, position: Int, scale: Float,
-                onBack: () -> Unit, viewer: String?, checked: Int? = null, activate: (Int) -> Unit) {
+                onBack: () -> Unit, viewer: String?, checked: Int? = null,
+                caption: ((Int) -> SubtitleLook)? = null, activate: (Int) -> Unit) {
         back = onBack
         heading.text = title
         heading.textSize = 30f * scale
@@ -88,15 +96,17 @@ internal class SettingsPage(private val host: Activity) {
             }
         }
         val target = position.coerceIn(0, rows.lastIndex)
-        art.visibility = if (viewer == null) View.VISIBLE else View.GONE
+        art.visibility = if (viewer == null && caption == null) View.VISIBLE else View.GONE
+        if (caption != null) captionSample().visibility = View.VISIBLE else sample?.visibility = View.GONE
         art.setImageResource(rows.first().icon)
         fun preview(position: Int) {
             val color = rows.getOrNull(position)?.swatch ?: primary
             art.imageTintList = host.getColorStateList(color)
             VisionAccent(host, host.getColor(color)).tintCanvas(root)
+            caption?.let { captionSample().show(it(position.coerceIn(0, rows.lastIndex))) }
         }
         preview(target)
-        if (rows.first().swatch != null) {
+        if (rows.first().swatch != null || caption != null) {
             list.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
                 override fun onItemSelected(parent: android.widget.AdapterView<*>, view: View?, position: Int, id: Long) = preview(position)
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>) = preview(target)

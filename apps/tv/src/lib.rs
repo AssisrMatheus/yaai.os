@@ -7,7 +7,7 @@ use ui_behaviours::roving_focus::{
 use ui_kernel::Position;
 
 /// Navigation destinations preceding the application grid.
-pub const TABS: usize = 8;
+pub const TABS: usize = 7;
 /// Number of application tiles in a complete row.
 pub const COLUMNS: usize = 5;
 
@@ -31,10 +31,10 @@ pub enum Input {
 pub enum Command {
     /// Load the current viewer’s personal feed.
     Feed,
+    /// Open the viewer's `YouTube` collections.
+    YouTube,
     /// Refresh installed applications.
     Discover,
-    /// Open the configured `YouTube` account.
-    YouTube,
     /// Choose a profile and browse household servers.
     Library,
     /// Find media across the selected viewer’s connections.
@@ -43,14 +43,12 @@ pub enum Command {
     Queue,
     /// Open the device settings.
     Settings,
-    /// Return to the previous launcher without changing defaults.
-    Original,
     /// Launch an entry in the current snapshot.
     Launch(Position),
 }
 
 /// Selection in the top bar or the app grid.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Home {
     /// Absolute position across the top bar followed by the grid.
     focus: usize,
@@ -62,10 +60,21 @@ pub struct Home {
     columns: Option<usize>,
 }
 
+impl Default for Home {
+    fn default() -> Self {
+        Self {
+            focus: 2,
+            active: 2,
+            count: 0,
+            columns: None,
+        }
+    }
+}
+
 impl Home {
     /// Match navigation to the rendered grid, falling back for invalid input.
     pub fn set_columns(&mut self, columns: usize) {
-        self.columns = matches!(columns, 1..=6).then_some(columns);
+        self.columns = matches!(columns, 1..=7).then_some(columns);
     }
 
     /// Selected control in presentation order.
@@ -111,27 +120,26 @@ impl Home {
         match self.focus {
             0 => {
                 self.active = 0;
-                Command::Feed
+                Command::Search
             }
-            1 => {
-                self.active = 1;
-                Command::YouTube
-            }
+            1 => Command::Queue,
             2 => {
                 self.active = 2;
-                Command::Library
+                Command::Feed
             }
             3 => {
                 self.active = 3;
-                Command::Search
+                Command::YouTube
             }
-            4 => Command::Queue,
+            4 => {
+                self.active = 4;
+                Command::Library
+            }
             5 => {
                 self.active = 5;
                 Command::Discover
             }
             6 => Command::Settings,
-            7 => Command::Original,
             index => Command::Launch(Position(index.saturating_sub(TABS))),
         }
     }
@@ -222,6 +230,7 @@ mod tests {
             (4, 4),
             (5, 5),
             (6, 6),
+            (7, 7),
             (usize::MAX, 5),
         ] {
             let mut model = Home::default();
@@ -260,31 +269,29 @@ mod tests {
         model.installed(6, Some(Position(3)));
         assert_eq!(model.focus(), Position(TABS + 3));
         model.installed(5, None);
-        assert_eq!(model.focus(), Position(0));
+        assert_eq!(model.focus(), Position(2));
     }
 
-    /// Return and system exits remain available without any applications.
+    /// Home is central and the visible order is also the remote order.
     #[test]
     fn return_and_activate() {
         let mut model = Home::default();
-        assert_eq!(model.update(Input::Move(Direction::Down)), None);
         assert_eq!(model.update(Input::Activate), Some(Command::Feed));
-        assert_eq!(model.update(Input::Move(Direction::Right)), None);
-        assert_eq!(model.update(Input::Activate), Some(Command::YouTube));
-        assert_eq!(model.update(Input::Move(Direction::Right)), None);
-        assert_eq!(model.update(Input::Activate), Some(Command::Library));
-        assert_eq!(model.update(Input::Move(Direction::Right)), None);
-        assert_eq!(model.update(Input::Activate), Some(Command::Search));
-        assert_eq!(model.update(Input::Move(Direction::Right)), None);
-        assert_eq!(model.update(Input::Activate), Some(Command::Queue));
-        assert_eq!(model.update(Input::Move(Direction::Right)), None);
-        assert_eq!(model.update(Input::Activate), Some(Command::Discover));
-        assert_eq!(model.update(Input::Move(Direction::Right)), None);
-        assert_eq!(model.update(Input::Activate), Some(Command::Settings));
-        assert_eq!(
-            model.update(Input::Click(Position(7))),
-            Some(Command::Original)
-        );
+        for _ in 0..2 {
+            assert_eq!(model.update(Input::Move(Direction::Left)), None);
+        }
+        for command in [
+            Command::Search,
+            Command::Queue,
+            Command::Feed,
+            Command::YouTube,
+            Command::Library,
+            Command::Discover,
+            Command::Settings,
+        ] {
+            assert_eq!(model.update(Input::Activate), Some(command));
+            assert_eq!(model.update(Input::Move(Direction::Right)), None);
+        }
         assert_eq!(model.update(Input::Click(Position(TABS))), None);
         assert_eq!(model.update(Input::Back), None);
         assert_eq!(model.focus(), Position(5));

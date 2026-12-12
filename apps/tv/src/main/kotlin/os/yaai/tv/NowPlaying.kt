@@ -50,8 +50,14 @@ internal fun sleeveRequest(media: String, image: String, header: String, value: 
     }
 }
 
+// screen: docs/screens/now-playing.screen.md#behaviours
+internal data class LyricContext(val cue: Int, val previous: String?, val next: String?) {
+    // The duration boundary can clear both neighbors without advancing the cue.
+    fun stepFrom(last: LyricContext?): Int? = if (this == last) null else cue - (last?.cue ?: cue)
+}
+
 // screen: docs/screens/now-playing.screen.md
-internal class NowPlaying(private val layer: View) {
+internal class NowPlaying(private val layer: View, private val motion: Boolean = true) {
     private val accent = VisionAccent(layer.context)
     private val panel = layer.findViewById<ViewStub>(R.id.musicStub).inflate()
     private var pending: Call? = null
@@ -109,6 +115,9 @@ internal class NowPlaying(private val layer: View) {
     private var revision = 0L
     private var previous = ""
     private val line = panel.findViewById<TextView>(R.id.lyric)
+    private val verse = listOf(panel.findViewById<TextView>(R.id.lyricPrevious), line,
+        panel.findViewById<TextView>(R.id.lyricNext))
+    private var occurrence: LyricContext? = null
     private val progress = panel.findViewById<ProgressBar>(R.id.lineProgress)
 
     fun toggleLyrics() {
@@ -117,6 +126,14 @@ internal class NowPlaying(private val layer: View) {
         loading = reading
         available = false
         previous = ""
+        occurrence = null
+        for (item in verse) {
+            item.animate().cancel()
+            item.translationY = 0f
+            item.alpha = 1f
+            item.text = ""
+        }
+        line.setTextColor(line.context.getColor(R.color.foreground))
         panel.findViewById<View>(R.id.credits).visibility = if (reading) View.GONE else View.VISIBLE
         panel.findViewById<View>(R.id.verse).visibility = if (reading) View.VISIBLE else View.GONE
         line.setText(R.string.lyric_loading)
@@ -149,6 +166,32 @@ internal class NowPlaying(private val layer: View) {
     }
 
     fun renderCue(result: JSONObject) {
+        val cue = LyricContext(result.optInt("cue"), result.opt("previous") as? String, result.opt("next") as? String)
+        val step = cue.stepFrom(occurrence)
+        if (step != null) {
+            occurrence = cue
+            verse.first().text = cue.previous
+            verse.last().text = cue.next
+            val move = motion && (step == 1 || step == -1) && line.height > 0
+            val duration = line.resources.getInteger(R.integer.lyric_arrival).toLong()
+            verse.forEachIndexed { index, item ->
+                item.animate().cancel()
+                val resting = if (index == 1) 1f else 0.58f
+                if (move) {
+                    item.translationY = step * line.height.toFloat()
+                    item.alpha = when (index + step) {
+                        1 -> 1f
+                        0, 2 -> 0.58f
+                        else -> 0f
+                    }
+                    item.animate().translationY(0f).alpha(resting).setDuration(duration)
+                        .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator()).start()
+                } else {
+                    item.translationY = 0f
+                    item.alpha = resting
+                }
+            }
+        }
         val text = result.optString("text").ifEmpty { line.context.getString(R.string.lyric_gap) }
         val word = result.optJSONArray("word")
         val start = word?.optInt(0, -1) ?: -1
@@ -169,6 +212,7 @@ internal class NowPlaying(private val layer: View) {
     }
 
     fun close() {
+        verse.forEach { it.animate().cancel() }
         revision++
         pending?.cancel()
         pending = null

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- screen: docs/screens/tv-settings.screen.md#subtitles -->
+<resources>
+    <!-- Pure white keeps maximum contrast on dark scenes; the shadow and edge carry it over bright ones. -->
+    <color name="caption_white">#FFFFFFFF</color>
+    <color name="caption_yellow">#FFFFE14D</color>
+    <color name="caption_shadow">#E6000000</color>
+    <color name="caption_edge">#FF000000</color>
+    <!-- Two thirds opaque: legible over snow, still shows the picture through the box. -->
+    <color name="caption_shade">#AA000000</color>
+    <color name="caption_sample_top">#FF1B2A3A</color>
+    <color name="caption_sample_bottom">#FF8C7B66</color>
+</resources>

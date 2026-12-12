@@ -11,14 +11,22 @@
     <os.yaai.tv.PlaybackWait android:id="@+id/playback_wait" android:layout_width="48dp" android:layout_height="48dp"
         android:layout_gravity="center" android:visibility="gone" android:indeterminateTint="?attr/viewerPrimary"
         android:importantForAccessibility="no"/>
+    <LinearLayout android:id="@+id/videoHeading" android:orientation="vertical"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:background="@drawable/playback_heading" android:paddingHorizontal="42dp"
+        android:paddingTop="28dp" android:paddingBottom="58dp">
+        <os.yaai.tv.TitleHeadline android:id="@+id/videoTitle" android:layout_width="match_parent"
+            android:layout_height="wrap_content" style="@style/Heading"
+            android:textSize="@dimen/transport_title" android:maxLines="2" android:ellipsize="end"
+            android:textColor="@color/foreground"/>
+        <TextView android:id="@+id/videoMeta" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="5dp"
+            android:fontFamily="@font/allo" android:textColor="@color/credit" android:textSize="16sp"/>
+    </LinearLayout>
     <LinearLayout android:id="@+id/strip" android:layout_gravity="bottom"
         android:layout_width="match_parent" android:layout_height="wrap_content"
         android:paddingHorizontal="42dp" android:paddingTop="72dp" android:paddingBottom="48dp"
         android:orientation="vertical" android:background="@drawable/scrim">
-        <TextView android:id="@+id/videoTitle" android:layout_width="match_parent"
-            android:layout_height="wrap_content" style="@style/Heading"
-            android:textSize="@dimen/transport_title" android:maxLines="2" android:ellipsize="end"
-            android:textColor="@color/foreground"/>
         <TextView android:id="@+id/feedback" android:accessibilityLiveRegion="polite"
             android:layout_marginTop="4dp" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:textSize="16sp" android:textColor="@color/foreground"/>

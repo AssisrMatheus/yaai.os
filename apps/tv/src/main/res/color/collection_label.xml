@@ -1,6 +1,5 @@
 <!-- spec: docs/architecture/vision.md#collection-navigation -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_selected="true" android:color="@color/on_selected"/>
-    <item android:state_activated="true" android:color="?attr/viewerPrimary"/>
     <item android:color="@color/foreground"/>
 </selector>

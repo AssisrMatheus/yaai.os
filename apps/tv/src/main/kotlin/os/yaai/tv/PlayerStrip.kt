@@ -43,7 +43,7 @@ internal class PlayerStrip(
     private var hidden = false
 
     init {
-        for (id in listOf(R.id.videoTitle, R.id.feedback, R.id.playerTip, R.id.seekTime, R.id.clock)) {
+        for (id in listOf(R.id.videoTitle, R.id.videoMeta, R.id.feedback, R.id.playerTip, R.id.seekTime, R.id.clock)) {
             val text = layer.findViewById<TextView>(id)
             text.setTextSize(TypedValue.COMPLEX_UNIT_PX, text.textSize * size)
         }

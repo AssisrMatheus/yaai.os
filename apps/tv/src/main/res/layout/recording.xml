@@ -1,6 +1,6 @@
 <!-- screen: docs/screens/now-playing.screen.md -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:id="@+id/recording" android:gravity="center_vertical"
+    android:id="@+id/recording" android:gravity="center_vertical" android:baselineAligned="false"
     android:paddingHorizontal="62dp" android:paddingBottom="90dp"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@drawable/settings_canvas">
@@ -30,11 +30,11 @@
             android:layout_width="match_parent" android:layout_height="wrap_content"/>
     </LinearLayout>
     <LinearLayout android:id="@+id/verse" android:layout_width="0dp" android:layout_weight="1"
-        android:visibility="gone" android:layout_height="wrap_content"
-        android:orientation="vertical" android:layout_marginStart="66dp">
-        <TextView android:id="@+id/lyric" style="@style/Heading" android:textSize="32sp"
-            android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:maxLines="5" android:ellipsize="end" android:textColor="@color/foreground"/>
+        android:visibility="gone" android:layout_height="match_parent"
+        android:paddingVertical="38dp" android:orientation="vertical" android:layout_marginStart="66dp">
+        <TextView android:id="@+id/lyricPrevious" style="@style/VerseLine"/>
+        <TextView android:id="@+id/lyric" style="@style/VerseLine"/>
+        <TextView android:id="@+id/lyricNext" style="@style/VerseLine"/>
         <ProgressBar android:id="@+id/lineProgress" style="?android:attr/progressBarStyleHorizontal"
             android:importantForAccessibility="no" android:layout_marginTop="16dp"
             android:layout_width="100dp" android:layout_height="4dp"

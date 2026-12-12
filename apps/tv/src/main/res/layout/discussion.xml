@@ -1,0 +1,22 @@
+<!-- screen: docs/screens/youtube-playback-controls.screen.md#android-tv -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:paddingHorizontal="12dp" android:paddingVertical="24dp">
+    <TextView android:id="@+id/discussionTitle" style="@style/Heading"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginHorizontal="18dp" android:layout_marginBottom="12dp"
+        android:textSize="@dimen/transport_title" android:textColor="@color/foreground"
+        android:accessibilityHeading="true"/>
+    <Button android:id="@+id/chatPlacement" style="@style/Control"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="@dimen/transport_min_target" android:layout_marginBottom="8dp"
+        android:visibility="gone"/>
+    <TextView android:id="@+id/discussionStatus"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginHorizontal="18dp" android:paddingVertical="8dp"
+        android:accessibilityLiveRegion="polite" android:fontFamily="@font/allo"
+        android:textSize="@dimen/credit_size" android:textColor="@color/credit"/>
+    <ListView android:id="@+id/discussionList" android:layout_width="match_parent"
+        android:layout_height="0dp" android:layout_weight="1" android:divider="@null"
+        android:listSelector="@android:color/transparent" android:scrollbars="none"/>
+</LinearLayout>

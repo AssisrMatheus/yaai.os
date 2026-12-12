@@ -31,13 +31,15 @@ internal class PlaybackClock(private val layer: View, private val source: () -> 
     private val bar = layer.findViewById<SeekBar>(R.id.timeline)
     private val clock = layer.findViewById<TextView>(R.id.clock)
     private var last: PlaybackTime? = null
-    private val sample = Runnable { refresh() }
+    private var previewing = false
+    private val sample = Runnable { refresh(previewing) }
 
     fun stop() {
         layer.removeCallbacks(sample)
     }
 
-    fun refresh() {
+    fun refresh(preview: Boolean = false) {
+        previewing = preview
         stop()
         val player = source()
         if (player == null) {
@@ -57,7 +59,7 @@ internal class PlaybackClock(private val layer: View, private val source: () -> 
         bar.visibility = if (value.time.live) View.INVISIBLE else View.VISIBLE
         bar.isEnabled = value.maximum > 0
         if (bar.max != value.maximum) bar.max = value.maximum
-        if (bar.progress != value.elapsed) bar.progress = value.elapsed
+        if (!preview && bar.progress != value.elapsed) bar.progress = value.elapsed
         if (bar.secondaryProgress != value.buffered) bar.secondaryProgress = value.buffered
         if (last != value.time || bar.stateDescription == null && value.maximum > 0) {
             last = value.time
@@ -68,7 +70,7 @@ internal class PlaybackClock(private val layer: View, private val source: () -> 
                 else -> layer.resources.getString(R.string.time_pair, DateUtils.formatElapsedTime(value.time.position),
                     DateUtils.formatElapsedTime(value.time.duration))
             }
-            bar.stateDescription = clock.text.takeIf { value.maximum > 0 }
+            if (!preview) bar.stateDescription = clock.text.takeIf { value.maximum > 0 }
         }
         layer.postDelayed(sample, if (player.playing && !value.time.live) 100L else 350L)
     }

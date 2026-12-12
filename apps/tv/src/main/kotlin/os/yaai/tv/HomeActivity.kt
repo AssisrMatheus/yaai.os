@@ -35,17 +35,24 @@ class HomeActivity : Activity() {
     private val worker = Executors.newSingleThreadExecutor()
     @Volatile private var request = 0L
     private var tiles = emptyList<Tile>()
-    private var original: ComponentName? = null
     private lateinit var controls: List<Button>
     private lateinit var status: TextView
-    private val tabs = 8
+    private val tabs = 7
+    private fun tabFor(route: Int) = when (route) {
+        1 -> 3
+        2 -> 4
+        3 -> 0
+        5 -> 5
+        else -> 2
+    }
+    private val activeTab get() = tabFor(active)
     private val sidebar by lazy { CollectionSidebar(findViewById(R.id.collection_pane)) }
     private var libraryArt = LibraryArt.STILL
     private val columns: Int get() {
         val density = preferences?.optInt("columns", 5) ?: 5
         if (active == 5) return density
         val standard = mediaColumns(density, sidebar.visible)
-        return if (active == 2 && sidebar.visible) libraryArt.columns(standard) else standard
+        return if (active == 2) libraryArt.columns(standard) else standard
     }
     private val waiting by lazy { findViewById<LoadingScene>(R.id.initial_load) }
 
@@ -60,28 +67,47 @@ class HomeActivity : Activity() {
     }
     private val motion get() = preferences?.optBoolean("reduced_motion") != true
 
+    // screen: docs/screens/tv-home.screen.md#library
+    private fun resizeCollection(expand: Boolean) {
+        if (!sidebar.available || sidebar.visible == expand) return
+        val grid = findViewById<GridLayout>(R.id.grid)
+        val before = sidebar.width
+        if (expand) sidebar.reveal() else sidebar.collapse()
+        val grouped = shelves.enabled
+        shelves.detach()
+        grid.removeAllViews()
+        grid.columnCount = columns
+        controls.drop(tabs).forEach { addCard(grid, it, !grouped) }
+        if (grouped) mountShelves()
+        grid.animate().cancel()
+        grid.translationX = if (motion) (before - sidebar.width).toFloat() else 0f
+        if (motion) grid.animate().translationX(0f)
+            .setDuration(resources.getInteger(R.integer.collection_slide).toLong()).setInterpolator(browseEase).start()
+    }
+
     private fun enterSidebar() {
+        resizeCollection(true)
         cancelPress()
         if (sidebar.enter()) controls.getOrNull(selected)?.isSelected = false
     }
 
     private fun leaveSidebar(content: Boolean) {
-        val target = if (content && controls.size > tabs) selected.coerceIn(tabs, controls.lastIndex) else active
+        val target = if (content && controls.size > tabs) selected.coerceIn(tabs, controls.lastIndex) else activeTab
         if (target >= tabs) send(-4, target)
         if (target < tabs) {
             controls.getOrNull(selected)?.isSelected = false
-            selected = active
+            selected = activeTab
         }
         controls[selected].isSelected = true
         controls[selected].requestFocusFromTouch()
     }
 
     private fun sidebarKey(event: KeyEvent): Boolean {
-        if (!sidebar.visible) return false
+        if (!sidebar.available) return false
         val key = event.keyCode
         if (!sidebar.focused) {
             if (event.action != KeyEvent.ACTION_DOWN || key != KeyEvent.KEYCODE_DPAD_LEFT ||
-                selected < tabs || (selected - tabs) % findViewById<GridLayout>(R.id.grid).columnCount != 0) return false
+                selected < tabs || !(if (shelves.enabled) shelves.leading(selected - tabs) else (selected - tabs) % findViewById<GridLayout>(R.id.grid).columnCount == 0)) return false
             enterSidebar()
             return true
         }
@@ -89,8 +115,10 @@ class HomeActivity : Activity() {
         when (key) {
             KeyEvent.KEYCODE_DPAD_UP -> if (!sidebar.move(-1)) leaveSidebar(false)
             KeyEvent.KEYCODE_DPAD_DOWN -> sidebar.move(1)
-            KeyEvent.KEYCODE_DPAD_RIGHT -> leaveSidebar(true)
-            KeyEvent.KEYCODE_BACK -> if (event.repeatCount == 0) leaveSidebar(false)
+            KeyEvent.KEYCODE_DPAD_RIGHT -> if (active == 3) leaveSidebar(true) else if (event.repeatCount == 0) sidebar.activate()
+            KeyEvent.KEYCODE_BACK -> if (event.repeatCount == 0) {
+                if (active == 2 && provider.isEmpty()) returnHome() else send(key)
+            }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (event.repeatCount == 0) sidebar.activate()
             KeyEvent.KEYCODE_DPAD_LEFT -> Unit
             else -> return false
@@ -98,7 +126,7 @@ class HomeActivity : Activity() {
         return true
     }
     private val combined get() = active == 0 || active == 3
-    private var selected = 0
+    private var selected = 2
 
     override fun attachBaseContext(base: android.content.Context) {
         super.attachBaseContext(tvContext(base))
@@ -108,9 +136,10 @@ class HomeActivity : Activity() {
         super.onCreate(state)
         System.loadLibrary("yaai_tv")
         setContentView(R.layout.home)
-        controls = listOf(R.id.feed, R.id.youtube, R.id.library, R.id.find, R.id.queue, R.id.apps, R.id.settings, R.id.original).map { findViewById<Button>(it) }
+        controls = listOf(R.id.find, R.id.queue, R.id.feed, R.id.youtube, R.id.library, R.id.apps, R.id.settings)
+            .map { findViewById<Button>(it) }
         controls.forEachIndexed { index, button ->
-            button.isActivated = index == active
+            button.isActivated = index == activeTab
             button.setOnClickListener { send(-1, index) }
         }
         featureActions = findViewById(R.id.feature_actions)
@@ -131,16 +160,21 @@ class HomeActivity : Activity() {
         val bottom = grid.paddingBottom
         scroll.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             val first = grid.getChildAt(0)
-            val reserve = if (active == 0 && first != null && first.height > 0) {
+            val reserve = if ((active == 0 || active == 2) && first != null && first.height > 0) {
                 val margins = first.layoutParams as GridLayout.LayoutParams
                 scroll.height - first.height - margins.topMargin - margins.bottomMargin
             } else 0
             val padding = maxOf(bottom, reserve)
             if (padding != grid.paddingBottom) grid.setPadding(0, 0, 0, padding)
             if (active == 0 && !scroll.isInTouchMode) alignHomeRow(grid)
+            if (active == 2 && !scroll.isInTouchMode) alignLibrary()
         }
         scroll.setOnScrollChangeListener { _, _, y, _, old ->
             if (grid.childCount == 0 || active == 5) return@setOnScrollChangeListener
+            if (shelves.enabled) {
+                if (scroll.isInTouchMode) shelves.visibleRow(y, old, scroll.height)?.let(::browseViewport)
+                return@setOnScrollChangeListener
+            }
             val row = grid.getChildAt(0).layoutParams as GridLayout.LayoutParams
             val pitch = row.height + row.topMargin + row.bottomMargin
             if (pitch <= 0) return@setOnScrollChangeListener
@@ -149,10 +183,10 @@ class HomeActivity : Activity() {
                 val anchor = (y + center) / pitch * grid.columnCount
                 if (active == 0 && scroll.isInTouchMode && y > old) attachHomeBatch(grid, anchor)
                 loadNearby(anchor)
+                if (scroll.isInTouchMode) pageNear(anchor)
             }
         }
         send(-3)
-        discover(recoveryOnly = true)
         enterHome()
     }
 
@@ -288,7 +322,9 @@ class HomeActivity : Activity() {
         if (key != KeyEvent.KEYCODE_BACK && key !in 19..23 && key != KeyEvent.KEYCODE_ENTER) {
             return super.dispatchKeyEvent(event)
         }
-        if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || key in 19..22)) send(key)
+        if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || key in 19..22)) {
+            send(key, animateRows = motion && event.repeatCount == 0)
+        }
         return true
     }
 
@@ -311,7 +347,7 @@ class HomeActivity : Activity() {
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return true
         when (key) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_BACK -> send(KeyEvent.KEYCODE_BACK)
-            KeyEvent.KEYCODE_DPAD_DOWN -> controls[selected].apply { isSelected = true; requestFocus() }
+            KeyEvent.KEYCODE_DPAD_DOWN -> send(-4, selected)
             KeyEvent.KEYCODE_DPAD_LEFT -> findViewById<Button>(R.id.feature_start).requestFocus()
             KeyEvent.KEYCODE_DPAD_RIGHT -> findViewById<Button>(R.id.feature_more).requestFocus()
             else -> featureActions.focusedChild?.performClick()
@@ -331,7 +367,7 @@ class HomeActivity : Activity() {
         val card = controls.getOrNull(selected) ?: return
         if (card.id == R.id.more || card.tag is HomeAction || libraryBusy) return
         if (card.tag is String) {
-            addToQueue(selected - tabs)
+            if (active == 1) submit(1, selected - tabs) else addToQueue(selected - tabs)
             return
         }
         val ticket = request
@@ -361,7 +397,9 @@ class HomeActivity : Activity() {
             val index = selected - tabs
             if (choice != null && choice !in rendered.getOrNull(index).orEmpty()) return@titleDetails
             if (choice == null && card !== controls.getOrNull(selected)) return@titleDetails
-            if (queue) addToQueue(index) else send(KeyEvent.KEYCODE_DPAD_CENTER)
+            if (queue) addToQueue(index)
+            else if (combined) activateSearch(index, fromDetails = true)
+            else send(KeyEvent.KEYCODE_DPAD_CENTER)
         }
     }
 
@@ -374,7 +412,11 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-home.screen.md#behaviours
     private val rail by lazy { DiscoveryRail(findViewById(R.id.rail_caption)) }
 
-    private fun alignHomeRow(grid: GridLayout) {
+    private fun alignHomeRow(grid: GridLayout, animateRows: Boolean = motion) {
+        if (shelves.enabled) {
+            shelves.align(grid, selected - tabs, animateRows)
+            return
+        }
         val card = controls.getOrNull(selected) ?: return
         if (card.parent !== grid || !card.isLaidOut) {
             rail.clear()
@@ -395,7 +437,54 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun send(key: Int, index: Int = -1, restored: Int = -1) {
+    private val shelves = BrowseShelves()
+    private val rowContinuations = mutableSetOf<Int>()
+    private var laterAvailable = false
+    private var returning = false
+
+    private fun mountShelves() = shelves.mount(findViewById(R.id.grid), controls.drop(tabs), scale, motion, ::browseViewport)
+
+    private fun browseViewport(index: Int) {
+        loadNearby(index)
+        pageNear(index)
+    }
+
+    private fun returnHome() {
+        returning = true
+        if (active != 0 || category != null) enterHome() else focusPrimary()
+    }
+
+    private fun focusPrimary() {
+        if (!returning || active != 0 || controls.size <= tabs) return
+        returning = false
+        send(-4, tabs)
+        if (featureActions.isShown && findViewById<Button>(R.id.feature_start).requestFocusFromTouch()) {
+            controls[selected].isSelected = false
+        }
+    }
+
+    private fun alignLibrary(animateRows: Boolean = motion) {
+        val card = controls.getOrNull(selected) ?: return
+        val grid = findViewById<GridLayout>(R.id.grid)
+        if (card.parent !== grid || !card.isLaidOut) return
+        val previous = if (libraryArt == LibraryArt.TRACK) 0 else (48 * scale * resources.displayMetrics.density).toInt()
+        settleScroll(grid.parent as android.widget.ScrollView, card.top - previous, animateRows)
+    }
+
+    private fun pageNear(index: Int) {
+        if (index < 0 || busy || libraryBusy || videoLayer != null) return
+        val nearBottom = if (shelves.enabled) shelves.nearBottom(index) else controls.size - tabs - index <= columns * 2
+        val key = shelves.key(index)
+        val row = key?.removePrefix("yt:")?.toIntOrNull()
+        when {
+            key == "later" && laterAvailable && shelves.nearEnd(index) -> submit(40, 0)
+            row != null && row in rowContinuations && shelves.nearEnd(index) -> submit(36, row)
+            moreAvailable && nearBottom && active == 2 -> libraryRequest("more", index)
+            moreAvailable && nearBottom && active in 0..1 -> submit(5, section)
+        }
+    }
+
+    private fun send(key: Int, index: Int = -1, restored: Int = -1, animateRows: Boolean = motion) {
         hoverTarget?.removeCallbacks(previewHover)
         hoverTarget = null
         cancelPress()
@@ -405,10 +494,6 @@ class HomeActivity : Activity() {
                 libraryBusy = false
                 reloadCollection()
             }
-            return
-        }
-        if (active == 0 && selected == 0 && category != null && key == KeyEvent.KEYCODE_BACK) {
-            enterHome()
             return
         }
         if (active == 3 && key == KeyEvent.KEYCODE_BACK) {
@@ -429,11 +514,18 @@ class HomeActivity : Activity() {
             else libraryRequest("back")
             return
         }
-        if (key == KeyEvent.KEYCODE_BACK && selected == 1 && active == 1 && section != 0) {
-            openFeed()
+        if (key == KeyEvent.KEYCODE_BACK && !featureActions.hasFocus()) {
+            if (active == 1 && section != 0) openFeed()
+            else if (active != 0 || category != null || selected >= tabs || selected != activeTab) returnHome()
             return
         }
-        val result = input(selected, active, controls.size - tabs, findViewById<GridLayout>(R.id.grid).columnCount, key, index, restored)
+        if (key in 19..23 || key == -1) returning = false
+        val destination = if (key in 19..22) shelves.move(selected - tabs, key) else null
+        if (destination != null && destination >= 0) {
+            send(-4, tabs + destination, animateRows = animateRows)
+            return
+        }
+        val result = input(selected, activeTab, controls.size - tabs, findViewById<GridLayout>(R.id.grid).columnCount, key, index, restored)
         controls.getOrNull(selected)?.isSelected = false
         selected = result.toInt()
         if (active == 0 && selected >= tabs) {
@@ -446,23 +538,28 @@ class HomeActivity : Activity() {
         }
         if (active == 0) {
             if (selected < tabs) rail.clear()
-            else if (key in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT || index >= tabs) alignHomeRow(findViewById(R.id.grid))
+            else if (key in KeyEvent.KEYCODE_DPAD_UP..KeyEvent.KEYCODE_DPAD_RIGHT || index >= tabs) alignHomeRow(findViewById(R.id.grid), animateRows)
             feature()
         }
         if (selected < tabs && key == KeyEvent.KEYCODE_BACK) {
             (findViewById<GridLayout>(R.id.grid).parent as android.widget.ScrollView).scrollTo(0, 0)
         }
         if (active != 5 && (selected >= tabs || key == KeyEvent.KEYCODE_BACK)) loadNearby()
-        if (active == 2 && selected >= tabs) presentLibraryTitle()
+        if (active == 2 && selected >= tabs) {
+            presentLibraryTitle()
+            alignLibrary(animateRows)
+        }
+        if (active == 1 && shelves.enabled) shelves.align(findViewById(R.id.grid), selected - tabs, animateRows)
+        if (key in 19..22 || key == -4) pageNear(selected - tabs)
         val command = (result ushr 32).toInt()
+        if (command != 0) findViewById<NavigationBar>(R.id.navigation).dismissTip()
         if (command != 0 && active != 0) setupReturn = null
         when (command) {
             1 -> { if (active != 5) resetGrid(); active = 5; discover() }
             2 -> settings.show(viewer, preferences)
-            3 -> launch(original?.let { Intent.makeMainActivity(it) })
             5 -> when {
                 owner == 0L -> profilePicker(forYouTube = true)
-                active == 1 && signedIn && sidebar.visible -> enterSidebar()
+                active == 1 && sidebar.available -> enterSidebar()
                 else -> openFeed()
             }
             6 -> if (owner != 0L) libraryMenu() else profilePicker()
@@ -470,11 +567,9 @@ class HomeActivity : Activity() {
             8 -> showQueue()
             9 -> if (active == 0 && preferences != null) homeMenu() else enterHome()
             4 -> if (combined) activateSearch(selected - tabs) else if (active == 2) {
-                if (controls[selected].id == R.id.more) libraryRequest("more")
-                else libraryRequest("open", selected - tabs)
+                libraryRequest("open", selected - tabs)
             } else if (active == 1) {
-                if (controls[selected].id == R.id.more) submit(5, section)
-                else submit(1, selected - tabs)
+                playVideo(selected - tabs)
             } else launch(tiles.getOrNull(selected - tabs)?.let { Intent.makeMainActivity(it.component) })
         }
     }
@@ -487,9 +582,9 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun discover(recoveryOnly: Boolean = false) {
+    private fun discover() {
         val ticket = ++request
-        if (!recoveryOnly) {
+        run {
             findViewById<GridLayout>(R.id.grid).columnCount = columns
             if (controls.size == tabs) {
                 status.text = message(R.string.loading)
@@ -498,13 +593,7 @@ class HomeActivity : Activity() {
         }
         worker.execute {
             val snapshot = runCatching {
-                val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                 val manager = packageManager
-                val previous = manager.queryIntentActivities(home, 0)
-                    .map { it.activityInfo }
-                    .firstOrNull { it.packageName != packageName && it.exported }
-                    ?.let { ComponentName(it.packageName, it.name) }
-                if (recoveryOnly) return@runCatching previous to emptyList<Tile>()
                 val apps = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
                 val entries = manager.queryIntentActivities(apps, 0)
                     .filter { it.activityInfo.packageName != packageName && it.activityInfo.exported }
@@ -513,12 +602,11 @@ class HomeActivity : Activity() {
                         Tile(ComponentName(it.activityInfo.packageName, it.activityInfo.name),
                             it.loadLabel(manager).toString(), it.loadIcon(manager))
                     }.sortedBy { it.label.lowercase() }
-                previous to entries
+                entries
             }
             runOnUiThread {
-                if (!isDestroyed) original = snapshot.getOrNull()?.first ?: original
-                if (!recoveryOnly && ticket == request && !isDestroyed) {
-                    snapshot.onSuccess { (_, entries) ->
+                if (ticket == request && !isDestroyed) {
+                    snapshot.onSuccess { entries ->
                         bind(entries)
                     }.onFailure { loaded(); status.text = message(R.string.failed) }
                 }
@@ -657,9 +745,9 @@ class HomeActivity : Activity() {
     private lateinit var current: Action
     private var active = 0
         set(value) {
-            controls[field].isActivated = false
+            controls[tabFor(field)].isActivated = false
             field = value
-            controls[value].isActivated = true
+            controls[tabFor(value)].isActivated = true
         }
     private var started = false
     private var signedIn = false
@@ -685,7 +773,12 @@ class HomeActivity : Activity() {
             when (index) {
                 sections.size -> disconnectYouTube()
                 sections.lastIndex -> search()
-                else -> openFeed(index)
+                section -> {
+                    focusFeed = true
+                    resizeCollection(false)
+                    if (controls.size > tabs) { focusFeed = false; leaveSidebar(true) }
+                }
+                else -> openFeed(index, focus = true)
             }
         }
         findViewById<GridLayout>(R.id.grid).columnCount = columns
@@ -706,7 +799,7 @@ class HomeActivity : Activity() {
             val query = field.text.toString().trim()
             if (query.isNotEmpty()) {
                 prompt.dismiss()
-                openFeed(sections.lastIndex, query)
+                openFeed(sections.lastIndex, query, true)
             }
         }
         prompt.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener { submitSearch() }
@@ -729,6 +822,11 @@ class HomeActivity : Activity() {
     private fun resetGrid() {
         loaded()
         sidebar.hide()
+        shelves.clear()
+        laterAvailable = false
+        rowContinuations.clear()
+        moreAvailable = false
+        parentStill = null
         servicePreview?.hide()
         libraryArt = LibraryArt.STILL
         previewCard = null
@@ -768,22 +866,29 @@ class HomeActivity : Activity() {
     private fun submit(kind: Int, index: Int) {
         if (busy) return
         busy = true
-        if (kind == 5) status.text = message(R.string.yt_loading)
         actions.offer(Action(kind, index, request, term, owner))
     }
 
-    private fun openFeed(index: Int = 0, query: String = "") {
+    private var focusFeed = false
+    private var moreAvailable = false
+    private var parentStill: android.graphics.Bitmap? = null
+
+    private fun openFeed(index: Int = 0, query: String = "", focus: Boolean = false) {
+        focusFeed = focus
         request++
         active = 1
         section = index
         term = query
         resetGrid()
         controls.getOrNull(selected)?.isSelected = false
-        selected = 1
+        selected = activeTab
         controls[selected].isSelected = true
         controls[selected].requestFocus()
         status.text = message(R.string.yt_loading)
-        if (signedIn) collections()
+        if (signedIn) {
+            collections()
+            if (focus) resizeCollection(false) else enterSidebar()
+        }
         loading(LoadingScene.Layout.GRID)
         startAccount()
         submit(0, section)
@@ -884,7 +989,7 @@ class HomeActivity : Activity() {
                 else notifyViewer(R.string.yt_change_failed)
                 return@runOnUiThread
             }
-            if (action.kind in 20..27) {
+            if (action.kind in 20..27 || action.kind == 37) {
                 discussion.receive(action.generation, action.kind, result)
                 return@runOnUiThread
             }
@@ -906,9 +1011,28 @@ class HomeActivity : Activity() {
             }
             if (action.generation != request || isDestroyed) return@runOnUiThread
             if (action.kind == 0) signedIn = result.has("videos")
+            if (action.kind in listOf(0, 5, 36, 39, 40) && result.has("videos")) {
+                val batch = result.getJSONArray("videos")
+                for (i in 0 until batch.length()) {
+                    val item = batch.getJSONObject(i)
+                    if (item.optBoolean("rowMore")) rowContinuations.add(item.getInt("row"))
+                    if (action.kind in 39..40) item.put("later", true)
+                }
+                when (action.kind) {
+                    36 -> if (!result.optBoolean("more")) rowContinuations.remove(action.index)
+                    39, 40 -> laterAvailable = result.optBoolean("more")
+                    else -> moreAvailable = result.optBoolean("more")
+                }
+            }
             if (combined) {
                 busy = false
-                page?.let { it.account(result); renderSearch(it) }
+                page?.let { search ->
+                    if (action.kind == 0) search.account(result)
+                    else if (result.has("videos")) search.append(result)
+                    renderSearch(search)
+                    if (active == 0 && category == null && action.kind == 0 && signedIn &&
+                        visibleCategories.any { it.key == "later" }) submit(39, 0)
+                }
                 return@runOnUiThread
             }
             if (active != 1) return@runOnUiThread
@@ -917,10 +1041,10 @@ class HomeActivity : Activity() {
             when {
                 action.kind in 10..13 -> youtubePairing(action, result)
                 result.optBoolean("signIn") -> { signedIn = false; connectYouTube() }
-                action.kind in 7..9 || action.kind in 29..33 -> accountResult(action, result)
+                action.kind in 7..9 || action.kind in 29..33 || action.kind == 38 -> accountResult(action, result)
                 result.optBoolean("error") && action.kind == 5 -> status.text = message(R.string.yt_more_failed)
                 result.optBoolean("error") -> status.text = message(if (action.kind == 0) R.string.yt_failed else R.string.yt_error)
-                action.kind == 0 || action.kind == 5 -> bindVideos(result, action.kind == 5)
+                action.kind == 0 || action.kind == 5 || action.kind == 36 -> bindVideos(result, action.kind != 0)
                 action.kind == 1 && selected == action.index + tabs -> showActions(action.index, result)
                 action.kind > 1 -> status.text = message(R.string.yt_saved)
             }
@@ -953,22 +1077,21 @@ class HomeActivity : Activity() {
         }, checkDelays[checkAttempt++])
     }
 
-    private fun accountAction(kind: Int, index: Int, choice: Int? = null) {
+    private fun accountAction(kind: Int, index: Int, choice: Int? = null): Boolean {
         if (index >= 0) {
-            if (busy) return
+            if (busy) return false
             if (kind in 7..9 || kind in 29..33) checking = null
             busy = true
-            notifyViewer(R.string.yt_check)
-            actions.offer(Action(kind, index, request, "", owner, choice = choice))
-            return
+            if (kind != 38) notifyViewer(R.string.yt_check)
+            return actions.offer(Action(kind, index, request, "", owner, choice = choice))
         }
-        val video = youtubePlaying ?: return
-        if (!signedIn) { notifyViewer(R.string.yt_account); return }
-        if (accountPending) return
+        val video = youtubePlaying ?: return false
+        if (!signedIn) { notifyViewer(R.string.yt_account); return false }
+        if (accountPending) return false
         if (kind in 7..9 || kind in 29..33) checking = null
         accountPending = true
-        notifyViewer(R.string.yt_check)
-        actions.offer(Action(kind, -1, playbackGeneration, video, owner, choice = choice))
+        if (kind != 38) notifyViewer(R.string.yt_check)
+        return actions.offer(Action(kind, -1, playbackGeneration, video, owner, choice = choice))
     }
 
     private fun accountSheet(index: Int, builder: AlertDialog.Builder) {
@@ -977,9 +1100,10 @@ class HomeActivity : Activity() {
 
     private fun accountResult(action: Action, state: JSONObject) {
         val index = action.index
+        if (action.kind == 38) channelPage?.retry()
         when {
             state.optBoolean("signIn") -> notifyViewer(R.string.yt_account)
-            state.optBoolean("error") -> notifyViewer(R.string.yt_change_failed)
+            state.optBoolean("error") -> { channelPage?.retry(); notifyViewer(R.string.yt_change_failed) }
             state.optBoolean("checking") -> scheduleCheck(action)
             index >= 0 && selected != index + tabs -> return
             index == -1 && action.kind in 1..4 -> {
@@ -993,36 +1117,39 @@ class HomeActivity : Activity() {
             }
             action.kind == 1 -> showActions(index, state)
             action.kind == 29 -> channelMenu(index, state)
-            action.kind in 30..31 -> notifyViewer(if (state.getBoolean("subscribed")) R.string.yt_subscribed else R.string.yt_unsubscribed)
+            action.kind == 38 -> channelPage?.append(state)
+            action.kind in 30..31 -> {
+                channelPage?.subscription(state.getBoolean("subscribed"))
+                notifyViewer(if (state.getBoolean("subscribed")) R.string.yt_subscribed else R.string.yt_unsubscribed)
+            }
             action.kind == 32 -> playlistMenu(index, state)
             action.kind == 33 -> notifyViewer(if (state.getBoolean("saved")) R.string.yt_in_list else R.string.yt_out_list)
-            action.kind == 7 -> {
-                val saved = state.getBoolean("saved")
-                accountSheet(index, AlertDialog.Builder(this).setTitle(R.string.yt_later)
-                    .choices(arrayOf(message(if (saved) R.string.yt_remove_later else R.string.yt_add_later))) { _, _ ->
-                        accountAction(if (saved) 9 else 8, index)
-                    })
-            }
             action.kind == 8 -> notifyViewer(R.string.yt_added_later)
             action.kind == 9 -> notifyViewer(R.string.yt_removed_later)
             else -> notifyViewer(R.string.yt_saved)
         }
     }
 
+    private var channelPage: ChannelPage? = null
+
+    // screen: docs/screens/youtube-home.screen.md#tv-collections
     private fun channelMenu(index: Int, state: JSONObject) {
-        val name = state.getString("name")
-        val subscribed = state.getBoolean("subscribed")
-        val heading = listOfNotNull(name, state.opt("published") as? String, state.opt("views") as? String)
-            .joinToString(getString(R.string.metadata_separator))
-        val label = message(if (subscribed) R.string.yt_unsubscribe else R.string.yt_subscribe)
-        accountSheet(index, AlertDialog.Builder(this).setTitle(heading)
-            .choices(arrayOf(label)) { _, _ ->
-                if (subscribed) accountSheet(index, AlertDialog.Builder(this)
-                    .setTitle(getString(R.string.yt_confirm_unsubscribe, name))
-                    .setNegativeButton(R.string.cancel, null)
-                    .setPositiveButton(label) { _, _ -> accountAction(31, index) })
-                else accountAction(30, index)
-            })
+        val origin = if (index >= 0) controls.getOrNull(index + tabs)?.text
+            else videoLayer?.findViewById<TextView>(R.id.videoTitle)?.text
+        val page = ChannelPage(this, scale, motion, { url, publish ->
+            artwork.execute {
+                val bitmap = thumbnail(url)?.let { videoBitmap(it, 800) }
+                if (bitmap != null) runOnUiThread { publish(bitmap) }
+            }
+        }, { kind -> accountAction(kind, index) }, { item ->
+            playVideo(-1, queued = item)
+        })
+        channelPage = page
+        dialog = page
+        page.setOnDismissListener { if (channelPage === page) channelPage = null }
+        val source = origin?.takeUnless { it.toString() == state.optJSONObject("featured")?.optString("title") }
+        page.present(state, listOfNotNull(source, videoMetadata(state).ifBlank { null })
+            .joinToString(getString(R.string.metadata_separator)))
     }
 
     private fun playlistMenu(index: Int, state: JSONObject) {
@@ -1065,7 +1192,7 @@ class HomeActivity : Activity() {
                     }
                     R.string.yt_channel -> accountAction(29, index)
                     R.string.yt_playlists -> accountAction(32, index)
-                    R.string.yt_later -> accountAction(7, index)
+                    R.string.yt_later -> accountAction(8, index)
                     R.string.yt_like -> accountAction(2, index)
                     R.string.yt_dislike -> accountAction(4, index)
                     else -> accountAction(3, index)
@@ -1076,12 +1203,10 @@ class HomeActivity : Activity() {
     private fun bindVideos(result: JSONObject, append: Boolean) {
         val videos = result.getJSONArray("videos")
         val grid = findViewById<GridLayout>(R.id.grid)
-        val restore = append && controls.getOrNull(selected)?.id == R.id.more
-        if (append && controls.last().id == R.id.more) {
-            grid.removeView(controls.last())
-            controls = controls.dropLast(1)
+        if (!append && active == 1 && !sidebar.available) {
+            collections()
+            if (focusFeed) resizeCollection(false) else enterSidebar()
         }
-        if (!append && active == 1 && !sidebar.visible) collections()
         if (!append) community.clear()
         val offset = controls.size
         val buttons = List(videos.length()) { index ->
@@ -1092,7 +1217,16 @@ class HomeActivity : Activity() {
                 message(R.string.youtube) + "\n" + video.getString("title")
             } else video.getString("title")
             button.tag = video.getString("id")
+            val row = video.optInt("row", -1)
+            val shelf = when {
+                video.optBoolean("later") -> Shelf("later", message(R.string.yt_later))
+                row >= 0 -> Shelf("yt:$row", (video.opt("shelf") as? String)?.takeIf { it.isNotBlank() }
+                    ?: message(R.string.youtube), video.optBoolean("horizontal", true))
+                else -> Shelf("videos", message(R.string.youtube), false)
+            }
+            if (active == 0 && category == null || active == 1 && section == 0) button.setTag(R.id.browse_shelf, shelf)
             button.setTag(R.id.kicker, video.opt("channel") as? String)
+            button.setTag(R.id.videoMeta, videoMetadata(video))
             val live = video.optBoolean("live")
             val clock = if (live) message(R.string.live) else video.opt("duration") as? String
             val progress = if (live) 0 else video.optInt("watchedPercent").takeIf { it in 1..100 } ?: 0
@@ -1101,26 +1235,19 @@ class HomeActivity : Activity() {
             button.setTag(R.id.byline, listOf("duration", "views", "published")
                 .mapNotNull { video.opt(it) as? String }.joinToString(getString(R.string.metadata_separator)))
             button.setOnClickListener { send(-1, index + offset) }
-            addCard(grid, button, attach = active != 0)
+            addCard(grid, button, attach = active != 0 && button.getTag(R.id.browse_shelf) == null)
             button.setTag(R.id.thumbnail_address, video.optString("image", ""))
             button
         }
         controls = controls + buttons
-        if (active == 1 && result.getBoolean("more")) {
-            val more = layoutInflater.inflate(R.layout.video, grid, false) as Button
-            more.id = R.id.more
-            more.text = message(R.string.yt_more)
-            more.gravity = android.view.Gravity.CENTER
-            more.setOnClickListener { send(-1, controls.lastIndex) }
-            addCard(grid, more)
-            controls = controls + more
+        if (active == 1) {
+            if (section == 0 && controls.size > tabs) mountShelves()
+            if (focusFeed && controls.size > tabs) {
+                focusFeed = false
+                leaveSidebar(true)
+            } else if (selected >= tabs && !sidebar.focused) controls[selected].requestFocus()
+            loadNearby()
         }
-        if (restore) {
-            selected = offset.coerceAtMost(controls.lastIndex)
-            controls[selected].isSelected = true
-            controls[selected].requestFocus()
-        }
-        if (active == 1) loadNearby()
         status.text = when {
             controls.size == tabs -> message(R.string.yt_empty)
             term.isNotEmpty() -> term
@@ -1383,13 +1510,12 @@ class HomeActivity : Activity() {
         addContentView(layer, ViewGroup.LayoutParams(-1, -1))
         layer.keepScreenOn = true
         val text = layer.findViewById<androidx.media3.ui.SubtitleView>(R.id.captions)
-        val scale = preferences?.optInt("subtitle_scale", 100) ?: 100
+        subtitleLook = SubtitleLook.from(preferences)
         layer.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
             val height = bottom - top
             if (height != oldBottom - oldTop) {
                 val margin = (text.layoutParams as android.widget.FrameLayout.LayoutParams).topMargin
-                val size = (height - 2 * margin) * androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * scale / 100f
-                if (size > 0) text.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
+                text.wear(subtitleLook, height, margin)
             }
         }
         if (!glass) {
@@ -1406,21 +1532,32 @@ class HomeActivity : Activity() {
             layer.findViewById<View>(R.id.playerTip).setBackgroundResource(R.drawable.player_label_solid)
             layer.findViewById<View>(R.id.seekPreview).setBackgroundResource(R.drawable.player_label_solid)
         }
-        layer.findViewById<TextView>(R.id.videoTitle).text = local?.getString("title") ?: queued?.getString("title") ?: item?.text
+        val heading = layer.findViewById<TitleHeadline>(R.id.videoTitle)
+        heading.text = local?.getString("title") ?: queued?.getString("title") ?: item?.text
+        val detail = local?.opt("releaseYear") as? String ?: queued?.let(::videoMetadata)
+            ?: item?.getTag(R.id.videoMeta) as? String
+        layer.findViewById<TextView>(R.id.videoMeta).apply {
+            this.text = detail
+            visibility = if (detail.isNullOrBlank()) View.GONE else View.VISIBLE
+        }
+        local?.optJSONObject("artwork")?.let { plan ->
+            artwork.execute {
+                val logo = loadTitleLogo(plan) ?: return@execute
+                runOnUiThread { if (videoLayer === layer) heading.logo = logo }
+            }
+        }
         if (local?.optBoolean("music") == true) {
-            musicView = NowPlaying(layer).also { it.show(local, artwork) }
+            musicView = NowPlaying(layer, motion).also { it.show(local, artwork) }
         }
         playerStrip = PlayerStrip(layer, ::playbackAction, ::reveal, this.scale)
         playbackClock = PlaybackClock(layer) { surface }
         layer.findViewById<View>(R.id.strip).addOnLayoutChangeListener { strip, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (videoLayer === layer && bottom - top != oldBottom - oldTop) positionCaptions(layer, strip)
         }
-        preview = SeekPreview(layer, { surface }, resolver, if (local != null) null else { target, known -> previewFrame(id, target, known) }, musicView == null) { value ->
+        preview = SeekPreview(layer, { surface }, resolver, if (local != null) null else { target, known -> previewFrame(id, target, known) }, musicView == null) { value, silent ->
             dragging = value
-            if (musicView == null) layer.findViewById<View>(R.id.videoTitle).visibility =
-                if (value) View.INVISIBLE else View.VISIBLE
             playerStrip?.focusBar(value)
-            reveal()
+            if (!silent) reveal()
         }
         layer.setOnClickListener { control(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
         reveal()
@@ -1491,6 +1628,7 @@ class HomeActivity : Activity() {
                 if (tracks != null && tracks.length() > 0) {
                     recordingCaptions = RecordingCaptions(layer.findViewById(R.id.captions),
                         resolver, tracks, { index -> caption(id, index) }, ::notifyViewer)
+                        .also { it.offsetMs = subtitleOffset }
                 } else player.bindSubtitles(layer.findViewById(R.id.captions))
                 val headers = if (local == null) emptyMap() else mapOf(result.getString("header") to result.getString("value"))
                 if ((reportingProvider == "jellyfin" || reportingProvider == "plex") && local != null && musicView == null) {
@@ -1583,6 +1721,7 @@ class HomeActivity : Activity() {
                     player.choose(C.TRACK_TYPE_TEXT, null)
                 }
             }
+            separate.offsetMs = subtitleOffset
             recordingCaptions = separate
             val file = selectedFile
             if (file != null) separate.choose(captions.length() + file + 1)
@@ -1842,6 +1981,7 @@ class HomeActivity : Activity() {
         }
         recordingCaptions?.choose(0)
         recordingCaptions = null
+        subtitleOffset = 0
         renditions = null
         if (reportingProvider == "youtube") resolver.execute { caption("", -1) }
         musicView?.close()
@@ -1859,7 +1999,10 @@ class HomeActivity : Activity() {
         dragging = false
         (layer.parent as? ViewGroup)?.removeView(layer)
         controls.getOrNull(selected)?.requestFocus()
-        if (active == 2 && selected >= tabs) presentLibraryTitle()
+        if (active == 2 && selected >= tabs) {
+            presentLibraryTitle()
+            alignLibrary()
+        }
     }
 
     // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
@@ -2129,11 +2272,13 @@ class HomeActivity : Activity() {
     private var rateChange = 0L
     private var choicesSheet: AlertDialog? = null
     private var optionsDialog: AlertDialog? = null
+    private var subtitleSheet: AlertDialog? = null
 
     private fun optionSheet(builder: AlertDialog.Builder, contextual: Boolean = false) {
         val sheet = builder.create()
         optionsDialog = sheet
         sheet.setOnDismissListener {
+            if (subtitleSheet === sheet) subtitleSheet = null
             if (choicesSheet === sheet) {
                 choicesSheet = null
                 channelReply = null
@@ -2163,6 +2308,7 @@ class HomeActivity : Activity() {
             add(if (rating == 2) R.string.yt_unlike else R.string.yt_like)
             add(if (rating == 4) R.string.yt_undislike else R.string.yt_dislike)
             add(R.string.comments)
+            if (player.live) add(R.string.chat)
             add(R.string.yt_channel)
             add(R.string.yt_later)
             add(R.string.yt_playlists)
@@ -2172,6 +2318,7 @@ class HomeActivity : Activity() {
         if (!fixedRate && !player.live) add(R.string.speed)
         if ((renditions?.names?.size ?: 0) > 1 || player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
         if (recordingCaptions != null || player.choices(C.TRACK_TYPE_TEXT).isNotEmpty()) add(R.string.track_text)
+        if (recordingCaptions?.enabled == true || player.hasSelected(C.TRACK_TYPE_TEXT)) add(R.string.subtitle_adjust)
         if (delivery?.ready == true || (renditions?.heights?.size ?: 0) > 1 || player.choices(C.TRACK_TYPE_VIDEO).size > 1) add(R.string.quality)
     }
 
@@ -2200,7 +2347,19 @@ class HomeActivity : Activity() {
                 return
             }
             R.string.jump_live -> { player.jumpLive(); return }
-            R.string.comments -> { youtubePlaying?.let { discussion.open(it) }; return }
+            R.string.comments, R.string.chat -> {
+                youtubePlaying?.let {
+                    discussion.open(it, videoLayer, title == R.string.chat, glass, scale) {
+                        if (surface === player) {
+                            reveal()
+                            playerStrip?.restore()
+                        }
+                    }
+                    playerStrip?.dismiss()
+                    videoLayer?.let(::renderPlayback)
+                }
+                return
+            }
             R.string.yt_like, R.string.yt_unlike, R.string.yt_dislike, R.string.yt_undislike -> {
                 accountAction(when {
                     rating == 0 -> 1
@@ -2211,10 +2370,11 @@ class HomeActivity : Activity() {
                 return
             }
             R.string.yt_channel -> { accountAction(29, -1); return }
-            R.string.yt_later -> { accountAction(7, -1); return }
+            R.string.yt_later -> { accountAction(8, -1); return }
             R.string.yt_playlists -> { accountAction(32, -1); return }
             R.string.queue_add -> { addToQueue(playbackIndex); return }
             R.string.queue -> { showQueue(); return }
+            R.string.subtitle_adjust -> { adjustSubtitles(player); return }
             R.string.queue_next -> { queueAction("next", occurrence); return }
             R.string.queue_previous -> { queueAction("previous", occurrence); return }
         }
@@ -2351,6 +2511,41 @@ class HomeActivity : Activity() {
         }
     }
 
+    // screen: docs/screens/tv-subtitle-controls.screen.md
+    private var subtitleLook = SubtitleLook()
+    private var subtitleOffset = 0
+
+    private fun adjustSubtitles(player: VideoSurface) {
+        val layer = videoLayer ?: return
+        val view = layer.findViewById<androidx.media3.ui.SubtitleView>(R.id.captions)
+        val margin = (view.layoutParams as android.widget.FrameLayout.LayoutParams).topMargin
+        val timed = recordingCaptions?.takeIf { it.enabled }
+        val profile = owner
+        val panel = SubtitlePanel(this, subtitleLook, timed?.let { subtitleOffset }, scale, { look ->
+            if (videoLayer !== layer) return@SubtitlePanel
+            subtitleLook = look
+            view.wear(look, layer.height, margin)
+        }, { offset ->
+            if (surface !== player) return@SubtitlePanel
+            subtitleOffset = offset
+            recordingCaptions?.offsetMs = offset
+        }) { look ->
+            val prefs = preferences ?: return@SubtitlePanel
+            if (owner != profile) return@SubtitlePanel
+            val next = JSONObject(prefs.toString())
+            for ((key, value) in look.stored()) next.put(key, value)
+            storePreferences(next) { saved -> if (!saved && videoLayer === layer) notifyViewer(R.string.storage_error) }
+        }
+        optionSheet(panel.builder(), contextual = true)
+        subtitleSheet = optionsDialog
+        renderPlayback(layer)
+        optionsDialog?.let(panel::attach)
+    }
+
+    private fun videoMetadata(video: JSONObject) = listOf("views", "published")
+        .mapNotNull { (video.opt(it) as? String)?.takeIf(String::isNotBlank) }
+        .joinToString(getString(R.string.metadata_separator))
+
     private fun reveal() {
         revealUntil = SystemClock.uptimeMillis() + 3000
         videoLayer?.let { renderPlayback(it) }
@@ -2376,6 +2571,9 @@ class HomeActivity : Activity() {
             val layer = videoLayer ?: return
             val now = SystemClock.uptimeMillis()
             if (now >= nextReportCheck) {
+                if (dragging && preview?.following == true && surface?.playing == true && now > revealUntil) {
+                    preview?.finish(false, silent = true)
+                }
                 if (!dragging && playbackState == "ready" && surface?.let(community::skip) == true) {
                     notifyViewer(R.string.sponsor_skipped)
                 }
@@ -2447,7 +2645,8 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun shouldHidePlayback() = choicesSheet?.isShowing == true || musicView == null && optionsDialog?.isShowing != true &&
+    private fun shouldHidePlayback() = discussion.visible || choicesSheet?.isShowing == true ||
+        subtitleSheet?.isShowing == true || musicView == null && optionsDialog?.isShowing != true &&
         !dragging && surface?.playing == true && SystemClock.uptimeMillis() > revealUntil
 
     private fun positionCaptions(layer: View, strip: View) {
@@ -2471,12 +2670,14 @@ class HomeActivity : Activity() {
         layer.findViewById<PlaybackWait>(R.id.playback_wait).pending(
             !hide && motion && (playbackState == "opening" || playbackState == "buffering")
         )
-        if (hide || dragging) playbackClock?.stop() else playbackClock?.refresh()
+        if (hide) playbackClock?.stop() else playbackClock?.refresh(dragging)
         showingLiveJump = player?.behind == true
         strip.visibility = if (hide) View.INVISIBLE else View.VISIBLE
+        layer.findViewById<View>(R.id.videoHeading).visibility =
+            if (hide || musicView != null) View.INVISIBLE else View.VISIBLE
         positionCaptions(layer, strip)
         if (hide) {
-            if (choicesSheet?.isShowing != true) playerStrip?.hide()
+            if (!discussion.visible && choicesSheet?.isShowing != true) playerStrip?.hide()
             return
         }
         val feedback = layer.findViewById<TextView>(R.id.feedback)
@@ -2506,7 +2707,7 @@ class HomeActivity : Activity() {
     private var visibleCategories = emptyList<HomeCategory>()
 
     private fun homeMenu() {
-        val items = visibleCategories
+        val items = visibleCategories.filterNot { it.key == "youtube" }
         val labels = listOf(message(R.string.for_you)) + items.map { it.title }
         dialog = AlertDialog.Builder(this).setTitle(R.string.yt_home)
             .choices(labels.toTypedArray()) { _, index -> enterHome(items.getOrNull(index - 1)?.key) }
@@ -2522,18 +2723,19 @@ class HomeActivity : Activity() {
         controls.getOrNull(selected)?.isSelected = false
         resetGrid()
         active = 0
-        selected = 0
+        selected = activeTab
         libraryBusy = false
-        controls.first().isSelected = true
-        controls.first().requestFocus()
+        controls[activeTab].isSelected = true
+        controls[activeTab].requestFocus()
         rendered = emptyList()
         term = ""
         category = chosen
         val keys = visibleCategories.filterNot { it.library }.map { it.key }
-        val target = chosen ?: keys.firstOrNull()?.takeIf { "resume" !in keys && "youtube" !in keys }
-        val local = if (target == null) "resume" in keys else target in listOf("resume", "recent", "music", "watched")
+        val hasLibrary = "resume" in keys || "recent" in keys
+        val target = chosen ?: keys.firstOrNull()?.takeIf { !hasLibrary && "youtube" !in keys }
+        val local = if (target == null) hasLibrary else target in listOf("resume", "recent", "music", "watched")
         val account = if (target == null) "youtube" in keys else !local || target == "watched"
-        val home = SearchPage(++request, term, local, account)
+        val home = SearchPage(++request, term, local, account, if (target == null) keys.toSet() else null)
         page = home
         status.text = message(R.string.home_pending)
         status.alpha = 0f
@@ -2541,14 +2743,15 @@ class HomeActivity : Activity() {
         loading(LoadingScene.Layout.HOME)
         if (account) {
             startAccount()
-            submit(0, when (target) {
+            section = when (target) {
                 "subscriptions" -> 1
                 "later" -> 2
                 "watched" -> 3
                 else -> 0
-            })
+            }
+            submit(0, section)
         }
-        if (local) pollResults(home, "home", target ?: "resume")
+        if (local) pollResults(home, "home", target ?: "mixed")
     }
 
     private fun featuredCard(): Button? = if (selected >= tabs) controls.getOrNull(selected)
@@ -2559,7 +2762,8 @@ class HomeActivity : Activity() {
 
     private fun feature() {
         val card = featuredCard()
-        val deep = selected - tabs >= findViewById<GridLayout>(R.id.grid).columnCount
+        val deep = !featureActions.hasFocus() && if (shelves.enabled) !shelves.first(selected - tabs)
+            else selected - tabs >= findViewById<GridLayout>(R.id.grid).columnCount
         val hint = !queueLearned && deep && card != null && card.tag !is HomeAction && card.id != R.id.more
         findViewById<TextView>(R.id.queue_hint).apply {
             setText(if (card?.tag is String) R.string.hold_queue else R.string.hold_details)
@@ -2724,7 +2928,7 @@ class HomeActivity : Activity() {
         page = null
         rendered = emptyList()
         active = 3
-        selected = active
+        selected = activeTab
         libraryBusy = false
         controls[selected].isSelected = true
         controls[selected].requestFocus()
@@ -2764,9 +2968,9 @@ class HomeActivity : Activity() {
     private fun findMedia(query: String) {
         if (sidebar.visible) {
             controls.getOrNull(selected)?.isSelected = false
-            selected = active
-            controls[active].isSelected = true
-            controls[active].requestFocusFromTouch()
+            selected = activeTab
+            controls[activeTab].isSelected = true
+            controls[activeTab].requestFocusFromTouch()
             pictured.forEach { (it.getTag(R.id.feature_art) as? ArtworkRequest)?.cancelled = true }
             pictured.clear()
             boundPage = null
@@ -2843,6 +3047,7 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/tv-home.screen.md#for-you
     private fun attachHomeBatch(grid: GridLayout, anchor: Int) {
+        if (shelves.enabled) return
         val end = homeBatch(controls.size - tabs, grid.columnCount, grid.childCount, anchor)
         for (i in grid.childCount until end) grid.addView(controls[tabs + i])
     }
@@ -2854,7 +3059,7 @@ class HomeActivity : Activity() {
 
     // The next Home row can finish decoding before its first layout pass.
     private fun ownsCard(grid: GridLayout, card: Button) =
-        card.parent === grid || (active == 0 && card.parent == null && card in pictured && card in controls)
+        card.parent === grid || ((active == 0 || shelves.enabled) && card in pictured && card in controls)
 
     private data class VideoOverlay(val clock: String?, val live: Boolean, val watched: Int)
 
@@ -2909,8 +3114,9 @@ class HomeActivity : Activity() {
         val grid = findViewById<GridLayout>(R.id.grid)
         val width = grid.columnCount
         val ticket = request
-        val range = nearbyRows(controls.size - tabs, anchor, width)
-        val visible = controls.subList(tabs + range.first, tabs + range.last + 1)
+        val range = if (shelves.enabled) shelves.nearby(anchor.coerceAtLeast(0), width)
+            else nearbyRows(controls.size - tabs, anchor, width).toList()
+        val visible = range.map { controls[tabs + it] }
         pictured.removeIf { card ->
             val mark = card.getTag(R.id.feature_art) as? ArtworkRequest
             if (card in visible && (mark?.ticket == ticket || card.compoundDrawables[1] is TileArt)) false else {
@@ -3001,7 +3207,7 @@ class HomeActivity : Activity() {
                             drawable.magnification = card.scaleX.coerceAtLeast(1f)
                             drawable.setBounds(0, 0, artWidth, libraryArt.height(artWidth))
                             card.setCompoundDrawables(null, drawable, null, null)
-                            if (poster && previewCard === card && previewState == PreviewState.PENDING) libraryPreview?.pending(sample)
+                            if (poster && parentStill == null && previewCard === card && previewState == PreviewState.PENDING) libraryPreview?.pending(sample)
                             if (active == 0 && card === featuredCard()) feature()
                         }
                     }
@@ -3023,9 +3229,12 @@ class HomeActivity : Activity() {
         val held = pressedCard?.takeIf { it === controls.getOrNull(selected) }
         val previousTicket = boundPage?.ticket
         val video = controls.getOrNull(selected)?.tag as? String
+        val videoShelf = shelves.key(selected - tabs)
+        val focusedAction = featureActions.focusedChild
         val grid = findViewById<GridLayout>(R.id.grid)
         controls.getOrNull(selected)?.isSelected = false
         rail.clear()
+        shelves.detach()
         grid.removeAllViews()
         rendered = search.rows.indices.map { search.choices(it) }
         controls = controls.take(tabs) + search.rows.mapIndexed { i, row ->
@@ -3065,16 +3274,30 @@ class HomeActivity : Activity() {
         boundPage = search
         boundVideos = search.videos
         if (active == 0) {
-            arrangeHome(first)
+            if (category == null && controls.size > tabs) {
+                search.rows.forEachIndexed { index, row ->
+                    val key = row.optString("shelf", "resume")
+                    val title = when (key) {
+                        "recent" -> R.string.recent
+                        "resume" -> R.string.resume
+                        else -> R.string.for_you
+                    }
+                    controls[tabs + index].setTag(R.id.browse_shelf, Shelf("library:$key", message(title)))
+                }
+                rendered = rendered + List(controls.size - tabs - rendered.size) { emptyList<SearchChoice>() }
+                mountShelves()
+            } else arrangeHome(first)
             if (controls.size == tabs) showHomeActions(grid, search.feedback())
         } else if (controls.size == tabs && search.feedback() == R.string.find_failed) {
             showHomeActions(grid, R.string.find_failed)
         }
         selected = when {
-            old != null -> rendered.indexOfFirst { old in it }.takeIf { it >= 0 }?.plus(tabs) ?: active
-            video != null -> controls.indexOfFirst { it.tag == video }.takeIf { it >= tabs } ?: active
+            old != null -> rendered.indexOfFirst { old in it }.takeIf { it >= 0 }?.plus(tabs) ?: activeTab
+            video != null -> controls.indexOfFirst {
+                it.tag == video && (it.getTag(R.id.browse_shelf) as? Shelf)?.key == videoShelf
+            }.takeIf { it >= tabs } ?: activeTab
             selected < tabs -> selected
-            else -> active
+            else -> activeTab
         }
         if (held != null && held !== controls.getOrNull(selected)) {
             if (continuesPress(previousTicket, search.ticket, old, rendered.getOrNull(selected - tabs))) {
@@ -3087,18 +3310,22 @@ class HomeActivity : Activity() {
             selected = controls.indexOfFirst { it.tag == setupReturn }.takeIf { it >= tabs } ?: selected
             setupReturn = null
         }
-        if (active == 0 && grid.childCount == 0) {
+        if (active == 0 && (grid.childCount == 0 || shelves.enabled)) {
             attachHomeBatch(grid, selected - tabs)
             grid.post { if (active == 0 && selected >= tabs) alignHomeRow(grid) }
         }
-        if (!sidebar.focused && (active != 0 || !featureActions.hasFocus() || selected < tabs ||
-            selected - tabs >= grid.columnCount)) {
+        if (focusedAction != null && active == 0 && controls.size > tabs) {
+            if (selected < tabs) selected = tabs
+            shelves.reveal(selected - tabs)
+            focusedAction.requestFocusFromTouch()
+        } else if (!sidebar.focused) {
             controls[selected].isSelected = true
             controls[selected].requestFocus()
         }
         loadNearby()
         if (active == 0) {
             feature()
+            focusPrimary()
             val feedback = when (search.feedback()) {
                 R.string.find_empty -> R.string.home_empty
                 R.string.find_pending -> if (controls.size == tabs) R.string.home_pending else R.string.for_you
@@ -3125,14 +3352,19 @@ class HomeActivity : Activity() {
         if (active != 3) return enterHome(category)
         val query = page?.text ?: return
         resetGrid()
-        selected = active
+        selected = activeTab
         controls[selected].isSelected = true
         controls[selected].requestFocusFromTouch()
         findMedia(query)
     }
 
-    private fun activateSearch(index: Int) {
+    private fun activateSearch(index: Int, fromDetails: Boolean = false) {
         if (libraryBusy) return
+        if (!fromDetails && shelves.key(index) == "library:recent" &&
+            page?.rows?.getOrNull(index)?.optBoolean("playable") == true) {
+            inspectCard()
+            return
+        }
         val action = controls.getOrNull(index + tabs)?.tag as? HomeAction
         if (action != null) {
             when (action) {
@@ -3194,7 +3426,10 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-home.screen.md#preferences
     private var preferences: JSONObject? = null
     private val settings = ViewerSettings(this, { launch(Intent(Settings.ACTION_SETTINGS)) },
-        { profilePicker() }, { libraryMenu() }, { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread) { next, done ->
+        { profilePicker() }, { libraryMenu() }, { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
+        save = ::storePreferences)
+
+    private fun storePreferences(next: JSONObject, done: (Boolean) -> Unit) {
         val profile = owner
         val payload = JSONObject().put("action", "preferences").put("owner", profile)
             .put("term", "").put("preferences", next).toString()
@@ -3212,12 +3447,14 @@ class HomeActivity : Activity() {
                         savedPreferences.getJSONArray("categories").toString()
                     val grid = findViewById<GridLayout>(R.id.grid)
                     val attached = grid.childCount
-                    if (resize) grid.removeAllViews()
+                    if (resize) { shelves.detach(); grid.removeAllViews() }
                     applyPreferences(savedPreferences)
                     if (refresh) enterHome()
                     else {
                         if (resize) {
-                            controls.drop(tabs).forEachIndexed { index, card -> addCard(grid, card, index < attached) }
+                            val grouped = controls.getOrNull(tabs)?.getTag(R.id.browse_shelf) != null
+                            controls.drop(tabs).forEachIndexed { index, card -> addCard(grid, card, !grouped && index < attached) }
+                            if (grouped) mountShelves()
                             if (active == 0) attachHomeBatch(grid, selected - tabs)
                             loadNearby()
                         }
@@ -3241,6 +3478,9 @@ class HomeActivity : Activity() {
         val palette = VisionAccent(this)
         findViewById<HomeBackdrop>(R.id.backdrop).accent(palette)
         findViewById<NavigationBar>(R.id.navigation).accent(palette)
+        findViewById<TextView>(R.id.viewer_name).text = viewer
+        findViewById<TextView>(R.id.nav_tip).setBackgroundResource(
+            if (glass) R.drawable.player_label else R.drawable.player_label_solid)
         findViewById<Button>(R.id.feature_start).background = getDrawable(R.drawable.primary_action)
         for (tab in controls.take(tabs)) tab.background = getDrawable(R.drawable.navigation)
         for (card in controls.drop(tabs)) {
@@ -3253,7 +3493,7 @@ class HomeActivity : Activity() {
         sidebar.refresh(scale)
         if (grid.columnCount != 1) grid.columnCount = columns
         (grid.parent as android.widget.ScrollView).isSmoothScrollingEnabled = !value.getBoolean("reduced_motion")
-        for (view in controls.take(tabs) + listOf(status, findViewById<TextView>(R.id.rail_title), findViewById<TextView>(R.id.rail_meta), findViewById<TextView>(R.id.byline), findViewById<TextView>(R.id.feature_start), findViewById<TextView>(R.id.feature_more), findViewById<TextView>(R.id.kicker))) {
+        for (view in controls.take(tabs) + listOf(status, findViewById<TextView>(R.id.viewer_name), findViewById<TextView>(R.id.local_time), findViewById<TextView>(R.id.nav_tip), findViewById<TextView>(R.id.rail_title), findViewById<TextView>(R.id.rail_meta), findViewById<TextView>(R.id.byline), findViewById<TextView>(R.id.feature_start), findViewById<TextView>(R.id.feature_more), findViewById<TextView>(R.id.kicker))) {
             view.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, sizes.getOrPut(view) { view.textSize } * scale)
         }
     }
@@ -3265,8 +3505,8 @@ class HomeActivity : Activity() {
 
     private fun focusLibrary() {
         controls.getOrNull(selected)?.isSelected = false
-        selected = 2
         active = 2
+        selected = activeTab
         controls[selected].isSelected = true
         controls[selected].requestFocus()
     }
@@ -3315,7 +3555,7 @@ class HomeActivity : Activity() {
     }
 
     private fun libraryMenu() {
-        if (active == 2 && sidebar.visible) {
+        if (active == 2 && sidebar.available) {
             enterSidebar()
             return
         }
@@ -3452,7 +3692,7 @@ class HomeActivity : Activity() {
                         applyPreferences(reply.getJSONObject("preferences"))
                         if (choosingForQueue) {
                             controls[selected].isSelected = false
-                            selected = 4
+                            selected = 1
                             controls[selected].isSelected = true
                             controls[selected].requestFocus()
                             showQueue()
@@ -3511,7 +3751,14 @@ class HomeActivity : Activity() {
                             else -> R.string.libraries
                         }
                         setupReturn = null
-                        bindLibrary(reply)
+                        val previous = if (action == "more") selected - tabs else -1
+                        val backdrop = when (action) {
+                            "open" -> findViewById<HomeBackdrop>(R.id.backdrop).currentStill ?: parentStill
+                            "more" -> parentStill
+                            else -> null
+                        }
+                        if (previous >= 0) reply.put("focus", previous)
+                        bindLibrary(reply, backdrop)
                     }
                     "exit" -> { emptyLibrary = false; focusLibrary(); libraryMenu() }
                     "play" -> if (starts.accepts(playbackRequest) && selected == index + tabs) playVideo(index, reply)
@@ -3549,10 +3796,12 @@ class HomeActivity : Activity() {
     private fun providerTitle() = message(if (provider == "plex") R.string.plex else R.string.jellyfin)
 
     // spec: docs/specs/tv-library.spec.md#browse
-    private fun bindLibrary(reply: JSONObject) {
+    private fun bindLibrary(reply: JSONObject, fallback: android.graphics.Bitmap? = null) {
         focusLibrary()
         resetGrid()
+        parentStill = fallback
         librarySidebar()
+        sidebar.collapse()
         libraryHeading = reply.optString("heading").replace(" · ", getString(R.string.metadata_separator)).takeIf { it.isNotBlank() }
         status.text = libraryHeading ?: providerTitle()
         val grid = findViewById<GridLayout>(R.id.grid)
@@ -3571,14 +3820,12 @@ class HomeActivity : Activity() {
             setText(R.string.pin_hint)
             visibility = View.VISIBLE
         }
-        val size = rows.length() + if (reply.getBoolean("more")) 1 else 0
+        moreAvailable = reply.getBoolean("more")
+        val size = rows.length()
         val buttons = List(size) { index ->
             val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
             button.maxLines = 2
-            if (index == rows.length()) {
-                button.id = R.id.more
-                button.text = message(R.string.yt_more)
-            } else {
+            run {
                 val row = rows.getJSONObject(index)
                 button.setTag(R.id.library_media, row.optString("media"))
                 if (shortcuts != null && !shortcuts.isNull(index)) {
@@ -3605,7 +3852,13 @@ class HomeActivity : Activity() {
                 val detail = row.getString("detail").replace(" · ", getString(R.string.metadata_separator))
                 button.setTag(R.id.detail_title, title)
                 button.setTag(R.id.kicker, detail)
-                button.text = if (tracks) title else listOf(title, detail).filter { it.isNotBlank() }.joinToString("\n")
+                button.text = if (tracks || detail.isBlank()) title else android.text.SpannableStringBuilder(title).apply {
+                    append("\n")
+                    val start = length
+                    append(detail)
+                    setSpan(android.text.style.RelativeSizeSpan(0.86f), start, length, 0)
+                    setSpan(android.text.style.ForegroundColorSpan(getColor(R.color.credit)), start, length, 0)
+                }
             }
             button.setOnClickListener { send(-1, index + tabs) }
             addCard(grid, button)
@@ -3613,6 +3866,7 @@ class HomeActivity : Activity() {
         }
         controls = controls + buttons
         if (buttons.isEmpty()) {
+            enterSidebar()
             emptyLibrary = true
             val empty = message(R.string.library_empty)
             status.text = libraryHeading?.let { getString(R.string.setting_summary, it, empty) } ?: empty
@@ -3624,6 +3878,7 @@ class HomeActivity : Activity() {
         controls[selected].requestFocus()
         loadNearby()
         presentLibraryTitle()
+        controls[selected].post { if (active == 2) alignLibrary() }
     }
 
     private var libraryPreview: LibraryPreview? = null
@@ -3650,7 +3905,9 @@ class HomeActivity : Activity() {
         previewState = PreviewState.PENDING
         describeLibraryTitle(card)
         val revision = ++previewRevision
-        preview.pending((card.compoundDrawables[1] as? TileArt)?.diffusion)
+        val fallback = parentStill
+        if (fallback == null) preview.pending((card.compoundDrawables[1] as? TileArt)?.diffusion)
+        else preview.picture(fallback, null, false)
         val index = selected - tabs
         val sampleGlass = glass
         val displayWidth = resources.displayMetrics.widthPixels

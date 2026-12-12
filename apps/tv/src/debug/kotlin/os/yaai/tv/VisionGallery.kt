@@ -200,12 +200,20 @@ internal class VisionGallery : Activity() {
         if (music) {
             val recording = org.json.JSONObject().put("artist", "Nara")
                 .put("title", "Last train to Montréal").put("album", "夜の街")
-            val audio = NowPlaying(layer)
+            val audio = NowPlaying(layer, !reduced)
             audio.show(recording, mainExecutor)
             if (lyrics) {
                 audio.toggleLyrics()
-                audio.renderCue(org.json.JSONObject().put("text", "Through the glass we see the morning")
-                    .put("word", org.json.JSONArray().put(12).put(17)).put("progress", 0.45))
+                val phrases = listOf("Night settles over the river", "Through the glass we see the morning",
+                    "Lights are fading one by one", "Daylight finds us on the train")
+                fun showCue(index: Int) {
+                    val text = phrases[index]
+                    audio.renderCue(org.json.JSONObject().put("text", text).put("cue", index)
+                        .put("previous", phrases[index - 1]).put("next", phrases[index + 1])
+                        .put("word", org.json.JSONArray().put(0).put(text.indexOf(' '))).put("progress", 0.45))
+                }
+                showCue(1)
+                layer.postDelayed({ if (layer.isAttachedToWindow) showCue(2) }, 3000)
             }
         } else title.text = "Une nuit à Montréal  夜の街  A walk through the old city"
         layer.findViewById<PlaybackTimeline>(R.id.timeline).apply {

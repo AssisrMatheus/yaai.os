@@ -10,7 +10,10 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
+import android.view.MotionEvent
+import android.view.View
 import android.widget.LinearLayout
+import android.widget.TextView
 
 // screen: docs/screens/tv-home.screen.md#liquid-glass
 /** Downsample wide stills on the artwork worker. Retain only the coarsest level. */
@@ -64,14 +67,56 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
 
     init { setWillNotDraw(false) }
 
-    override fun requestChildFocus(child: android.view.View, focused: android.view.View) {
-        super.requestChildFocus(child, focused)
-        findViewById<android.widget.TextView>(R.id.nav_name)?.text = child.contentDescription
+    private var anchor: View? = null
+    private val tip get() = rootView.findViewById<TextView>(R.id.nav_tip)
+    private val clear = Runnable { dismissTip() }
+    private val describe = Runnable {
+        val button = anchor ?: return@Runnable
+        if (!button.isShown || !button.hasWindowFocus() || !(button.hasFocus() || button.isHovered)) return@Runnable
+        val label = tip
+        label.text = button.contentDescription
+        label.measure(MeasureSpec.UNSPECIFIED, MeasureSpec.UNSPECIFIED)
+        val center = x + button.x + button.width / 2f
+        label.x = (center - label.measuredWidth / 2f).coerceIn(x, x + (width - label.measuredWidth).coerceAtLeast(0))
+        label.y = y + height + 6 * density
+        label.visibility = VISIBLE
+        postDelayed(clear, 2000)
     }
 
-    override fun clearChildFocus(child: android.view.View) {
-        super.clearChildFocus(child)
-        findViewById<android.widget.TextView>(R.id.nav_name)?.text = null
+    fun dismissTip() {
+        removeCallbacks(describe)
+        removeCallbacks(clear)
+        anchor = null
+        tip?.visibility = INVISIBLE
+    }
+
+    private fun hint(button: View, show: Boolean) {
+        if (!show && anchor !== button) return
+        dismissTip()
+        if (show) {
+            anchor = button
+            postDelayed(describe, 700)
+        }
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) dismissTip()
+    }
+
+    override fun onFinishInflate() {
+        super.onFinishInflate()
+        for (id in listOf(R.id.find, R.id.queue, R.id.settings)) {
+            val icon = findViewById<View>(id)
+            icon.setOnFocusChangeListener(::hint)
+            icon.setOnHoverListener { button, event ->
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_HOVER_ENTER -> hint(button, true)
+                    MotionEvent.ACTION_HOVER_EXIT -> hint(button, false)
+                }
+                false
+            }
+        }
     }
 
     fun sample(bitmap: Bitmap?, refract: Boolean = true, offset: Float = 0f) {
@@ -89,11 +134,8 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
-        val brand = getChildAt(0) as android.widget.TextView
-        val fits = brand.width >= brand.paint.measureText(brand.text.toString()) + 16 * density
-        brand.visibility = if (fits) VISIBLE else INVISIBLE
-        val first = findViewById<android.view.View>(R.id.feed)
-        val last = findViewById<android.view.View>(R.id.original)
+        val first = findViewById<android.view.View>(R.id.find)
+        val last = findViewById<android.view.View>(R.id.settings)
         val start = minOf(first.left, last.left) - 4 * density
         val end = maxOf(first.right, last.right) + 4 * density
         if (!changed && start == bounds.left && end == bounds.right) return

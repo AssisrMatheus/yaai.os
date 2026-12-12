@@ -7,20 +7,19 @@
     android:layout_width="match_parent" android:layout_height="match_parent">
     <os.yaai.tv.NavigationBar android:paddingVertical="4dp" android:paddingStart="0dp" android:paddingEnd="4dp" android:id="@+id/navigation" android:gravity="center_vertical"
         android:layout_width="match_parent" android:layout_height="wrap_content">
-        <TextView android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
-            android:maxLines="1" android:text="@string/brand" android:textColor="@color/foreground" android:textSize="26sp"
-            android:fontFamily="@font/allo" android:fontVariationSettings="'wght' 820, 'ROND' 50, 'opsz' 26" android:letterSpacing="-0.04"/>
-        <TextView android:id="@+id/nav_name" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginEnd="14dp" android:textSize="16sp" android:textColor="@color/foreground"
-            android:maxLines="1" android:importantForAccessibility="no"/>
+        <TextView android:id="@+id/viewer_name" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:textSize="23sp"
+            android:maxLines="1" android:ellipsize="end" style="@style/Heading" android:textColor="@color/foreground"/>
+        <TextClock android:id="@+id/local_time" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginEnd="18dp" android:textSize="18sp" android:textColor="@color/foreground"
+            android:fontFamily="@font/allo" android:fontFeatureSettings="tnum" android:maxLines="1"/>
+        <Button style="@style/NavSymbol" android:id="@+id/find" android:contentDescription="@string/find" android:drawableStart="@drawable/vision_icon_search"/>
+        <Button style="@style/NavSymbol" android:id="@+id/queue" android:contentDescription="@string/queue" android:drawableStart="@drawable/player_queue"/>
         <Button style="@style/Navigation" android:id="@+id/feed" android:text="@string/yt_home"/>
         <Button style="@style/Navigation" android:id="@+id/youtube" android:text="@string/youtube"/>
         <Button style="@style/Navigation" android:id="@+id/library" android:text="@string/library"/>
-        <Button style="@style/NavSymbol" android:id="@+id/find" android:contentDescription="@string/find" android:drawableStart="@drawable/vision_icon_search"/>
-        <Button style="@style/NavSymbol" android:id="@+id/queue" android:contentDescription="@string/queue" android:drawableStart="@drawable/player_queue"/>
         <Button style="@style/Navigation" android:id="@+id/apps" android:text="@string/apps"/>
         <Button style="@style/NavSymbol" android:id="@+id/settings" android:contentDescription="@string/settings" android:drawableStart="@drawable/vision_icon_settings"/>
-        <Button style="@style/Navigation" android:id="@+id/original" android:text="@string/original"/>
     </os.yaai.tv.NavigationBar>
     <ViewStub android:id="@+id/library_preview" android:layout="@layout/library_preview"
         android:layout_width="match_parent" android:layout_height="128dp" android:layout_marginTop="8dp"/>
@@ -93,6 +92,10 @@
     <os.yaai.tv.LoadingScene android:id="@+id/initial_load" android:layout_width="match_parent"
         android:layout_height="match_parent" android:layout_marginHorizontal="44dp" android:layout_marginTop="76dp"
         android:visibility="gone" android:importantForAccessibility="no"/>
+    <TextView android:id="@+id/nav_tip" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:visibility="invisible" android:importantForAccessibility="no" android:maxLines="1"
+        android:fontFamily="@font/allo" android:textSize="15sp" android:textColor="@color/foreground"
+        android:background="@drawable/player_label" android:paddingHorizontal="14dp" android:paddingVertical="6dp"/>
     <LinearLayout android:id="@+id/changing" android:layout_width="match_parent"
         android:layout_height="match_parent" android:gravity="center" android:orientation="vertical"
         android:clickable="true" android:background="@color/background" android:visibility="gone">

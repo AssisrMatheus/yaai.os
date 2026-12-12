@@ -55,7 +55,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
         let mut home = Home {
             active: usize::try_from(active)
                 .ok()
-                .filter(|v| *v <= 3 || *v == 5)
+                .filter(|v| matches!(*v, 0 | 2..=5))
                 .unwrap_or_default(),
             ..Home::default()
         };
@@ -74,7 +74,6 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
             Some(Command::Search) => 7,
             Some(Command::Queue) => 8,
             Some(Command::Settings) => 2,
-            Some(Command::Original) => 3,
             Some(Command::Launch(_)) => 4,
         };
         (i64::from(effect) << 32) | i64::try_from(home.focus().0).unwrap_or_default()

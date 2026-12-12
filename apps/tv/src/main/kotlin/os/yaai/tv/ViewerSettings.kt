@@ -96,6 +96,7 @@ internal class ViewerSettings(
     private enum class Group(val title: Int, val icon: Int) {
         APPEARANCE(R.string.appearance, R.drawable.player_tv),
         PLAYBACK(R.string.playback, R.drawable.player_play),
+        SUBTITLES(R.string.subtitles, R.drawable.player_subtitles),
         CATEGORIES(R.string.categories, R.drawable.player_playlist_4),
         YOUTUBE(R.string.youtube, R.drawable.player_playlist),
         SERVICES(R.string.connected_services, R.drawable.player_server),
@@ -104,14 +105,15 @@ internal class ViewerSettings(
     }
 
     private fun display(title: String, rows: List<SettingRow>, focus: Int, back: () -> Unit,
-                        checked: Int? = null, viewer: String? = null, activate: (Int) -> Unit) {
+                        checked: Int? = null, viewer: String? = null, caption: ((Int) -> SubtitleLook)? = null,
+                        activate: (Int) -> Unit) {
         generation++
         saving = false
         sheet?.dismiss()
         sheet = null
         val screen = page ?: SettingsPage(host).also { page = it }
         screen.primary = primary.color
-        screen.display(title, rows, focus, scale, back, viewer, checked) { if (!saving) activate(it) }
+        screen.display(title, rows, focus, scale, back, viewer, checked, caption) { if (!saving) activate(it) }
     }
 
     fun show(viewer: String, prefs: JSONObject?, focus: Int = 0) {
@@ -156,23 +158,35 @@ internal class ViewerSettings(
             Group.PLAYBACK -> listOf(
                 numbers("speed", R.string.default_rate, listOf(75, 100, 125, 150, 175)) {
                     labelsContext.getString(R.string.rate_label, number.format(it / 100.0))
-                },
+                }
+            )
+            // screen: docs/screens/tv-settings.screen.md#subtitles
+            Group.SUBTITLES -> listOf(
                 toggle("captions", R.string.default_captions),
                 prefs.getString("subtitle_language").let { code ->
                     val name = if (code.isEmpty()) labelsContext.getString(R.string.device_language)
                         else java.util.Locale.forLanguageTag(code).getDisplayLanguage(locale)
                     Option("subtitle_language", R.string.subtitle_language, listOf(code), listOf(name))
                 },
-                numbers("subtitle_scale", R.string.subtitle_size, listOf(80, 100, 120)) { percent.format(it / 100.0) }
-            )
+                numbers("subtitle_scale", R.string.subtitle_size, CAPTION_SIZES) { percent.format(it / 100.0) }
+            ) + SUBTITLE_CHOICES.map { choice ->
+                Option(choice.key, choice.title, choice.values, choice.labels.map(labelsContext::getString))
+            }
             else -> return
         }
-        fun current(item: Option) = if (item.key == "primary_color") primary.ordinal else item.values.indexOf(prefs.get(item.key))
+        val look = SubtitleLook.from(prefs)
+        fun current(item: Option) = when {
+            item.key == "primary_color" -> primary.ordinal
+            prefs.has(item.key) -> item.values.indexOf(prefs.get(item.key))
+            else -> item.values.indexOf(look.stored()[item.key])
+        }
+        val sample: ((Int) -> SubtitleLook)? = if (group == Group.SUBTITLES) { _ -> look } else null
         val rows = items.map { item ->
             SettingRow(labelsContext.getString(item.title), item.labels[current(item)], group.icon,
                 opens = item.values.first() !is Boolean)
         }
-        display(labelsContext.getString(group.title), rows, focus, { show(viewer, prefs, group.ordinal) }) { index ->
+        display(labelsContext.getString(group.title), rows, focus, { show(viewer, prefs, group.ordinal) },
+            caption = sample) { index ->
             fun back() = options(viewer, prefs, group, index)
             fun change(item: Option, choice: Int) {
                 if (choice == current(item)) return back()
@@ -185,7 +199,8 @@ internal class ViewerSettings(
                     val color = if (item.key == "primary_color") ViewerColor.entries[i].color else null
                     SettingRow(label, icon = rows[index].icon, swatch = color)
                 }
-                display(rows[index].title, choices, selected, ::back, selected) { change(item, it) }
+                val preview = if (sample != null && item.key in look.stored()) lookPreview(look, item.key, item.values) else null
+                display(rows[index].title, choices, selected, ::back, selected, caption = preview) { change(item, it) }
             }
             val item = items[index]
             when {

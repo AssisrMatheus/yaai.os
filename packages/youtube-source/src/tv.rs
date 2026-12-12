@@ -628,7 +628,19 @@ fn tile_video(renderer: &Value) -> Option<Video> {
                 .find(|url| approved_thumbnail(url))
         });
     let mut video = Video::new(id, title, thumbnail_url);
-    video.duration = tile_duration(renderer);
+    let status = unique_overlay(renderer, "thumbnailOverlayTimeStatusRenderer");
+    video.live = status
+        .and_then(|value| value.get("style"))
+        .and_then(Value::as_str)
+        == Some("LIVE");
+    if !video.live {
+        video.duration = status.and_then(tile_duration);
+        video.watched_percent = unique_overlay(renderer, "thumbnailOverlayResumePlaybackRenderer")
+            .and_then(|value| value.get("percentDurationWatched"))
+            .and_then(Value::as_u64)
+            .and_then(|percent| u8::try_from(percent).ok())
+            .filter(|percent| *percent <= 100);
+    }
     if let Some((channel, views, published)) = tile_lines(metadata) {
         video.channel = channel;
         video.views = Some(views);
@@ -727,16 +739,22 @@ fn numeric_label(value: &Value) -> Option<String> {
         .filter(|label| value.get("simpleText").is_some() && label.contains(char::is_numeric))
 }
 
-/// Only the ordinary time overlay carries a recording clock.
+/// Accept independent clock and history markers, never conflicting duplicates.
 // spec: docs/specs/youtube-source.spec.md#accepted-couplings
-fn tile_duration(renderer: &Value) -> Option<String> {
+fn unique_overlay<'a>(renderer: &'a Value, name: &str) -> Option<&'a Value> {
     let mut statuses = renderer
         .pointer("/header/tileHeaderRenderer/thumbnailOverlays")?
         .as_array()?
         .iter()
-        .filter_map(|overlay| overlay.get("thumbnailOverlayTimeStatusRenderer"));
+        .filter_map(|overlay| overlay.get(name));
     let status = statuses.next()?;
-    if statuses.next().is_some() || status.get("style")? != "DEFAULT" {
+    statuses.next().is_none().then_some(status)
+}
+
+/// Only the ordinary time overlay carries a recording clock.
+// spec: docs/specs/youtube-source.spec.md#accepted-couplings
+fn tile_duration(status: &Value) -> Option<String> {
+    if status.get("style")? != "DEFAULT" {
         return None;
     }
     let clock = tile_label(status.get("text")?)?;
@@ -1074,6 +1092,8 @@ mod tests {
         assert_eq!(video.views.as_deref(), Some("18\u{a0}k vues"));
         assert_eq!(video.published.as_deref(), Some("il y a 3 jours"));
         assert_eq!(video.duration.as_deref(), Some("1:04:23"));
+        assert_eq!(video.watched_percent, Some(48));
+        assert!(!video.live);
 
         let details = &mut tile["tileRenderer"]["metadata"]["tileMetadataRenderer"]["lines"][1]["lineRenderer"]
             ["items"];
@@ -1087,6 +1107,31 @@ mod tests {
         assert_eq!(video.views.as_deref(), Some("18\u{a0}k vues"));
         assert_eq!(video.published, None);
         assert_eq!(video.duration.as_deref(), Some("4:23"));
+    }
+
+    /// Display history never overrides the broadcast state or accepts bad percentages.
+    #[test]
+    fn distinguishes_live_tiles_from_recording_progress() {
+        let mut tile = fixture(include_str!("../tests/fixtures/tile.json"));
+        for value in [json!(-1), json!(101), json!("48"), json!(4.5)] {
+            tile["tileRenderer"]["header"]["tileHeaderRenderer"]["thumbnailOverlays"][0]["thumbnailOverlayResumePlaybackRenderer"]
+                ["percentDurationWatched"] = value;
+            let page = collection_page(&tile);
+            assert_eq!(
+                page.videos.first().and_then(|video| video.watched_percent),
+                None
+            );
+        }
+        let mut live = fixture(include_str!("../tests/fixtures/tile.json"));
+        live["tileRenderer"]["header"]["tileHeaderRenderer"]["thumbnailOverlays"][1]["thumbnailOverlayTimeStatusRenderer"]
+            ["style"] = json!("LIVE");
+        let page = collection_page(&live);
+        let [video] = page.videos.as_slice() else {
+            panic!("one live fixture")
+        };
+        assert!(video.live);
+        assert_eq!(video.watched_percent, None);
+        assert_eq!(video.duration, None);
     }
 
     /// Unknown layouts must not shift a badge or audience count into a display field.

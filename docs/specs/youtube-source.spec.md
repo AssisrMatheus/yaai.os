@@ -57,6 +57,12 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - Read membership from the account's add-to-playlist options for the video: the Watch later option's selected state.
 - Add with `ACTION_ADD_VIDEO` and remove with `ACTION_REMOVE_VIDEO_BY_VIDEO_ID` on playlist `WL`. Report success only for a successful provider response; the caller keeps the previous confirmed state on failure.
 
+### More videos from this channel
+
+- On explicit player demand, account action 35 takes the playing video ID with index -1. Read the primary owner as in playlist and channel controls, then issue one signed TV `browse` for that channel's Videos tab (`EgZ2aWRlb3PyBgQKAjoA`). Use the same account for both reads.
+- Follow MediaServiceCore's TV Videos shelf marker (`EgZ2aWRlb3MYAyAAcA` prefix) and require the shelf endpoint to name the confirmed channel. Accept only direct video tiles from that shelf. Skip conflicting targets, promotions, the playing video and duplicates. Keep provider order and stop at 12. Never follow cursors, search, or use another shelf as a fallback.
+- Return the validated video ID for explicit activation, title, owner name and available tile artwork and duration. Keep results local to the request. Leave feed order, cursor, pending actions, queue and history unchanged. Discard late responses after a viewer, playback or panel change. Empty or unavailable results supply no choices.
+
 ### Playlist and channel controls
 
 - Read the signed account's playlist picker for one video from `playlist/get_add_to_playlist`. Preserve provider order, including Watch later. Require unique playlist IDs, nonblank names and explicit `ALL` or `NONE` membership. Reject conflicting video or playlist targets in the edit endpoints. Ignore unrelated controls.
@@ -87,7 +93,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 ### Accepted couplings
 
 - MediaServiceCore V2 `Metadata` exposes generic `tileMetadataRenderer.lines[].lineRenderer.items[].lineItemRenderer` entries. Follow the July 2025 Home, February 2026 Subscriptions and January 2023 History layouts. Require two lines, a sole channel text on the first and a numeric `simpleText` with an accessibility label for views on the second. Allow a leading badge and an optional `•` followed by a numeric publication label without a second accessibility marker. Omit ambiguous rows, including live audience counts in runs.
-- MediaServiceCore V2 `Header` exposes `tileHeaderRenderer.thumbnailOverlays`. Accept a single `thumbnailOverlayTimeStatusRenderer` with style `DEFAULT` and a clock label (minutes and seconds, optionally hours). Ignore resume percentages and never infer playback length from a display label.
+- MediaServiceCore V2 `Header` exposes `tileHeaderRenderer.thumbnailOverlays`. Accept a single `thumbnailOverlayTimeStatusRenderer` with style `DEFAULT` and a clock label (minutes and seconds, optionally hours). A single status with style `LIVE` identifies live presentation instead of duration. A single `thumbnailOverlayResumePlaybackRenderer.percentDurationWatched` integer from 0 to 100 may decorate a recording thumbnail. Ignore ambiguous overlays. Neither the percentage nor a display label may set playback position or length.
 
 - The playlist picker follows MediaServiceCore's `addToPlaylistRenderer`. Channel controls follow its TV `singleColumnWatchNextResults`, `videoMetadataRenderer`, `videoOwnerRenderer` and `subscribeButtonRenderer` layout and SmartTube's channel-ID subscription actions.
 
@@ -109,6 +115,8 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 ## Covers
 
 - `packages/youtube-source/`
+- `apps/tv/src/youtube.rs`
+- `apps/tv/src/youtube/choices.rs`
 
 ## References
 

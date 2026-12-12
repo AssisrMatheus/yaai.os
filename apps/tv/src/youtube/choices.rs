@@ -94,3 +94,31 @@ impl Choices {
         }
     }
 }
+
+/// Read-only account action addressed by playback ID, never by a feed index.
+// spec: docs/specs/youtube-source.spec.md#more-videos-from-this-channel
+pub(super) const CHANNEL_VIDEOS: i32 = 35;
+
+/// No mutable account or picker access. The player activates the returned ID directly.
+// spec: docs/specs/youtube-source.spec.md#more-videos-from-this-channel
+pub(super) fn channel_videos(
+    client: &YouTubeClient,
+    token: &AccessToken,
+    index: i32,
+    term: &str,
+) -> Result<Value, SourceError> {
+    if index != -1 {
+        return Err(SourceError::InvalidVideoId);
+    }
+    let videos = client.channel_videos(token, &VideoId::try_from(term)?)?;
+    let rows = videos
+        .iter()
+        .map(|video| {
+            json!({
+                "id": video.id.as_str(), "video": video.id.as_str(), "title": video.title,
+                "channel": video.channel, "image": video.thumbnail_url, "duration": video.duration, "live": video.live
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({"videos":rows}))
+}

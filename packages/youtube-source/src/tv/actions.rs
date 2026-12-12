@@ -7,6 +7,8 @@ use crate::YouTubeClient;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+mod uploads;
+
 /// The account's playlist identifier.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct PlaylistId(String);
@@ -426,6 +428,130 @@ mod tests {
                 }}]}}
             ]}},"pivot":{"videoOwnerRenderer":{"subscribeButton":{"subscribeButtonRenderer":{"channelId":OTHER,"subscribed":true}}}}}}
         })
+    }
+
+    /// Direct TV upload with a watch target and optional display metadata.
+    fn tile(id: &str) -> Value {
+        json!({"tileRenderer":{
+            "contentId":id,"contentType":"TILE_CONTENT_TYPE_VIDEO",
+            "onSelectCommand":{"watchEndpoint":{"videoId":id}},
+            "metadata":{"tileMetadataRenderer":{"title":{"simpleText":"Upload"}}},
+            "header":{"tileHeaderRenderer":{
+                "thumbnail":{"thumbnails":[{"url":format!("//i.ytimg.com/vi/{id}/default.jpg")}]},
+                "thumbnailOverlays":[{"thumbnailOverlayTimeStatusRenderer":{
+                    "style":"DEFAULT","text":{"simpleText":"3:12"}
+                }}]
+            }}
+        }})
+    }
+
+    /// A signed Videos shelf or a decoy with a different endpoint.
+    fn shelf(owner: &str, params: &str, items: &[Value]) -> Value {
+        json!({"shelfRenderer":{
+            "endpoint":{"browseEndpoint":{"browseId":owner,"params":params}},
+            "content":{"horizontalListRenderer":{"items":items,"continuations":[{}]}}
+        }})
+    }
+
+    /// Check the request sequence and reject any continuation or write.
+    fn uploads(rows: &[Value]) -> Result<Vec<crate::Video>, SourceError> {
+        let mut replies = [
+            ("next", json!({"videoId":"video"}), next(CHANNEL, false)),
+            (
+                "browse",
+                json!({"browseId":CHANNEL,"params":"EgZ2aWRlb3PyBgQKAjoA"}),
+                json!({"contents":{"tvBrowseRenderer":{"content":{"tvSurfaceContentRenderer":{
+                    "content":{"sectionListRenderer":{"contents":rows}}
+                }}}}}),
+            ),
+        ]
+        .into_iter();
+        let result = Actions(|path: &str, body: Value| {
+            replies
+                .next()
+                .filter(|(expected, request, _)| *expected == path && *request == body)
+                .map(|(_, _, reply)| reply)
+                .ok_or(SourceError::InvalidQuery)
+        })
+        .uploads(&VideoId::try_from("video")?);
+        if replies.len() == 0 {
+            result
+        } else {
+            Err(SourceError::InvalidQuery)
+        }
+    }
+
+    /// INV-PRODUCT-001. Limit only after filtering, never borrow from another row.
+    // spec: docs/specs/youtube-source.spec.md#more-videos-from-this-channel
+    #[test]
+    fn inv_product_001_channel_videos_keep_only_matching_uploads() {
+        let mut ad = tile("ad");
+        ad["tileRenderer"]["isSponsored"] = json!(true);
+        let mut conflict = tile("target");
+        conflict["tileRenderer"]["contentId"] = json!("other");
+        let mut foreign = tile("foreign");
+        foreign["tileRenderer"]["channelId"] = json!(OTHER);
+        let mut foreign_menu = tile("other_channel");
+        foreign_menu["tileRenderer"]["onLongPressCommand"] = json!({
+            "showMenuCommand":{"menu":{"menuRenderer":{"items":[
+                {"menuNavigationItemRenderer":{"navigationEndpoint":{"browseEndpoint":{"browseId":OTHER}}}}
+            ]}}}
+        });
+        let mut items = vec![
+            ad,
+            conflict,
+            foreign,
+            foreign_menu,
+            tile("video"),
+            tile("first"),
+            tile("first"),
+        ];
+        items.extend((1..=15).map(|index| tile(&format!("upload{index}"))));
+        let videos = valid(uploads(&[
+            shelf(OTHER, "EgZ2aWRlb3MYAyAAcA", &[tile("wrong")]),
+            shelf(CHANNEL, "featured", &[tile("suggested")]),
+            shelf(CHANNEL, "EgZ2aWRlb3MYAyAAcA%3D", &items),
+        ]));
+        assert_eq!(videos.len(), 12);
+        let first = &videos[0];
+        assert_eq!(first.id.as_str(), "first");
+        assert_eq!(first.channel.as_deref(), Some("Author"));
+        assert_eq!(first.title, "Upload");
+        assert_eq!(first.duration.as_deref(), Some("3:12"));
+        assert_eq!(
+            first.thumbnail_url.as_deref(),
+            Some("https://i.ytimg.com/vi/first/default.jpg")
+        );
+        assert_eq!(videos[11].id.as_str(), "upload11");
+    }
+
+    /// No alternate feed on unavailable, ambiguous or unverified channel data.
+    // spec: docs/specs/youtube-source.spec.md#more-videos-from-this-channel
+    #[test]
+    fn channel_videos_fail_closed() {
+        let playing = valid(VideoId::try_from("video"));
+        let mut wrong = next(CHANNEL, true);
+        wrong["currentVideoEndpoint"]["watchEndpoint"]["videoId"] = json!("other");
+        assert_eq!(
+            read("next", wrong).uploads(&playing),
+            Err(SourceError::InvalidResponse)
+        );
+        let empty = shelf(CHANNEL, "EgZ2aWRlb3MYAyAAcA", &[]);
+        assert_eq!(
+            valid(uploads(&[
+                empty.clone(),
+                shelf(CHANNEL, "featured", &[tile("other")])
+            ])),
+            Vec::<crate::Video>::new()
+        );
+        assert_eq!(
+            uploads(&[empty.clone(), empty]),
+            Err(SourceError::InvalidResponse)
+        );
+        assert_eq!(
+            Actions(|_: &str, _| Err(SourceError::Unauthorized)).uploads(&playing),
+            Err(SourceError::Unauthorized)
+        );
     }
 
     /// Surface fixture failures with the adapter error.

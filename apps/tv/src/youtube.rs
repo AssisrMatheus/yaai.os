@@ -100,7 +100,8 @@ impl Account {
             .map(|v| {
                 json!({
                     "title": v.title, "image": v.thumbnail_url, "id": v.id.as_str(),
-                    "channel":v.channel, "published":v.published, "views":v.views, "duration":v.duration
+                    "channel":v.channel, "published":v.published, "views":v.views, "duration":v.duration,
+                    "live":v.live, "watchedPercent":v.watched_percent
                 })
             })
             .collect::<Vec<_>>();
@@ -169,6 +170,10 @@ impl Account {
 
     /// Load a collection or query and verify an explicit vote.
     fn request(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
+        // spec: docs/specs/youtube-source.spec.md#more-videos-from-this-channel
+        if action == choices::CHANNEL_VIDEOS {
+            return choices::channel_videos(&self.client, &self.token, index, term);
+        }
         if matches!(action, 20..=27) {
             return self.discuss(action, index, term);
         }

@@ -165,6 +165,10 @@ pub struct Video {
     pub views: Option<String>,
     /// Display clock on the thumbnail, unsuitable for playback calculations.
     pub duration: Option<String>,
+    /// TV tile explicitly identifies a live broadcast.
+    pub live: bool,
+    /// Display-only history hint. Never a playback seek target.
+    pub watched_percent: Option<u8>,
     /// Optional provider thumbnail URL.
     pub thumbnail_url: Option<String>,
     /// External `YouTube` watch page.
@@ -736,6 +740,8 @@ impl Video {
             published: None,
             views: None,
             duration: None,
+            live: false,
+            watched_percent: None,
         }
     }
 }

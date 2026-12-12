@@ -63,7 +63,13 @@ Start focus on Home. Directional keys or remote directions move between controls
 
 Moving the pointer over a playing video reveals [[screens/youtube-playback-controls.screen]].
 
+### Android account check
+
+The TV launcher opens the signed-in Home feed on explicit selection. A worker restores the account and returns only video presentation data. Focus a title and open its account actions. Read the current rating before offering a change. Confirm a rating by reading the provider again. Back dismisses actions, then returns to launcher navigation. A failed load offers retry and never shows another user’s rows.
+
 ## Covers
+
+- `apps/tv/src/youtube.rs`
 
 - `packages/ui-gpui/src/youtube.rs`
 - `packages/ui-gpui/src/youtube/home.rs`

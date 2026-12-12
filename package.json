@@ -43,7 +43,8 @@
       "apps/tv": {
         "ignoreDependencies": [
           "@yaai/ui-behaviours",
-          "@yaai/ui-kernel"
+          "@yaai/ui-kernel",
+          "@yaai/youtube-source"
         ]
       },
       "apps/native": {

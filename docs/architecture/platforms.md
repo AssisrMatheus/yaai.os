@@ -19,6 +19,10 @@ The Shield host starts Rust and forwards lifecycle and input. Rust controls focu
 
 The Netflix sequence keeps top navigation stationary while selection changes below. Use that anchor and reserve a contrasting material for the active control. Avoid live background filtering until measured on the 32-bit Shield.
 
+## Development account handoff
+
+For a local Shield verification build, the owner can supply the proof-of-concept YouTube grant and client configuration through an app-private, one-use pipe on the authorized test device. Use only in a debuggable installation. Read the grant on the account worker, never the UI thread. Keep the client secret and short-lived session in memory. Do not include either in the APK, logs, UI state or saved instance data. A process restart requires another handoff. This tests the Android source independently of permanent profile onboarding.
+
 ## Covers
 
 - `apps/tv/build.gradle.kts`

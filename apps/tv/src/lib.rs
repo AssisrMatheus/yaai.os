@@ -7,7 +7,7 @@ use ui_behaviours::roving_focus::{
 use ui_kernel::Position;
 
 /// Navigation destinations preceding the application grid.
-pub const TABS: usize = 3;
+pub const TABS: usize = 4;
 /// Number of application tiles in a complete row.
 pub const COLUMNS: usize = 5;
 
@@ -29,6 +29,8 @@ pub enum Input {
 pub enum Command {
     /// Refresh installed applications.
     Discover,
+    /// Open the configured `YouTube` account.
+    YouTube,
     /// Open the device settings.
     Settings,
     /// Return to the previous launcher without changing defaults.
@@ -42,6 +44,8 @@ pub enum Command {
 pub struct Home {
     /// Absolute position across the top bar followed by the grid.
     focus: usize,
+    /// Active navigation stop, independent of the highlighted tab.
+    active: usize,
     /// Length of the current package snapshot.
     count: usize,
 }
@@ -67,7 +71,7 @@ impl Home {
     #[must_use]
     pub fn update(&mut self, input: Input) -> Option<Command> {
         match input {
-            Input::Back => self.focus = 0,
+            Input::Back => self.focus = self.active,
             Input::Move(direction) => self.navigate(direction),
             Input::Click(Position(index)) => {
                 if index < self.count.saturating_add(TABS) {
@@ -81,11 +85,18 @@ impl Home {
     }
 
     /// Resolve a validated selection to a host request.
-    fn activate(self) -> Command {
+    fn activate(&mut self) -> Command {
         match self.focus {
-            0 => Command::Discover,
-            1 => Command::Settings,
-            2 => Command::Original,
+            0 => {
+                self.active = 0;
+                Command::Discover
+            }
+            1 => {
+                self.active = 1;
+                Command::YouTube
+            }
+            2 => Command::Settings,
+            3 => Command::Original,
             index => Command::Launch(Position(index.saturating_sub(TABS))),
         }
     }
@@ -116,7 +127,7 @@ impl Home {
                 bind_roving_focus(options, width, Some(Position(column)), direction)
                     .map_or(index, |change| start.saturating_add(change.value.0))
             }
-            Direction::Up if grid && start == TABS => 0,
+            Direction::Up if grid && start == TABS => self.active,
             Direction::Up if grid => index.saturating_sub(COLUMNS),
             Direction::Down if !grid && self.count > 0 => TABS,
             Direction::Down if grid && total.saturating_sub(start) > COLUMNS => {
@@ -161,16 +172,21 @@ mod tests {
         assert_eq!(model.update(Input::Move(Direction::Down)), None);
         assert_eq!(model.update(Input::Activate), Some(Command::Discover));
         assert_eq!(model.update(Input::Move(Direction::Right)), None);
+        assert_eq!(model.update(Input::Activate), Some(Command::YouTube));
+        assert_eq!(model.update(Input::Move(Direction::Right)), None);
         assert_eq!(model.update(Input::Activate), Some(Command::Settings));
         assert_eq!(
-            model.update(Input::Click(Position(2))),
+            model.update(Input::Click(Position(3))),
             Some(Command::Original)
         );
-        assert_eq!(model.update(Input::Click(Position(3))), None);
+        assert_eq!(model.update(Input::Click(Position(4))), None);
         assert_eq!(model.update(Input::Back), None);
-        assert_eq!(model.focus(), Position(0));
+        assert_eq!(model.focus(), Position(1));
     }
 }
 
 #[cfg(target_os = "android")]
 mod android;
+
+#[cfg(target_os = "android")]
+mod youtube;

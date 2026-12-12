@@ -16,7 +16,7 @@ Start at the main navigation. Installed television applications and device contr
 ## View
 
 ```text
- yaai.os                 [Apps]    Settings    Original Home
+ yaai.os                 [Apps]    YouTube    Settings    Original Home
 
  Applications
  [icon and name] [icon and name] [icon and name] ...
@@ -56,9 +56,11 @@ Left and Right move within the row. Up and Down move between rows, clamping the 
 Back in the grid focuses Apps. Back at the top focuses Apps and stays on Home.
 
 **Activate**  
-OK on an application opens it. Settings opens device settings. Original Home opens the system launcher without changing defaults. OK on Apps refreshes the list.
+OK on an application opens it. Settings opens device settings. Original Home opens the system launcher without changing defaults. OK on Apps refreshes the list. YouTube opens the configured Home feed. Down enters the video grid, Back returns to the active tab.
 
 ## Navigation
+
+YouTube opens [[screens/youtube-home.screen]] for the configured account and returns to the same control.
 
 - Reached from: system Home or app launcher.
 - Leads to: installed apps, device settings or the original system launcher.

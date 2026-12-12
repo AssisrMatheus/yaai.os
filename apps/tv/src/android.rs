@@ -43,13 +43,17 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
     _env: *mut JNIEnv,
     _activity: jobject,
     current: i32,
+    active: i32,
     count: i32,
     key: i32,
     index: i32,
     restored: i32,
 ) -> jlong {
     {
-        let mut home = Home::default();
+        let mut home = Home {
+            active: usize::from(active == 1),
+            ..Home::default()
+        };
         home.installed(usize::try_from(count).unwrap_or_default(), None);
         home.focus = usize::try_from(current)
             .ok()
@@ -58,6 +62,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_input(
         let effect = match dispatch(&mut home, key, index, restored) {
             None => 0,
             Some(Command::Discover) => 1,
+            Some(Command::YouTube) => 5,
             Some(Command::Settings) => 2,
             Some(Command::Original) => 3,
             Some(Command::Launch(_)) => 4,

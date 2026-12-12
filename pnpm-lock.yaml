@@ -244,6 +244,9 @@ importers:
       '@yaai/ui-kernel':
         specifier: workspace:*
         version: link:../../packages/ui-kernel
+      '@yaai/youtube-source':
+        specifier: workspace:*
+        version: link:../../packages/youtube-source
 
   packages/adapter-memory:
     dependencies:

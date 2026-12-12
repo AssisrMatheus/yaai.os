@@ -8,4 +8,15 @@
     <string name="empty">No TV apps found. Select Apps to refresh.</string>
     <string name="failed">Couldn’t load apps. Select Apps to retry.</string>
     <string name="unavailable">Couldn’t open this app. Choose another or try again.</string>
+    <string name="youtube">YouTube</string>
+    <string name="yt_loading">Loading your videos…</string>
+    <string name="yt_failed">Couldn’t load YouTube. Select YouTube to retry.</string>
+    <string name="yt_empty">No videos here yet</string>
+    <string name="yt_account">Connect your YouTube account to see your videos.</string>
+    <string name="yt_like">Like</string>
+    <string name="yt_unlike">Remove like</string>
+    <string name="yt_dislike">Dislike</string>
+    <string name="yt_undislike">Remove dislike</string>
+    <string name="yt_saved">Rating saved</string>
+    <string name="yt_error">Couldn’t confirm the rating. Try again.</string>
 </resources>

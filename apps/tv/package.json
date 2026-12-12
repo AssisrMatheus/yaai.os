@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@yaai/ui-behaviours": "workspace:*",
-    "@yaai/ui-kernel": "workspace:*"
+    "@yaai/ui-kernel": "workspace:*",
+    "@yaai/youtube-source": "workspace:*"
   }
 }

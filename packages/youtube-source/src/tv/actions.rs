@@ -211,11 +211,16 @@ impl<F: FnMut(&str, Value) -> Result<Value, SourceError>> Actions<F> {
             )?);
         }
         let updated = self.playlists(option.video())?;
-        if !updated
+        let confirmed = updated
             .iter()
-            .any(|entry| entry.id == option.id && entry.saved == saved)
-        {
-            return Err(SourceError::InvalidResponse);
+            .find(|entry| entry.id == option.id)
+            .ok_or(SourceError::InvalidResponse)?;
+        if confirmed.saved != saved {
+            return Err(if saved == option.saved {
+                SourceError::InvalidResponse
+            } else {
+                SourceError::MembershipPending
+            });
         }
         Ok(updated)
     }
@@ -484,7 +489,7 @@ mod tests {
                 if state == after {
                     assert_eq!(valid(result).last().map(|entry| entry.saved), Some(saved));
                 } else {
-                    assert_eq!(result, Err(SourceError::InvalidResponse));
+                    assert_eq!(result, Err(SourceError::MembershipPending));
                 }
             }
         }

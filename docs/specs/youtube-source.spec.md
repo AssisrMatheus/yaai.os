@@ -57,7 +57,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - Send the selected playlist and video to `browse/edit_playlist` with the same add and remove actions as Watch later.
 - Read the active video's channel from the signed `next` response. Match the current video and any metadata video ID. Use only the primary watch metadata and its owner, including a separate owner section. Require a channel name, a single consistent channel ID and explicit subscription state. Return available publication and view labels from that metadata. Ignore autoplay, suggestions and other owners outside the primary results.
 - Subscribe or unsubscribe through `subscription/subscribe` or `subscription/unsubscribe` with that channel ID and empty notification parameters. Never forward opaque commands or expose them in diagnostics.
-- Each operation targets the video and playlist or channel from the original read. Reject provider errors. After a write, read again with the same account and video. Return fresh results only when the same target confirms the requested state. Treat missing, ambiguous and unchanged results after a requested change as failures.
+- Each operation targets the video and playlist or channel from the original read. Reject provider errors. After a write, read again with the same account and video. Return fresh results only when the same target confirms the requested state. Treat missing, ambiguous and unchanged results after a requested change as failures. Distinguish unchanged membership after an accepted playlist edit so the caller can retry only the read. Never repeat the edit to obtain confirmation.
 
 ### Ratings
 

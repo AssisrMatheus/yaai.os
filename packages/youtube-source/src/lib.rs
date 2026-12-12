@@ -56,6 +56,9 @@ pub enum SourceError {
     /// The provider response did not match the expected contract.
     #[error("Invalid YouTube response")]
     InvalidResponse,
+    /// An accepted playlist edit still has its original membership on readback.
+    #[error("Playlist change not yet confirmed")]
+    MembershipPending,
     /// Authorization is no longer valid.
     #[error("YouTube authorization is no longer valid")]
     Unauthorized,

@@ -7969,8 +7969,6 @@ dependencies = [
  "libloading",
  "libsqlite3-sys",
  "plugin-sample",
- "serde",
- "serde_json",
  "tempfile",
  "theme-hearth",
  "theme-orbit",

@@ -1140,13 +1140,14 @@ impl Jellyfin {
             item.position,
             is_playable(item.kind),
         );
-        let Some(image) = item.backdrop.as_ref().or(item.artwork.as_ref()) else {
-            return Some(serde_json::json!({"details":details}));
-        };
-        Some(
-            serde_json::json!({"details":details,"origin":connection.client.server_root(),
-            "cover":image,"logo":item.logo,"fallback":item.artwork.as_ref().filter(|other| *other != image),"header":AUTH_HEADER,"value":connection.client.authorization()}),
-        )
+        Some(super::artwork_plan(
+            &details,
+            connection.client.server_root(),
+            (AUTH_HEADER, connection.client.authorization()),
+            item.backdrop.as_deref().or(item.artwork.as_deref()),
+            item.artwork.as_deref(),
+            item.logo.as_deref(),
+        ))
     }
 
     /// Retain only playable keys in the queue.

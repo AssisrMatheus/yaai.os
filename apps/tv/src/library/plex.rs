@@ -70,19 +70,19 @@ impl Plex {
                 item.art.as_ref().or(item.thumb.as_ref())
             }
         };
-        let Some(image) = image else {
-            return Some(serde_json::json!({"details":details}));
-        };
-        let fallback: Option<&str> = [item.thumb.as_ref(), item.art.as_ref()]
-            .into_iter()
-            .flatten()
-            .find(|other| *other != image)
-            .map(AsRef::as_ref);
-        let (header, value) = browser.client.token().header();
-        Some(
-            serde_json::json!({"details":details,"origin":browser.client.connection().as_str(),
-            "cover":image.as_str(),"logo":item.logo.as_ref().map(|logo| logo.as_str()),"fallback":fallback,"header":header,"value":value}),
-        )
+        let fallback = item
+            .thumb
+            .as_ref()
+            .filter(|thumb| Some(*thumb) != image)
+            .or(item.art.as_ref());
+        Some(super::artwork_plan(
+            &details,
+            browser.client.connection().as_str(),
+            browser.client.token().header(),
+            image.map(AsRef::as_ref),
+            fallback.map(AsRef::as_ref),
+            item.logo.as_ref().map(AsRef::as_ref),
+        ))
     }
 
     /// Resolve timed lines only on the current music session and its verified server.

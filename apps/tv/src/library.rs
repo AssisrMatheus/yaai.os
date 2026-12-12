@@ -93,6 +93,57 @@ pub enum Request<'a> {
     Back,
 }
 
+/// Carry credentials to the image loader only when at least one resource exists.
+/// spec: docs/specs/tv-library.spec.md#browse
+#[cfg(any(target_os = "android", test))]
+fn artwork_plan(
+    details: &serde_json::Value,
+    origin: &str,
+    header: (&str, &str),
+    cover: Option<&str>,
+    fallback: Option<&str>,
+    logo: Option<&str>,
+) -> serde_json::Value {
+    let (header, value) = header;
+    match (cover, logo) {
+        (None, None) => serde_json::json!({"details":details}),
+        (None, Some(title)) => serde_json::json!({
+            "details":details,"origin":origin,"header":header,"value":value,"logo":title
+        }),
+        (Some(image), title) => serde_json::json!({
+            "details":details,"origin":origin,"header":header,"value":value,"logo":title,
+            "cover":image,"fallback":fallback.filter(|other| *other != image)
+        }),
+    }
+}
+
+/// spec: docs/specs/tv-library.spec.md#browse
+#[test]
+fn logo_only_items_keep_their_own_authentication_without_a_cover() {
+    let details = serde_json::json!({"seconds":100});
+    for (header, origin, path) in [
+        (
+            "Authorization",
+            "https://jf.invalid",
+            "/Items/1/Images/Logo?tag=a",
+        ),
+        (
+            "X-Plex-Token",
+            "https://plex.invalid",
+            "/library/metadata/1/clearLogo/2",
+        ),
+    ] {
+        let url = format!("{origin}{path}");
+        let plan = artwork_plan(&details, origin, (header, "test"), None, None, Some(&url));
+        assert_eq!(
+            plan,
+            serde_json::json!({"details":details,"origin":origin,"header":header,"value":"test","logo":url})
+        );
+        let empty = artwork_plan(&details, origin, (header, "test"), None, None, None);
+        assert_eq!(empty, serde_json::json!({"details":details}));
+    }
+}
+
 /// Project a visible item's descriptive fields separately from its private transport.
 /// spec: docs/specs/tv-library.spec.md#browse
 #[cfg(any(target_os = "android", test))]

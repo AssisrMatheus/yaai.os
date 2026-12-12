@@ -421,9 +421,10 @@ class HomeActivity : Activity() {
         val id = item.tag as? String ?: if (local != null) "" else return
         val ticket = ++playbackGeneration
         if (local != null && provider == "plex") timeline = local.getString("session")
+        fixedRate = false
         playbackIndex = index
         playbackState = "opening"
-        val layer = layoutInflater.inflate(R.layout.playback, null)
+        val layer = layoutInflater.inflate(R.layout.playback, findViewById<ViewGroup>(android.R.id.content), false)
         videoLayer = layer
         addContentView(layer, ViewGroup.LayoutParams(-1, -1))
         layer.keepScreenOn = true
@@ -509,6 +510,8 @@ class HomeActivity : Activity() {
         reveal()
     }
 
+    private var fixedRate = false
+    private var rateChange = 0L
     private var optionsDialog: AlertDialog? = null
 
     private fun optionSheet(builder: AlertDialog.Builder) {
@@ -525,7 +528,7 @@ class HomeActivity : Activity() {
     }
 
     private fun playbackOptions(player: VideoSurface) {
-        val rates = generateSequence(0) { it + 1 }.map { rate(player.live, it) }.takeWhile { it > 0 }.toList()
+        val rates = if (fixedRate) emptyList() else generateSequence(0) { it + 1 }.map { rate(player.live, it) }.takeWhile { it > 0 }.toList()
         val items = buildList {
             if (rates.isNotEmpty()) add(R.string.speed)
             if (player.choices(C.TRACK_TYPE_AUDIO).size > 1) add(R.string.track_audio)
@@ -545,7 +548,17 @@ class HomeActivity : Activity() {
                 val format = MessageFormat(getString(R.string.rate_label), locale)
                 val labels = rates.map { format.format(arrayOf(it / 100.0)) }.toTypedArray()
                 optionSheet(picker.setSingleChoiceItems(labels, rates.indexOf(player.ratePercent)) { d, index ->
-                    if (surface === player && !player.live) player.speed(rates[index] / 100f)
+                    if (surface === player && !player.live) {
+                        val change = ++rateChange
+                        player.speed(rates[index] / 100f)
+                        videoLayer?.postDelayed({
+                            if (change == rateChange && surface === player && playbackState == "ready" &&
+                                player.ratePercent != rates[index]) {
+                                fixedRate = player.ratePercent == 100
+                                android.widget.Toast.makeText(this, R.string.rate_failed, android.widget.Toast.LENGTH_LONG).show()
+                            }
+                        }, 1000)
+                    }
                     d.dismiss()
                 })
             } else {

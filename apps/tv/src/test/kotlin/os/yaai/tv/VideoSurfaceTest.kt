@@ -12,6 +12,14 @@ import org.junit.Test
 /** Offline checks of the decisions used by the Android player host. */
 @androidx.media3.common.util.UnstableApi
 class VideoSurfaceTest {
+    // spec: docs/specs/android-video.spec.md#lifetime-and-playback
+    @Test fun sampleQueuesLeaveRoomForArtworkAndDecoding() {
+        val mib = 1024 * 1024
+        assertEquals(32 * mib, sampleTarget(128L * mib))
+        assertEquals(48 * mib, sampleTarget(192L * mib))
+        assertEquals(48 * mib, sampleTarget(Long.MAX_VALUE))
+    }
+
     // spec: docs/specs/android-video.spec.md#disk-read-ahead
     @Test fun onlyCompletedReadAheadCertifiesCoverage() {
         assertTrue(readAhead {})

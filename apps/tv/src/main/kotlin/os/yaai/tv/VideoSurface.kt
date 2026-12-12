@@ -30,6 +30,7 @@ import androidx.media3.datasource.cache.ContentMetadataMutations
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.offline.DefaultDownloaderFactory
@@ -55,6 +56,9 @@ import okhttp3.Headers.Companion.toHeaders
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
+
+// spec: docs/specs/android-video.spec.md#lifetime-and-playback
+internal fun sampleTarget(heap: Long) = minOf(heap / 4, 48L * 1024 * 1024).toInt()
 
 private const val MAX_REDIRECTS = 5
 private const val FRAGMENT = 2L * 1024 * 1024
@@ -379,6 +383,10 @@ class VideoSurface(
     // spec: docs/specs/android-video.spec.md#lifetime-and-playback
     private inner class Session(var startPosition: Long) : Player.Listener {
         val player = ExoPlayer.Builder(context)
+            .setLoadControl(DefaultLoadControl.Builder()
+                .setTargetBufferBytes(sampleTarget(Runtime.getRuntime().maxMemory()))
+                .setPrioritizeTimeOverSizeThresholdsForStreaming(false)
+                .build())
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
@@ -515,6 +523,7 @@ class VideoSurface(
             val downloader = factory.createDownloader(request)
             downloads.add(downloader)
             workers.execute {
+                android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND)
                 val finished = readAhead { downloader.download(null) }
                 // An adaptive download can choose a different rendition.
                 if (finished && stream.item.localConfiguration?.mimeType == null) {

@@ -22,6 +22,9 @@ Rust owns selection, focus and controls as in [[architecture/platforms]] and [[s
 
 ### Lifetime and playback
 
+- Target at most a quarter of the managed heap or 48 MiB for Media3 sample queues, whichever is smaller. Give the size target priority over time on high bitrate recordings. Keep the independent disk budget and lower download thread priority. The 192 MiB Shield heap reached 168 MiB with default buffering during 79 Mbps playback.
+- Confirm speed changes against the player clock settings. Warn when the audio output reverts to normal speed and omit unachievable choices for that session.
+
 - The activity calls on the main thread. Replacing or releasing playback cancels read-ahead and network requests and detaches the old player. Ignore callbacks from old sessions. Release is terminal and repeatable.
 - Each session owns its HTTP dispatcher and connection pool. Shut down the dispatcher and evict idle connections when the session ends without affecting another session.
 - Start at the supplied nonnegative millisecond position, support pause and resume, absolute seek and finite positive speed through 1.75×. Report ready, buffering, ended or failed for the current player.

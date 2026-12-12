@@ -7,7 +7,7 @@ tags: [screens, tv, playback]
 
 ## Name
 
-Queue in TV Home and playback options.
+Queue in TV Home and the playback icon row.
 
 ## Description
 
@@ -49,17 +49,17 @@ Each play resolves the item afresh. Queue edits alone never start playback.
 ## Behaviours
 
 **Add**  
-Hold OK on a result or use playback options. Choose the source for a matched result. Adding an occurrence keeps the current selection.
+Hold OK on a result or use the playback icon row. Choose the source for a matched result. Adding an occurrence keeps the current selection.
 
 **Manage**  
 Open Queue, choose an occurrence and select Play, Move up, Move down or Remove. Omit moves that would leave the list.
 
 **Play**  
-Start playback from Queue. Use options to go to an earlier or later item. At the end return to discovery without wrapping.
+Start playback from Queue. Use Previous and Next to go to an earlier or later item. At the end return to discovery without wrapping.
 
 ## Navigation
 
-Open from [[screens/tv-home.screen]], [[screens/tv-search.screen]] or playback options. Back dismisses the current menu and restores focus.
+Open from [[screens/tv-home.screen]], [[screens/tv-search.screen]] or the playback icon row. Back dismisses the current menu and restores focus.
 
 ## Input and accessibility
 

@@ -52,10 +52,10 @@ Report observed playback to the library. Load the sleeve separately so it cannot
 ## Behaviours
 
 **Listen**  
-OK plays, pauses or retries. Left and Right seek five seconds. Up opens playback options. Back closes options before leaving playback.
+OK activates the focused icon. Up focuses the timeline for five-second steps, and Down returns to the icons. Back cancels a seek or closes a picker before leaving playback.
 
 **Follow lyrics**  
-Down toggles lyrics while listening. Keep the sleeve and transport fixed. Replace credits with the active line, highlight the current word only with real word timings, and show line progress when timing permits. Derive the selection from the playback clock on every update, including pauses and seeks. Show loading, an instrumental gap or unavailable timed lyrics without interrupting sound. Back closes lyrics before leaving playback.
+The lyrics icon or Down from the icons toggles lyrics while listening. Keep the sleeve and transport fixed. Replace credits with the active line, highlight the current word only with real word timings, and show line progress when timing permits. Derive the selection from the playback clock on every update, including pauses and seeks. Show loading, an instrumental gap or unavailable timed lyrics without interrupting sound. Back closes lyrics before leaving playback.
 
 ## Navigation
 

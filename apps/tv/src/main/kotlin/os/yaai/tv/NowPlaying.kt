@@ -115,7 +115,6 @@ internal class NowPlaying(private val layer: View) {
         previous = ""
         panel.findViewById<View>(R.id.credits).visibility = if (reading) View.GONE else View.VISIBLE
         panel.findViewById<View>(R.id.verse).visibility = if (reading) View.VISIBLE else View.GONE
-        layer.findViewById<TextView>(R.id.lyrics).setText(if (reading) R.string.credits else R.string.lyrics)
         line.setText(R.string.lyric_loading)
         progress.visibility = View.INVISIBLE
     }

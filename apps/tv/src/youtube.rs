@@ -326,9 +326,11 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_streams<'local>(
         .with_env(|env| {
             CAPTIONS.set(Vec::new());
             RECORDINGS.set(None);
+            STORYBOARD.set(None);
             let id = requested.to_string();
-            let plan = yaai_youtube_source::streams::recording_choices(&id).ok();
-            let result = plan.map_or_else(String::new, |(p, tracks, choices)| {
+            let plan = yaai_youtube_source::streams::recording_with_previews(&id).ok();
+            let result = plan.map_or_else(String::new, |(p, tracks, choices, storyboard)| {
+                STORYBOARD.set(storyboard.map(|board| (id.clone(),board)));
                 let names = tracks.iter().map(|t| json!({"name":t.name(),"language":t.language(),"automatic":t.automatic()})).collect::<Vec<_>>();
                 CAPTIONS.set(tracks);
                 let heights = choices.iter().map(|(height, _)| *height).collect::<Vec<_>>();
@@ -376,7 +378,44 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_rendition<'local>(
     }).resolve::<ThrowRuntimeExAndDefault>()
 }
 
+/// Send sheet metadata as four big-endian integers followed by JPEG bytes on cache miss.
+/// Both the host and requested ID are local JVM references, never retained.
+/// spec: docs/specs/android-video.spec.md#seek-previews
+#[expect(unsafe_code, reason = "JVM entry point")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_os_yaai_tv_HomeActivity_previewFrame<'local>(
+    mut unowned: EnvUnowned<'local>,
+    _host: JObject<'local>,
+    requested: JString<'local>,
+    position: i64,
+    known: i32,
+) -> jni::objects::JByteArray<'local> {
+    unowned
+        .with_env(|env| {
+            let id = requested.to_string();
+            let bytes = STORYBOARD.with_borrow(|inventory| {
+                let (video, board) = inventory.as_ref()?;
+                if video != &id {
+                    return None;
+                }
+                let (index, cell, columns, rows) = board.frame(u64::try_from(position).ok()?)?;
+                let mut data = Vec::with_capacity(16);
+                for value in [index, cell, columns, rows] {
+                    data.extend_from_slice(&value.to_be_bytes());
+                }
+                if u32::try_from(known).ok() != Some(index) {
+                    data.extend(board.sheet(index).ok()?);
+                }
+                Some(data)
+            });
+            env.byte_array_from_slice(bytes.as_deref().unwrap_or_default())
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
 thread_local! {
+    /// One public recording on the serial resolver. No account credentials.
+    static STORYBOARD: std::cell::RefCell<Option<(String, yaai_youtube_source::streams::Storyboard)>> = const { std::cell::RefCell::new(None) };
     /// Release stream alternatives with captions on close or replacement.
     static RECORDINGS: std::cell::RefCell<Option<RecordingChoices>> = const { std::cell::RefCell::new(None) };
     /// Signed addresses live only on the serial playback resolver, outside view state.
@@ -403,6 +442,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_caption<'local>(
             } else {
                 CAPTIONS.set(Vec::new());
                 RECORDINGS.set(None);
+                STORYBOARD.set(None);
                 None
             };
             env.byte_array_from_slice(bytes.as_deref().unwrap_or_default())

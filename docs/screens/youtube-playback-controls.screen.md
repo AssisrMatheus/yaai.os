@@ -51,7 +51,7 @@ A control sends its action to the current session. Updates from a previous video
 - The progress bar shows the buffered span from the start up to the buffered end, behind the elapsed fill. It grows as the player buffers the whole video.
 - Click the progress bar to seek to that position, or drag to preview a position and release to seek. The fill, handle and elapsed time follow pointer movement continuously, including directly over the track. On click or release, keep the chosen position visible while the player seeks.
 - Open Quality with the strip button, Q or the remote Menu key. Show the resolutions exposed by the current video, with the active resolution checked. Arrows move the highlight, OK switches tracks in place, preferring the highest available frame rate at the new resolution, and Back dismisses the picker. Keep the strip visible while choosing. Disable Quality until video tracks are known.
-- On Android TV, open Quality from playback options when multiple resolutions are available. For recordings show the selected resolution, retain position, pauses, playback speed and active captions across changes, and return to the previous resolution if the replacement fails to start. Live broadcasts also offer automatic selection.
+- On Android TV, open Quality directly from the icon row when multiple resolutions are available. For recordings show the selected resolution, retain position, pauses, playback speed and active captions across changes, and return to the previous resolution if the replacement fails to start. Live broadcasts also offer automatic selection.
 - Activate either volume button to adjust volume by five percentage points.
 - Clicking elsewhere on the picture retains its pause or resume action. Each control handles its own click once.
 
@@ -67,11 +67,16 @@ OK or Enter toggles playback, Left and Right seek five seconds, and Up and Down 
 
 Show Live for a broadcast and the offset when behind the live edge. Label audio with the language, provider label and readable codec or channel name when known. Distinguish otherwise identical tracks by number. Show a jump to live action when behind. Hide recording speed, elapsed time and the fixed-duration seek bar on live timelines. Offer Auto and the available video qualities for adaptive playback. On recordings show elapsed time and duration together only once duration is known.
 
-On Android TV keep text inside the TV safe area and above the transport when visible. Use hardware volume keys for output. Up or Menu opens playback options. Down reveals the transport. Show an Up hint beside the clock. Offer speed for recordings, available audio tracks and supported text subtitles with an explicit Off. Identify the current choice, return to playback on selection and let Back close the chooser before leaving playback.
+On Android TV keep text inside the TV safe area and above the transport when visible. Use hardware volume keys for output. Start focus on Play, Pause or Retry. Flank it with previous and next when queued, followed by the clock. Put available actions directly on the right of the same row, including quality, speed, languages, sources, queue, lyrics, rating, Watch later, channel, playlists and comments. Use the licensed Nucleo UI Fill Duo icons and a bright circular focus. Expose action names to accessibility services immediately. Show a short label below the focused icon after a 700 ms dwell. Clear it after two seconds or on movement, dismissal or activation. Hide the video title during scrubbing. Never open an intermediate options menu.
+
+Left and Right move across visible icons. Up focuses the timeline and Down returns to the icons. Menu and Down reveal the controls. With controls hidden, Left or Right enters timeline navigation with a five-second step. On the timeline move in five-second steps. Show a frame above the thumb with the chosen time. Clamp it inside both screen edges. OK commits and Back cancels without changing position. Pointer drag shares this preview and seeks on release. Clear stale frames immediately on replacement, seek or exit. Show time alone if no real frame is available. Keep the timeline visible throughout preview. A live broadcast has no fixed seek preview. Dedicated Play/Pause always controls playback. Offer speed for recordings, available audio tracks and supported text subtitles with an explicit Off. Identify the current choice, return to playback on selection and let Back close the chooser before leaving playback.
 
 Use the Allo family from [[screens/tv-home.screen]] with tabular digits for elapsed and total time. Show the selected title and opening status immediately, then reveal transport on the first frame and each input. While playing, hide the transport after three seconds without input. Pause keeps the overlay visible. Back cancels startup or stops playback and restores focus. Show a retry action for failure. The resolution worker receives only a validated public video ID. It must never receive account tokens, browser cookies or user configuration.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/PlayerStrip.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/SeekPreview.kt`
 
 - `apps/tv/src/android.rs`
 - `apps/tv/src/youtube.rs`

@@ -1,0 +1,149 @@
+package os.yaai.tv
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.text.format.DateUtils
+import android.view.View
+import android.widget.ImageView
+import android.widget.SeekBar
+import android.widget.TextView
+import androidx.media3.common.util.UnstableApi
+import java.nio.ByteBuffer
+import java.util.concurrent.Executor
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+// spec: docs/specs/android-video.spec.md#seek-previews
+@UnstableApi
+internal class SeekPreview(
+    private val layer: View,
+    private val player: () -> VideoSurface?,
+    private val worker: Executor,
+    private val lookup: ((Long, Int) -> ByteArray)?,
+    private val video: Boolean,
+    private val change: (Boolean) -> Unit
+) : SeekBar.OnSeekBarChangeListener {
+    private val bar = layer.findViewById<SeekBar>(R.id.timeline)
+    private val bubble = layer.findViewById<View>(R.id.seekPreview)
+    private val image = layer.findViewById<ImageView>(R.id.seekImage)
+    private val label = layer.findViewById<TextView>(R.id.seekTime)
+    private val strip = layer.findViewById<View>(R.id.strip)
+    private var active = false
+    @Volatile private var target = 0L
+    @Volatile private var generation = 0L
+    private var sheet: Bitmap? = null
+    private var sheetId = -1
+    private var scheduled = false
+    private val fetch = Runnable {
+        scheduled = false
+        generation++
+        val position = target
+        val ticket = generation
+        val valid = { ticket == generation && position == target }
+        val owner = player() ?: return@Runnable
+        if (image.visibility == View.VISIBLE && image.tag != position) {
+            image.visibility = View.GONE
+            image.setImageDrawable(null)
+            place()
+        }
+        if (lookup == null) owner.preview(position, valid, ::display)
+        else worker.execute {
+            if (!valid()) return@execute
+            val frame = cell(lookup.invoke(position, sheetId))
+            layer.post {
+                if (valid() && owner === player()) {
+                    if (frame == null) owner.preview(position, valid, ::display) else display(frame)
+                }
+            }
+        }
+    }
+
+    init { bar.setOnSeekBarChangeListener(this) }
+
+    fun begin(position: Long) {
+        if (bar.max <= 0 || !bar.isEnabled) return
+        active = true
+        change(true)
+        show(position)
+    }
+
+    fun move(key: Int, command: (Int, Long, Long, Boolean) -> Long) {
+        if (active) show(command(key, target, bar.max.toLong(), false))
+    }
+
+    private fun show(position: Long) {
+        target = position.coerceIn(0, bar.max.toLong())
+        bar.progress = target.toInt()
+        label.text = DateUtils.formatElapsedTime(target / 1000)
+        place()
+        // Sample continuous drags at a bounded rate. Debouncing every move starves held keys.
+        if (video && !scheduled) {
+            scheduled = true
+            layer.postDelayed(fetch, 85)
+        }
+    }
+
+    private fun place() {
+        bubble.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED)
+        val range = bar.width - bar.paddingLeft - bar.paddingRight
+        val x = bar.x + bar.paddingLeft + range * (target.toFloat() / bar.max)
+        bubble.x = (x - bubble.measuredWidth / 2f).coerceIn(bar.x, bar.x + bar.width - bubble.measuredWidth)
+        bubble.y = (strip.y + bar.y - bubble.measuredHeight).coerceAtLeast(0f)
+        bubble.visibility = View.VISIBLE
+    }
+
+    private fun display(frame: Bitmap) {
+        image.tag = target
+        image.setImageBitmap(frame)
+        image.visibility = View.VISIBLE
+        place()
+    }
+
+    // Only the serial resolver touches this one-sheet cache.
+    private fun cell(bytes: ByteArray): Bitmap? {
+        if (bytes.size < 16) return null
+        val input = ByteBuffer.wrap(bytes)
+        val id = input.int
+        val cell = input.int
+        val cols = input.int
+        val rows = input.int
+        if (id < 0 || cols !in 1..100 || rows !in 1..100 || cell !in 0 until cols * rows) return null
+        if (id != sheetId) {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 16, bytes.size - 16, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > 4194304) return null
+            sheet = BitmapFactory.decodeByteArray(bytes, 16, bytes.size - 16) ?: return null
+            sheetId = id
+        }
+        val bitmap = sheet ?: return null
+        val width = bitmap.width / cols
+        val height = bitmap.height / rows
+        if (width <= 0 || height <= 0) return null
+        return Bitmap.createBitmap(bitmap, cell % cols * width, cell / cols * height, width, height)
+    }
+
+    fun finish(commit: Boolean) {
+        if (!active) return
+        active = false
+        generation++
+        layer.removeCallbacks(fetch)
+        scheduled = false
+        bubble.visibility = View.INVISIBLE
+        image.visibility = View.GONE
+        image.setImageDrawable(null)
+        if (commit) player()?.seekTo(target)
+        change(false)
+    }
+
+    fun close() {
+        generation++
+        layer.removeCallbacks(fetch)
+        bar.setOnSeekBarChangeListener(null)
+        image.setImageDrawable(null)
+    }
+
+    override fun onStartTrackingTouch(bar: SeekBar) = begin(bar.progress.toLong())
+    override fun onStopTrackingTouch(bar: SeekBar) = finish(true)
+    override fun onProgressChanged(bar: SeekBar, progress: Int, user: Boolean) {
+        if (user && active) show(progress.toLong())
+    }
+}

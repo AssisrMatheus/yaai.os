@@ -9,27 +9,38 @@
         android:layout_width="match_parent" android:layout_height="match_parent"/>
     <LinearLayout android:id="@+id/strip" android:layout_gravity="bottom"
         android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:paddingHorizontal="42dp" android:paddingVertical="24dp"
+        android:paddingHorizontal="42dp" android:paddingTop="86dp" android:paddingBottom="48dp"
         android:orientation="vertical" android:background="@drawable/scrim">
         <TextView android:id="@+id/videoTitle" android:layout_width="match_parent"
             android:layout_height="wrap_content" style="@style/Heading"
-            android:textSize="23sp" android:maxLines="2" android:ellipsize="end"
+            android:textSize="24sp" android:maxLines="2" android:ellipsize="end"
             android:textColor="@color/foreground"/>
         <TextView android:id="@+id/feedback" android:accessibilityLiveRegion="polite"
-            android:layout_marginTop="8dp" android:layout_width="match_parent"
+            android:layout_marginTop="4dp" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:textSize="16sp" android:textColor="@color/foreground"/>
         <SeekBar android:id="@+id/timeline" android:layout_width="match_parent"
             android:layout_height="40dp" android:contentDescription="@string/seek"
             android:progressTint="@color/foreground" android:thumbTint="@color/foreground"
-            android:paddingHorizontal="8dp" android:focusable="false"/>
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical">
-            <Button android:id="@+id/toggle" style="@style/Control" android:text="@string/pause"/>
-            <TextView android:id="@+id/clock" android:fontFamily="@font/allo" android:fontFeatureSettings="tnum" android:layout_width="wrap_content" android:layout_height="wrap_content"
-                android:layout_marginStart="14dp" android:textSize="16sp" android:textColor="@color/foreground"/>
-            <Space android:layout_width="0dp" android:layout_weight="1" android:layout_height="1dp"/>
-            <Button android:id="@+id/lyrics" style="@style/Control" android:text="@string/lyrics"
-                android:visibility="gone"/>
-            <Button android:id="@+id/options" style="@style/Control" android:text="@string/play_options"/>
+            android:paddingHorizontal="9dp" android:focusable="false" android:secondaryProgressTint="#AAFFFFFF"/>
+        <LinearLayout android:id="@+id/playerActions" android:layout_width="match_parent"
+            android:layout_height="54dp" android:gravity="center_vertical">
+            <TextView android:id="@+id/clock" android:fontFamily="@font/allo" android:fontFeatureSettings="tnum"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginStart="12dp" android:textSize="16sp" android:textColor="@color/foreground"/>
+            <Space android:id="@+id/space" android:layout_width="0dp" android:layout_weight="1" android:layout_height="1dp"/>
         </LinearLayout>
+    </LinearLayout>
+    <TextView android:id="@+id/playerTip" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:background="@drawable/player_label" android:paddingHorizontal="14dp" android:paddingVertical="7dp"
+        android:visibility="invisible" android:textColor="@color/foreground" android:textSize="15sp"
+        android:importantForAccessibility="no" android:fontFamily="@font/allo"/>
+    <LinearLayout android:id="@+id/seekPreview" android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:orientation="vertical" android:visibility="invisible" android:gravity="center"
+        android:padding="5dp" android:background="@drawable/player_label">
+        <ImageView android:id="@+id/seekImage" android:layout_width="192dp" android:layout_height="108dp"
+            android:importantForAccessibility="no" android:scaleType="fitCenter" android:visibility="gone"/>
+        <TextView android:id="@+id/seekTime" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:paddingHorizontal="12dp" android:paddingVertical="4dp" android:fontFamily="@font/allo"
+            android:fontFeatureSettings="tnum" android:textColor="@color/foreground" android:textSize="16sp"/>
     </LinearLayout>
 </FrameLayout>

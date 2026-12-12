@@ -43,6 +43,7 @@ import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
 import java.util.Base64
+import java.util.concurrent.CancellationException
 import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
@@ -105,6 +106,21 @@ private fun Uri.manifestMime(): String? {
 
 // spec: docs/specs/android-video.spec.md#disk-read-ahead
 internal fun diskReserve(available: Long) = maxOf(MINIMUM_RESERVE, available / 10)
+
+// spec: docs/specs/android-video.spec.md#disk-read-ahead
+internal fun readAhead(download: () -> Unit): Boolean = try {
+    download()
+    true
+} catch (_: CancellationException) {
+    // Media3 can cancel the underlying Future before download() returns.
+    false
+} catch (_: IOException) {
+    // Foreground playback can fetch missing ranges.
+    false
+} catch (_: InterruptedException) {
+    Thread.currentThread().interrupt()
+    false
+}
 
 /** Count only currently free bytes. Reclaiming another app's cache would defeat the reserve. */
 private fun File.availableBytes(): Long = try {
@@ -483,15 +499,10 @@ class VideoSurface(
             val downloader = factory.createDownloader(request)
             downloads.add(downloader)
             workers.execute {
-                try {
-                    downloader.download(null)
-                    // An adaptive download can choose another rendition. Its byte coverage
-                    // cannot certify the end of the active player's selected rendition.
-                    if (stream.item.localConfiguration?.mimeType == null) completed.incrementAndGet()
-                } catch (_: IOException) {
-                    // Foreground playback retains the successful ranges and can fetch missing ones.
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
+                val finished = readAhead { downloader.download(null) }
+                // An adaptive download can choose a different rendition.
+                if (finished && stream.item.localConfiguration?.mimeType == null) {
+                    completed.incrementAndGet()
                 }
             }
         }

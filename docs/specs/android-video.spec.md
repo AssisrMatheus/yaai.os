@@ -28,6 +28,8 @@ Rust owns selection, focus and controls as in [[architecture/platforms]] and [[s
 
 ### Disk read-ahead
 
+Cancellation, interruption and network failure leave a download incomplete. None may escape the worker or mark the recording fully buffered. Restore the worker interrupt flag on interruption.
+
 - Use one app-private disk cache per open. Reuse it for both playback and background downloads. Discard it on replacement or release. Never share entries with another profile. Cache identifiers are opaque and redirect metadata excludes signed endpoints.
 - Keep at least 512 MiB or 10 percent of the initial available space, whichever is larger, for the system. Bound fragments and recheck remaining space before writes. If no capacity remains, continue playback using the network.
 - Read recordings from the beginning through the end, including paired audio, independent of the initial seek. Keep prior bytes while they fit. On a live stream cache arriving segments and keep refreshing manifests. A read-ahead miss must not terminate viable playback.

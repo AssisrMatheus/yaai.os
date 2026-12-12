@@ -12,6 +12,19 @@ import org.junit.Test
 /** Offline checks of the decisions used by the Android player host. */
 @androidx.media3.common.util.UnstableApi
 class VideoSurfaceTest {
+    // spec: docs/specs/android-video.spec.md#disk-read-ahead
+    @Test fun onlyCompletedReadAheadCertifiesCoverage() {
+        assertTrue(readAhead {})
+        assertFalse(readAhead { throw java.util.concurrent.CancellationException() })
+        assertFalse(readAhead { throw java.io.IOException() })
+        try {
+            assertFalse(readAhead { throw InterruptedException() })
+            assertTrue(Thread.currentThread().isInterrupted)
+        } finally {
+            Thread.interrupted()
+        }
+    }
+
     // spec: docs/specs/android-video.spec.md#transport
     @Test fun acceptsOriginalAndConvertedTextIncludingAdaptiveCodecSuffixes() {
         for (mime in listOf(MimeTypes.TEXT_VTT, MimeTypes.APPLICATION_TTML, MimeTypes.APPLICATION_SUBRIP)) {

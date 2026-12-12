@@ -43,6 +43,13 @@ stop; a hook that exits 2 tells you what to do next.
 
 - **rtk** condenses command output. Treat it as complete; `rtk recall <hash>` restores a truncated result.
 - **graphify** answers "where is X" and "what calls Y". Ask it before grepping: `graphify query "<question>"`.
+- **NVIDIA Shield (non-Pro)**: the Elgato 4K X shows the physical device’s HDMI output on this Linux host.
+  Run `bin/elgato /tmp/frame.png` and open the PNG to see the screen. After a control action, capture a fresh
+  frame and check focus or the resulting screen before acting again. Retry a blank or loading frame. If “NO SIGNAL” persists, stop and report it.
+  Use `bin/elgato /tmp/clip.mp4 --seconds 10 --nvenc` for transitions with sound or
+  `bin/elgato /tmp/sound.wav --seconds 5` for audio. Choose a new path each time. Keep the 720p SDR default
+  for screenshots and routine tests. Reserve `--hdr10` for real 4K HDR10 tests. This path cannot verify Dolby Vision.
+  See [capture instructions](docs/tooling/elgato.tool.md).
 - **Repository tools** live in [`docs/tooling/SKILL.md`](docs/tooling/SKILL.md): check it before writing a one-off command.
 
 Details for each: [`docs/repo/SKILL.md`](docs/repo/SKILL.md).

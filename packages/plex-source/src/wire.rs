@@ -256,6 +256,8 @@ pub(crate) struct Media {
 /// One file part.
 #[derive(Debug, Deserialize)]
 pub(crate) struct Part {
+    /// Checked only when requesting an alternative for a specific file.
+    pub(crate) id: Option<Value>,
     /// Download path under `/library/parts/`.
     #[serde(default)]
     pub(crate) key: Option<String>,
@@ -360,6 +362,8 @@ pub(crate) struct DecisionMedia {
 /// One decided part.
 #[derive(Debug, Deserialize)]
 pub(crate) struct DecisionPart {
+    /// Original part identifier, required for a file-specific decision.
+    pub(crate) id: Option<Value>,
     /// `transcode`, `directplay` or another value.
     #[serde(default)]
     pub(crate) decision: Option<String>,

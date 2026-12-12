@@ -80,6 +80,12 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 - Never pass a subtitle selection, request burn-in, change the user's per-part audio or subtitle selection, or alter any other server-wide setting. Text tracks keep their direct endpoints (INV-PLAYBACK-001).
 - `PlexServerClient::stop_encoding(session)` sends `GET /video/:/transcode/universal/stop` with `session` set to the exact validated UUID and the server token header, discarding the transport’s bounded reply without decoding it. The caller stops every abandoned or finished alternative session.
 
+### Server alternatives for a selected file
+
+- `PlexServerClient::alternative_for_file(item, session, delivery, file)` follows [[specs/plex-source.spec#Server alternatives]] with the following selection and verification rules. The original `alternative` remains limited to media index zero.
+- Match `file` exactly against the full `DirectPlay.url` built on the chosen connection for each media row's safe first part in fresh metadata. Keep the first match as in [[specs/plex-source.spec#Direct versions]]. Require a positive integer Plex part ID. Without a match or ID, return no alternative before sending a decision.
+- Use that row's zero-based position in the original `Media` array as `mediaIndex` for both the decision and playlist, including skipped rows in the count. Keep `partIndex=0` and build the profile from that file. Require the decision's first part to carry the same ID. A missing or different ID rejects the decision and stops the session once.
+
 ### Transport
 
 - Use HTTPS with verified TLS, no redirects and no plaintext fallback. Bound each request to 15 seconds and each response body to 4 MiB. Classify non-success statuses before reading any body. Preserve timeouts while reading successful replies.
@@ -87,6 +93,8 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 - Distinguish rejected tokens, missing items, other HTTP failures, transport failures, malformed responses, invalid inputs, unreachable servers, unavailable direct playback and unavailable alternatives. Keep tokens, URLs and response bodies out of error text.
 
 ### Accepted couplings
+
+- File-specific alternatives rely on Plex indexing the unfiltered `Media` array and preserving the original numeric `Part.id` in the transcoder decision.
 
 - Cross-library listings depend on Plex's comma-separated type filter, watched filter and descending sort fields as used by Moonfin's Plex items API. The server orders rows before paging.
 

@@ -397,3 +397,122 @@ fn direct_playback_stays_free_of_decisions() {
     );
     assert_eq!(fake.sent.borrow().len(), 2);
 }
+
+/// The original movie's file with its Plex part identifier.
+fn identified_movie() -> String {
+    MOVIE.replace(r#"{"key":"#, r#"{"id":1,"key":"#)
+}
+
+/// A conversion of the identified movie, with the supplied decision part fields.
+fn audio_decision(fields: &str) -> String {
+    decision("transcode", COPY_VIDEO).replacen(
+        r#"{"decision":"#,
+        &format!(r#"{{{fields}"decision":"#),
+        1,
+    )
+}
+
+/// A file moves past another version and a row omitted by direct playback.
+// spec: docs/specs/plex-source.spec.md#server-alternatives-for-a-selected-file
+#[test]
+fn reordered_file_uses_the_fresh_unfiltered_media_index_for_decision_and_playlist() {
+    let reordered = identified_movie().replace(
+        r#""Media":["#,
+        r#""Media":[{"Part":[{"id":2,"key":"/library/parts/2/file.mp4","Stream":[{"id":6,"streamType":1,"codec":"h264"}]}]},{"Part":[]},"#,
+    );
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, &identified_movie())
+        .reply(200, &reordered)
+        .reply(200, &audio_decision(r#""id":1,"#));
+    let client = connected(&fake);
+    let item = key("101");
+    let Ok(play) = client.direct_play(&item) else {
+        panic!("original file missing")
+    };
+    let Ok(address) =
+        client.alternative_for_file(&item, SESSION, Delivery::ConvertAudio, play.url.as_str())
+    else {
+        panic!("reordered file refused")
+    };
+    let Ok(playlist) = url::Url::parse(&address) else {
+        panic!("invalid playlist URL")
+    };
+    assert_eq!(fake.sent.borrow().len(), 4, "accepted decision stays open");
+    assert_eq!(fake.request(2).url.path(), "/library/metadata/101");
+    assert_eq!(
+        fake.request(3).url.path(),
+        "/video/:/transcode/universal/decision"
+    );
+    assert_eq!(playlist.path(), "/video/:/transcode/universal/start.m3u8");
+    assert_eq!(fake.request(3).url.query(), playlist.query());
+    let query = playlist.query().unwrap_or_default();
+    assert_eq!(value(query, "mediaIndex").as_deref(), Some("2"));
+    assert_eq!(value(query, "partIndex").as_deref(), Some("0"));
+    assert!(
+        value(query, "X-Plex-Client-Profile-Extra")
+            .is_some_and(|profile| profile.contains("videoCodec=hevc&audioCodec=aac"))
+    );
+}
+
+/// File resolution uses the entire safe first-part URL and requires a valid ID.
+// spec: docs/specs/plex-source.spec.md#server-alternatives-for-a-selected-file
+#[test]
+fn stale_foreign_or_unidentified_files_never_start_a_session() {
+    let file = format!("{LOCAL}/library/parts/1/2/file.mkv");
+    for (metadata, locator) in [
+        (
+            identified_movie(),
+            format!("{LOCAL}/library/parts/1/3/file.mkv"),
+        ),
+        (
+            identified_movie(),
+            "https://other.example/library/parts/1/2/file.mkv".to_owned(),
+        ),
+        (
+            identified_movie().replace(r#""Part":["#, r#""Part":[{},"#),
+            file.clone(),
+        ),
+        (
+            identified_movie().replacen(r#""id":1"#, r#""id":0"#, 1),
+            file.clone(),
+        ),
+        (MOVIE.to_owned(), file),
+    ] {
+        let fake = FakeTransport::default()
+            .reply(200, &identity_reply("abc123"))
+            .reply(200, &metadata);
+        let client = connected(&fake);
+        assert!(matches!(
+            client.alternative_for_file(&key("101"), SESSION, Delivery::ConvertAudio, &locator),
+            Err(PlexError::NoAlternative)
+        ));
+        assert_eq!(fake.sent.borrow().len(), 2, "probe and metadata only");
+    }
+}
+
+/// A matching stream profile alone cannot authorize a different file.
+// spec: docs/specs/plex-source.spec.md#server-alternatives-for-a-selected-file
+#[test]
+fn a_decision_for_another_or_unknown_part_stops_the_session_once() {
+    let file = format!("{LOCAL}/library/parts/1/2/file.mkv");
+    for fields in [r#""id":2,"#, r#""id":"1","#, ""] {
+        let fake = FakeTransport::default()
+            .reply(200, &identity_reply("abc123"))
+            .reply(200, &identified_movie())
+            .reply(200, &audio_decision(fields))
+            .reply(500, "");
+        let client = connected(&fake);
+        assert!(matches!(
+            client.alternative_for_file(&key("101"), SESSION, Delivery::ConvertAudio, &file),
+            Err(PlexError::NoAlternative)
+        ));
+        assert_eq!(fake.sent.borrow().len(), 4);
+        let stop = fake.request(3);
+        assert_eq!(stop.url.path(), "/video/:/transcode/universal/stop");
+        assert_eq!(
+            stop.url.query(),
+            Some(format!("session={SESSION}").as_str())
+        );
+    }
+}

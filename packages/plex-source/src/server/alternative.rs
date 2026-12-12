@@ -51,9 +51,29 @@ impl Delivery {
     }
 }
 
+/// Plex file identity shared by fresh metadata and a transcoder decision.
+// spec: docs/specs/plex-source.spec.md#server-alternatives-for-a-selected-file
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PartId(std::num::NonZeroU64);
+
+impl PartId {
+    /// Reject absent, malformed or unset identifiers before comparing files.
+    fn parse(value: Option<&serde_json::Value>) -> Result<Self, PlexError> {
+        value
+            .and_then(serde_json::Value::as_u64)
+            .and_then(std::num::NonZeroU64::new)
+            .map(Self)
+            .ok_or(PlexError::NoAlternative)
+    }
+}
+
 /// The part direct playback chooses, as the alternative needs it.
 #[derive(Debug)]
 struct Source {
+    /// Position before filtering or deduplicating the metadata.
+    media_index: usize,
+    /// Part the decision must identify for a file-specific request.
+    part_id: Option<PartId>,
     /// Original video codec, when named safely.
     video: Option<String>,
     /// Original audio codecs in provider order without repeats.
@@ -117,7 +137,7 @@ fn accept(
     reply: &DecisionEnvelope,
     item: &ItemKey,
     delivery: Delivery,
-    has_audio: bool,
+    source: &Source,
 ) -> Result<(), PlexError> {
     if !matches!(reply.container.code, Some(1000 | 1001)) {
         return Err(PlexError::NoAlternative);
@@ -134,6 +154,11 @@ fn accept(
         .and_then(|media| media.parts.first())
         .filter(|part| part.decision.as_deref() == Some("transcode"))
         .ok_or(PlexError::NoAlternative)?;
+    if let Some(id) = source.part_id
+        && PartId::parse(part.id.as_ref())? != id
+    {
+        return Err(PlexError::NoAlternative);
+    }
     let (mut video, mut audio) = (false, false);
     for stream in &part.streams {
         // * INV-PLAYBACK-001: only an explicit ignore excludes a listed subtitle from the video.
@@ -153,7 +178,7 @@ fn accept(
             return Err(PlexError::NoAlternative);
         }
     }
-    if !video || audio != has_audio {
+    if !video || audio != source.has_audio {
         return Err(PlexError::NoAlternative);
     }
     Ok(())
@@ -177,10 +202,40 @@ impl<T: Transport> PlexServerClient<T> {
         session: &str,
         delivery: Delivery,
     ) -> Result<String, PlexError> {
+        self.negotiate(item, session, delivery, None)
+    }
+
+    /// Requests an HLS alternative for the exact direct playback URL in `file`.
+    /// Returns the token-free playlist address and stops the session on a rejected decision.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError::NoAlternative`] if fresh metadata or the decision cannot identify
+    /// the file. Other failures are the same as for [`Self::alternative`].
+    // spec: docs/specs/plex-source.spec.md#server-alternatives-for-a-selected-file
+    pub fn alternative_for_file(
+        &self,
+        item: &ItemKey,
+        session: &str,
+        delivery: Delivery,
+        file: &str,
+    ) -> Result<String, PlexError> {
+        self.negotiate(item, session, delivery, Some(file))
+    }
+
+    /// Negotiate one session for the selected file or the first media row.
+    // spec: docs/specs/plex-source.spec.md#server-alternatives
+    fn negotiate(
+        &self,
+        item: &ItemKey,
+        session: &str,
+        delivery: Delivery,
+        file: Option<&str>,
+    ) -> Result<String, PlexError> {
         if !valid_uuid(session) {
             return Err(PlexError::InvalidInput("session"));
         }
-        let source = self.first_part(item)?;
+        let source = self.first_part(item, file)?;
         let query = self.alternative_query(item, session, delivery, &source)?;
         let mut decision = self.request(DECISION)?;
         decision.url.set_query(Some(&query));
@@ -191,7 +246,7 @@ impl<T: Transport> PlexServerClient<T> {
         }
         decision.headers.push((SESSION_HEADER, session.to_owned()));
         let outcome = wire::send_json::<_, DecisionEnvelope>(&self.transport, &decision)
-            .and_then(|reply| accept(&reply, item, delivery, source.has_audio));
+            .and_then(|reply| accept(&reply, item, delivery, &source));
         if let Err(error) = outcome {
             // * The decision may have opened the session; the original failure is what the caller needs.
             let _ = self.stop_encoding(session);
@@ -227,8 +282,9 @@ impl<T: Transport> PlexServerClient<T> {
         Ok(())
     }
 
-    /// The first media version's first part when it is the safe part direct playback chooses and holds video.
-    fn first_part(&self, item: &ItemKey) -> Result<Source, PlexError> {
+    /// Resolve the safe first part of the requested version against the current media order.
+    // spec: docs/specs/plex-source.spec.md#server-alternatives-for-a-selected-file
+    fn first_part(&self, item: &ItemKey, file: Option<&str>) -> Result<Source, PlexError> {
         let container =
             self.container(&self.request(&format!("/library/metadata/{}", item.as_str()))?)?;
         let Some(row) = container.metadata.into_iter().next() else {
@@ -239,22 +295,26 @@ impl<T: Transport> PlexServerClient<T> {
         if row.rating_key != item.as_str() {
             return Err(PlexError::Malformed("metadata item"));
         }
-        let media = row
+        let (media_index, video_codec, part) = row
             .media
             .into_iter()
-            .next()
-            .ok_or(PlexError::NoAlternative)?;
-        let part = media
-            .parts
-            .into_iter()
-            .next()
-            .filter(|part| {
-                part.key
-                    .as_deref()
-                    .and_then(|key| self.on_server(key, "/library/parts/"))
-                    .is_some()
+            .enumerate()
+            .take_while(|(index, _)| file.is_some() || *index == 0)
+            .find_map(|(index, media)| {
+                let part = media.parts.into_iter().next()?;
+                let url = self.on_server(part.key.as_deref()?, "/library/parts/")?;
+                file.is_none_or(|file| file == url.as_str()).then_some((
+                    index,
+                    media.video_codec,
+                    part,
+                ))
             })
             .ok_or(PlexError::NoAlternative)?;
+        let part_id = if file.is_some() {
+            Some(PartId::parse(part.id.as_ref())?)
+        } else {
+            None
+        };
         let streams: Vec<Stream> = part
             .streams
             .into_iter()
@@ -268,7 +328,7 @@ impl<T: Transport> PlexServerClient<T> {
         let video = video
             .codec
             .as_deref()
-            .or(media.video_codec.as_deref())
+            .or(video_codec.as_deref())
             .and_then(codec_name);
         let mut audio: Vec<String> = Vec::new();
         for name in streams
@@ -282,6 +342,8 @@ impl<T: Transport> PlexServerClient<T> {
         }
         let has_audio = streams.iter().any(|s| s.kind == AUDIO_STREAM);
         Ok(Source {
+            media_index,
+            part_id,
             video,
             audio,
             has_audio,
@@ -314,9 +376,10 @@ impl<T: Transport> PlexServerClient<T> {
              &videoCodec={video}&audioCodec={audio})"
         );
         let identity = &self.identity;
+        let media_index = source.media_index.to_string();
         let pairs = [
             ("path", path.as_str()),
-            ("mediaIndex", "0"),
+            ("mediaIndex", media_index.as_str()),
             ("partIndex", "0"),
             ("protocol", "hls"),
             ("fastSeek", "1"),

@@ -91,6 +91,27 @@ fn details_bound_unicode_and_drop_finished_resume_positions() {
     );
 }
 
+/// Keep episode coordinates ahead of long series names on narrow cards.
+/// spec: docs/specs/tv-library.spec.md#browse
+fn episode_label(season: Option<u32>, episode: Option<u32>, end: Option<u32>) -> Option<String> {
+    let number = episode?;
+    let prefix = season.map_or_else(String::new, |n| format!("S{n}"));
+    let suffix = end
+        .filter(|n| *n > number)
+        .map_or_else(String::new, |n| format!("–{n}"));
+    Some(format!("{prefix}E{number}{suffix}"))
+}
+
+#[test]
+fn episode_labels_keep_specials_and_ranges_without_guessing_missing_coordinates() {
+    assert_eq!(
+        episode_label(Some(0), Some(2), Some(3)).as_deref(),
+        Some("S0E2–3")
+    );
+    assert_eq!(episode_label(None, Some(1), Some(1)).as_deref(), Some("E1"));
+    assert_eq!(episode_label(Some(1), None, Some(1)), None);
+}
+
 /// Renderable row without network capabilities.
 pub struct Row {
     /// Private matching evidence, never serialized to a display row.

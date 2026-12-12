@@ -47,7 +47,17 @@ impl Plex {
             item.resume,
             playable(item.kind),
         );
-        let Some(image) = item.art.as_ref().or(item.thumb.as_ref()) else {
+        let image = match item.kind {
+            ItemKind::Episode
+            | ItemKind::Season
+            | ItemKind::Track
+            | ItemKind::Album
+            | ItemKind::Artist => item.thumb.as_ref().or(item.art.as_ref()),
+            ItemKind::Movie | ItemKind::Show | ItemKind::Other => {
+                item.art.as_ref().or(item.thumb.as_ref())
+            }
+        };
+        let Some(image) = image else {
             return Some(serde_json::json!({"details":details}));
         };
         let (header, value) = browser.client.token().header();
@@ -532,6 +542,27 @@ fn candidate(item: &Item) -> Option<yaai_services::identity::Candidate> {
     })
 }
 
+/// Include the episode number independently of any series title.
+/// spec: docs/specs/tv-library.spec.md#browse
+fn detail(item: &Item) -> String {
+    let mut fields = Vec::new();
+    if item.kind == ItemKind::Episode
+        && let Some(label) = super::episode_label(item.parent_index, item.index, item.index_end)
+    {
+        fields.push(label);
+    }
+    if let Some(parent) = item
+        .grandparent_title
+        .as_ref()
+        .or(item.parent_title.as_ref())
+    {
+        fields.push(parent.clone());
+    } else if let Some(year) = item.year {
+        fields.push(year.to_string());
+    }
+    fields.join(" · ")
+}
+
 impl From<&Entry> for Row {
     fn from(entry: &Entry) -> Self {
         match entry {
@@ -551,13 +582,7 @@ impl From<&Entry> for Row {
                 section: None,
                 candidate: candidate(item),
                 title: item.title.clone(),
-                detail: item
-                    .grandparent_title
-                    .as_ref()
-                    .or(item.parent_title.as_ref())
-                    .cloned()
-                    .or_else(|| item.year.map(|year| year.to_string()))
-                    .unwrap_or_default(),
+                detail: detail(item),
                 playable: playable(item.kind),
             },
         }
@@ -944,7 +969,7 @@ mod tests {
             (
                 "/hubs/continueWatching/items",
                 200,
-                r#"{"MediaContainer":{"Metadata":[{"ratingKey":"8","title":"Pilot","type":"episode"}]}}"#,
+                r#"{"MediaContainer":{"Metadata":[{"ratingKey":"8","title":"Pilot","type":"episode","grandparentTitle":"Delta","index":4,"parentIndex":1}]}}"#,
             ),
             ("/library/sections", 200, ROOT),
         ])));
@@ -977,7 +1002,7 @@ mod tests {
             matches!(run(&Request::Search("Movie")),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Movie" && r.playable))
         );
         assert!(
-            matches!(run(&Request::Collection(super::Shelf::Resume)),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Pilot" && r.playable))
+            matches!(run(&Request::Collection(super::Shelf::Resume)),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Pilot" && r.playable && r.detail=="S1E4 · Delta"))
         );
         assert!(
             matches!(run(&Request::Root),Reply::Page(rows,false,0) if rows.first().is_some_and(|r|r.title=="Music" && r.section==Some("music")))

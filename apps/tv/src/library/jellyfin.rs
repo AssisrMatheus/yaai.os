@@ -1125,11 +1125,12 @@ fn detail(item: &Item) -> String {
         parts.push(series.clone());
     }
     match item.kind {
-        Kind::Episode => match (item.parent_index, item.index) {
-            (Some(season), Some(episode)) => parts.push(format!("S{season}E{episode}")),
-            (None, Some(episode)) => parts.push(format!("E{episode}")),
-            (Some(_) | None, None) => {}
-        },
+        Kind::Episode => {
+            if let Some(label) = super::episode_label(item.parent_index, item.index, item.index_end)
+            {
+                parts.insert(0, label);
+            }
+        }
         Kind::Audio => {
             if let Some(album) = &item.album {
                 parts.push(album.clone());
@@ -2001,7 +2002,7 @@ mod tests {
             panic!("EXPECTED_PAGE: opening season should list episodes");
         };
         assert!(ep_rows[0].playable);
-        assert_eq!(ep_rows[0].detail, "Delta · S1E1");
+        assert_eq!(ep_rows[0].detail, "S1E1 · Delta");
         assert!(!ep_rows[1].playable);
 
         // Out-of-bounds and non-playable Kind::Other fail without corrupting state.

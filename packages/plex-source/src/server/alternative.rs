@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use super::{AUDIO_STREAM, PlexServerClient, VIDEO_STREAM};
+use super::{AUDIO_STREAM, PlexServerClient, SUBTITLE_STREAM, VIDEO_STREAM};
 use crate::transport::Transport;
 use crate::wire::{self, DecisionEnvelope, DecisionStream, Metadata, Stream};
 use crate::{ItemKey, PlexError};
@@ -136,8 +136,9 @@ fn accept(
         .ok_or(PlexError::NoAlternative)?;
     let (mut video, mut audio) = (false, false);
     for stream in &part.streams {
-        // * INV-PLAYBACK-001: any subtitle stream could be burnt in, so it rejects the decision.
+        // * INV-PLAYBACK-001: only an explicit ignore excludes a listed subtitle from the video.
         let expected = match stream.kind {
+            SUBTITLE_STREAM => stream.decision.as_deref() == Some("ignore"),
             VIDEO_STREAM => {
                 video = true;
                 delivered(stream, delivery.copies_video(), CONVERTED_VIDEO)

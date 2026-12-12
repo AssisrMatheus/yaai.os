@@ -127,6 +127,27 @@ fn inv_playback_001_remux_returns_a_token_free_playlist_after_a_matching_decisio
 }
 
 #[test]
+fn inv_playback_001_only_explicitly_ignored_subtitle_rows_are_harmless() {
+    for action in ["ignore", "burn", "copy", "unknown", ""] {
+        let streams = format!(r#"{COPY_VIDEO},{{"streamType":3,"decision":"{action}"}}"#);
+        let mut fake = FakeTransport::default()
+            .reply(200, &identity_reply("abc123"))
+            .reply(200, MOVIE)
+            .reply(200, &decision("transcode", &streams));
+        if action != "ignore" {
+            fake = fake.reply(200, "");
+        }
+        let client = connected(&fake);
+        assert_eq!(
+            client
+                .alternative(&key("101"), SESSION, Delivery::ConvertAudio)
+                .is_ok(),
+            action == "ignore"
+        );
+    }
+}
+
+#[test]
 fn conversions_request_their_codecs_and_accept_only_matching_decisions() {
     let fake = FakeTransport::default()
         .reply(200, &identity_reply("abc123"))

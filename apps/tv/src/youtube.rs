@@ -118,7 +118,7 @@ impl Account {
             if stopped {
                 return Err(SourceError::InvalidResponse);
             }
-            let session = YouTubeClient::recording_history(
+            let (session, _) = YouTubeClient::recording_history(
                 &self.token,
                 &video,
                 PlaybackNonce::from_seed(seed),
@@ -162,6 +162,18 @@ impl Account {
     fn request(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
         if matches!(action, 20..=27) {
             return self.discuss(action, index, term);
+        }
+        if action == 28 {
+            let (key, seed): (String, [u8; 12]) =
+                serde_json::from_str(term).map_err(|_| SourceError::InvalidResponse)?;
+            let video = VideoId::try_from(key.as_str())?;
+            let (session, start) = YouTubeClient::recording_history(
+                &self.token,
+                &video,
+                PlaybackNonce::from_seed(seed),
+            )?;
+            self.history = Some((seed, video, session));
+            return Ok(json!({"resume":start.as_millis()}));
         }
         if action == 6 {
             return self.progress(term);

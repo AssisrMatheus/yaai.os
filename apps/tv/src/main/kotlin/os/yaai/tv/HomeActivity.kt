@@ -20,6 +20,7 @@ import android.widget.GridLayout
 import android.widget.EditText
 import android.view.inputmethod.EditorInfo
 import android.widget.TextView
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import android.graphics.drawable.BitmapDrawable
@@ -301,7 +302,8 @@ class HomeActivity : Activity() {
     private val accountWorker = Executors.newSingleThreadExecutor()
     private val community = Community()
     private val artwork = Executors.newFixedThreadPool(3)
-    private data class Action(val kind: Int, val index: Int, val generation: Long, val term: String = "", val viewerId: Long = 0)
+    private data class Action(val kind: Int, val index: Int, val generation: Long, val term: String = "", val viewerId: Long = 0,
+        val resume: CompletableFuture<Long>? = null)
     private val actions = LinkedBlockingQueue<Action>()
     private lateinit var current: Action
     private var active = 0
@@ -476,6 +478,10 @@ class HomeActivity : Activity() {
     private fun deliver(data: String) {
         val result = JSONObject(data)
         val action = current
+        action.resume?.let {
+            it.complete(result.optLong("resume"))
+            return
+        }
         runOnUiThread {
             if (action.viewerId != owner || isDestroyed) return@runOnUiThread
             if (action.kind in 20..27) {
@@ -786,11 +792,14 @@ class HomeActivity : Activity() {
         occurrence = (queued ?: local)?.optLong("entry") ?: 0L
         reportingProvider = local?.optString("provider", provider) ?: "youtube"
         val ticket = ++playbackGeneration
+        val resume = if (local == null && signedIn) CompletableFuture<Long>() else null
         if (local != null) timeline = local.getString("session")
         else if (signedIn) {
             startAccount()
             youtubePlaying = id
-            timeline = java.util.UUID.randomUUID().toString()
+            val session = java.util.UUID.randomUUID().toString()
+            timeline = session
+            actions.offer(Action(28, 0, ticket, historyItem(id, session).toString(), owner, resume))
         }
         fixedRate = false
         playbackIndex = index
@@ -834,6 +843,17 @@ class HomeActivity : Activity() {
                 local ?: JSONObject(streams(id))
             } catch (_: org.json.JSONException) {
                 null
+            }
+            if (result != null && ticket == playbackGeneration && resume != null) {
+                val start = try {
+                    resume.get(250, java.util.concurrent.TimeUnit.MILLISECONDS)
+                } catch (_: java.util.concurrent.TimeoutException) {
+                    0L
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    return@execute
+                }
+                result.put("position", start)
             }
             runOnUiThread {
                 if (videoLayer !== layer || ticket != playbackGeneration) return@runOnUiThread
@@ -1091,6 +1111,11 @@ class HomeActivity : Activity() {
     private var lastTransport = ""
     private var nextReport = 0L
 
+    private fun historyItem(video: String, session: String): org.json.JSONArray {
+        val seed = session.replace("-", "").take(24).chunked(2).map { it.toInt(16) }
+        return org.json.JSONArray().put(video).put(org.json.JSONArray(seed))
+    }
+
     private fun reportClock(stopped: Boolean) {
         val session = timeline ?: return
         val player = surface ?: return
@@ -1103,8 +1128,7 @@ class HomeActivity : Activity() {
         lastTransport = state
         youtubePlaying?.let { video ->
             if (!signedIn) return
-            val seed = session.replace("-", "").take(24).chunked(2).map { it.toInt(16) }
-            val progress = org.json.JSONArray().put(video).put(org.json.JSONArray(seed))
+            val progress = historyItem(video, session)
                 .put(player.positionMs).put(player.durationMs).put(stopped)
             actions.offer(Action(6, 0, playbackGeneration, progress.toString(), owner))
             return

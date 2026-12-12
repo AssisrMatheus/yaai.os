@@ -305,7 +305,7 @@ impl super::YouTubeClient {
         })
     }
 
-    /// Obtain tracking information for the current viewer after playback starts.
+    /// Read the signed viewer’s recording session and optional resume point without reporting a view.
     /// Never pass authenticated media locations from this response to the player.
     /// spec: docs/specs/youtube-source.spec.md#playback-history
     ///
@@ -315,7 +315,7 @@ impl super::YouTubeClient {
         token: &AccessToken,
         video: &VideoId,
         nonce: PlaybackNonce,
-    ) -> Result<PlaybackSession, SourceError> {
+    ) -> Result<(PlaybackSession, Duration), SourceError> {
         let body = history_context(video).to_string();
         let response = perform(&Request {
             endpoint: &format!("{INNERTUBE_URL}player?prettyPrint=false"),
@@ -325,7 +325,9 @@ impl super::YouTubeClient {
             timeout: REQUEST_TIMEOUT,
             limit: INNERTUBE_LIMIT,
         })?;
-        recording_session(video, nonce, &decode_success(&response)?)
+        let player = decode_success(&response)?;
+        let session = recording_session(video, nonce, &player)?;
+        Ok((session, recording_start(&player).unwrap_or_default()))
     }
 
     /// Report the current position; the first report also creates the watch record.
@@ -662,6 +664,20 @@ fn history_context(video: &VideoId) -> Value {
             "contentPlaybackContext":{"html5Preference":"HTML5_PREF_WANTS","signatureTimestamp":20795}
         }
     })
+}
+
+/// The provider supplies a rewind margin. Do not subtract a second one.
+/// spec: docs/specs/youtube-source.spec.md#playback-history
+fn recording_start(player: &Value) -> Option<Duration> {
+    let duration = player
+        .pointer("/videoDetails/lengthSeconds")?
+        .as_str()?
+        .parse::<u32>()
+        .ok()?;
+    let start = player
+        .pointer("/playerConfig/playbackStartConfig/startSeconds")?
+        .as_u64()?;
+    (start < u64::from(duration)).then_some(Duration::from_secs(start))
 }
 
 /// Refuse a mismatched or ambiguous video before sending authorized statistics.
@@ -1111,6 +1127,28 @@ mod tests {
         ] {
             assert!(check(bad, "abc", "OK", Value::Null).is_err());
         }
+    }
+
+    /// Provider resume points are seconds, never percentages or an unchecked end seek.
+    #[test]
+    fn recording_resume() {
+        let read = |start: Value| {
+            super::recording_start(&json!({
+                "videoDetails":{"lengthSeconds":"2901"},
+                "playerConfig":{"playbackStartConfig":{"startSeconds":start}}
+            }))
+        };
+        assert_eq!(read(json!(908)), Some(Duration::from_secs(908)));
+        for invalid in [
+            json!(-1),
+            json!(2901),
+            json!(u64::MAX),
+            json!(2.3),
+            Value::Null,
+        ] {
+            assert_eq!(read(invalid), None);
+        }
+        assert_eq!(super::recording_start(&json!({})), None);
     }
 
     /// The first report creates the record; later reports span from the previous position.

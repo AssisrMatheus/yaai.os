@@ -31,6 +31,11 @@ Use the selected occurrence for a queue choice. Never match artwork just by titl
 For a page containing only audio tracks, use a single vertical list with one title per row.
 Keep the album heading and artist credit. Omit repeated sleeve downloads. Restore the viewer’s grid on exit.
 
+Settings occupies the canvas. Keep the section name and a Nucleo illustration on the left,
+with a single reading column on the right. Align names and trailing values. One warm row marks
+focus. Use the same frame for value selection, category actions and return. Reserve dialogs for
+text entry and failures. See [[screens/tv-settings.screen]].
+
 ## Native roles
 
 Use ink for the canvas, deep blue for panels, warm paper for text and focus, mist for credits

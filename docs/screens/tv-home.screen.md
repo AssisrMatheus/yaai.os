@@ -107,7 +107,7 @@ OK on an application opens it. Settings always offers device settings, even with
 YouTube opens [[screens/youtube-home.screen]] for the configured account and returns to the same control.
 
 - Reached from: system Home or app launcher.
-- Leads to: installed apps, device settings or the original system launcher.
+- Leads to: installed apps, [[screens/tv-settings.screen]], device settings or the original system launcher.
 - Parent: none.
 - Child subviews: [[screens/tv-search.screen]] and [[screens/now-playing.screen]] for a selected music track.
 

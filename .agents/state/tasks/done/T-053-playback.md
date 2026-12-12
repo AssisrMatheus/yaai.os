@@ -3,7 +3,7 @@
 - Goal: G3
 - Agent: Codex GPT-6.3 Astra
 - Oracle: Android unit tests and playback remote checks on Shield by orchestrator
-- Attempts: 0/3
+- Attempts: 2/3
 - Depends on: none
 - Children: none
 
@@ -13,9 +13,9 @@ Repair frozen video and audio progress and give Down meaningful contextual queue
 
 ## Done when
 
-- [ ] Visible time, buffer and playback position track Media3 without rebuilding actions. Seeking, lyrics and pause work.
-- [ ] Down reaches real playable contextual choices for audio and video. Back restores context. No unsolicited suggestions.
-- [ ] Docs and regression tests pass. Parent verifies hardware.
+- [x] Visible time, buffer and playback position track Media3 without rebuilding actions. Seeking, lyrics and pause work.
+- [x] Down reaches real playable contextual choices for audio and video. Back restores context. No unsolicited suggestions.
+- [x] Docs and regression tests pass. Parent verifies hardware.
 
 ## Notes / evidence
 
@@ -42,3 +42,10 @@ tracks3, secondTrack3, music3, lyrics3 → lyricsDown3 → lyricsBack3, picks3, 
 siblingPlaying3, queueChosen3, queuePlaying3, filmChoices3, returnMovie3.jpg, vision-returnMovie3.mp4,
 albumReturn3. Menu key 82 twice did not reveal controls, Down/Back worked. Elgato teardown warned
 VIDIOC_QBUF. ffprobe reports 600 frames over 10 s with audio. Hardcoded subtitle obscured in queuePlaying3.
+
+### Validation 2026-12-12, Codex GPT-6.3 Astra medium, attempt 2, PASS
+
+f8a9c60b-b38f-4064-8663-594bf4fbc3ff reviewed abe2fa5..8e63245. Verified digest, 76 Android tests,
+clock movement, pause, seek cancellation, sibling and queue playback, lyrics mode and album return.
+Timed word highlighting and buffer motion have no separate hardware proof. Menu dispatch tracked in T-051.
+Combined idle cleanup at 25529816 KiB after private target and dry run check, 0 KiB afterwards.

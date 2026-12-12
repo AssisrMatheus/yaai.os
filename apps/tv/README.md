@@ -24,3 +24,7 @@ adb shell am instrument -w os.yaai.tv.test/os.yaai.tv.DialogueCheck
 
 Look for `dialogue=passed` and result code `-1`. Remove only the test APK with
 `adb uninstall os.yaai.tv.test` and press Home to return to the launcher.
+
+## Player artwork
+
+The player icons use the licensed Nucleo UI Fill Duo collection at 18 units. The Android drawables retain the original path geometry and alpha layers and use the TV theme's tint. Keep the artwork with this private application. The source collection is available in the owner's Nucleo account.

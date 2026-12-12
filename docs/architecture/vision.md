@@ -24,7 +24,7 @@ can use a shorter baseline mark while focus is in the grid. Back restores the ca
 Use menus for finite choices, a stack for collections and a confirmation for destructive actions.
 Keep current values aligned opposite setting labels. Compress distant metadata before primary text.
 Allow long translated labels to wrap. A row is at least 48 dp high. The viewer's 90, 100 and
-110 percent options remain separate from the four to six column choice and caption size.
+110 percent options remain separate from the thumbnail size choice and caption size.
 
 When opening a playable sibling, keep the current player until the replacement plan arrives.
 Use the selected occurrence for a queue choice. Never match artwork just by title.
@@ -127,3 +127,9 @@ Sea is the original accent. Sky, lilac, rose and amber are equal alternatives fo
 ## Collection navigation
 
 Outside Home, reserve a leading column for available collections or recent searches. It stays in the layout alongside the results. Keep the current route in the viewer color, remote focus in paper and inactive labels in the foreground color. Use control corners, a minimum 48-unit target and up to two lines. Fit whole 16:9 thumbnail slots to the available content width after sidebar and outer padding. Reduce grid columns by one when the sidebar is present. Never impose this on a single-column track list. Artwork uses contain scaling, including posters and square sleeves. Do not crop authored text.
+
+## Loading and density
+
+Retain existing preference values. Map the three stored density levels 4, 5, 6 to large, standard and compact media sizes respectively. A standard card is about 200 logical units wide. Derive height from 16:9. Remove a column when the category list is visible. Keep application icons independent. Draw initial media placeholders as one noninteractive canvas using the same width calculation as the real grid. Use static tonal variation so no animation competes with decode or accessibility. Replace with the actual rows independently of image arrival. Use a compact activity indicator for ongoing playback waits. Leave timeline, current image and available actions intact.
+
+With three large tiles, reserve 176 dp for the feature and 288 by 162 dp for its video. Keep one title line above the credits and controls. Four and five tiles retain the two-line title. Initial loading and content resolve the same geometry. Delay the rotating wait mark by 220 ms, cancel on recovery or detachment and leave the text announcement independent of motion.

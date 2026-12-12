@@ -86,6 +86,9 @@
     </FrameLayout>
     </LinearLayout>
 </LinearLayout>
+    <os.yaai.tv.LoadingScene android:id="@+id/initial_load" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:layout_marginHorizontal="44dp" android:layout_marginTop="76dp"
+        android:visibility="gone" android:importantForAccessibility="no"/>
     <LinearLayout android:id="@+id/changing" android:layout_width="match_parent"
         android:layout_height="match_parent" android:gravity="center" android:orientation="vertical"
         android:clickable="true" android:background="@color/background" android:visibility="gone">

@@ -65,7 +65,7 @@ pub struct Home {
 impl Home {
     /// Match navigation to the rendered grid, falling back for invalid input.
     pub fn set_columns(&mut self, columns: usize) {
-        self.columns = matches!(columns, 1 | 3..=6).then_some(columns);
+        self.columns = matches!(columns, 1..=6).then_some(columns);
     }
 
     /// Selected control in presentation order.
@@ -215,15 +215,23 @@ mod tests {
     /// Changing density preserves vertical alignment and short-row clamping.
     #[test]
     fn density() {
-        for (requested, width) in [(0, 5), (3, 3), (4, 4), (5, 5), (6, 6), (usize::MAX, 5)] {
+        for (requested, width) in [
+            (0, 5),
+            (2, 2),
+            (3, 3),
+            (4, 4),
+            (5, 5),
+            (6, 6),
+            (usize::MAX, 5),
+        ] {
             let mut model = Home::default();
             model.set_columns(requested);
             model.installed(width * 2 + 1, None);
             assert_eq!(
-                model.update(Input::Click(Position(TABS + 2))),
-                Some(Command::Launch(Position(2)))
+                model.update(Input::Click(Position(TABS + 1))),
+                Some(Command::Launch(Position(1)))
             );
-            for target in [TABS + width + 2, TABS + width * 2] {
+            for target in [TABS + width + 1, TABS + width * 2] {
                 assert_eq!(model.update(Input::Move(Direction::Down)), None);
                 assert_eq!(model.focus(), Position(target));
             }

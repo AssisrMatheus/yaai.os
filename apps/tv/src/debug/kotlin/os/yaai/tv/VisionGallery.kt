@@ -35,6 +35,26 @@ internal class VisionGallery : Activity() {
         when (val example = intent.getStringExtra("case")) {
             "settings" -> settings()
             "lens" -> lens()
+            "loading", "collection-loading" -> {
+                navigation(false)
+                val home = example == "loading"
+                val sidebar = CollectionSidebar(findViewById(R.id.collection_pane))
+                if (!home) sidebar.show(listOf(R.string.yt_home, R.string.yt_subscriptions, R.string.yt_later,
+                    R.string.yt_history).map { specimen.getString(it) }, 2, percent / 100f, !reduced) {}
+                findViewById<TextView>(R.id.status).apply {
+                    if (home) alpha = 0f else setText(R.string.yt_later)
+                }
+                findViewById<LoadingScene>(R.id.initial_load).apply {
+                    if (!home) translationY = 46 * resources.displayMetrics.density
+                    show(if (home) LoadingScene.Layout.HOME else LoadingScene.Layout.GRID,
+                        mediaColumns(intent.getIntExtra("density", 5), !home), percent / 100f, sidebar.width)
+                }
+            }
+            "buffering" -> {
+                transport(false)
+                findViewById<TextView>(R.id.feedback).setText(R.string.buffering)
+                findViewById<PlaybackWait>(R.id.playback_wait).pending(!reduced)
+            }
             "music", "playback" -> transport(example == "music")
             else -> navigation(example == "choices")
         }

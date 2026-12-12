@@ -1,11 +1,5 @@
-<!-- screen: docs/screens/tv-home.screen.md#featured-artwork -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item>
-        <shape>
-            <solid android:color="@color/surface"/>
-            <corners android:radius="10dp"/>
-        </shape>
-    </item>
-    <item android:drawable="@drawable/player_tv" android:gravity="center"
-        android:width="28dp" android:height="28dp"/>
-</layer-list>
+<!-- screen: docs/screens/tv-home.screen.md#states -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="@color/surface"/>
+    <corners android:radius="@dimen/radius_art"/>
+</shape>

@@ -81,6 +81,8 @@ Left and Right move across visible icons. Up focuses the timeline and Down retur
 
 Use the Allo family from [[screens/tv-home.screen]] with tabular digits for elapsed and total time. Show the selected title and opening status immediately, then reveal transport on the first frame and each input. While playing, hide the transport after three seconds without input. Pause keeps the overlay visible. Back cancels startup or stops playback and restores focus. Show a retry action for failure. The resolution worker receives only a validated public video ID. It must never receive account tokens, browser cookies or user configuration.
 
+When opening playback reserve the title, timeline and control positions. After a brief wait show a compact activity indicator while opening or buffering. Keep the last frame if available, respect reduced motion with stationary feedback, announce the operation and clear it on recovery, failure or exit.
+
 On video and [[screens/now-playing.screen]], refresh the visible timeline and clock independently of actions. Sample elapsed and buffered positions from the player, including buffering while paused. Leave the thumb to the viewer during a seek. Stop presentation updates when hidden or closed.
 
 Keep the title to two lines above a continuous rounded track. Below it, give Play, Pause or Retry the largest circle. Separate the quieter circular tools on the far side with flexible space. Keep targets at least 48 logical units across at every interface size. Show focus with a paper disc and dark symbol, and press with an immediate change of fill. Focus and clock changes never move neighbouring controls or animate, including in reduced motion.

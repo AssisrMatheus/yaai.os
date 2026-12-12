@@ -103,3 +103,22 @@ private class TimeLabel(resources: Resources, private val value: String, live: B
         canvas.restore()
     }
 }
+
+// Only remove a known 4:3 container's black padding. Preserve artwork on either edge.
+internal fun videoBitmap(bytes: ByteArray, limit: Int): Bitmap? {
+    val image = cardBitmap(bytes, limit) ?: return null
+    val width = image.width
+    val height = image.height
+    if (width * 3 != height * 4 || width < 96) return image
+    val bar = height / 8
+    val pixels = IntArray(width * bar)
+    for (top in intArrayOf(0, height - bar)) {
+        image.getPixels(pixels, 0, width, 0, top, width, bar)
+        if (!blackPadding(pixels)) return image
+    }
+    return Bitmap.createBitmap(image, 0, bar, width, height - bar * 2)
+}
+
+internal fun blackPadding(pixels: IntArray) = pixels.all {
+    (it ushr 16 and 255) <= 24 && (it ushr 8 and 255) <= 24 && (it and 255) <= 24
+}

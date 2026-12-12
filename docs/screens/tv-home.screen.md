@@ -47,7 +47,7 @@ Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Op
 
 ### Preferences
 
-Use four, five or six columns. Keep remote navigation and nearby artwork aligned with that count. Default to five. Let the viewer adjust interface size to 90, 100 or 110 percent, reduce motion, choose a default video speed and request captions. Offer subtitle text at 80, 100 and 120 percent and a preferred language independent of the interface. Start with the device language. Prefer human captions in the requested language over automatic captions, then try the device language and finally an unspecified library track. Never start unrelated languages automatically. Leave every supported track selectable. Let viewers reorder, rename, hide and restore Home categories while keeping at least one visible. For you mixes only visible Continue watching and YouTube sections. If both are hidden, use the first visible category. Offer independent DeArrow and SponsorBlock controls. Group SponsorBlock and DeArrow under YouTube in Settings. Community lookups require opt-in. Keep device settings available on failure. After a save or cancellation, restore the selected setting even if the last input was touch. Apply saved changes to this viewer only. Restore them on selection and restart.
+Offer large, standard and compact thumbnail sizes. Use three, four or five media columns at full width. Default to standard. Keep remote navigation and nearby artwork aligned with the displayed count. Let the viewer adjust interface size to 90, 100 or 110 percent, reduce motion, choose a default video speed and request captions. Offer subtitle text at 80, 100 and 120 percent and a preferred language independent of the interface. Start with the device language. Prefer human captions in the requested language over automatic captions, then try the device language and finally an unspecified library track. Never start unrelated languages automatically. Leave every supported track selectable. Let viewers reorder, rename, hide and restore Home categories while keeping at least one visible. For you mixes only visible Continue watching and YouTube sections. If both are hidden, use the first visible category. Offer independent DeArrow and SponsorBlock controls. Group SponsorBlock and DeArrow under YouTube in Settings. Community lookups require opt-in. Keep device settings available on failure. After a save or cancellation, restore the selected setting even if the last input was touch. Apply saved changes to this viewer only. Restore them on selection and restart.
 
 ### Liquid Glass
 
@@ -59,7 +59,7 @@ Open [[screens/tv-queue.screen]] for the current viewer. Hold OK on a YouTube ti
 
 ### Library
 
-Keep the left collection list visible beside YouTube and library content. Keep Home full width. Left at the leading card enters the list. Right returns to the remembered content, or the first card if none was selected. Move within the list without loading. OK selects a collection. Back or Up at its start returns to main navigation. Distinguish the current collection from the remote focus. Let content reflow from four to six full-width columns to three to five beside the list. Calculate image bounds from the remaining width after margins, gutters and padding. Keep missing and loaded images in the same slot.
+Keep the left collection list visible beside YouTube and library content. Keep Home full width. Left at the leading card enters the list. Right returns to the remembered content, or the first card if none was selected. Move within the list without loading. OK selects a collection. Back or Up at its start returns to main navigation. Distinguish the current collection from the remote focus. Let content reflow from three to five full-width columns to two to four beside the list. Calculate image bounds from the remaining width after margins, gutters and padding. Keep missing and loaded images in the same slot.
 
 When the page contains only tracks, Up and Down move by one title. Use source order. Keep the heading visible and restore the track on return. Other collections use the viewer’s grid density.
 
@@ -76,6 +76,8 @@ Keep card widths and row alignment stable even if fewer than a full row of resul
 Read launchable TV activities on entry to Apps. Omit this launcher, deduplicate activities by package and sort by display name. Resolve the original Home separately, excluding this app. During startup resolve only that recovery target. Defer installed app labels and icons until Apps opens.
 
 ## States
+
+While waiting for the first response, reserve a title area and preview plus the first media row on Home. Use rows in the available content area for YouTube, library, applications and search. Keep navigation actionable and hide placeholders on cancellation, error or an empty result. Pending imagery uses the same frame as the finished tile. Only remove confirmed black letterbox padding on 4:3 YouTube previews. Never stretch or clip authored imagery.
 
 Keep navigation operable while loading. Show a translated status when loading, empty or unavailable. Apps retries discovery. On a failed launch keep focus and offer another choice.
 

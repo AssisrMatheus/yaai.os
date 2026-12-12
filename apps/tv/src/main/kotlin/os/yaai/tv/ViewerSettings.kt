@@ -145,7 +145,8 @@ internal class ViewerSettings(
         val items = when (group) {
             Group.APPEARANCE -> listOf(
                 numbers("scale", R.string.interface_size, listOf(90, 100, 110)) { percent.format(it / 100.0) },
-                numbers("columns", R.string.row_size, listOf(4, 5, 6)) { number.format(it) },
+                Option("columns", R.string.row_size, listOf(4, 5, 6),
+                    listOf(R.string.size_large, R.string.size_standard, R.string.size_compact).map { labelsContext.getString(it) }),
                 toggle("liquid_glass", R.string.liquid_glass),
                 toggle("reduced_motion", R.string.reduce_motion),
                 Option("primary_color", R.string.primary_color, ViewerColor.entries.map { it.key },

@@ -31,6 +31,9 @@
         <item name="android:paddingHorizontal">10dp</item>
         <item name="android:drawableTint">@color/label</item>
     </style>
+    <dimen name="feature_short">176dp</dimen>
+    <dimen name="feature_short_video">162dp</dimen>
+    <dimen name="feature_video">198dp</dimen>
     <dimen name="feature_compact">212dp</dimen>
     <dimen name="feature_regular">238dp</dimen>
     <dimen name="feature_expanded">250dp</dimen>

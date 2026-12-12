@@ -40,7 +40,19 @@ class HomeActivity : Activity() {
     private lateinit var status: TextView
     private val tabs = 8
     private val sidebar by lazy { CollectionSidebar(findViewById(R.id.collection_pane)) }
-    private val columns get() = (preferences?.optInt("columns", 5) ?: 5) - if (sidebar.visible) 1 else 0
+    private val columns get() = if (active == 5) preferences?.optInt("columns", 5) ?: 5
+        else mediaColumns(preferences?.optInt("columns", 5) ?: 5, sidebar.visible)
+    private val waiting by lazy { findViewById<LoadingScene>(R.id.initial_load) }
+
+    private fun loading(kind: LoadingScene.Layout) {
+        waiting.translationY = if (kind == LoadingScene.Layout.HOME) 0f else 46 * resources.displayMetrics.density
+        waiting.show(kind, columns, scale, sidebar.width)
+    }
+
+    private fun loaded() {
+        waiting.visibility = View.GONE
+        status.alpha = 1f
+    }
     private val motion get() = preferences?.optBoolean("reduced_motion") != true
 
     private fun enterSidebar() {
@@ -388,6 +400,7 @@ class HomeActivity : Activity() {
             request++
             busy = false
             cancelBrowsing()
+            loaded()
             status.text = page?.text ?: message(R.string.find_hint)
         }
         if (key == KeyEvent.KEYCODE_BACK && active == 2 && (selected >= tabs || emptyLibrary || (libraryBusy && provider.isNotEmpty()))) {
@@ -454,7 +467,13 @@ class HomeActivity : Activity() {
 
     private fun discover(recoveryOnly: Boolean = false) {
         val ticket = ++request
-        if (!recoveryOnly && tiles.isEmpty()) status.text = message(R.string.loading)
+        if (!recoveryOnly) {
+            findViewById<GridLayout>(R.id.grid).columnCount = columns
+            if (controls.size == tabs) {
+                status.text = message(R.string.loading)
+                loading(LoadingScene.Layout.APPS)
+            }
+        }
         worker.execute {
             val snapshot = runCatching {
                 val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
@@ -479,7 +498,7 @@ class HomeActivity : Activity() {
                 if (!recoveryOnly && ticket == request && !isDestroyed) {
                     snapshot.onSuccess { (_, entries) ->
                         bind(entries)
-                    }.onFailure { status.text = message(R.string.failed) }
+                    }.onFailure { loaded(); status.text = message(R.string.failed) }
                 }
             }
         }
@@ -489,14 +508,13 @@ class HomeActivity : Activity() {
     private fun thumbnailWidth(grid: GridLayout): Int {
         val root = findViewById<View>(R.id.home_content)
         val inner = resources.displayMetrics.widthPixels - root.paddingLeft - root.paddingRight - sidebar.width
-        val inset = if (active == 0 || active == 1) 18 else 22
-        return (inner / grid.columnCount - (inset * resources.displayMetrics.density).toInt()).coerceAtLeast(1)
+        val inset = if (active in 0..2) 18 else 22
+        return artWidth(inner, grid.columnCount, (inset * resources.displayMetrics.density).toInt())
     }
 
     private fun reserveArtwork(grid: GridLayout, card: Button) {
         val width = thumbnailWidth(grid)
-        val slot = (getDrawable(R.drawable.artwork_waiting)?.mutate() as android.graphics.drawable.LayerDrawable).apply {
-            getDrawable(1).alpha = 108
+        val slot = getDrawable(R.drawable.artwork_waiting)!!.mutate().apply {
             setBounds(0, 0, width, width * 9 / 16)
         }
         card.setCompoundDrawables(null, slot, null, null)
@@ -526,7 +544,7 @@ class HomeActivity : Activity() {
         } else if (card.tag is HomeAction) {
             params.height = (resources.displayMetrics.density * 58 * scale).toInt()
         } else if (active != 5) {
-            val compact = (active == 0 || active == 1) && card.id != R.id.more
+            val compact = active in 0..2 && card.id != R.id.more
             if (compact) {
                 card.setOnHoverListener { view, event ->
                     if (event.action == android.view.MotionEvent.ACTION_HOVER_ENTER) {
@@ -566,6 +584,7 @@ class HomeActivity : Activity() {
     }
 
     private fun bind(entries: List<Tile>) {
+        loaded()
         val old = tiles.getOrNull(selected - tabs)?.component?.packageName
         val restored = entries.indexOfFirst { it.component.packageName == old }
         val grid = findViewById<GridLayout>(R.id.grid)
@@ -668,6 +687,7 @@ class HomeActivity : Activity() {
     }
 
     private fun resetGrid() {
+        loaded()
         sidebar.hide()
         rail.clear()
         endChange()
@@ -718,6 +738,8 @@ class HomeActivity : Activity() {
         controls[selected].isSelected = true
         controls[selected].requestFocus()
         status.text = message(R.string.yt_loading)
+        if (signedIn) collections()
+        loading(LoadingScene.Layout.GRID)
         startAccount()
         submit(0, section)
     }
@@ -845,6 +867,7 @@ class HomeActivity : Activity() {
                 return@runOnUiThread
             }
             if (active != 1) return@runOnUiThread
+            if (action.kind == 0) loaded()
             busy = false
             when {
                 action.kind in 10..13 -> youtubePairing(action, result)
@@ -1013,7 +1036,7 @@ class HomeActivity : Activity() {
             grid.removeView(controls.last())
             controls = controls.dropLast(1)
         }
-        if (!append && active == 1) collections()
+        if (!append && active == 1 && !sidebar.visible) collections()
         if (!append) community.clear()
         val offset = controls.size
         val buttons = List(videos.length()) { index ->
@@ -1165,7 +1188,7 @@ class HomeActivity : Activity() {
                     val url = plan.opt("image") as? String
                     artwork.execute {
                         val bitmap = if (url == null) loadCardImage(plan) { !isDestroyed }
-                            else thumbnail(url)?.let { cardBitmap(it, 320) }
+                            else thumbnail(url)?.let { videoBitmap(it, 320) }
                         runOnUiThread {
                             if (current()) {
                                 if (bitmap != null) image.setImageBitmap(bitmap)
@@ -1924,7 +1947,7 @@ class HomeActivity : Activity() {
             item.index?.let { image.setImageBitmap((collection[it].compoundDrawables[1] as? TileArt)?.bitmap) }
             item.thumbnail?.let { url ->
                 artwork.execute {
-                    val bitmap = thumbnail(url)?.let { cardBitmap(it, 320) } ?: return@execute
+                    val bitmap = thumbnail(url)?.let { videoBitmap(it, 320) } ?: return@execute
                     runOnUiThread {
                         if (valid() && image.tag === item) image.setImageBitmap(bitmap)
                     }
@@ -2356,6 +2379,9 @@ class HomeActivity : Activity() {
         val player = surface
         val strip = layer.findViewById<View>(R.id.strip)
         val hide = shouldHidePlayback()
+        layer.findViewById<PlaybackWait>(R.id.playback_wait).pending(
+            !hide && motion && (playbackState == "opening" || playbackState == "buffering")
+        )
         if (hide || dragging) playbackClock?.stop() else playbackClock?.refresh()
         showingLiveJump = player?.behind == true
         strip.visibility = if (hide) View.INVISIBLE else View.VISIBLE
@@ -2371,7 +2397,7 @@ class HomeActivity : Activity() {
             "buffering" -> message(R.string.buffering)
             else -> ""
         }
-        feedback.visibility = if (feedback.text.isEmpty()) View.GONE else View.VISIBLE
+        feedback.visibility = if (feedback.text.isEmpty()) View.INVISIBLE else View.VISIBLE
         playerStrip?.show(transportActions(playbackIcons(player)).direct)
         if (playbackState == "ready" && !ratingRequested && signedIn && youtubePlaying != null) {
             ratingRequested = true
@@ -2421,6 +2447,9 @@ class HomeActivity : Activity() {
         val home = SearchPage(++request, term, local, account)
         page = home
         status.text = message(R.string.home_pending)
+        status.alpha = 0f
+        findViewById<GridLayout>(R.id.grid).columnCount = columns
+        loading(LoadingScene.Layout.HOME)
         if (account) {
             startAccount()
             submit(0, when (target) {
@@ -2448,11 +2477,8 @@ class HomeActivity : Activity() {
             visibility = if (hint) View.VISIBLE else View.GONE
         }
         val region = findViewById<View>(R.id.feature)
-        val height = resources.getDimensionPixelSize(when (findViewById<GridLayout>(R.id.grid).columnCount) {
-            4 -> R.dimen.feature_compact
-            6 -> R.dimen.feature_expanded
-            else -> R.dimen.feature_regular
-        })
+        val count = findViewById<GridLayout>(R.id.grid).columnCount
+        val height = resources.getDimensionPixelSize(featureHeight(count))
         if (region.layoutParams.height != height) region.layoutParams = region.layoutParams.apply { this.height = height }
         if (deep && card != null) rail.describe(card)
         if (deep || card == null || card.tag is HomeAction) {
@@ -2486,7 +2512,11 @@ class HomeActivity : Activity() {
         findViewById<Button>(R.id.feature_more).setText(if (video) R.string.queue_add else R.string.full_details)
         findViewById<TextView>(R.id.headline).setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
             resources.getDimension(if (video) R.dimen.video_title else R.dimen.cinema_title) * scale.coerceAtMost(1.03f))
+        val lines = if (count == 3) 1 else 2
+        findViewById<TextView>(R.id.headline).apply { if (maxLines != lines) maxLines = lines }
         val art = findViewById<android.widget.ImageView>(R.id.feature_art)
+        val preview = resources.getDimensionPixelSize(videoHeight(count))
+        if (art.layoutParams.height != preview) art.layoutParams = art.layoutParams.apply { this.height = preview }
         val bitmap = (card.compoundDrawables[1] as? TileArt)?.bitmap
         val wide = !video && bitmap != null && bitmap.width.toFloat() / bitmap.height >= 1.45f
         val motion = preferences?.optBoolean("reduced_motion") == false
@@ -2496,12 +2526,12 @@ class HomeActivity : Activity() {
         art.visibility = if (bitmap != null && !wide) View.VISIBLE else View.INVISIBLE
         if (art.visibility == View.VISIBLE && bitmap != null) {
             val ratio = bitmap.width.toFloat() / bitmap.height
-            val target = (minOf(352f, 198f * ratio) * resources.displayMetrics.density).toInt().coerceAtLeast(1)
+            val target = (preview * minOf(16f / 9, ratio)).toInt().coerceAtLeast(1)
             if (art.layoutParams.width != target) art.layoutParams = art.layoutParams.apply { width = target }
             art.setImageBitmap(bitmap)
         } else {
             art.setImageDrawable(null)
-            val target = (352f * resources.displayMetrics.density).toInt()
+            val target = preview * 16 / 9
             if (art.layoutParams.width != target) art.layoutParams = art.layoutParams.apply { width = target }
         }
         val detail = card.getTag(R.id.kicker) as? String
@@ -2638,6 +2668,8 @@ class HomeActivity : Activity() {
         page = search
         term = query
         status.text = message(R.string.find_pending)
+        findViewById<GridLayout>(R.id.grid).columnCount = columns
+        loading(LoadingScene.Layout.GRID)
         startAccount()
         submit(0, sections.lastIndex)
         pollResults(search, "find")
@@ -2753,7 +2785,7 @@ class HomeActivity : Activity() {
             if (!current()) return@execute
             val bytes = thumbnail(url) ?: return@execute
             if (!current()) return@execute
-            val image = cardBitmap(bytes, 640) ?: return@execute
+            val image = videoBitmap(bytes, 640) ?: return@execute
             runOnUiThread {
                 if (current() && ownsCard(grid, button) && button.getTag(R.id.community_frame) == null) {
                     bind(image)
@@ -2850,6 +2882,8 @@ class HomeActivity : Activity() {
 
     private fun renderSearch(search: SearchPage) {
         if (videoLayer != null || libraryBusy || search.ticket != request || !combined) return
+        if (search.rows.isNotEmpty() || (search.videos?.optJSONArray("videos")?.length() ?: 0) > 0 ||
+            search.feedback() != R.string.find_pending) loaded()
         val previous = if (boundPage === search) controls.drop(tabs) else emptyList()
         val reusable = previous.mapIndexedNotNull { index, card ->
             rendered.getOrNull(index)?.takeIf { it.isNotEmpty() }?.let { it to card }
@@ -3203,6 +3237,9 @@ class HomeActivity : Activity() {
         val ticket = ++request
         libraryBusy = true
         status.text = message(R.string.library_busy)
+        if (controls.size == tabs && action !in listOf("profiles", "select", "create", "poll", "cancel")) {
+            loading(LoadingScene.Layout.GRID)
+        }
         val payload = JSONObject().put("action", action).put("owner", profile).put("provider", provider)
             .put("index", index).put("term", term).toString()
         libraryThread.execute {
@@ -3211,7 +3248,7 @@ class HomeActivity : Activity() {
             val device = prefs.getString("device", null) ?: java.util.UUID.randomUUID().toString().also {
                 if (!prefs.edit().putString("device", it).commit()) {
                     runOnUiThread {
-                        if (ticket == request) { libraryBusy = false; status.text = message(R.string.storage_error) }
+                        if (ticket == request) { libraryBusy = false; loaded(); status.text = message(R.string.storage_error) }
                     }
                     return@execute
                 }
@@ -3223,6 +3260,7 @@ class HomeActivity : Activity() {
             runOnUiThread {
                 if (ticket != request || active != 2 || isDestroyed) return@runOnUiThread
                 libraryBusy = false
+                loaded()
                 val kind = reply.getString("kind")
                 if (kind != "pending") {
                     pairing?.dismiss()

@@ -49,6 +49,10 @@ Resolve a playable row against the current account and collection. Store only op
 
 Send Plex or Jellyfin the observed media clock only after playback starts. Use one new session ID per open, report playing every ten seconds plus pause, resume and stop, and reject a changed owner, different provider or stale session. Never infer watched time from read-ahead. Keep network writes off the video and input threads.
 
+### Plex video compatibility
+
+For the active Plex video only, use the same player controls and exact viewer and playback session checks as Jellyfin. Resolve an alternate against the original rating key on the same authenticated machine. A new server job gets a separate UUID and a checked decision from [[specs/plex-source.spec#Server alternatives]]. Report progress with the server job identifier during HLS. Stop the previous job on replacement, cancellation, profile change, disconnect and end. A rejected decision may advance automatic compatibility recovery. Other errors stop automatic retries. Never change the server’s subtitle or audio selection.
+
 ### Jellyfin video compatibility
 
 For an alternate stream, pass the active original’s text track labels and separate authenticated ASS or WebVTT addresses to the playback host. A missing subtitle must never prevent playback.

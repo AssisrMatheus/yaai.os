@@ -113,6 +113,13 @@ impl Worker {
         {
             previous.cancel_job();
         }
+        if let Some(previous) = self
+            .active
+            .as_mut()
+            .and_then(|viewer| viewer.plex.transport())
+        {
+            previous.cancel_job();
+        }
         self.active = Some(Viewer {
             id: owner,
             plex: Slot::new(Plex::new(owner, device.clone())),
@@ -329,16 +336,20 @@ fn lyric_frame(viewer: &mut Viewer, input: &Value, load: bool) -> Option<Value> 
     Some(json!({"kind":"line","text":line.text,"word":word,"progress":line.progress}))
 }
 
-/// Accept only an operation on the current viewer’s current Jellyfin video.
+/// Accept only an operation on the current viewer’s current library video.
+/// spec: docs/specs/tv-library.spec.md#plex-video-compatibility
 /// spec: docs/specs/tv-library.spec.md#jellyfin-video-compatibility
 fn delivery(viewer: &mut Viewer, input: &Value, retire: bool) -> Option<Value> {
     let (provider, session) = viewer.timeline.as_ref()?;
-    if provider != "jellyfin" || input.get("session")? != session {
+    if input.get("session")? != session {
         return None;
     }
-    let client = viewer.jellyfin.transport()?;
     if retire {
-        client.cancel_job();
+        match provider.as_str() {
+            "plex" => viewer.plex.transport()?.cancel_job(),
+            "jellyfin" => viewer.jellyfin.transport()?.cancel_job(),
+            _ => return None,
+        }
         viewer.timeline = None;
         return Some(json!({"kind":"saved"}));
     }
@@ -346,8 +357,15 @@ fn delivery(viewer: &mut Viewer, input: &Value, retire: bool) -> Option<Value> {
     if job.eq_ignore_ascii_case(session) {
         return None;
     }
-    client.delivery(
-        input.get("mode")?.as_str()?,
+    let mode = input.get("mode")?.as_str()?;
+    if provider == "plex" {
+        return viewer.plex.transport()?.delivery(mode, job);
+    }
+    if provider != "jellyfin" {
+        return None;
+    }
+    viewer.jellyfin.transport()?.delivery(
+        mode,
         job,
         session,
         input.get("position").and_then(Value::as_u64),

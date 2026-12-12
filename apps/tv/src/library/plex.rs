@@ -84,6 +84,27 @@ impl Plex {
             .map_or(Reply::Failed, |browser| browser.queue_play(key))
     }
 
+    /// Resolve on the same verified server as the active stream.
+    /// spec: docs/specs/tv-library.spec.md#plex-video-compatibility
+    #[cfg(target_os = "android")]
+    pub(super) fn delivery(&mut self, mode: &str, job: &str) -> Option<serde_json::Value> {
+        let browser = self.worker.as_mut().ok()?.browser_mut()?;
+        match browser.delivery(mode, job) {
+            Ok(url) => Some(serde_json::json!({"kind":"delivery","video":url})),
+            Err(PlexError::NoAlternative) => Some(serde_json::json!({"kind":"incompatible"})),
+            Err(_) => None,
+        }
+    }
+
+    /// Cancel even an attempt that never started reporting progress.
+    /// spec: docs/specs/tv-library.spec.md#plex-video-compatibility
+    #[cfg(target_os = "android")]
+    pub(super) fn cancel_job(&mut self) {
+        if let Some(browser) = self.worker.as_mut().ok().and_then(Worker::browser_mut) {
+            browser.retire();
+        }
+    }
+
     /// Only a successful direct open sets the active server key.
     // spec: docs/specs/tv-library.spec.md#timeline
     #[cfg(target_os = "android")]
@@ -124,11 +145,11 @@ impl<T: Transport + Clone> Worker<T> {
                 state,
                 Duration::from_millis(position),
                 Duration::from_millis(duration),
-                session,
+                browser.job.as_deref().unwrap_or(session),
             )
             .is_ok();
         if state == yaai_plex_source::PlaybackState::Stopped {
-            browser.active = None;
+            browser.retire();
         }
         sent
     }
@@ -223,6 +244,13 @@ impl<T: Transport + Clone> Worker<T> {
         owner: ProfileId,
         request: &Request<'_>,
     ) -> Reply {
+        if matches!(
+            request,
+            Request::Forget | Request::Restore | Request::Pair(_)
+        ) && let Some(browser) = self.browser_mut()
+        {
+            browser.retire();
+        }
         if matches!(request, Request::Forget) {
             self.state = State::Idle;
             return forget(store, owner);
@@ -405,6 +433,8 @@ impl<T: Transport + Clone> Worker<T> {
             client,
             pages: vec![root],
             active: None,
+            job: None,
+            video: false,
         })
     }
 
@@ -597,9 +627,61 @@ struct Browser<T> {
     pages: Vec<Collection>,
     /// Last successfully resolved title for timeline reporting.
     active: Option<ItemKey>,
+    /// Server job for the active delivery, never a global device selection.
+    job: Option<String>,
+    /// Only movie and episode opens may request video conversion.
+    video: bool,
 }
 
 impl<T: Transport> Browser<T> {
+    /// spec: docs/specs/tv-library.spec.md#plex-video-compatibility
+    fn stop_encoding(&mut self) {
+        if let Some(job) = self.job.take() {
+            // * A failed stop must not let a late clock write reach the next session.
+            let _ = self.client.stop_encoding(&job);
+        }
+    }
+
+    /// Forget the item only when its playback session ends.
+    fn retire(&mut self) {
+        self.stop_encoding();
+        self.active = None;
+        self.video = false;
+    }
+
+    /// A rejected alternative cannot replace a working server session.
+    /// spec: docs/specs/tv-library.spec.md#plex-video-compatibility
+    #[cfg(any(test, target_os = "android"))]
+    fn delivery(&mut self, mode: &str, job: &str) -> Result<Option<String>, PlexError> {
+        use yaai_plex_source::Delivery;
+        let item = self
+            .active
+            .as_ref()
+            .filter(|_| self.video)
+            .ok_or(PlexError::NoAlternative)?;
+        if self
+            .job
+            .as_deref()
+            .is_some_and(|old| old.eq_ignore_ascii_case(job))
+        {
+            return Err(PlexError::InvalidInput("session"));
+        }
+        let mode = match mode {
+            "direct" => {
+                self.stop_encoding();
+                return Ok(None);
+            }
+            "remux" => Delivery::Remux,
+            "audio" => Delivery::ConvertAudio,
+            "video" => Delivery::ConvertVideo,
+            _ => return Err(PlexError::InvalidInput("mode")),
+        };
+        let url = self.client.alternative(item, job, mode)?;
+        self.stop_encoding();
+        self.job = Some(job.to_owned());
+        Ok(Some(url))
+    }
+
     /// Restore the focused row or leave the source.
     fn current(&self) -> Reply {
         self.pages.last().map_or(Reply::Exit, Collection::reply)
@@ -676,8 +758,11 @@ impl<T: Transport> Browser<T> {
             Entry::Media(item) if playable(item.kind) => {
                 let direct = self.client.direct_play(&item.key)?;
                 let stream = stream(&self.client, item, direct)?;
-                self.active = Some(item.key.clone());
+                let key = item.key.clone();
                 page.focus = index;
+                self.stop_encoding();
+                self.active = Some(key);
+                self.video = !stream.music;
                 return Ok(Reply::Play(stream));
             }
             Entry::Media(item) => Folder::Children(item.key.clone()),
@@ -716,6 +801,8 @@ impl<T: Transport> Browser<T> {
         let Ok(stream) = stream(&self.client, &item, direct) else {
             return Reply::Failed;
         };
+        self.stop_encoding();
+        self.video = !stream.music;
         self.active = Some(item.key);
         Reply::Play(stream)
     }
@@ -1186,6 +1273,49 @@ mod tests {
             store.load_grant(owner, Provider::Jellyfin).unwrap(),
             Some(jellyfin)
         );
+        assert!(script.0.borrow().is_empty());
+    }
+    /// spec: docs/specs/tv-library.spec.md#plex-video-compatibility
+    #[test]
+    fn only_an_active_video_can_start_a_job_and_replacement_stops_it_once() {
+        const VIDEO: &str = r#"{"MediaContainer":{"Metadata":[{"ratingKey":"9","type":"movie","title":"Film","Media":[{"Part":[{"key":"/library/parts/9/film","Stream":[{"id":1,"streamType":1,"codec":"hevc"}]}]}]}]}}"#;
+        const DECISION: &str = r#"{"MediaContainer":{"generalDecisionCode":1000,"Metadata":[{"ratingKey":"9","Media":[{"Part":[{"decision":"transcode","Stream":[{"streamType":1,"decision":"copy","codec":"hevc"}]}]}]}]}}"#;
+        const JOB: &str = "abc11111-2222-3333-4444-555555555555";
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProfileStore::open(dir.path()).unwrap();
+        let owner = store.create("One").unwrap().id;
+        store.save_grant(owner, &saved()).unwrap();
+        let script = Script(RefCell::new(VecDeque::from([
+            ("/api/v2/resources", 200, RESOURCES),
+            ("/identity", 200, HOME),
+            ("/library/sections", 200, ROOT),
+            ("/library/metadata/9", 200, VIDEO),
+            ("/library/metadata/9", 200, VIDEO),
+            ("/video/:/transcode/universal/decision", 200, DECISION),
+            ("/video/:/transcode/universal/stop", 503, ""),
+        ])));
+        let mut worker = Worker::new("tv-test", &script).unwrap();
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Restore),
+            Reply::Page(..)
+        ));
+        let browser = worker.browser_mut().unwrap();
+        assert!(browser.delivery("remux", JOB).is_err());
+        assert!(matches!(browser.queue_play("9"), Reply::Play(_)));
+        assert!(
+            browser
+                .delivery("remux", JOB)
+                .unwrap()
+                .unwrap()
+                .contains("/start.m3u8?")
+        );
+        assert!(browser.delivery("audio", &JOB.to_uppercase()).is_err());
+        assert_eq!(browser.job.as_deref(), Some(JOB));
+        assert!(browser.delivery("direct", "back").unwrap().is_none());
+        assert!(browser.job.is_none());
+        assert!(browser.active.is_some());
+        browser.retire();
+        assert!(browser.active.is_none());
         assert!(script.0.borrow().is_empty());
     }
 }

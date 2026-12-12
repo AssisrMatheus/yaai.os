@@ -2,7 +2,9 @@
 //! spec: docs/specs/tv-streams.spec.md#public-recording-request
 
 mod captions;
+mod storyboard;
 pub use captions::{CaptionTrack, caption_tracks};
+pub use storyboard::Storyboard;
 
 use super::{MAX_BYTES, ResolveError, Resolved, allowed, select, select_choices};
 use crate::{Body, Request, VideoId, perform};
@@ -42,6 +44,14 @@ pub fn recording_with_captions(id: &str) -> Result<(Resolved, Vec<CaptionTrack>)
 /// Default stream, optional recording captions and descending height choices.
 type PublicChoices = (Resolved, Vec<CaptionTrack>, Vec<(u32, Resolved)>);
 
+/// Default stream, optional captions, descending height choices and optional seek storyboard.
+type PublicPreviews = (
+    Resolved,
+    Vec<CaptionTrack>,
+    Vec<(u32, Resolved)>,
+    Option<Storyboard>,
+);
+
 /// Resolve the default presentation, optional captions and descending distinct recording
 /// height choices from a single matched public player response.
 ///
@@ -59,6 +69,33 @@ pub fn recording_choices(
     id: &str,
 ) -> Result<(Resolved, Vec<CaptionTrack>, Vec<(u32, Resolved)>), ResolveError> {
     resolve_public_choices(&player_response(id)?, id)
+}
+
+/// Resolve the default presentation, optional captions, descending recording height
+/// choices and an optional seek storyboard from a single matched public player response.
+///
+/// Missing or malformed storyboard metadata yields `None` without affecting playback.
+/// Live broadcasts return empty captions, empty choices and `None` for previews.
+///
+/// # Errors
+/// Returns a redacted failure when the recording cannot be played.
+/// spec: docs/specs/tv-streams.spec.md#recording-seek-previews
+#[expect(
+    clippy::type_complexity,
+    reason = "public tuple signature is fixed by the recording_with_previews contract"
+)]
+pub fn recording_with_previews(
+    id: &str,
+) -> Result<
+    (
+        Resolved,
+        Vec<CaptionTrack>,
+        Vec<(u32, Resolved)>,
+        Option<Storyboard>,
+    ),
+    ResolveError,
+> {
+    resolve_public_previews(&player_response(id)?, id)
 }
 
 /// Fetch a matched public player response without using an account credential.
@@ -199,6 +236,18 @@ fn resolve_public_choices(player: &Value, id: &str) -> Result<PublicChoices, Res
         captions::inventory(player, id).unwrap_or_default()
     };
     Ok((media, tracks, choices))
+}
+
+/// Resolve default playback, captions, choices and optional storyboard from one response.
+/// spec: docs/specs/tv-streams.spec.md#recording-seek-previews
+fn resolve_public_previews(player: &Value, id: &str) -> Result<PublicPreviews, ResolveError> {
+    let (media, tracks, choices) = resolve_public_choices(player, id)?;
+    let previews = if media.live {
+        None
+    } else {
+        storyboard::discover(player, id)
+    };
+    Ok((media, tracks, choices, previews))
 }
 
 /// Keep separate audio groups together with their video variants in the native HLS parser.
@@ -473,5 +522,101 @@ mod tests {
         assert_eq!(default.audio, None);
         assert!(captions.is_empty());
         assert_eq!(choices, Vec::new());
+    }
+
+    /// Invalid video identifiers fail locally before any network request.
+    /// spec: docs/specs/tv-streams.spec.md#recording-seek-previews
+    #[test]
+    fn recording_with_previews_rejects_invalid_video_id_offline() {
+        assert_eq!(
+            recording_with_previews("short").unwrap_err(),
+            ResolveError::Invalid
+        );
+        assert_eq!(
+            recording_with_previews("bad/videoId").unwrap_err(),
+            ResolveError::Invalid
+        );
+    }
+
+    /// Single-response resolution returns streams, captions, quality choices and seek previews,
+    /// while missing or malformed storyboard specs and live broadcasts never break playback.
+    /// spec: docs/specs/tv-streams.spec.md#recording-seek-previews
+    #[test]
+    fn public_recording_with_previews_returns_storyboard_and_degrades_safely() {
+        let id = "ABCDEFGHIJK";
+        let spec = format!(
+            "https://i.ytimg.com/sb/{id}/storyboard3_L$L/$N.jpg?sqp=secret-sqp\
+             |48#27#100#10#10#0#default#rs$secret0\
+             |160#90#50#5#5#2000#M$M#rs$secret2"
+        );
+        let mut player = json!({
+            "playabilityStatus": {"status": "OK"},
+            "videoDetails": {"videoId": id, "lengthSeconds": "100"},
+            "storyboards": {"playerStoryboardSpecRenderer": {"spec": spec}},
+            "captions": {
+                "playerCaptionsTracklistRenderer": {
+                    "captionTracks": [
+                        {"vssId": ".en", "languageCode": "en", "baseUrl": "https://www.youtube.com/api/timedtext?v=ABCDEFGHIJK&lang=en"}
+                    ]
+                }
+            },
+            "streamingData": {
+                "adaptiveFormats": [
+                    {"url": "https://a.googlevideo.com/videoplayback?v1080", "width": 1920, "height": 1080, "mimeType": "video/webm; codecs=\"vp9\""},
+                    {"url": "https://b.googlevideo.com/videoplayback?a", "mimeType": "audio/webm; codecs=\"opus\""}
+                ]
+            }
+        });
+
+        let (default, captions, choices, previews) =
+            resolve_public_previews(&player, id).expect("recording with previews");
+        assert!(!default.live);
+        assert_eq!(captions.len(), 1);
+        assert_eq!(choices.len(), 1);
+        let sb = previews.expect("parsed storyboard");
+        assert_eq!(sb.frame(0), Some((0, 0, 5, 5)));
+        assert_eq!(sb.frame(50_000), Some((1, 0, 5, 5)));
+        assert_eq!(sb.frame(100_000), None);
+        assert_eq!(sb.sheet(2), Err(ResolveError::Invalid));
+        let debug = format!("{sb:?}");
+        assert!(!debug.contains("secret"));
+        assert!(!debug.contains("ytimg"));
+
+        // Malformed storyboard must not break playback.
+        player["storyboards"]["playerStoryboardSpecRenderer"]["spec"] = json!(
+            "https://evil.invalid/sb/ABCDEFGHIJK/storyboard3_L$L/$N.jpg|160#90#50#5#5#2000#M$M#sig"
+        );
+        let (media_bad, _, _, previews_bad) =
+            resolve_public_previews(&player, id).expect("playback survives malformed storyboard");
+        assert_eq!(media_bad, default);
+        assert!(previews_bad.is_none());
+
+        // Missing storyboard must not break playback.
+        player["storyboards"] = Value::Null;
+        let (media_missing, _, _, previews_missing) =
+            resolve_public_previews(&player, id).expect("playback survives missing storyboard");
+        assert_eq!(media_missing, default);
+        assert!(previews_missing.is_none());
+
+        // Live broadcasts omit storyboards without breaking live playback.
+        let live_path = "https://manifest.googlevideo.com/api/manifest/hls_variant/a/index.m3u8";
+        let live = json!({
+            "playabilityStatus": {"status": "OK"},
+            "videoDetails": {"videoId": id, "isLive": true},
+            "storyboards": {
+                "playerStoryboardSpecRenderer": {"spec": spec},
+                "playerLiveStoryboardSpecRenderer": {
+                    "spec": format!("https://i.ytimg.com/sb/{id}/storyboard_live_90_3x3_b1/M$M.jpg?rs=sig#159#90#3#3")
+                }
+            },
+            "streamingData": {"hlsManifestUrl": live_path}
+        });
+        let (live_media, live_captions, live_choices, live_previews) =
+            resolve_public_previews(&live, id).expect("live playback succeeds without storyboard");
+        assert!(live_media.live);
+        assert_eq!(live_media.video, live_path);
+        assert!(live_captions.is_empty());
+        assert_eq!(live_choices, Vec::new());
+        assert!(live_previews.is_none());
     }
 }

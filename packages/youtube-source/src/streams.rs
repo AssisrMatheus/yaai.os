@@ -7,8 +7,8 @@
 
 mod public;
 pub use public::{
-    AGENT as RECORDING_AGENT, CaptionTrack, caption_tracks, recording, recording_choices,
-    recording_with_captions,
+    AGENT as RECORDING_AGENT, CaptionTrack, Storyboard, caption_tracks, recording,
+    recording_choices, recording_with_captions, recording_with_previews,
 };
 
 use core::fmt;
@@ -868,5 +868,29 @@ mod tests {
         assert!(default.live);
         assert_eq!(default.video, HLS);
         assert_eq!(choices, Vec::new());
+    }
+
+    /// Pin the public `streams` storyboard re-export and its offline validation boundary.
+    /// spec: docs/specs/tv-streams.spec.md#recording-seek-previews
+    #[test]
+    fn streams_exports_recording_with_previews_and_storyboard_methods() {
+        /// Tuple returned by `Storyboard::frame`.
+        type FrameCoords = Option<(u32, u32, u32, u32)>;
+        /// Tuple returned by `streams::recording_with_previews`.
+        type PreviewResult = Result<
+            (
+                super::Resolved,
+                Vec<super::CaptionTrack>,
+                Vec<(u32, super::Resolved)>,
+                Option<super::Storyboard>,
+            ),
+            ResolveError,
+        >;
+
+        let resolve_fn: fn(&str) -> PreviewResult = super::recording_with_previews;
+        let _: fn(&super::Storyboard, u64) -> FrameCoords = super::Storyboard::frame;
+        let _: fn(&super::Storyboard, u32) -> Result<Vec<u8>, ResolveError> =
+            super::Storyboard::sheet;
+        assert_eq!(resolve_fn("short").unwrap_err(), ResolveError::Invalid);
     }
 }

@@ -25,6 +25,7 @@ Use the contracts indexed below.
 | ----------------------------------------------- | ---------------------------------------- |
 | Write or change a spec page                     | [[repo/documentation#Add a page]]        |
 | Cite a spec from code or a test                 | [[repo/doc-links#Citing docs from code]] |
+| Connect profile-owned media servers to TV       | [[specs/tv-library.spec]]                |
 | Implement listbox                               | [[specs/listbox.spec]]                   |
 | Implement roving-focus                          | [[specs/roving-focus.spec]]              |
 | Implement selection                             | [[specs/selection.spec]]                 |

@@ -1,0 +1,29 @@
+---
+description: Connect profile-owned media servers to TV browsing and native playback.
+tags: [specs, sources, tv]
+---
+
+# TV library worker
+
+One background worker owns the active profile's library sessions and [[specs/profile-store.spec]] connection.
+The Android surface supplies immutable actions, never endpoints for playback.
+
+## Rules
+
+### Sessions
+
+- Create one server session per provider and active profile. Drop both when switching. Never reuse a challenge, cursor, artwork or token from a previous session.
+- Restore only the selected profile's grant. An absent grant offers connection. Start Plex PIN or Jellyfin Quick Connect only on explicit request. Keep the challenge on the worker and deliver its display code only to the pairing surface. Never include it in diagnostics or captures. Handle pending, expiry, denial, cancellation and retry.
+- Persist an issued grant before entering the library. Retain it on the worker if storage fails and retry the save before asking for another grant. Forget removes only this provider from this profile.
+- Use [[specs/plex-source.spec]] for server choice and [[specs/jellyfin-source.spec]] for explicit server configuration. Keep the device identifier stable per profile.
+
+### Browse
+
+- Root lists libraries. Provide continue watching, search, opening a library and descending through folders, shows, seasons, albums and tracks. Keep provider item handles and cursors on the worker. Append only the next page of the current list. Back restores the previous page and selected row.
+- A playable selection prepares a direct stream at its resume position. Only the player bridge may consume the URL and authorization header. Never retain them in presentation data, saved state or logs. Report actual playback progress for the active title only.
+- Never use a failed provider to clear another provider's state. Errors retain the last successfully loaded collection for retry.
+
+## Covers
+
+- `apps/tv/src/library.rs`
+- `apps/tv/src/library/`

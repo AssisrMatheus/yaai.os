@@ -1,0 +1,44 @@
+{
+  "tileRenderer": {
+    "contentId": "orchard",
+    "contentType": "TILE_CONTENT_TYPE_VIDEO",
+    "onSelectCommand": { "watchEndpoint": { "videoId": "orchard" } },
+    "metadata": {
+      "tileMetadataRenderer": {
+        "title": { "simpleText": "Morning in the orchard" },
+        "lines": [
+          {
+            "lineRenderer": {
+              "items": [{ "lineItemRenderer": { "text": { "runs": [{ "text": " Les " }, { "text": "pêches 🍑" }] } } }]
+            }
+          },
+          {
+            "lineRenderer": {
+              "items": [
+                { "lineItemRenderer": { "badge": { "metadataBadgeRenderer": { "label": "4K" } } } },
+                {
+                  "lineItemRenderer": {
+                    "text": {
+                      "simpleText": "18 k vues",
+                      "accessibility": { "accessibilityData": { "label": "18 mille vues" } }
+                    }
+                  }
+                },
+                { "lineItemRenderer": { "text": { "simpleText": "•" } } },
+                { "lineItemRenderer": { "text": { "simpleText": "il y a 3 jours" } } }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "header": {
+      "tileHeaderRenderer": {
+        "thumbnailOverlays": [
+          { "thumbnailOverlayResumePlaybackRenderer": { "percentDurationWatched": 48 } },
+          { "thumbnailOverlayTimeStatusRenderer": { "style": "DEFAULT", "text": { "simpleText": "1:04:23" } } }
+        ]
+      }
+    }
+  }
+}

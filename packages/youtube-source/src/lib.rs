@@ -150,12 +150,21 @@ pub enum PollOutcome {
 }
 
 /// Metadata from a requested video list, without playback credentials.
+// spec: docs/specs/youtube-source.spec.md#video-tile-labels
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Video {
     /// Provider's stable video identifier.
     pub id: VideoId,
     /// Human-readable title.
     pub title: String,
+    /// Channel display name on the TV tile.
+    pub channel: Option<String>,
+    /// Publication label in the provider's locale.
+    pub published: Option<String>,
+    /// View count label in the provider's locale.
+    pub views: Option<String>,
+    /// Display clock on the thumbnail, unsuitable for playback calculations.
+    pub duration: Option<String>,
     /// Optional provider thumbnail URL.
     pub thumbnail_url: Option<String>,
     /// External `YouTube` watch page.
@@ -716,12 +725,17 @@ struct Thumbnail {
 
 impl Video {
     /// Build the metadata and its external watch page from a validated identifier.
+    // spec: docs/specs/youtube-source.spec.md#video-tile-labels
     fn new(id: VideoId, title: String, thumbnail_url: Option<String>) -> Self {
         Self {
             watch_url: format!("https://www.youtube.com/watch?v={}", id.as_str()),
             id,
             title,
             thumbnail_url,
+            channel: None,
+            published: None,
+            views: None,
+            duration: None,
         }
     }
 }

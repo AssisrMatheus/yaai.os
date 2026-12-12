@@ -38,6 +38,11 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - The next page sends the previous page's opaque continuation. A page without one is the last.
 - Return the provider's order. Keep only video tiles with a valid identifier and title; drop channels, playlists, shelves and promotions.
 
+### Video tile labels
+
+- Return optional channel, views, publication and duration labels from the same playable TV tile. Make no extra request. Leave them absent for Data API and lockup entries. Keep the video when labels are missing or ambiguous.
+- Preserve Unicode and provider formatting. Trim surrounding whitespace and reject blank labels, control characters, direction overrides and labels over 256 UTF-8 bytes. Ignore badges, menus and accessibility prose.
+
 ### Search and subscriptions
 
 - Use the signed-in TV client for both reads. Send a trimmed nonblank `query` to `search` or `browseId` of `FEsubscriptions` to `browse`. Subsequent calls send only the opaque continuation and client context to the same endpoint. Reject blank terms and blank cursors before sending.
@@ -79,6 +84,9 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - Never resolve or return stream URLs from the player response.
 
 ### Accepted couplings
+
+- MediaServiceCore V2 `Metadata` exposes generic `tileMetadataRenderer.lines[].lineRenderer.items[].lineItemRenderer` entries. Follow the July 2025 Home, February 2026 Subscriptions and January 2023 History layouts. Require two lines, a sole channel text on the first and a numeric `simpleText` with an accessibility label for views on the second. Allow a leading badge and an optional `•` followed by a numeric publication label without a second accessibility marker. Omit ambiguous rows, including live audience counts in runs.
+- MediaServiceCore V2 `Header` exposes `tileHeaderRenderer.thumbnailOverlays`. Accept a single `thumbnailOverlayTimeStatusRenderer` with style `DEFAULT` and a clock label (minutes and seconds, optionally hours). Ignore resume percentages and never infer playback length from a display label.
 
 - The playlist picker follows MediaServiceCore's `addToPlaylistRenderer`. Channel controls follow its TV `singleColumnWatchNextResults`, `videoMetadataRenderer`, `videoOwnerRenderer` and `subscribeButtonRenderer` layout and SmartTube's channel-ID subscription actions.
 

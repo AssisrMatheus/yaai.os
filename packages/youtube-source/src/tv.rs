@@ -592,6 +592,7 @@ fn collection_page(response: &Value) -> VideoPage {
 }
 
 /// A playable video tile; channels, playlists and promotions yield `None`.
+// spec: docs/specs/youtube-source.spec.md#video-tile-labels
 fn tile_video(renderer: &Value) -> Option<Video> {
     let selected = renderer
         .pointer("/onSelectCommand/watchEndpoint/videoId")
@@ -602,7 +603,8 @@ fn tile_video(renderer: &Value) -> Option<Video> {
         None => selected,
     }?;
     let id = VideoId::try_from(raw_id).ok()?;
-    let title = text(renderer.pointer("/metadata/tileMetadataRenderer/title"))?;
+    let metadata = renderer.pointer("/metadata/tileMetadataRenderer")?;
+    let title = text(metadata.get("title"))?;
     let thumbnail_url = renderer
         .pointer("/header/tileHeaderRenderer/thumbnail/thumbnails")
         .and_then(Value::as_array)
@@ -614,7 +616,128 @@ fn tile_video(renderer: &Value) -> Option<Video> {
                 .map(absolute_url)
                 .find(|url| approved_thumbnail(url))
         });
-    Some(Video::new(id, title, thumbnail_url))
+    let mut video = Video::new(id, title, thumbnail_url);
+    video.duration = tile_duration(renderer);
+    if let Some((channel, views, published)) = tile_lines(metadata) {
+        video.channel = channel;
+        video.views = Some(views);
+        video.published = published;
+    }
+    Some(video)
+}
+
+/// Keep display labels bounded and single-line without rewriting the provider's locale.
+// spec: docs/specs/youtube-source.spec.md#video-tile-labels
+fn tile_label(value: &Value) -> Option<String> {
+    const MAX_LABEL_BYTES: usize = 256;
+    let mut joined = String::new();
+    let raw = match (value.get("simpleText"), value.get("runs")) {
+        (Some(simple), None) => simple.as_str()?,
+        (None, Some(runs)) => {
+            for run in runs.as_array()? {
+                let part = run.get("text")?.as_str()?;
+                if joined.len().checked_add(part.len())? > MAX_LABEL_BYTES {
+                    return None;
+                }
+                joined.push_str(part);
+            }
+            joined.as_str()
+        }
+        _ => return None,
+    };
+    let label = raw.trim();
+    if label.is_empty()
+        || raw.len() > MAX_LABEL_BYTES
+        || raw.chars().any(|c| {
+            c.is_control() || matches!(c, '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+        })
+    {
+        return None;
+    }
+    Some(label.to_owned())
+}
+
+/// Require a count in its own accessible slot before assigning meaning to generic lines.
+// spec: docs/specs/youtube-source.spec.md#accepted-couplings
+fn tile_lines(metadata: &Value) -> Option<(Option<String>, String, Option<String>)> {
+    let [owner, details] = metadata.get("lines")?.as_array()?.as_slice() else {
+        return None;
+    };
+    let [byline] = owner.pointer("/lineRenderer/items")?.as_array()?.as_slice() else {
+        return None;
+    };
+    let mut items = details
+        .pointer("/lineRenderer/items")?
+        .as_array()?
+        .as_slice();
+    if let [first, rest @ ..] = items
+        && first.pointer("/lineItemRenderer/badge").is_some()
+    {
+        items = rest;
+    }
+    let (count, rest) = items.split_first()?;
+    let count = line_text(count)?;
+    if count
+        .pointer("/accessibility/accessibilityData/label")?
+        .as_str()?
+        .trim()
+        .is_empty()
+    {
+        return None;
+    }
+    let views = numeric_label(count)?;
+    let published = match rest {
+        [] => None,
+        [separator, age]
+            if tile_label(line_text(separator)?)?.as_str() == "•"
+                && line_text(age)?.get("accessibility").is_none() =>
+        {
+            numeric_label(line_text(age)?)
+        }
+        _ => return None,
+    };
+    Some((tile_label(line_text(byline)?), views, published))
+}
+
+/// A badge cannot double as a display label.
+// spec: docs/specs/youtube-source.spec.md#video-tile-labels
+fn line_text(item: &Value) -> Option<&Value> {
+    let renderer = item.get("lineItemRenderer")?;
+    if renderer.get("badge").is_some() {
+        return None;
+    }
+    renderer.get("text")
+}
+
+/// Exclude audience counters in runs and nonnumeric status messages.
+// spec: docs/specs/youtube-source.spec.md#accepted-couplings
+fn numeric_label(value: &Value) -> Option<String> {
+    tile_label(value)
+        .filter(|label| value.get("simpleText").is_some() && label.contains(char::is_numeric))
+}
+
+/// Only the ordinary time overlay carries a recording clock.
+// spec: docs/specs/youtube-source.spec.md#accepted-couplings
+fn tile_duration(renderer: &Value) -> Option<String> {
+    let mut statuses = renderer
+        .pointer("/header/tileHeaderRenderer/thumbnailOverlays")?
+        .as_array()?
+        .iter()
+        .filter_map(|overlay| overlay.get("thumbnailOverlayTimeStatusRenderer"));
+    let status = statuses.next()?;
+    if statuses.next().is_some() || status.get("style")? != "DEFAULT" {
+        return None;
+    }
+    let clock = tile_label(status.get("text")?)?;
+    let pair = |field: &str| matches!(field.as_bytes(), [b'0'..=b'5', b'0'..=b'9']);
+    let (prefix, seconds) = clock.rsplit_once(':')?;
+    let leading = if let Some((hours, minutes)) = prefix.split_once(':') {
+        pair(minutes).then_some(hours)?
+    } else {
+        prefix
+    };
+    (pair(seconds) && !leading.is_empty() && leading.bytes().all(|b| b.is_ascii_digit()))
+        .then_some(clock)
 }
 
 /// Resolve the provider's scheme-relative asset addresses to HTTPS.
@@ -919,6 +1042,84 @@ mod tests {
             ]
         );
         assert_eq!(page.next_page_token.as_deref(), Some("grid-next"));
+        for video in page.videos {
+            assert_eq!(video.channel, None);
+            assert_eq!(video.views, None);
+            assert_eq!(video.published, None);
+            assert_eq!(video.duration, None);
+        }
+    }
+
+    /// Keep localized labels separate from badges, accessible prose and resume status.
+    // spec: docs/specs/youtube-source.spec.md#video-tile-labels
+    #[test]
+    fn maps_tile_labels_in_provider_locale() {
+        let mut tile = fixture(include_str!("../tests/fixtures/tile.json"));
+        let page = collection_page(&tile);
+        let [video] = page.videos.as_slice() else {
+            panic!("one fixture video")
+        };
+        assert_eq!(video.channel.as_deref(), Some("Les pêches 🍑"));
+        assert_eq!(video.views.as_deref(), Some("18\u{a0}k vues"));
+        assert_eq!(video.published.as_deref(), Some("il y a 3 jours"));
+        assert_eq!(video.duration.as_deref(), Some("1:04:23"));
+
+        let details = &mut tile["tileRenderer"]["metadata"]["tileMetadataRenderer"]["lines"][1]["lineRenderer"]
+            ["items"];
+        *details = json!([details[1]]);
+        tile["tileRenderer"]["header"]["tileHeaderRenderer"]["thumbnailOverlays"][1]["thumbnailOverlayTimeStatusRenderer"]
+            ["text"] = json!({"simpleText":"4:23"});
+        let page = collection_page(&tile);
+        let [video] = page.videos.as_slice() else {
+            panic!("one history video")
+        };
+        assert_eq!(video.views.as_deref(), Some("18\u{a0}k vues"));
+        assert_eq!(video.published, None);
+        assert_eq!(video.duration.as_deref(), Some("4:23"));
+    }
+
+    /// Unknown layouts must not shift a badge or audience count into a display field.
+    // spec: docs/specs/youtube-source.spec.md#video-tile-labels
+    #[test]
+    fn keeps_video_without_ambiguous_or_unsafe_tile_labels() {
+        for (style, clock) in [
+            ("LIVE", "1:23"),
+            ("DEFAULT", "1:60"),
+            ("DEFAULT", "LIVE"),
+            ("DEFAULT", "1:7:12"),
+        ] {
+            let mut tile = fixture(include_str!("../tests/fixtures/tile.json"));
+            let renderer = &mut tile["tileRenderer"];
+            renderer["header"]["tileHeaderRenderer"]["thumbnailOverlays"][1]["thumbnailOverlayTimeStatusRenderer"] =
+                json!({"style":style,"text":{"simpleText":clock}});
+            renderer["metadata"]["tileMetadataRenderer"]["lines"][1]["lineRenderer"]["items"] = json!([
+                {"lineItemRenderer":{"text":{"runs":[{"text":"13 watching"}],"accessibility":{"accessibilityData":{"label":"13 watching"}}}}}
+            ]);
+            let page = collection_page(&tile);
+            let [video] = page.videos.as_slice() else {
+                panic!("one live video")
+            };
+            assert_eq!(video.channel, None);
+            assert_eq!(video.views, None);
+            assert_eq!(video.published, None);
+            assert_eq!(video.duration, None);
+        }
+        for label in [
+            " ".into(),
+            "a\nb".into(),
+            "X\u{202e}abc".into(),
+            "a".repeat(257),
+        ] {
+            let mut tile = fixture(include_str!("../tests/fixtures/tile.json"));
+            tile["tileRenderer"]["metadata"]["tileMetadataRenderer"]["lines"][0]["lineRenderer"]
+                ["items"][0]["lineItemRenderer"]["text"] = json!({"simpleText":label});
+            let page = collection_page(&tile);
+            let [video] = page.videos.as_slice() else {
+                panic!("one video")
+            };
+            assert_eq!(video.channel, None);
+            assert_eq!(video.views.as_deref(), Some("18\u{a0}k vues"));
+        }
     }
 
     /// Home exposes ordinary shelf videos and follows only the feed's own continuation.

@@ -2415,7 +2415,7 @@ class HomeActivity : Activity() {
                 R.string.find_empty -> R.string.home_empty
                 R.string.find_pending -> if (controls.size == tabs) R.string.home_pending else R.string.for_you
                 R.string.find_offline -> R.string.home_connect
-                R.string.find_failed -> R.string.find_failed
+                R.string.find_failed -> if (rendered.isEmpty()) R.string.find_failed else R.string.for_you
                 else -> R.string.for_you
             }
             status.text = if (feedback == R.string.for_you) visibleCategories.firstOrNull { it.key == category }?.title
@@ -2427,7 +2427,9 @@ class HomeActivity : Activity() {
         } else null
         if (active == 3) {
             status.text = listOfNotNull(search.text, label ?: search.feedback()?.let { message(it) }).joinToString("  ·  ")
-        } else if (label != null) status.text = label
+        } else if (label != null) {
+            status.text = if (rendered.isEmpty()) label else getString(R.string.setting_summary, status.text, label)
+        }
     }
 
     // screen: docs/screens/tv-search.screen.md#behaviours

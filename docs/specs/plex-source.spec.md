@@ -84,7 +84,7 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 
 - `PlexServerClient::alternative_for_file(item, session, delivery, file)` follows [[specs/plex-source.spec#Server alternatives]] with the following selection and verification rules. The original `alternative` remains limited to media index zero.
 - Match `file` exactly against the full `DirectPlay.url` built on the chosen connection for each media row's safe first part in fresh metadata. Keep the first match as in [[specs/plex-source.spec#Direct versions]]. Require a positive integer Plex part ID. Without a match or ID, return no alternative before sending a decision.
-- Use that row's zero-based position in the original `Media` array as `mediaIndex` for both the decision and playlist, including skipped rows in the count. Keep `partIndex=0` and build the profile from that file. Require the decision's first part to carry the same ID. A missing or different ID rejects the decision and stops the session once.
+- Use that row's zero-based position in the original `Media` array as `mediaIndex` for both the decision and playlist, including skipped rows in the count. Keep `partIndex=0` and build the profile from that file. Require the decision's first part to carry the same ID as a JSON integer or its canonical decimal string. Plex can encode the same integer differently here and in metadata. Reject signs, leading zeroes, whitespace, fractions and overflow. A missing or different ID rejects the decision and stops the session once.
 
 ### Transport
 

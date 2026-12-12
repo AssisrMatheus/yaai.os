@@ -57,6 +57,13 @@ impl Delivery {
 struct PartId(std::num::NonZeroU64);
 
 impl PartId {
+    /// The decision can echo the metadata integer as its exact decimal representation.
+    fn matches(self, value: Option<&serde_json::Value>) -> bool {
+        value.is_some_and(|v| {
+            v.as_u64() == Some(self.0.get()) || v.as_str().is_some_and(|s| s == self.0.to_string())
+        })
+    }
+
     /// Reject absent, malformed or unset identifiers before comparing files.
     fn parse(value: Option<&serde_json::Value>) -> Result<Self, PlexError> {
         value
@@ -155,7 +162,7 @@ fn accept(
         .filter(|part| part.decision.as_deref() == Some("transcode"))
         .ok_or(PlexError::NoAlternative)?;
     if let Some(id) = source.part_id
-        && PartId::parse(part.id.as_ref())? != id
+        && !id.matches(part.id.as_ref())
     {
         return Err(PlexError::NoAlternative);
     }

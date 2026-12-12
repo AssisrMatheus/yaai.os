@@ -455,6 +455,24 @@ fn reordered_file_uses_the_fresh_unfiltered_media_index_for_decision_and_playlis
     );
 }
 
+/// Plex serializes a numeric metadata ID as a decimal string in its HLS response.
+// spec: docs/specs/plex-source.spec.md#server-alternatives-for-a-selected-file
+#[test]
+fn plex_decision_can_stringify_the_same_part_number() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, &identified_movie())
+        .reply(200, &audio_decision(r#""id":"1","#));
+    let client = connected(&fake);
+    let file = format!("{LOCAL}/library/parts/1/2/file.mkv");
+    assert!(
+        client
+            .alternative_for_file(&key("101"), SESSION, Delivery::ConvertAudio, &file)
+            .is_ok()
+    );
+    assert_eq!(fake.sent.borrow().len(), 3);
+}
+
 /// File resolution uses the entire safe first-part URL and requires a valid ID.
 // spec: docs/specs/plex-source.spec.md#server-alternatives-for-a-selected-file
 #[test]
@@ -496,7 +514,17 @@ fn stale_foreign_or_unidentified_files_never_start_a_session() {
 #[test]
 fn a_decision_for_another_or_unknown_part_stops_the_session_once() {
     let file = format!("{LOCAL}/library/parts/1/2/file.mkv");
-    for fields in [r#""id":2,"#, r#""id":"1","#, ""] {
+    for fields in [
+        r#""id":2,"#,
+        r#""id":"2","#,
+        r#""id":"01","#,
+        r#""id":"+1","#,
+        r#""id":" 1","#,
+        r#""id":"1.0","#,
+        r#""id":"18446744073709551616","#,
+        r#""id":0,"#,
+        "",
+    ] {
         let fake = FakeTransport::default()
             .reply(200, &identity_reply("abc123"))
             .reply(200, &identified_movie())

@@ -1,5 +1,6 @@
 //! One account per worker lifetime. Its credential never crosses the UI callback.
 //! screen: docs/screens/youtube-home.screen.md
+mod community;
 mod discussion;
 mod grants;
 use grants::Viewer;

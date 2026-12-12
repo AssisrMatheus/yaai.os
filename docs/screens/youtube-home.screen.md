@@ -53,6 +53,8 @@ Select a collection to browse it. Activate Play to watch. Activate Like or Disli
 
 Enable DeArrow to use community titles and thumbnails where available, keeping the originals as fallbacks. Enable SponsorBlock to skip reported sponsor segments during playback. Service failures leave the video playable.
 
+On TV, enable either service per viewer in Settings. Read community titles and frames independently of the original feed. Keep original artwork until a replacement decodes. Never start a lookup before opt-in. Start the sponsor lookup alongside playback and skip only during confirmed playback of a recording. Never skip on a live timeline. Signal a skip and allow seeking back. Cancel pending work on replacement or viewer change.
+
 ## Navigation
 
 Enter after signing in through [[screens/youtube-library.screen]]. Back collapses comments or returns from a collection to Home. Back from Home exits. Sign out clears the account and returns to sign-in within the same window.

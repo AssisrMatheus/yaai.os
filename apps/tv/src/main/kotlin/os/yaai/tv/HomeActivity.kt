@@ -100,6 +100,25 @@ class HomeActivity : Activity() {
         super.onDestroy()
     }
 
+    // Android can consume the first directional key just to leave touch mode.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus && ::controls.isInitialized) restoreRemote()
+    }
+
+    private fun restoreRemote() {
+        if (videoLayer != null) playerStrip?.resumeRemote()
+        else controls.getOrNull(selected)?.takeIf { it.isShown && it.isInTouchMode }?.requestFocusFromTouch()
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        val handled = super.dispatchTouchEvent(event)
+        if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
+            status.post { if (hasWindowFocus() && !isDestroyed) restoreRemote() }
+        }
+        return handled
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val key = event.keyCode
         if (videoLayer != null) {

@@ -107,7 +107,7 @@ YouTube opens [[screens/youtube-home.screen]] for the configured account and ret
 
 ## Input and accessibility
 
-Use four directions, OK and Back as above. Pointer activation selects the same target. Identify buttons by name, expose selection, keep the focused row visible and use a contrasting filled shape around focus.
+Use four directions, OK and Back as above. Pointer activation selects the same target. Restore directional focus after touch and dialog dismissal so the first arrow moves immediately. Identify buttons by name, expose selection, keep the focused row visible and use a contrasting filled shape around focus.
 
 ## Covers
 

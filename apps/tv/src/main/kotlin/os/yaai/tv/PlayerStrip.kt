@@ -60,13 +60,18 @@ internal class PlayerStrip(private val layer: View, private val activate: (Int) 
 
     fun restore() = focus(index, true)
 
+    fun resumeRemote() {
+        val button = buttons.getOrNull(index) ?: return
+        if (!timeline && button.isShown && button.isInTouchMode) button.requestFocusFromTouch()
+    }
+
     private fun focus(target: Int, hint: Boolean) {
         dismiss()
         if (buttons.isEmpty()) return
         index = target.coerceIn(0, buttons.lastIndex)
         buttons.forEachIndexed { i, button -> button.isSelected = !timeline && i == index }
         if (timeline) return
-        buttons[index].requestFocus()
+        if (buttons[index].isInTouchMode) resumeRemote() else buttons[index].requestFocus()
         if (hint) tip.postDelayed(describe, 700)
     }
 

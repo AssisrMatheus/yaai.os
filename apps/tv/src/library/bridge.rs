@@ -1,5 +1,6 @@
 //! The Android library executor owns one connection and drops all providers on a profile change.
 //! spec: docs/specs/tv-library.spec.md#sessions
+use super::search::{Choice, Slot, groups};
 use super::{Reply, Request, Session, jellyfin::Jellyfin, plex::Plex};
 use jni::{
     EnvUnowned,
@@ -20,6 +21,8 @@ thread_local! {
 struct Worker {
     /// Private device database.
     store: ProfileStore,
+    /// Directory for worker-local connections.
+    directory: std::path::PathBuf,
     /// Stable application install ID.
     device: String,
     /// Selected viewer's live services.
@@ -31,9 +34,11 @@ struct Viewer {
     /// Current profile, verified against each host request.
     id: ProfileId,
     /// Authenticated server or an in-flight pairing.
-    plex: Plex,
+    plex: Slot<Plex>,
     /// Independent Jellyfin session.
-    jellyfin: Jellyfin,
+    jellyfin: Slot<Jellyfin>,
+    /// Current query generation and text.
+    query: Option<(u64, String)>,
     /// The current transport instance, distinct from the account identity.
     timeline: Option<(String, String)>,
     /// A successful timed lyric lookup for this session only.
@@ -87,8 +92,9 @@ impl Worker {
         let device = format!("{}-{}", self.device, owner.0);
         self.active = Some(Viewer {
             id: owner,
-            plex: Plex::new(owner, device.clone()),
-            jellyfin: Jellyfin::new(owner, device),
+            plex: Slot::new(Plex::new(owner, device.clone())),
+            jellyfin: Slot::new(Jellyfin::new(owner, device)),
+            query: None,
             timeline: None,
             lyrics: None,
         });
@@ -118,6 +124,29 @@ impl Worker {
             _ => {}
         }
         let viewer = self.active.as_mut().filter(|v| v.id == owner)?;
+        match action {
+            "recent" | "clearRecent" => {
+                if action == "clearRecent" {
+                    self.store.clear_searches(owner).ok()?;
+                }
+                return Some(json!({"kind":"recent","terms":self.store.searches(owner).ok()?}));
+            }
+            "find" | "pollSearch" => {
+                let generation = input.get("query")?.as_u64()?;
+                if action == "find" {
+                    self.store.remember_search(owner, term).ok()?;
+                    viewer.query = Some((generation, term.to_owned()));
+                }
+                let (current, text) = viewer.query.as_ref()?;
+                if *current != generation {
+                    return None;
+                }
+                viewer.plex.poll(generation, text, &self.directory);
+                viewer.jellyfin.poll(generation, text, &self.directory);
+                return Some(results(viewer, generation));
+            }
+            _ => {}
+        }
         if action == "lyrics" || action == "cue" {
             return lyric_frame(viewer, input, action == "lyrics");
         }
@@ -128,11 +157,23 @@ impl Worker {
             .get("index")?
             .as_u64()
             .and_then(|n| usize::try_from(n).ok());
+        let query = input.get("query").and_then(Value::as_u64);
+        if query.is_some() && (action != "open" || viewer.query.as_ref().map(|q| q.0) != query) {
+            return None;
+        }
         let request = command(action, term, index)?;
         let provider = input.get("provider")?.as_str()?;
         let reply = match provider {
-            "plex" => viewer.plex.request(&mut self.store, request),
-            "jellyfin" => viewer.jellyfin.request(&mut self.store, request),
+            "plex" => match query {
+                Some(token) => viewer.plex.selection(token, index?),
+                None => viewer.plex.browse(),
+            }
+            .map_or(Reply::Failed, |s| s.request(&mut self.store, request)),
+            "jellyfin" => match query {
+                Some(token) => viewer.jellyfin.selection(token, index?),
+                None => viewer.jellyfin.browse(),
+            }
+            .map_or(Reply::Failed, |s| s.request(&mut self.store, request)),
             _ => return None,
         };
         if matches!(reply, Reply::Play(_)) {
@@ -146,6 +187,43 @@ impl Worker {
     }
 }
 
+/// Reconcile only completed pages of this query. No server handles leave Rust.
+/// spec: docs/specs/tv-library.spec.md#search
+fn results(viewer: &Viewer, generation: u64) -> Value {
+    let replies = [
+        viewer.plex.page(generation),
+        viewer.jellyfin.page(generation),
+    ];
+    let [plex, jellyfin] = replies.map(|reply| match reply {
+        Some(Reply::Page(rows, _, _)) => rows.as_slice(),
+        _ => &[],
+    });
+    let rows = groups(plex, jellyfin)
+        .into_iter()
+        .filter_map(|choices| {
+            let row = match choices.first()? {
+                Choice::Plex(i) => plex.get(*i)?,
+                Choice::Jellyfin(i) => jellyfin.get(*i)?,
+            };
+            let sources = choices
+                .iter()
+                .map(|choice| match choice {
+                    Choice::Plex(index) => json!({"provider":"plex","index":index}),
+                    Choice::Jellyfin(index) => json!({"provider":"jellyfin","index":index}),
+                })
+                .collect::<Vec<_>>();
+            Some(json!({"title":row.title,"detail":row.detail,"choices":sources}))
+        })
+        .collect::<Vec<_>>();
+    let states = replies.map(|reply| match reply {
+        None => "pending",
+        Some(Reply::Page(..)) => "ready",
+        Some(Reply::Connect | Reply::Servers(_)) => "offline",
+        Some(_) => "failed",
+    });
+    json!({"kind":"results","rows":rows,"states":states})
+}
+
 /// Render only the current cue. A stale request cannot read another session's lyrics.
 /// spec: docs/specs/tv-library.spec.md#lyrics
 fn lyric_frame(viewer: &mut Viewer, input: &Value, load: bool) -> Option<Value> {
@@ -155,7 +233,11 @@ fn lyric_frame(viewer: &mut Viewer, input: &Value, load: bool) -> Option<Value> 
         return None;
     }
     if load && viewer.lyrics.is_none() && provider == "jellyfin" {
-        viewer.lyrics = viewer.jellyfin.timed_lyrics().filter(|l| !l.is_empty());
+        viewer.lyrics = viewer
+            .jellyfin
+            .transport()?
+            .timed_lyrics()
+            .filter(|l| !l.is_empty());
     }
     let Some(lyrics) = &viewer.lyrics else {
         return Some(json!({"kind":"unavailable"}));
@@ -192,7 +274,10 @@ fn report(viewer: &mut Viewer, input: &Value) -> Option<Value> {
     let position = input.get("position")?.as_u64()?;
     let duration = input.get("duration")?.as_u64()?;
     let ok = match provider {
-        "plex" => viewer.plex.report(state, position, duration, session),
+        "plex" => viewer
+            .plex
+            .transport()?
+            .report(state, position, duration, session),
         "jellyfin" => {
             use super::jellyfin::PlaybackState as JellyfinState;
             let observed = match state {
@@ -202,6 +287,7 @@ fn report(viewer: &mut Viewer, input: &Value) -> Option<Value> {
             };
             viewer
                 .jellyfin
+                .transport()?
                 .report(observed, position, duration, session)
         }
         _ => return None,
@@ -233,6 +319,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_library<'local>(
                         let store = ProfileStore::open(Path::new(&directory.to_string())).ok()?;
                         *slot = Some(Worker {
                             store,
+                            directory: directory.to_string().into(),
                             device: device.to_string(),
                             active: None,
                         });

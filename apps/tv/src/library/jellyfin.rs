@@ -937,6 +937,9 @@ impl Jellyfin {
 }
 
 impl Session for Jellyfin {
+    fn connected(&self) -> bool {
+        matches!(self.core.state, State::Connected(_))
+    }
     /// Execute a bounded action for the profile assigned at construction.
     /// spec: docs/specs/tv-library.spec.md
     fn request(&mut self, store: &mut ProfileStore, request: Request<'_>) -> Reply {
@@ -965,10 +968,45 @@ fn rows(items: &[Item]) -> Vec<Row> {
     items.iter().map(row).collect()
 }
 
+/// Keep item-level release evidence separate from server-local playback keys.
+/// spec: docs/specs/tv-library.spec.md#search
+fn candidate(item: &Item) -> Option<yaai_services::identity::Candidate> {
+    use yaai_services::{
+        identity::{Candidate, ExternalIds, ImdbId, Kind as Scope, TmdbId, TvdbId},
+        queue::SourceId,
+    };
+    let kind = match item.kind {
+        Kind::Movie => Scope::Movie,
+        Kind::Series => Scope::Series,
+        Kind::Episode => super::search::episode(item.parent_index, item.index, item.index_end),
+        Kind::Folder
+        | Kind::Season
+        | Kind::MusicAlbum
+        | Kind::MusicArtist
+        | Kind::Video
+        | Kind::Audio
+        | Kind::Other => return None,
+    };
+    Some(Candidate {
+        source: SourceId(2),
+        title: yaai_repositories::TitleId::new(item.id.as_ref()).ok()?,
+        kind,
+        ids: ExternalIds {
+            imdb: item.imdb.clone().map(ImdbId),
+            tmdb: item.tmdb.clone().map(TmdbId),
+            tvdb: item.tvdb.clone().map(TvdbId),
+        },
+        year: item.year,
+        edition: item.edition.clone(),
+        version: item.version.clone(),
+    })
+}
+
 /// Project one Jellyfin catalogue item into a renderable TV row.
 /// spec: docs/specs/tv-library.spec.md#browse
 fn row(item: &Item) -> Row {
     Row {
+        candidate: candidate(item),
         title: item.title.clone(),
         detail: detail(item),
         playable: is_playable(item.kind),
@@ -1353,6 +1391,12 @@ mod tests {
             album: None,
             artists: Vec::new(),
             year: None,
+            imdb: None,
+            tmdb: None,
+            tvdb: None,
+            edition: None,
+            version: None,
+            index_end: None,
             parent_index: None,
             index: None,
             duration: None,

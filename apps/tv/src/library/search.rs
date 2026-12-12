@@ -1,0 +1,250 @@
+//! One bounded operation per provider. The serial library executor polls completions,
+//! so a slow server cannot hold the other server's results hostage.
+//! spec: docs/specs/tv-library.spec.md#search
+use super::{Reply, Request, Row, Session};
+use std::{
+    path::Path,
+    thread::{Builder, JoinHandle},
+};
+use yaai_profile_store::ProfileStore;
+use yaai_services::identity::{Candidate, Episode, Kind, reconcile};
+
+/// Preserve incomplete coordinates as ineligible evidence.
+pub(super) fn episode(season: Option<u32>, first: Option<u32>, last: Option<u32>) -> Kind {
+    Kind::Episode(season.zip(first).map(|(season, first)| Episode {
+        season,
+        first,
+        last: last.unwrap_or(first),
+    }))
+}
+
+/// Index in the original server response, independent of visual order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Choice {
+    /// Plex row.
+    Plex(usize),
+    /// Jellyfin row.
+    Jellyfin(usize),
+}
+
+/// Keep all unmatched items, including music and folders. Match by reference
+/// because even identical provider records may have distinct row positions.
+#[must_use]
+pub fn groups(plex: &[Row], jellyfin: &[Row]) -> Vec<Vec<Choice>> {
+    let mut evidence = Vec::<Candidate>::new();
+    let mut choices = Vec::new();
+    let mut output = Vec::new();
+    let entries = plex
+        .iter()
+        .enumerate()
+        .map(|(i, r)| (Choice::Plex(i), r))
+        .chain(
+            jellyfin
+                .iter()
+                .enumerate()
+                .map(|(i, r)| (Choice::Jellyfin(i), r)),
+        );
+    for (offset, (choice, row)) in entries.enumerate() {
+        if let Some(candidate) = &row.candidate {
+            evidence.push(candidate.clone());
+            choices.push((offset, choice));
+        } else {
+            output.push((offset, vec![choice]));
+        }
+    }
+    for group in reconcile(&evidence) {
+        let mut positions = group.into_iter().filter_map(|item| {
+            let index = evidence
+                .iter()
+                .position(|other| std::ptr::eq(item, other))?;
+            choices.get(index).copied()
+        });
+        if let Some((offset, first)) = positions.next() {
+            output.push((
+                offset,
+                std::iter::once(first)
+                    .chain(positions.map(|(_, c)| c))
+                    .collect(),
+            ));
+        }
+    }
+    output.sort_unstable_by_key(|(index, _)| *index);
+    output.into_iter().map(|(_, group)| group).collect()
+}
+
+/// An exclusive loan. A superseding query waits only for the running operation,
+/// never for intermediate queries. Dropping joins on the background library thread.
+pub struct Slot<S> {
+    /// Available outside a network call.
+    session: Option<S>,
+    /// Generation and owned worker.
+    job: Option<(u64, JoinHandle<(S, Reply)>)>,
+    /// Latest completed page belonging to the viewer.
+    result: Option<(u64, Reply)>,
+}
+
+impl<S> Drop for Slot<S> {
+    fn drop(&mut self) {
+        if let Some((_, handle)) = self.job.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+impl<S: Session + Send + 'static> Slot<S> {
+    /// Own a fresh viewer-scoped session.
+    pub const fn new(session: S) -> Self {
+        Self {
+            session: Some(session),
+            job: None,
+            result: None,
+        }
+    }
+
+    /// Reclaim a completed session without waiting on network I/O.
+    fn collect(&mut self) {
+        if self.job.as_ref().is_some_and(|(_, job)| job.is_finished())
+            && let Some((generation, job)) = self.job.take()
+        {
+            if let Ok((session, reply)) = job.join() {
+                self.session = Some(session);
+                self.result = Some((generation, reply));
+            } else {
+                self.result = Some((generation, Reply::Failed));
+            }
+        }
+    }
+
+    /// Playback reporting does not change the current row mapping.
+    pub const fn transport(&mut self) -> Option<&mut S> {
+        self.session.as_mut()
+    }
+
+    /// Mutating a navigation stack invalidates any earlier search indices.
+    pub fn browse(&mut self) -> Option<&mut S> {
+        self.collect();
+        self.result = None;
+        self.session.as_mut()
+    }
+
+    /// Refuse indices from stale, failed or incomplete requests.
+    pub fn selection(&mut self, generation: u64, index: usize) -> Option<&mut S> {
+        let (token, Reply::Page(rows, _, _)) = self.result.as_ref()? else {
+            return None;
+        };
+        if *token != generation || index >= rows.len() {
+            return None;
+        }
+        self.session.as_mut()
+    }
+
+    /// Read completed rows without exposing stream data.
+    pub fn page(&self, generation: u64) -> Option<&Reply> {
+        self.result
+            .as_ref()
+            .filter(|(token, _)| *token == generation)
+            .map(|(_, reply)| reply)
+    }
+
+    /// Launch only the latest requested generation. A dropped viewer never
+    /// publishes a completion, and provider requests enforce their own deadlines.
+    pub fn poll(&mut self, generation: u64, term: &str, directory: &Path) {
+        self.collect();
+        if self.page(generation).is_some() || self.job.is_some() {
+            return;
+        }
+        self.result = None;
+        let Some(mut session) = self.session.take() else {
+            self.result = Some((generation, Reply::Failed));
+            return;
+        };
+        let path = directory.to_owned();
+        let query = term.to_owned();
+        let task = Builder::new().spawn(move || {
+            let result = ProfileStore::open(&path).map_or(Reply::Storage, |mut store| {
+                if !session.connected() {
+                    let reply = session.request(&mut store, Request::Restore);
+                    if !matches!(reply, Reply::Page(..)) {
+                        return reply;
+                    }
+                }
+                session.request(&mut store, Request::Search(&query))
+            });
+            (session, result)
+        });
+        match task {
+            Ok(handle) => self.job = Some((generation, handle)),
+            Err(_) => self.result = Some((generation, Reply::Failed)),
+        }
+    }
+}
+
+impl<S> std::fmt::Debug for Slot<S> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Slot([redacted])")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use yaai_repositories::TitleId;
+    use yaai_services::{
+        identity::{ExternalIds, ImdbId},
+        queue::{ProfileId, SourceId},
+    };
+
+    /// Matching keys may be identical across two servers.
+    fn movie(source: u64, year: u16) -> Row {
+        Row {
+            title: "Film".into(),
+            detail: String::new(),
+            playable: true,
+            candidate: Some(Candidate {
+                source: SourceId(source),
+                title: TitleId::new("42").expect("key"),
+                kind: Kind::Movie,
+                ids: ExternalIds {
+                    imdb: Some(ImdbId("tt0123456".into())),
+                    ..ExternalIds::default()
+                },
+                year: Some(year),
+                edition: None,
+                version: None,
+            }),
+        }
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#search
+    #[test]
+    fn original_indices_survive_missing_evidence_and_conflicts() {
+        use Choice::{Jellyfin, Plex};
+        let mut folder = movie(1, 2020);
+        folder.candidate = None;
+        let plex = [folder, movie(1, 2020)];
+        assert_eq!(groups(&plex, &[]), [vec![Plex(0)], vec![Plex(1)]]);
+        assert_eq!(
+            groups(&plex, &[movie(2, 2020)]),
+            [vec![Plex(0)], vec![Plex(1), Jellyfin(0)]]
+        );
+        assert_eq!(
+            groups(&plex, &[movie(2, 2021)]),
+            [vec![Plex(0)], vec![Plex(1)], vec![Jellyfin(0)]]
+        );
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#search
+    #[test]
+    fn stale_or_out_of_range_indices_never_select_a_session() {
+        let mut slot = Slot::new(super::super::jellyfin::Jellyfin::new(
+            ProfileId(1),
+            "test".into(),
+        ));
+        slot.result = Some((4, Reply::Page(vec![movie(2, 2020)], false, 0)));
+        assert!(slot.selection(3, 0).is_none());
+        assert!(slot.selection(4, 1).is_none());
+        assert!(slot.selection(4, 0).is_some());
+        assert!(slot.browse().is_some());
+        assert!(slot.selection(4, 0).is_none());
+    }
+}

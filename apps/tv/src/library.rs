@@ -7,6 +7,8 @@ use yaai_services::queue::ProfileId;
 pub mod jellyfin;
 /// Plex server session.
 pub mod plex;
+/// Cross-library search and source selection.
+pub mod search;
 
 /// One explicit request to a single source.
 pub enum Request<'a> {
@@ -40,6 +42,8 @@ pub enum Request<'a> {
 
 /// Renderable row without network capabilities.
 pub struct Row {
+    /// Private matching evidence, never serialized to a display row.
+    candidate: Option<yaai_services::identity::Candidate>,
     /// Library, folder or media name.
     pub title: String,
     /// Context such as artist, show or year.
@@ -96,6 +100,8 @@ pub enum Reply {
 
 /// Platform-independent, worker-owned protocol state.
 pub trait Session {
+    /// A persisted server is ready for queries.
+    fn connected(&self) -> bool;
     /// Execute a bounded action for the profile assigned at construction.
     fn request(&mut self, store: &mut ProfileStore, request: Request<'_>) -> Reply;
     /// Create a disconnected session with a stable profile-scoped device identifier.

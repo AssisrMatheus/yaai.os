@@ -83,6 +83,11 @@ impl<T: Transport + Clone> Worker<T> {
 }
 
 impl Session for Plex {
+    fn connected(&self) -> bool {
+        self.worker
+            .as_ref()
+            .is_ok_and(|worker| matches!(worker.state, State::Ready(_)))
+    }
     fn new(owner: ProfileId, device: String) -> Self {
         let worker = HttpTransport::new()
             .map_err(PlexError::from)
@@ -421,15 +426,49 @@ fn playable(kind: ItemKind) -> bool {
     matches!(kind, ItemKind::Movie | ItemKind::Episode | ItemKind::Track)
 }
 
+/// Keep item-level release evidence separate from server-local playback keys.
+/// spec: docs/specs/tv-library.spec.md#search
+fn candidate(item: &Item) -> Option<yaai_services::identity::Candidate> {
+    use yaai_services::{
+        identity::{Candidate, ExternalIds, ImdbId, Kind as Scope, TmdbId, TvdbId},
+        queue::SourceId,
+    };
+    let kind = match item.kind {
+        ItemKind::Movie => Scope::Movie,
+        ItemKind::Show => Scope::Series,
+        ItemKind::Episode => super::search::episode(item.parent_index, item.index, item.index_end),
+        ItemKind::Season
+        | ItemKind::Artist
+        | ItemKind::Album
+        | ItemKind::Track
+        | ItemKind::Other => return None,
+    };
+    Some(Candidate {
+        source: SourceId(1),
+        title: yaai_repositories::TitleId::new(item.key.as_str()).ok()?,
+        kind,
+        ids: ExternalIds {
+            imdb: item.imdb.clone().map(ImdbId),
+            tmdb: item.tmdb.clone().map(TmdbId),
+            tvdb: item.tvdb.clone().map(TvdbId),
+        },
+        year: item.year,
+        edition: item.edition.clone(),
+        version: item.version.clone(),
+    })
+}
+
 impl From<&Entry> for Row {
     fn from(entry: &Entry) -> Self {
         match entry {
             Entry::Section(section) => Self {
+                candidate: None,
                 title: section.title.clone(),
                 detail: String::new(),
                 playable: false,
             },
             Entry::Media(item) => Self {
+                candidate: candidate(item),
                 title: item.title.clone(),
                 detail: item
                     .grandparent_title

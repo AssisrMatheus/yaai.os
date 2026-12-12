@@ -1,0 +1,14 @@
+{
+  "name": "@yaai/profile-store",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p yaai-profile-store",
+    "test": "cargo test --locked -p yaai-profile-store",
+    "lint": "../../bin/lint packages/profile-store"
+  },
+  "dependencies": {
+    "@yaai/repositories": "workspace:*",
+    "@yaai/services": "workspace:*"
+  }
+}

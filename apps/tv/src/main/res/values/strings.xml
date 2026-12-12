@@ -150,4 +150,17 @@
     <string name="rename_category">Rename</string>
     <string name="restore_category">Restore original name</string>
     <string name="label_error">Enter a name between 1 and 32 characters.</string>
+    <string name="yt_channel">Channel</string>
+    <string name="yt_subscribe">Subscribe</string>
+    <string name="yt_unsubscribe">Unsubscribe</string>
+    <string name="yt_confirm_unsubscribe">Unsubscribe from %1$s?</string>
+    <string name="yt_subscribed">Subscribed</string>
+    <string name="yt_unsubscribed">Unsubscribed</string>
+    <string name="yt_playlists">Playlists</string>
+    <string name="yt_no_lists">No playlists available</string>
+    <string name="yt_list_saved">%1$s  ·  Saved</string>
+    <string name="yt_add_list">Add to playlist</string>
+    <string name="yt_remove_list">Remove from playlist</string>
+    <string name="yt_in_list">Added to playlist</string>
+    <string name="yt_out_list">Removed from playlist</string>
 </resources>

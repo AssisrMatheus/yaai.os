@@ -307,7 +307,7 @@ class HomeActivity : Activity() {
     private val community = Community()
     private val artwork = Executors.newFixedThreadPool(3)
     private data class Action(val kind: Int, val index: Int, val generation: Long, val term: String = "", val viewerId: Long = 0,
-        val resume: CompletableFuture<Long>? = null)
+        val resume: CompletableFuture<Long>? = null, val choice: Int? = null)
     private val actions = LinkedBlockingQueue<Action>()
     private lateinit var current: Action
     private var active = 0
@@ -324,7 +324,7 @@ class HomeActivity : Activity() {
     private fun itemCurrent() = current.generation == request
     private fun itemOwner() = current.viewerId
     private fun itemIndex() = current.index
-    private fun itemQuery() = current.term
+    private fun itemQuery() = current.choice?.let { "${current.term}|$it" } ?: current.term
     private var section = 0
     private var term = ""
     private val sections = listOf(R.string.yt_home, R.string.yt_subscriptions, R.string.yt_later,
@@ -520,7 +520,7 @@ class HomeActivity : Activity() {
             when {
                 action.kind in 10..13 -> youtubePairing(action, result)
                 result.optBoolean("signIn") -> { signedIn = false; connectYouTube() }
-                action.kind in 7..9 -> accountResult(action, result)
+                action.kind in 7..9 || action.kind in 29..33 -> accountResult(action, result)
                 result.optBoolean("error") && action.kind == 5 -> status.text = message(R.string.yt_more_failed)
                 result.optBoolean("error") -> status.text = message(if (action.kind == 0) R.string.yt_failed else R.string.yt_error)
                 action.kind == 0 || action.kind == 5 -> bindVideos(result, action.generation, action.kind == 5)
@@ -533,9 +533,12 @@ class HomeActivity : Activity() {
     // screen: docs/screens/youtube-home.screen.md#android-account-check
     private var accountPending = false
 
-    private fun accountAction(kind: Int, index: Int) {
+    private fun accountAction(kind: Int, index: Int, choice: Int? = null) {
         if (index >= 0) {
-            submit(kind, index)
+            if (busy) return
+            busy = true
+            notifyViewer(R.string.yt_check)
+            actions.offer(Action(kind, index, request, "", owner, choice = choice))
             return
         }
         val video = youtubePlaying ?: return
@@ -543,7 +546,7 @@ class HomeActivity : Activity() {
         if (accountPending) return
         accountPending = true
         notifyViewer(R.string.yt_check)
-        actions.offer(Action(kind, -1, playbackGeneration, video, owner))
+        actions.offer(Action(kind, -1, playbackGeneration, video, owner, choice = choice))
     }
 
     private fun accountSheet(index: Int, builder: AlertDialog.Builder) {
@@ -557,6 +560,10 @@ class HomeActivity : Activity() {
             state.optBoolean("error") -> notifyViewer(R.string.yt_change_failed)
             index >= 0 && selected != index + tabs -> return
             action.kind == 1 -> showActions(index, state)
+            action.kind == 29 -> channelMenu(index, state)
+            action.kind in 30..31 -> notifyViewer(if (state.getBoolean("subscribed")) R.string.yt_subscribed else R.string.yt_unsubscribed)
+            action.kind == 32 -> playlistMenu(index, state)
+            action.kind == 33 -> notifyViewer(if (state.getBoolean("saved")) R.string.yt_in_list else R.string.yt_out_list)
             action.kind == 7 -> {
                 val saved = state.getBoolean("saved")
                 accountSheet(index, AlertDialog.Builder(this).setTitle(R.string.yt_later)
@@ -570,6 +577,39 @@ class HomeActivity : Activity() {
         }
     }
 
+    private fun channelMenu(index: Int, state: JSONObject) {
+        val name = state.getString("name")
+        val subscribed = state.getBoolean("subscribed")
+        val heading = listOfNotNull(name, state.opt("published") as? String, state.opt("views") as? String)
+            .joinToString("  ·  ")
+        val label = message(if (subscribed) R.string.yt_unsubscribe else R.string.yt_subscribe)
+        accountSheet(index, AlertDialog.Builder(this).setTitle(heading)
+            .choices(arrayOf(label)) { _, _ ->
+                if (subscribed) accountSheet(index, AlertDialog.Builder(this)
+                    .setTitle(getString(R.string.yt_confirm_unsubscribe, name))
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(label) { _, _ -> accountAction(31, index) })
+                else accountAction(30, index)
+            })
+    }
+
+    private fun playlistMenu(index: Int, state: JSONObject) {
+        val rows = state.getJSONArray("lists")
+        if (rows.length() == 0) { notifyViewer(R.string.yt_no_lists); return }
+        val labels = Array(rows.length()) { i ->
+            val row = rows.getJSONObject(i)
+            val name = row.getString("name")
+            if (row.getBoolean("saved")) getString(R.string.yt_list_saved, name) else name
+        }
+        accountSheet(index, AlertDialog.Builder(this).setTitle(R.string.yt_playlists)
+            .choices(labels) { _, position ->
+                val item = rows.getJSONObject(position)
+                val label = if (item.getBoolean("saved")) R.string.yt_remove_list else R.string.yt_add_list
+                accountSheet(index, AlertDialog.Builder(this).setTitle(item.getString("name"))
+                    .choices(arrayOf(message(label))) { _, _ -> accountAction(33, index, position) })
+            })
+    }
+
     private fun showActions(index: Int, state: JSONObject) {
         val liked = state.getBoolean("liked")
         val disliked = state.getBoolean("disliked")
@@ -579,6 +619,8 @@ class HomeActivity : Activity() {
             add(if (disliked) R.string.yt_undislike else R.string.yt_dislike)
             add(R.string.yt_later)
             add(R.string.comments)
+            add(R.string.yt_channel)
+            add(R.string.yt_playlists)
         }
         val title = if (index < 0) message(R.string.youtube) else controls[index + tabs].text
         accountSheet(index, AlertDialog.Builder(this).setTitle(title)
@@ -589,6 +631,8 @@ class HomeActivity : Activity() {
                         val id = if (index < 0) youtubePlaying else controls.getOrNull(index + tabs)?.tag as? String
                         id?.let { discussion.open(it) }
                     }
+                    R.string.yt_channel -> accountAction(29, index)
+                    R.string.yt_playlists -> accountAction(32, index)
                     R.string.yt_later -> accountAction(7, index)
                     R.string.yt_like -> accountAction(2, index)
                     R.string.yt_dislike -> accountAction(4, index)

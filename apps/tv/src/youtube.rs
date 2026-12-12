@@ -1,5 +1,6 @@
 //! One account per worker lifetime. Its credential never crosses the UI callback.
 //! screen: docs/screens/youtube-home.screen.md
+mod choices;
 mod community;
 mod discussion;
 mod grants;
@@ -29,6 +30,8 @@ struct Account {
     videos: Vec<Video>,
     /// The cursor is never shared with the platform or another query.
     next: Option<String>,
+    /// Provider choices expire with this account.
+    choices: choices::Choices,
     /// Active discussion for this viewer only.
     discussion: Option<discussion::Discussion>,
     /// One progress stream bound to the observed playback session.
@@ -55,6 +58,7 @@ impl Account {
             next: None,
             history: None,
             discussion: None,
+            choices: choices::Choices::default(),
         }
     }
 
@@ -181,6 +185,19 @@ impl Account {
         if matches!(action, 0 | 5) {
             return self.browse(index, term, action == 5);
         }
+        let (term, selection) = if action == 33 {
+            let (key, position) = term.split_once('|').ok_or(SourceError::InvalidResponse)?;
+            (
+                key,
+                Some(
+                    position
+                        .parse::<usize>()
+                        .map_err(|_| SourceError::InvalidResponse)?,
+                ),
+            )
+        } else {
+            (term, None)
+        };
         let id = if index == -1 {
             VideoId::try_from(term)?
         } else {
@@ -191,6 +208,11 @@ impl Account {
                 .id
                 .clone()
         };
+        if matches!(action, 29..=33) {
+            return self
+                .choices
+                .request(&self.client, &self.token, &id, action, selection);
+        }
         if matches!(action, 7..=9) {
             return self.save_later(action, &id);
         }

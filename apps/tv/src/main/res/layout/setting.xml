@@ -1,0 +1,12 @@
+<!-- screen: docs/screens/tv-home.screen.md#preferences -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    style="@style/SheetRow" android:orientation="horizontal" android:gravity="center_vertical"
+    android:importantForAccessibility="yes">
+    <TextView android:id="@android:id/text1" android:duplicateParentState="true"
+        android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+        android:textColor="@color/label" android:textSize="17sp" android:fontFamily="@font/allo"/>
+    <TextView android:id="@+id/setting_value" android:duplicateParentState="true"
+        android:layout_width="wrap_content" android:layout_height="wrap_content" android:maxWidth="176dp"
+        android:layout_marginStart="16dp" android:gravity="end" android:fontFeatureSettings="tnum"
+        android:textColor="@color/setting_value" android:textSize="@dimen/credit_size" android:fontFamily="@font/allo"/>
+</LinearLayout>

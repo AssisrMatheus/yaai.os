@@ -90,9 +90,8 @@ internal class ViewerSettings(
             numbers("subtitle_scale", R.string.subtitle_size, listOf(80, 100, 120)) { scale.format(it / 100.0) }
         )
         fun current(item: Option) = item.values.indexOf(prefs?.get(item.key))
-        val rows = options.map { item ->
-            host.getString(R.string.setting_summary, host.getString(item.title), item.labels[current(item)])
-        } + when {
+        val values = options.map { item -> item.labels[current(item)] }
+        val rows = options.map { host.getString(it.title) } + when {
             youtube -> emptyList()
             prefs == null -> listOf(host.getString(R.string.device_settings))
             else -> listOf(host.getString(R.string.youtube), host.getString(R.string.categories), host.getString(R.string.device_settings))
@@ -101,18 +100,18 @@ internal class ViewerSettings(
         val builder = AlertDialog.Builder(host).setTitle(title)
         if (youtube) builder.setOnCancelListener { show(viewer, prefs, focus = mainOptions) }
         else mainOptions = options.size
-        val menu = builder.choices(rows.toTypedArray()) { _, index ->
+        val menu = builder.settingsRows(rows, values) { _, index ->
             if ((!youtube && index == rows.lastIndex) || prefs == null) {
                 device()
-                return@choices
+                return@settingsRows
             }
             if (index == options.size) {
                 show(viewer, prefs, youtube = true)
-                return@choices
+                return@settingsRows
             }
             if (index == options.size + 1) {
                 manage(viewer, prefs, index, 0)
-                return@choices
+                return@settingsRows
             }
             fun pick(item: Option) {
                 val selected = current(item)

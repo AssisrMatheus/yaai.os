@@ -27,8 +27,9 @@ internal fun ListView.restoreRow(row: Int) {
 }
 
 // Android restores touch mode across activities. Give the remote a target on first layout.
-private class ChoiceRows(context: Context, layout: Int, labels: Array<out CharSequence>) :
-    ArrayAdapter<CharSequence>(context, layout, labels.toMutableList()) {
+private class ChoiceRows(context: Context, layout: Int, labels: Array<out CharSequence>,
+    private val values: List<String>? = null) :
+    ArrayAdapter<CharSequence>(context, layout, if (values == null) 0 else android.R.id.text1, labels.toMutableList()) {
     var restore: Int? = null
     private var opened = false
 
@@ -49,7 +50,17 @@ private class ChoiceRows(context: Context, layout: Int, labels: Array<out CharSe
                 )
             }
         }
-        return super.getView(position, convertView, parent)
+        val row = super.getView(position, convertView, parent)
+        if (values != null) {
+            val value = values.getOrNull(position)
+            row.findViewById<android.widget.TextView>(R.id.setting_value).apply {
+                text = value
+                visibility = if (value == null) View.GONE else View.VISIBLE
+            }
+            row.contentDescription = if (value == null) getItem(position)
+                else context.getString(R.string.setting_summary, getItem(position), value)
+        }
+        return row
     }
 
     private fun focus(list: ListView) {
@@ -60,6 +71,11 @@ private class ChoiceRows(context: Context, layout: Int, labels: Array<out CharSe
         list.setSelection(row.coerceIn(0, list.count - 1))
     }
 }
+
+// screen: docs/screens/tv-home.screen.md#preferences
+internal fun AlertDialog.Builder.settingsRows(
+    labels: List<String>, values: List<String>, select: DialogInterface.OnClickListener
+): AlertDialog.Builder = setAdapter(ChoiceRows(context, R.layout.setting, labels.toTypedArray(), values), select)
 
 // screen: docs/screens/tv-home.screen.md#queue
 internal fun ListView.appendChoice(label: String) {

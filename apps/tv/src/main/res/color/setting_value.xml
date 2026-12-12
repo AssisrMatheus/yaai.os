@@ -1,0 +1,5 @@
+<!-- spec: docs/architecture/vision.md#native-roles -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true" android:color="@color/on_selected"/>
+    <item android:color="@color/credit"/>
+</selector>

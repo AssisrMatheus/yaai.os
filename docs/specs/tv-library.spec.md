@@ -19,6 +19,8 @@ The Android surface supplies immutable actions, never endpoints for playback.
 
 ### Browse
 
+For visible cards, the artwork worker requests a short-lived image plan by viewer, source and row index. On Home and Search also require the current query generation. Resolve the image from the server item only. Prefer a Plex landscape background, otherwise the primary thumbnail. Use the same origin checks, byte limit and redirect policy as music sleeves. Keep credentials out of the row model. Release obsolete images on navigation.
+
 For music supply artist, album and optional same-origin sleeve (including the parent album image when a track lacks its own) with the direct plan. Load the cover off the playback path with the source header, reject redirects and cap the encoded image at 4 MiB. Drop it on close.
 
 - Root lists libraries. Provide continue watching, search, opening a library and descending through folders, shows, seasons, albums and tracks. Keep provider item handles and cursors on the worker. Append only the next page of the current list. Back restores the previous page and selected row.
@@ -27,7 +29,7 @@ For music supply artist, album and optional same-origin sleeve (including the pa
 
 ### Search
 
-Run at most one search per server at a time. The library worker lends the session exclusively to its provider task until completion. Replace queued queries with the newest. The active viewer owns the result receivers. Drop stale pages before publishing. Use fresh worker-local database connections and retain provider keys inside Rust. Reconcile complete and partial result sets with [[specs/identity.spec]]. Resolve an activation against the current query, provider and original row only.
+Run at most one search per server at a time. The library worker lends the session exclusively to its provider task until completion. Replace queued queries with the newest. The active viewer owns the result receivers. Each successful top-level search or Home refresh replaces the previous combined results without stacking old lists. Drop stale pages before publishing. Use fresh worker-local database connections and retain provider keys inside Rust. Reconcile complete and partial result sets with [[specs/identity.spec]]. Resolve an activation against the current query, provider and original row only.
 
 ### Queue
 

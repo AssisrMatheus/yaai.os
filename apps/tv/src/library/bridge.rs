@@ -162,6 +162,9 @@ impl Worker {
             .as_u64()
             .and_then(|n| usize::try_from(n).ok());
         let query = input.get("query").and_then(Value::as_u64);
+        if action == "artwork" {
+            return artwork(viewer, input.get("provider")?.as_str()?, index?, query);
+        }
         if query.is_some() && (action != "open" || viewer.query.as_ref().map(|q| q.0) != query) {
             return None;
         }
@@ -188,6 +191,27 @@ impl Worker {
                 .map(|id| (provider.to_owned(), id.to_owned()));
         }
         Some(encode(reply))
+    }
+}
+
+/// Authorize artwork from a current server item, never a URL from the caller.
+/// spec: docs/specs/tv-library.spec.md#browse
+fn artwork(viewer: &mut Viewer, provider: &str, index: usize, query: Option<u64>) -> Option<Value> {
+    if query.is_some() && viewer.query.as_ref().map(|q| q.0) != query {
+        return None;
+    }
+    match provider {
+        "plex" => match query {
+            Some(token) => viewer.plex.selection(token, index),
+            None => viewer.plex.transport(),
+        }?
+        .artwork(index),
+        "jellyfin" => match query {
+            Some(token) => viewer.jellyfin.selection(token, index),
+            None => viewer.jellyfin.transport(),
+        }?
+        .artwork(index),
+        _ => None,
     }
 }
 

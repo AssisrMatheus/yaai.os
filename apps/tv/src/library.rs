@@ -102,6 +102,9 @@ pub enum Reply {
 
 /// Platform-independent, worker-owned protocol state.
 pub trait Session {
+    /// Discard redundant navigation history after a top-level combined query.
+    fn retain_current(&mut self) {}
+
     /// A persisted server is ready for queries.
     fn connected(&self) -> bool;
     /// Execute a bounded action for the profile assigned at construction.

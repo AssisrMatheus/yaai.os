@@ -33,6 +33,22 @@ impl std::fmt::Debug for Plex {
 }
 
 impl Plex {
+    /// Resolve the current item on its authenticated server only.
+    /// spec: docs/specs/tv-library.spec.md#browse
+    #[cfg(target_os = "android")]
+    pub(super) fn artwork(&self, index: usize) -> Option<serde_json::Value> {
+        let browser = self.worker.as_ref().ok()?.browser()?;
+        let Entry::Media(item) = browser.pages.last()?.entries.get(index)? else {
+            return None;
+        };
+        let image = item.art.as_ref().or(item.thumb.as_ref())?;
+        let (header, value) = browser.client.token().header();
+        Some(
+            serde_json::json!({"origin":browser.client.connection().as_str(),
+            "cover":image.as_str(),"header":header,"value":value}),
+        )
+    }
+
     /// The opaque title key, display title and music flag of a playable row in the current collection.
     // spec: docs/specs/tv-library.spec.md#queue
     #[must_use]
@@ -101,6 +117,16 @@ impl<T: Transport + Clone> Worker<T> {
 }
 
 impl Session for Plex {
+    fn retain_current(&mut self) {
+        if let Ok(worker) = &mut self.worker
+            && let Some(browser) = worker.browser_mut()
+            && let Some(page) = browser.pages.pop()
+        {
+            browser.pages.clear();
+            browser.pages.push(page);
+        }
+    }
+
     fn connected(&self) -> bool {
         self.worker
             .as_ref()

@@ -892,6 +892,18 @@ impl fmt::Debug for Jellyfin {
 }
 
 impl Jellyfin {
+    /// Primary image from a validated server row. Never accept a host from the view.
+    /// spec: docs/specs/tv-library.spec.md#browse
+    #[cfg(target_os = "android")]
+    pub(super) fn artwork(&self, index: usize) -> Option<serde_json::Value> {
+        let State::Connected(connection) = &self.core.state else {
+            return None;
+        };
+        let item = connection.browse.current.as_ref()?.items.get(index)?;
+        Some(serde_json::json!({"origin":connection.client.server_root(),
+            "cover":item.artwork.as_ref()?,"header":AUTH_HEADER,"value":connection.client.authorization()}))
+    }
+
     /// Retain only playable keys in the queue.
     /// spec: docs/specs/tv-library.spec.md#queue
     #[must_use]

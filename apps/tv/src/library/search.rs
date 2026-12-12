@@ -198,7 +198,11 @@ impl<S: Session + Send + 'static> Slot<S> {
                 } else {
                     Request::Search(&query)
                 };
-                session.request(&mut store, request)
+                let reply = session.request(&mut store, request);
+                if matches!(reply, Reply::Page(..)) {
+                    session.retain_current();
+                }
+                reply
             });
             (session, result)
         });

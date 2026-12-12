@@ -304,6 +304,13 @@ impl Jellyfin {
         &self.token
     }
 
+    /// Configured server root for comparing artwork origins before authorization.
+    /// spec: docs/specs/jellyfin-source.spec.md#session
+    #[must_use]
+    pub fn server_root(&self) -> &str {
+        self.server.base.as_str()
+    }
+
     /// Sensitive Authorization value for same-server playback without redirects.
     #[must_use]
     pub fn authorization(&self) -> &str {

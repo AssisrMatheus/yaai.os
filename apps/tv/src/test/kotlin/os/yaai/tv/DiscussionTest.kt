@@ -31,13 +31,20 @@ class DiscussionTest {
         assertEquals(1, last.stepFrom(LyricContext(2, "First", "Last")))
     }
 
-    @Test fun oneThreadInPlaceKeepsProviderIndicesAndVoteTargets() {
-        val expanded = discussionEntries(3, 1, 2) { reply, index -> reply && index == 0 }
+    @Test fun oneVerticalStepPerMessageKeepsThreadIndices() {
+        val expanded = discussionEntries(3, 1, 2)
         assertEquals(listOf(DiscussionEntry(false, 0), DiscussionEntry(false, 1),
-            DiscussionEntry(true, 0), DiscussionEntry(true, 0, true),
+            DiscussionEntry(true, 0),
             DiscussionEntry(true, 1), DiscussionEntry(false, 2)), expanded)
-        val closed = discussionEntries(3, -1, 2) { _, _ -> false }
+        val closed = discussionEntries(3, -1, 2)
         assertEquals(expanded.filterNot { it.reply }, closed)
+    }
+
+    @Test fun inlineThumbRoutesOnlyTheRequestedVoteToItsOwnThread() {
+        assertEquals(24, commentVoteAction(reply = false, like = true))
+        assertEquals(25, commentVoteAction(reply = true, like = true))
+        assertEquals(26, commentVoteAction(reply = false, like = false))
+        assertEquals(27, commentVoteAction(reply = true, like = false))
     }
 
     @Test fun readerStaysOnTheSameMessageWhileLatestFollowsNewArrivals() {

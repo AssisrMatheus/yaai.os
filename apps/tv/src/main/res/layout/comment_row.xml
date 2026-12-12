@@ -1,0 +1,18 @@
+<!-- screen: docs/screens/youtube-home.screen.md#tv-discussion -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="horizontal" android:paddingStart="18dp" android:paddingEnd="6dp"
+    android:background="@drawable/comment_focus" android:baselineAligned="false" android:focusable="false"
+    android:minHeight="@dimen/transport_min_target">
+    <View android:id="@+id/thread_line" android:layout_width="2dp" android:layout_height="match_parent"
+        android:layout_marginEnd="16dp" android:background="@color/transport_edge"
+        android:importantForAccessibility="no"/>
+    <TextView android:id="@+id/comment_text" style="@style/SheetRow"
+        android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+        android:layout_gravity="center_vertical" android:background="@null" android:textColor="@color/foreground"
+        android:paddingHorizontal="0dp" android:paddingVertical="@dimen/chat_spacing" android:minHeight="0dp"/>
+    <ImageButton android:id="@+id/comment_vote" android:layout_width="@dimen/transport_min_target"
+        android:layout_height="@dimen/transport_min_target" android:focusable="false"
+        android:padding="15dp" android:scaleType="fitCenter" android:src="@drawable/player_thumbs_up"
+        android:background="@drawable/comment_vote" android:pointerIcon="hand"/>
+</LinearLayout>

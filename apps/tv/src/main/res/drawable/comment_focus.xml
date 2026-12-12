@@ -1,0 +1,17 @@
+<!-- screen: docs/screens/youtube-home.screen.md#tv-discussion -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_selected="true">
+        <shape>
+            <solid android:color="@color/surface"/>
+            <stroke android:width="2dp" android:color="@color/selected"/>
+            <corners android:radius="@dimen/radius_control"/>
+        </shape>
+    </item>
+    <item android:state_hovered="true">
+        <shape>
+            <solid android:color="@color/surface"/>
+            <corners android:radius="@dimen/radius_control"/>
+        </shape>
+    </item>
+    <item android:drawable="@android:color/transparent"/>
+</selector>

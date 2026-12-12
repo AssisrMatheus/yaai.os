@@ -1197,7 +1197,7 @@ class HomeActivity : Activity() {
                     R.string.play -> playVideo(index)
                     R.string.comments -> {
                         val id = if (index < 0) youtubePlaying else controls.getOrNull(index + tabs)?.tag as? String
-                        id?.let { discussion.open(it) }
+                        id?.let { discussion.open(it, scale = scale, motion = motion) }
                     }
                     R.string.yt_channel -> accountAction(29, index)
                     R.string.yt_playlists -> accountAction(32, index)

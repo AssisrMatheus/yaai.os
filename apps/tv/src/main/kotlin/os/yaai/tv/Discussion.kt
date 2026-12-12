@@ -7,6 +7,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.StyleSpan
 import android.text.style.TextAppearanceSpan
@@ -26,20 +27,18 @@ import android.widget.TextView
 import org.json.JSONObject
 
 // screen: docs/screens/youtube-home.screen.md#tv-discussion
-internal data class DiscussionEntry(val reply: Boolean, val index: Int, val vote: Boolean = false)
+internal data class DiscussionEntry(val reply: Boolean, val index: Int)
 
-/** Keep both provider indexes intact even when inserting actions and expanding a thread. */
-internal fun discussionEntries(top: Int, expanded: Int, replies: Int,
-                               canVote: (Boolean, Int) -> Boolean): List<DiscussionEntry> = buildList {
-    fun appendRow(reply: Boolean, index: Int) {
-        add(DiscussionEntry(reply, index))
-        if (canVote(reply, index)) add(DiscussionEntry(reply, index, true))
-    }
+/** Horizontal actions never insert extra stops between comments. */
+internal fun discussionEntries(top: Int, expanded: Int, replies: Int): List<DiscussionEntry> = buildList {
     repeat(top) { index ->
-        appendRow(false, index)
-        if (index == expanded) repeat(replies) { appendRow(true, it) }
+        add(DiscussionEntry(false, index))
+        if (index == expanded) repeat(replies) { add(DiscussionEntry(true, it)) }
     }
 }
+
+internal fun commentVoteAction(reply: Boolean, like: Boolean): Int =
+    (if (like) 24 else 26) + (if (reply) 1 else 0)
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 internal fun chatAnchor(size: Int, removed: Int, selected: Int, follow: Boolean): Int =
@@ -66,6 +65,7 @@ internal class Discussion(
     private var top = Page()
     private var replies = Page()
     private var expanded = -1
+    private var voteFocus: DiscussionEntry? = null
     private var sheet: Dialog? = null
     val visible get() = sheet?.isShowing == true
     private var picture: View? = null
@@ -104,6 +104,7 @@ internal class Discussion(
         top = Page()
         replies = Page()
         expanded = -1
+        voteFocus = null
         rows = emptyList()
     }
 
@@ -181,7 +182,36 @@ internal class Discussion(
                 }
             }
         } else {
-            list.setOnItemClickListener { _, _, index, _ -> rows.getOrNull(index)?.let(::activate) }
+            list.setOnKeyListener { _, key, event ->
+                if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER ||
+                    key == KeyEvent.KEYCODE_NUMPAD_ENTER || key == KeyEvent.KEYCODE_BUTTON_A) {
+                    if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+                        rows.getOrNull(list.selectedItemPosition)?.let { entry ->
+                            if (entry == voteFocus) vote(entry) else activate(entry)
+                        }
+                    }
+                    return@setOnKeyListener true
+                }
+                if (event.action != KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                when (key) {
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val entry = rows.getOrNull(list.selectedItemPosition) ?: return@setOnKeyListener false
+                        if (message(entry).isNull("vote")) return@setOnKeyListener false
+                        focusVote(entry)
+                        true
+                    }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> {
+                        val focused = voteFocus != null
+                        focusVote(null)
+                        focused
+                    }
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                        focusVote(null)
+                        false
+                    }
+                    else -> false
+                }
+            }
             list.setOnScrollListener(object : AbsListView.OnScrollListener {
                 override fun onScrollStateChanged(view: AbsListView, state: Int) = Unit
                 override fun onScroll(view: AbsListView, start: Int, count: Int, total: Int) {
@@ -215,6 +245,7 @@ internal class Discussion(
             }
 
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) focusVote(null)
                 activity()
                 return super.dispatchTouchEvent(event)
             }
@@ -287,18 +318,46 @@ internal class Discussion(
         }
     }
 
+    private fun message(entry: DiscussionEntry) = (if (entry.reply) replies else top).rows[entry.index]
+
+    private fun focusVote(entry: DiscussionEntry?) {
+        if (voteFocus == entry) return
+        voteFocus = entry
+        val button = list.selectedView?.findViewById<ImageButton>(R.id.comment_vote) ?: return
+        val selected = rows.getOrNull(list.selectedItemPosition) ?: return
+        styleVote(button, selected)
+        if (entry != null) button.requestRectangleOnScreen(android.graphics.Rect(0, 0, button.width, button.height))
+    }
+
+    private fun styleVote(button: ImageButton, entry: DiscussionEntry) {
+        val like = message(entry).opt("vote") as? Boolean
+        button.visibility = if (like == null) View.GONE else View.VISIBLE
+        if (like == null) return
+        button.isActivated = voteFocus == entry
+        val tint = when {
+            button.isActivated -> R.color.on_selected
+            like -> R.color.credit
+            else -> R.color.sea_glass
+        }
+        button.imageTintList = host.getColorStateList(tint)
+        button.contentDescription = host.getString(if (like) R.string.yt_like else R.string.yt_unlike)
+        button.tooltipText = button.contentDescription
+        button.setOnClickListener { vote(entry) }
+    }
+
+    private fun vote(entry: DiscussionEntry) {
+        if (pending != null || entry !in rows) return
+        val like = message(entry).opt("vote") as? Boolean ?: return
+        request(commentVoteAction(entry.reply, like), entry.index)
+    }
+
     private fun activate(entry: DiscussionEntry) {
-        val page = if (entry.reply) replies else top
-        val row = page.rows[entry.index]
-        if (!entry.vote && !entry.reply && expanded == entry.index) {
+        if (entry.reply) return
+        if (expanded == entry.index) {
             collapse()
             return
         }
-        if (pending != null) return
-        if (entry.vote) {
-            val like = row.opt("vote") as? Boolean ?: return
-            request((if (like) 24 else 26) + (if (entry.reply) 1 else 0), entry.index)
-        } else if (row.optBoolean("replies")) {
+        if (pending == null && message(entry).optBoolean("replies")) {
             expanded = entry.index
             replies = Page()
             request(22, entry.index)
@@ -309,6 +368,7 @@ internal class Discussion(
     private fun collapse() {
         val parent = DiscussionEntry(false, expanded)
         expanded = -1
+        voteFocus = null
         replies = Page()
         if (pending?.first in listOf(22, 23, 25, 27)) {
             ticket++
@@ -332,6 +392,7 @@ internal class Discussion(
         }
         show(null)
         if (result.has("liked")) {
+            voteFocus = null
             page.rows.getOrNull(index)?.remove("vote")
             project()
             return
@@ -351,6 +412,13 @@ internal class Discussion(
             if (!live || page.rows.none { it.optString("id") == row.optString("id") }) page.rows.add(row)
         }
         page.more = result.optBoolean("more") && (live || page.rows.size > offset)
+        if (emotes == null && page.rows.isNotEmpty() && (live || page.rows.any { it.has("runs") })) {
+            val adapter = list.adapter as Messages
+            emotes = ChatEmotes(betterTtv = live) {
+                if (live) list.transcriptMode = AbsListView.TRANSCRIPT_MODE_DISABLED
+                adapter.notifyDataSetChanged()
+            }
+        }
         if (live) {
             val arrivals = page.rows.size - offset
             val trim = (page.rows.size - 100).coerceAtLeast(0)
@@ -358,13 +426,6 @@ internal class Discussion(
             if (page.more) list.postDelayed(poll, result.optLong("delay", 5000).coerceIn(1000, Int.MAX_VALUE.toLong()))
             else show(R.string.chat_disabled)
             if (page.rows.isEmpty() && page.more) show(R.string.chat_wait)
-            if (emotes == null && page.rows.isNotEmpty()) {
-                val adapter = list.adapter as Messages
-                emotes = ChatEmotes {
-                    list.transcriptMode = AbsListView.TRANSCRIPT_MODE_DISABLED
-                    adapter.notifyDataSetChanged()
-                }
-            }
             val target = if (touch) chatAnchor(page.rows.size, trim, anchor, follow)
                 else chatSelection(page.rows.size, trim, anchor, rows.lastIndex)
             if (arrivals == 0) return
@@ -401,13 +462,10 @@ internal class Discussion(
     }
 
     private fun project(anchor: DiscussionEntry? = rows.getOrNull(list.selectedItemPosition)) {
-        rows = discussionEntries(top.rows.size, expanded, replies.rows.size) { reply, index ->
-            !(if (reply) replies else top).rows[index].isNull("vote")
-        }
+        rows = discussionEntries(top.rows.size, expanded, replies.rows.size)
         (list.adapter as Messages).notifyDataSetChanged()
         if (anchor != null) {
-            val position = rows.indexOf(anchor).takeIf { it >= 0 }
-                ?: rows.indexOf(anchor.copy(vote = false))
+            val position = rows.indexOf(anchor)
             if (position >= 0 && position != list.selectedItemPosition) list.setSelection(position)
         }
     }
@@ -418,26 +476,26 @@ internal class Discussion(
         override fun getItemId(position: Int) = position.toLong()
 
         override fun getView(position: Int, recycled: View?, parent: ViewGroup): View {
-            val label = recycled as? TextView
-                ?: host.layoutInflater.inflate(R.layout.choice, parent, false) as TextView
+            val view = recycled ?: host.layoutInflater.inflate(
+                if (live) R.layout.choice else R.layout.comment_row, parent, false)
             val entry = rows[position]
-            val row = (if (entry.reply) replies else top).rows[entry.index]
-            val indent = label.paddingRight * (if (entry.reply) 2 else 1)
+            val row = message(entry)
+            val toggle = !entry.reply && row.optBoolean("replies")
+            val label = if (live) view as TextView else view.findViewById<TextView>(R.id.comment_text)
+            val spacing = label.resources.getDimensionPixelSize(R.dimen.chat_spacing)
+            label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, label.resources.getDimension(R.dimen.chat_text) * textScale)
             if (live) {
-                val spacing = label.resources.getDimensionPixelSize(R.dimen.chat_spacing)
-                label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, label.resources.getDimension(R.dimen.chat_text) * textScale)
                 label.minHeight = 0
                 label.minimumHeight = 0
-                label.setPadding(indent, spacing, label.paddingRight, spacing)
-            } else label.setPadding(indent, label.paddingTop, label.paddingRight, label.paddingBottom)
-            val toggle = !entry.reply && row.optBoolean("replies")
-            label.pointerIcon = PointerIcon.getSystemIcon(host, if (entry.vote || toggle) PointerIcon.TYPE_HAND else PointerIcon.TYPE_ARROW)
-            if (entry.vote) {
-                label.setText(if (row.getBoolean("vote")) R.string.yt_like else R.string.yt_unlike)
-                return label
+                label.setPadding(label.paddingLeft, spacing, label.paddingRight, spacing)
+            } else {
+                view.findViewById<View>(R.id.thread_line).visibility = if (entry.reply) View.VISIBLE else View.GONE
+                styleVote(view.findViewById(R.id.comment_vote), entry)
+                view.setOnClickListener(if (toggle) View.OnClickListener { activate(entry) } else null)
+                view.isClickable = toggle
+                view.pointerIcon = PointerIcon.getSystemIcon(host, if (toggle) PointerIcon.TYPE_HAND else PointerIcon.TYPE_ARROW)
             }
-            val title = listOf("author", "published").mapNotNull { row.opt(it) as? String }
-                .joinToString(host.getString(R.string.metadata_separator))
+            val title = (row.opt("author") as? String).orEmpty()
             val value = SpannableStringBuilder()
             fun appendRuns(key: String, size: Float) {
                 val runs = row.optJSONArray(key) ?: return
@@ -455,26 +513,37 @@ internal class Discussion(
             if (title.isNotEmpty()) {
                 val authorStart = value.length
                 value.append(title)
-                value.setSpan(StyleSpan(Typeface.BOLD), authorStart, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                val color = host.getColor(authors[Math.floorMod(title.hashCode(), authors.size)])
                 if (live) {
                     val colors = ColorStateList(arrayOf(intArrayOf(android.R.attr.state_selected), intArrayOf()),
-                        intArrayOf(host.getColor(R.color.on_selected), host.getColor(authors[Math.floorMod(title.hashCode(), authors.size)])))
+                        intArrayOf(host.getColor(R.color.on_selected), color))
                     value.setSpan(TextAppearanceSpan(null, Typeface.BOLD, -1, colors, null),
                         authorStart, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                } else value.setSpan(RelativeSizeSpan(0.86f), authorStart, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                value.append(if (live) "  " else "\n")
+                } else {
+                    value.setSpan(StyleSpan(Typeface.BOLD), authorStart, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    value.setSpan(ForegroundColorSpan(color), authorStart, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
             }
+            if (!live) (row.opt("published") as? String)?.takeIf { it.isNotBlank() }?.let { published ->
+                val from = value.length
+                if (from > 0) value.append(host.getString(R.string.metadata_separator))
+                value.append(published)
+                value.setSpan(RelativeSizeSpan(0.9f), from, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                value.setSpan(ForegroundColorSpan(host.getColor(R.color.credit)), from, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (value.isNotEmpty()) value.append(if (live) "  " else "\n")
             val start = value.length
-            if (live) appendRuns("runs", 1.75f) else value.append(row.getString("body"))
-            emotes?.style(value, start, label.resources, label.textSize.toInt())
+            if (live || row.has("runs")) appendRuns("runs", 1.75f) else value.append(row.getString("body"))
+            if (live) emotes?.style(value, start, label.resources, label.textSize.toInt())
             if (toggle) {
                 value.append("\n")
                 val from = value.length
                 value.append(host.getString(if (expanded == entry.index) R.string.collapse_replies else R.string.replies))
                 value.setSpan(StyleSpan(Typeface.BOLD), from, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                value.setSpan(ForegroundColorSpan(host.getColor(R.color.sky)), from, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             label.text = value
-            return label
+            return view
         }
     }
 }

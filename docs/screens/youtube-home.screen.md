@@ -77,11 +77,19 @@ Start on the collection list. OK or Right selects a collection and collapses the
 
 Open Comments from the video action menu or recording controls. On playback reserve the trailing side for the discussion, fitting the continuing video and captions in the remaining space. Read the selected comment and toggle its replies in place. Expand one thread at a time. Back collapses that thread and restores its parent before closing the discussion. Keep like changes explicit when available. A failed vote is unconfirmed. Load approaching pages without advancing focus. Distinguish disabled comments, empty results and request failure. Closing the discussion or replacing the video invalidates pending responses.
 
+Use the live chat text size, row spacing and stable author colors for comments and replies. Keep publication time secondary and preserve line breaks, Unicode emoji and YouTube custom emoji with readable text fallbacks. Load only supplied YouTube images using the chat image policy in [[screens/youtube-playback-controls.screen#Android TV]]. Do not request a third-party catalogue for comments.
+
+Keep each comment one vertical step. Indent replies beside a thread line. Keep the selected author's color legible inside a dark focus outline. Show Replies or Hide replies on the parent. When a vote is available, place its labeled thumb action at the trailing edge. Right focuses the thumb, OK activates it, and Left returns to the message. Up and Down move directly between messages. Touching a thumb acts only on its own comment.
+
 ### TV playback
 
 Play opens [[screens/youtube-playback-controls.screen]] on the native video surface. The selection stays on its video when the viewer cancels or returns. A failed stream offers retry. A late result must never start playback.
 
 ## Covers
+
+- `apps/tv/src/main/res/layout/comment_row.xml`
+- `apps/tv/src/main/res/drawable/comment_focus.xml`
+- `apps/tv/src/main/res/drawable/comment_vote.xml`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/ChannelPage.kt`
 

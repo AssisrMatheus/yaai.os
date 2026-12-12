@@ -24,6 +24,7 @@ internal class VisionGallery : Activity() {
         }
     }
     private var strip: PlayerStrip? = null
+    private var discussion: Discussion? = null
     private var playing = false
     private var selected = 1
     private val percent by lazy { intent.getIntExtra("scale", 100).coerceIn(90, 110) }
@@ -74,9 +75,30 @@ internal class VisionGallery : Activity() {
                 findViewById<TextView>(R.id.feedback).setText(R.string.buffering)
                 findViewById<PlaybackWait>(R.id.playback_wait).pending(!reduced)
             }
+            "comments" -> comments()
             "music", "playback", "lyrics" -> transport(example != "playback", example == "lyrics")
             else -> navigation(example == "choices")
         }
+    }
+
+    private fun comments() {
+        transport(false)
+        val layer = findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
+        val panel = Discussion(this) { action, _, ticket, _ ->
+            val response = when (action) {
+                20 -> """{"rows":[
+                    {"author":"@northstar","published":"2 hours ago","body":"That last shot of Montréal ✨ How early did you get there?","vote":true,"replies":true},
+                    {"author":"@sora","published":"3 hours ago","body":"🌙 🚆 💙","vote":false},
+                    {"author":"@pines","published":"yesterday","body":"I used to take this train every Friday. The sound of the doors took me right back.","vote":true},
+                    {"author":"@luna","body":"Quelle lumière ! 😍"}
+                ]}"""
+                22 -> """{"rows":[{"author":"@luna","published":"1 hour ago","body":"Just before sunrise ☀️","vote":true}]}"""
+                else -> """{"liked":true}"""
+            }
+            layer.post { discussion?.receive(ticket, action, org.json.JSONObject(response)) }
+        }
+        discussion = panel
+        layer.post { discussion?.open("sample", layer, scale = percent / 100f, motion = !reduced) { finish() } }
     }
 
     private var player: VideoSurface? = null
@@ -109,6 +131,8 @@ internal class VisionGallery : Activity() {
     }
 
     override fun onStop() {
+        discussion?.close()
+        discussion = null
         if (player != null) {
             clock?.stop()
             player?.release()

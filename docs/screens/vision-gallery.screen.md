@@ -20,6 +20,7 @@ A specimen uses the available screen. Direct entry chooses navigation, choices, 
 ## Data
 
 Use local labels, fixed progress with past and future sponsor bands in the video specimen and a long mixed-script title. Never open household data.
+The `comments` specimen shows local comments, emoji and inline replies beside the video specimen. Like actions affect only the fixture.
 The `outage` specimen plays three minutes of locally generated stereo silence through the real player and timeline. Fail foreground and background source reads from second five through second thirteen. Show the source state, failed request count and playback state. Verify uninterrupted clock advancement while requests fail and resumed buffer growth after recovery. Use an isolated temporary internal cache and leave household storage and networking untouched.
 
 The lens specimen uses the production navigation over a fixed local contrast chart. Compare glass, flat diffusion and opaque material at 90, 100 and 110 percent. Compare a 48 or 96 pixel sample width with optional separable smoothing. Moving repeats a horizontal pass over 180 frames. Reduced motion holds the image still.

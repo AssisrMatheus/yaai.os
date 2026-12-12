@@ -39,7 +39,7 @@ internal fun emoteBounds(width: Int, height: Int, target: Int): Pair<Int, Int> {
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 /** Only visible rows request images. No chat, account headers or cookies go to either CDN. */
-internal class ChatEmotes(private val changed: () -> Unit) {
+internal class ChatEmotes(betterTtv: Boolean, private val changed: () -> Unit) {
     private class NativeRange
     private val client = OkHttpClient.Builder().followRedirects(false)
         .callTimeout(5, TimeUnit.SECONDS).build()
@@ -57,7 +57,7 @@ internal class ChatEmotes(private val changed: () -> Unit) {
     private val words = Regex("\\S{1,64}(?=\\s|$)")
 
     init {
-        worker.execute {
+        if (betterTtv) worker.execute {
             val data = read("https://api.betterttv.net/3/cached/emotes/global", 256 * 1024) ?: return@execute
             val rows = try {
                 JSONArray(data.toString(Charsets.UTF_8))

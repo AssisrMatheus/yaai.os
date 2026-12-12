@@ -1,0 +1,15 @@
+<!-- screen: docs/screens/youtube-home.screen.md#tv-discussion -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:state_activated="true">
+        <inset android:inset="6dp">
+            <shape android:shape="oval"><solid android:color="@color/selected"/></shape>
+        </inset>
+    </item>
+    <item android:state_pressed="true">
+        <shape android:shape="oval"><solid android:color="@color/transport_edge"/></shape>
+    </item>
+    <item android:state_hovered="true">
+        <shape android:shape="oval"><solid android:color="@color/transport_edge"/></shape>
+    </item>
+    <item android:drawable="@android:color/transparent"/>
+</selector>

@@ -26,9 +26,31 @@ internal class RecordingCaptions(
         val auto = view.context.getString(R.string.track_auto)
         if (row.getBoolean("automatic") && !name.contains(auto, ignoreCase = true) && !name.contains("auto-", ignoreCase = true)) "$name · $auto" else name
     }
+    private val languages = List(tracks.length()) { i ->
+        val row = tracks.getJSONObject(i)
+        SubtitleLanguage(row.getString("language"), row.getBoolean("automatic"))
+    }
+
+    fun chooseDefault(language: String, device: java.util.Locale) {
+        preferredSubtitle(languages, language, device)?.let { choose(it + 1) }
+    }
+
     val enabled get() = current != null
 
+    private var notice: android.widget.Toast? = null
+    private val loading = Runnable {
+        notice = android.widget.Toast.makeText(view.context, R.string.track_loading, android.widget.Toast.LENGTH_SHORT)
+        notice?.show()
+    }
+
+    private fun finishLoading() {
+        view.removeCallbacks(loading)
+        notice?.cancel()
+        notice = null
+    }
+
     fun choose(index: Int) {
+        finishLoading()
         val ticket = ++generation
         if (index == 0) {
             current = null
@@ -36,7 +58,7 @@ internal class RecordingCaptions(
             view.setCues(emptyList())
             return
         }
-        feedback(R.string.track_loading)
+        view.postDelayed(loading, 450L)
         resolver.execute {
             if (ticket != generation) return@execute
             val data = fetch(index - 1)
@@ -49,6 +71,7 @@ internal class RecordingCaptions(
             }
             view.post {
                 if (generation != ticket) return@post
+                finishLoading()
                 if (result == null) feedback(R.string.track_failed)
                 else {
                     selected = index

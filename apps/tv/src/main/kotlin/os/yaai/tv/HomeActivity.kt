@@ -959,6 +959,16 @@ class HomeActivity : Activity() {
         videoLayer = layer
         addContentView(layer, ViewGroup.LayoutParams(-1, -1))
         layer.keepScreenOn = true
+        val text = layer.findViewById<androidx.media3.ui.SubtitleView>(R.id.captions)
+        val scale = preferences?.optInt("subtitle_scale", 100) ?: 100
+        layer.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            val height = bottom - top
+            if (height != oldBottom - oldTop) {
+                val margin = (text.layoutParams as android.widget.FrameLayout.LayoutParams).topMargin
+                val size = (height - 2 * margin) * androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * scale / 100f
+                if (size > 0) text.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, size)
+            }
+        }
         if (!glass) {
             val strip = layer.findViewById<View>(R.id.strip)
             val left = strip.paddingLeft
@@ -1111,12 +1121,13 @@ class HomeActivity : Activity() {
         if (!player.live && prefs.getInt("speed") != 100) player.speed(prefs.getInt("speed") / 100f)
         if (!prefs.getBoolean("captions")) return
         val captions = recordingCaptions
-        if (captions != null) captions.choose(1)
+        val language = prefs.getString("subtitle_language")
+        val device = resources.configuration.locales[0]
+        if (captions != null) captions.chooseDefault(language, device)
         else {
             val tracks = player.choices(C.TRACK_TYPE_TEXT)
-            val language = resources.configuration.locales[0].language
-            val preferred = tracks.firstOrNull { it.format.language?.substringBefore('-') == language }
-            (preferred ?: tracks.firstOrNull())?.let { player.choose(C.TRACK_TYPE_TEXT, it) }
+            val selected = preferredSubtitle(tracks.map { SubtitleLanguage(it.format.language) }, language, device)
+            if (selected != null) player.choose(C.TRACK_TYPE_TEXT, tracks[selected])
         }
     }
 
@@ -1910,7 +1921,7 @@ class HomeActivity : Activity() {
     private var libraryBusy = false
     // screen: docs/screens/tv-home.screen.md#preferences
     private var preferences: JSONObject? = null
-    private val settings = ViewerSettings(this, { launch(Intent(Settings.ACTION_SETTINGS)) }) { next, done ->
+    private val settings = ViewerSettings(this, { launch(Intent(Settings.ACTION_SETTINGS)) }, libraryThread) { next, done ->
         val profile = owner
         val payload = JSONObject().put("action", "preferences").put("owner", profile)
             .put("term", "").put("preferences", next).toString()

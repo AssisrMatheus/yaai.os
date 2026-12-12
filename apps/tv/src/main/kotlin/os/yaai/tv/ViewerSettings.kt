@@ -32,6 +32,7 @@ internal fun categories(host: Activity, prefs: JSONObject?): List<HomeCategory> 
 internal class ViewerSettings(
     private val host: Activity,
     private val device: () -> Unit,
+    private val worker: java.util.concurrent.Executor,
     private val save: (JSONObject, (Boolean) -> Unit) -> Unit
 ) {
     private var sheet: AlertDialog? = null
@@ -45,6 +46,18 @@ internal class ViewerSettings(
     }
 
     private class Option(val key: String, val title: Int, val values: List<Any>, val labels: List<String>)
+
+    private fun subtitleLanguage(saved: String, locale: java.util.Locale, device: String): Option {
+        val order = java.text.Collator.getInstance(locale)
+        val languages = java.util.Locale.getISOLanguages().filter { it.length == 2 }
+            .associateWith { java.util.Locale.forLanguageTag(it).getDisplayLanguage(locale) }
+            .entries.sortedWith { a, b -> order.compare(a.value, b.value) }
+        val values = (listOf("", saved, locale.language).filter { it.length == 2 || it.isEmpty() } + languages.map { it.key }).distinct()
+        val names = languages.associate { it.key to it.value }
+        return Option("subtitle_language", R.string.subtitle_language, values, values.map {
+            if (it.isEmpty()) device else names[it] ?: it
+        })
+    }
 
     fun show(viewer: String, prefs: JSONObject?, focus: Int = 0, youtube: Boolean = false) {
         close()
@@ -65,7 +78,13 @@ internal class ViewerSettings(
             numbers("speed", R.string.default_rate, listOf(75, 100, 125, 150, 175)) { speed.format(arrayOf(it / 100.0)) },
             toggle("captions", R.string.default_captions),
             toggle("liquid_glass", R.string.liquid_glass),
-            toggle("reduced_motion", R.string.reduce_motion)
+            toggle("reduced_motion", R.string.reduce_motion),
+            prefs.getString("subtitle_language").let { code ->
+                val name = if (code.isEmpty()) host.getString(R.string.device_language)
+                    else java.util.Locale.forLanguageTag(code).getDisplayLanguage(locale)
+                Option("subtitle_language", R.string.subtitle_language, listOf(code), listOf(name))
+            },
+            numbers("subtitle_scale", R.string.subtitle_size, listOf(80, 100, 120)) { scale.format(it / 100.0) }
         )
         fun current(item: Option) = item.values.indexOf(prefs?.get(item.key))
         val rows = options.map { item ->
@@ -92,21 +111,39 @@ internal class ViewerSettings(
                 manage(viewer, prefs, index, 0)
                 return@choices
             }
+            fun pick(item: Option) {
+                val selected = current(item)
+                val picker = AlertDialog.Builder(host).setTitle(item.title)
+                    .setOnCancelListener { show(viewer, prefs, index, youtube) }
+                    .checkedChoices(item.labels.toTypedArray(), selected) { dialog, choice ->
+                        dialog.dismiss()
+                        if (choice == selected) {
+                            show(viewer, prefs, index, youtube)
+                            return@checkedChoices
+                        }
+                        val next = JSONObject(prefs.toString()).put(item.key, item.values[choice])
+                        persist(ticket, next) { show(viewer, if (it) next else prefs, index, youtube) }
+                    }.show()
+                sheet = picker
+                picker.listView.setSelection(selected)
+            }
             val item = options[index]
-            val selected = current(item)
-            val picker = AlertDialog.Builder(host).setTitle(item.title)
-                .setOnCancelListener { show(viewer, prefs, index, youtube) }
-                .checkedChoices(item.labels.toTypedArray(), selected) { dialog, choice ->
-                    dialog.dismiss()
-                    if (choice == selected) {
-                        show(viewer, prefs, index, youtube)
-                        return@checkedChoices
+            if (item.key != "subtitle_language") pick(item)
+            else {
+                val saved = prefs.getString(item.key)
+                val deviceLabel = host.getString(R.string.device_language)
+                sheet = AlertDialog.Builder(host).setMessage(R.string.track_loading)
+                    .setOnCancelListener { show(viewer, prefs, index) }.show()
+                worker.execute {
+                    val choices = subtitleLanguage(saved, locale, deviceLabel)
+                    host.runOnUiThread {
+                        if (ticket == generation && !host.isDestroyed) {
+                            sheet?.dismiss()
+                            pick(choices)
+                        }
                     }
-                    val next = JSONObject(prefs.toString()).put(item.key, item.values[choice])
-                    persist(ticket, next) { show(viewer, if (it) next else prefs, index, youtube) }
-                }.show()
-            sheet = picker
-            picker.listView.setSelection(selected)
+                }
+            }
         }.show()
         sheet = menu
         menu.listView.setSelection(focus)

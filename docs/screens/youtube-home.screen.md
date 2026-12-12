@@ -41,7 +41,7 @@ Receives the authorised account and the playback controls from the surrounding a
 
 ## Events
 
-Selecting a collection requests its first page. More requests the next page. Playback progress updates the account's history. A confirmed account change refreshes affected entries.
+Selecting a collection requests its first page. Approaching the end requests the next page. Playback progress updates the account's history. A confirmed account change refreshes affected entries.
 
 ## Hooks and callbacks
 
@@ -67,23 +67,23 @@ Moving the pointer over a playing video reveals [[screens/youtube-playback-contr
 
 ### Android account check
 
-The TV launcher restores the selected viewer’s grant on Home or explicit YouTube selection via [[specs/television-oauth.spec]]. When disconnected, selecting YouTube offers a short-lived device code, the verification address and cancellation. Poll at the provider interval and stop on dismissal, denial or expiry. Never show a code on automatic Home load. Offer disconnect with confirmation in the collection menu. Switching viewers drops previous account state before loading any new results. A worker restores the account and returns only video presentation data. Focus a title and open its account actions. Read the current rating before offering a change. Confirm a rating by reading the provider again. Open Watch later to read membership before offering Add or Remove. Verify the requested state on the provider before claiming success. Open Channel to inspect the owner, publication date and view count when available. Offer an explicit subscription change and confirm before unsubscribing. Open Playlists to see membership, choose a list, then explicitly add or remove the video. Verify both changes by reading the same target again. If the picker still shows the previous state after an accepted edit, show pending feedback. Recheck membership after 2, 5, 10 and 15 more seconds while the same surface and viewer remain active. Allow navigation during this wait. Never repeat the edit. Keep channel and playlist identifiers on the worker. During playback use the direct action icons for the current recording regardless of the originating collection. Discard late menus after playback closes or changes. Refresh an expired worker token once before continuing. Never automatically repeat an unconfirmed mutation. Back dismisses actions, then returns to launcher navigation. A failed load offers retry and never shows another user’s rows.
+The TV launcher restores the selected viewer’s grant on Home or explicit YouTube selection via [[specs/television-oauth.spec]]. When disconnected, selecting YouTube offers a short-lived device code, the verification address and cancellation. Poll at the provider interval and stop on dismissal, denial or expiry. Never show a code on automatic Home load. Offer disconnect with confirmation in the collection menu. Switching viewers drops previous account state before loading any new results. A worker restores the account and returns only video presentation data. Focus a title and open its account actions. Read the current rating before offering a change. Confirm a rating by reading the provider again. Save directly on Watch later. Verify the requested state on the provider before claiming success. Open Channel to inspect the owner, publication date and view count when available. Offer an explicit subscription change and confirm before unsubscribing. Open Playlists to see membership, choose a list, then explicitly add or remove the video. Verify both changes by reading the same target again. If the picker still shows the previous state after an accepted edit, show pending feedback. Recheck membership after 2, 5, 10 and 15 more seconds while the same surface and viewer remain active. Allow navigation during this wait. Never repeat the edit. Keep channel and playlist identifiers on the worker. During playback use the direct action icons for the current recording regardless of the originating collection. Discard late menus after playback closes or changes. Refresh an expired worker token once before continuing. Never automatically repeat an unconfirmed mutation. Back dismisses actions, then returns to launcher navigation. A failed load offers retry and never shows another user’s rows.
 
 ### TV collections
 
-Keep collections visible to the left of the results. Mark the active collection independently from focus. Right returns to the results without replacing the current selection.
-
-Use the remote Search key within YouTube, or select the active YouTube tab again to pick Home, Subscriptions, Watch later, History, Liked videos or Search. Open the system keyboard for an explicit term. Back cancels the picker or keyboard. Back from a grid focuses its tab, then returns from a collection to YouTube Home. Keep video artwork and optional community thumbnail work within the same nearby rows as the household grid. Release distant images without losing titles or paging state. When the worker has another page, a final Show more tile appends results in place. Keep the cursor private to this account and collection. Failed pagination leaves earlier titles available. Clear stale content on collection changes and ignore obsolete results.
+Start on the collection list. OK or Right selects a collection and collapses the list into the video view. Left at the first card restores the list. Keep native shelf names and horizontal rails alongside vertical video rows. Fetch more as focus approaches the end. Short OK plays immediately. Hold OK for actions. Watch later saves directly and reports the result. Channel opens a page with banner, avatar, subscription action, featured video, recommendations and latest uploads first. Back restores the source.
 
 ### TV discussion
 
-Open Comments from the video action menu or recording controls. Keep the current recording playing. Scroll top-level comments and open one to read the full text. Offer replies and like changes only when the provider supports them. Back returns to the selected comment, then to its parent list or playback. Loading more keeps existing rows and focuses the first new row. No automatic votes. A failed vote is unconfirmed. Distinguish disabled comments, empty results and request failure. Closing the discussion or replacing the video invalidates pending UI responses.
+Open Comments from the video action menu or recording controls. On playback reserve the trailing side for the discussion, fitting the continuing video and captions in the remaining space. Read the selected comment and toggle its replies in place. Expand one thread at a time. Back collapses that thread and restores its parent before closing the discussion. Keep like changes explicit when available. A failed vote is unconfirmed. Load approaching pages without advancing focus. Distinguish disabled comments, empty results and request failure. Closing the discussion or replacing the video invalidates pending responses.
 
 ### TV playback
 
 Play opens [[screens/youtube-playback-controls.screen]] on the native video surface. The selection stays on its video when the viewer cancels or returns. A failed stream offers retry. A late result must never start playback.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/ChannelPage.kt`
 
 - `apps/tv/src/youtube.rs`
 

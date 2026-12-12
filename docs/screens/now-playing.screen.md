@@ -59,6 +59,8 @@ Keep the shared slim track below the sleeve and lyrics. Let the play control lea
 **Follow lyrics**  
 The lyrics icon toggles lyrics while listening. Keep the sleeve and transport fixed. Replace credits with the active line, highlight and underline the current word only with real word timings, and show line progress when timing permits. Derive the selection from the playback clock on every update, including pauses and seeks. Show loading, an instrumental gap or unavailable timed lyrics without interrupting sound. Back closes lyrics before leaving playback.
 
+Keep the previous and upcoming phrases legible above and below the current words. Use the ordered cue identity even for repeated phrases. Move the stack vertically when crossing an adjacent cue, leaving the transport and progress indicator stationary. Jump directly on distant seeks or with reduced motion. Keep the current phrase prominent and preserve blank intervals.
+
 **Choose what plays next**
 
 On a track without a loaded collection, offer other tracks from the same verified album when available.
@@ -83,3 +85,5 @@ Keep text readable independent of artwork. Expose the current title, artist, alb
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/NowPlaying.kt`
 - `apps/tv/src/main/res/layout/recording.xml`
+- `apps/tv/src/main/res/values/verse.xml`
+- `apps/tv/src/test/kotlin/os/yaai/tv/DiscussionTest.kt`

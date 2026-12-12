@@ -25,7 +25,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - On Android ARMv7, use the blocking native TLS client with vendored OpenSSL and Android system trust roots. Verify the server certificate and hostname. Keep desktop curl. Both transports preserve OAuth form encoding, JSON requests, TV user agent, provider status and response media type.
 - Keep the paired exchange separate. Use the existing OpenSSL and Hyper stack with a dedicated trust store and asynchronous TLS through tokio-openssl as specified in [[specs/television-oauth.spec]].
 - Send the bearer token only to `www.googleapis.com`, `www.youtube.com` and `s.youtube.com`.
-- Load optional JPEG thumbnails only from approved YouTube image hosts and video-thumbnail paths, without authorization headers or redirects. Limit the request duration and downloaded body; treat absent, rejected and unavailable artwork as the same fallback.
+- Load optional JPEG video thumbnails from approved YouTube image hosts and video-thumbnail paths. Accept channel branding from HTTPS yt3.googleusercontent.com and yt3.ggpht.com only. Never send authorization headers or follow redirects for images. Limit the request duration and downloaded body. Treat absent, rejected and unavailable artwork as the same fallback.
 
 ### Authorized TV endpoints
 
@@ -34,7 +34,8 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 
 ### Collections
 
-- Home browses the authenticated TV target `default` used by SmartTube. Flatten playable video tiles from ordinary shelves in order. Keep the first playable occurrence per exact video ID on the page. When appending TV Home pages, skip IDs already on screen without changing the continuation. Ignore promotional shelves, nested actions and shelf-specific pagination. More follows the feed continuation.
+- Home browses the authenticated TV target `default` used by SmartTube. Keep ordinary shelves in order with their supplied labels. Preserve the first playable occurrence of each exact video ID across Home pages. Ignore promotional shelves and nested actions. Flat consumers follow only the feed continuation.
+- On TV keep separate continuations for the vertical feed, each horizontal list (action 36 by row) and the viewer's Watch later context row (39 starts it, 40 continues it). Load as focus approaches the end. Return stable account indices even when a row grows in the middle. Never send the cursors to the UI. Reset them on feed replacement. Watch later membership is independent of Home discovery.
 - History browses `FEhistory`, Watch later browses `FEmy_youtube` with the Watch later parameter and Trending browses `FEtrending` with its explore parameter. Load a page only on request. If the first Trending page is empty or its browse target is missing, show the Data API mostPopular chart. Treat HTTP 400 on the initial Trending browse as a rejected browse target and use the same chart fallback. Keep chart continuations on the Data API.
 - The next page sends the previous page's opaque continuation. A page without one is the last.
 - Return the provider's order. Keep only video tiles with a valid identifier and title; drop channels, playlists, shelves and promotions.
@@ -63,6 +64,11 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - Follow MediaServiceCore's TV Videos shelf marker (`EgZ2aWRlb3MYAyAAcA` prefix) and require the shelf endpoint to name the confirmed channel. Accept only direct video tiles from that shelf. Skip conflicting targets, promotions, the playing video and duplicates. Keep provider order and stop at 12. Never follow cursors, search, or use another shelf as a fallback.
 - Return the validated video ID for explicit activation, title, owner name and available tile artwork and duration. Keep results local to the request. Leave feed order, cursor, pending actions, queue and history unchanged. Discard late responses after a viewer, playback or panel change. Empty or unavailable results supply no choices.
 
+### Channel page
+
+- Action 29 retains the verified subscription target. Fetch the matching channel's branding from Data API channels.list, and its signed TV Videos shelf in default newest-first order. Keep the primary channel controls and signed owner avatar available if either optional read fails. Validate image origins and exact channel identity before exposing artwork.
+- Highlight the newest upload and recommend other videos from the same verified owner, preferring the channel's own additional shelves. Never import another channel's tiles, ads, autoplay or a generic recommendation feed. Continue the Videos shelf with action 38 for the same target only. Changing subscription must preserve this cursor. Keep the player's separate action 35 bounded.
+
 ### Playlist and channel controls
 
 - Read the signed account's playlist picker for one video from `playlist/get_add_to_playlist`. Preserve provider order, including Watch later. Require unique playlist IDs, nonblank names and explicit `ALL` or `NONE` membership. Reject conflicting video or playlist targets in the edit endpoints. Ignore unrelated controls.
@@ -82,6 +88,10 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - Read top-level comment pages and reply pages from validated provider continuation roots (`itemSectionContinuation`, `commentRepliesContinuation`, or `onResponseReceivedEndpoints` / `onResponseReceivedActions` body items). Support both classic `commentRenderer` and modern `commentViewModel` with `frameworkUpdates.entityBatchUpdate` payloads. Reject blank cursors before sending and reject unrecognized or error-bearing roots.
 - Each page returns comment identifiers, authors, text, optional published labels, reported liked state, optional reply cursor and provider-issued vote capability on comments and replies in provider order, plus only that list's own continuation for the next page. Keep inline replies, active TV detail parent comments and nested comment tokens out of parent and reply lists, and keep opaque continuation and action tokens out of `Debug`.
 - Support comment and reply like and unlike exclusively through provider-issued `performCommentActionEndpoint` tokens sent to `comment/perform_comment_action` — directly when present on the comment or its toolbar surface, or resolved once from the comment's TV `detailViewEndpoint` continuation after verifying the active comment identifier matches. Reject disabled or unsupported vote states without sending a mutation, and confirm `STATUS_SUCCEEDED` in `actionResults` before reporting success.
+
+### Live chat
+
+On explicit request resolve the selected video's live chat continuation from TV watch next. Read the live chat endpoint with the supplied continuation only. Return bounded text, author, message identity and provider polling interval. Keep the opaque continuation on the account, bound to this video. End when the continuation disappears. Never log chat or continuations.
 
 ### Playback history
 
@@ -117,9 +127,12 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 - `packages/youtube-source/`
 - `apps/tv/src/youtube.rs`
 - `apps/tv/src/youtube/choices.rs`
+- `apps/tv/src/youtube/home.rs`
+- `apps/tv/src/youtube/chat.rs`
 
 ## References
 
 - [Google OAuth for TV and limited-input devices](https://developers.google.com/identity/protocols/oauth2/limited-input-device)
 - [YouTube Data API videos.list](https://developers.google.com/youtube/v3/docs/videos/list)
+- [YouTube channel metadata](https://developers.google.com/youtube/v3/docs/channels)
 - [SmartTube MediaServiceCore at 04c8dff: actions, browse, playlist, comments and tracking clients](https://github.com/yuliskov/MediaServiceCore/tree/04c8dff/youtubeapi/src/main/java/com/liskovsoft/youtubeapi)

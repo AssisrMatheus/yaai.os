@@ -13,11 +13,11 @@ To undo a Home change, run `adb shell cmd package set-home-activity PACKAGE/ACTI
 
 ## Using the remote
 
-- Press Home and choose a viewer. Select Home again to switch collections. Back from a grid returns to its tab.
+- Press Home and choose a viewer. Select Home again to switch collections. Choose the YouTube tab between Home and Library. At the root Back focuses the Home action, then its tab.
 - Open Library to switch profiles or choose a server. Hold OK on a library to pin it to Home. Hold OK on a playable title to add it to the queue.
 - During playback, Menu shows controls and Down opens Play next. Back returns to the controls. More groups secondary actions. For music use Lyrics to switch views. Press Up for the timeline, Left or Right to preview, OK to seek or Back to cancel. Previews show a time alone if a frame is unavailable.
 - Open Settings, choose Appearance and switch Liquid Glass off for opaque controls. Reduce motion is independent. Both settings belong to the selected viewer.
-- Select Original Home for one visit to the previous launcher. This keeps yaai.os as the default. Device settings remain available from Settings.
+- Device settings remain available from Settings.
 
 ## Update a provisioned development Shield
 

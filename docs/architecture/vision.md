@@ -16,9 +16,9 @@ for a complete first row. A feature begins with its title. Group credit and timi
 Omit a repeated category. Reserve the picture column even while loading. Align the preview to the trailing edge. Keep library categories in place while restoring a provider. Cancelling clears pending geometry and restores the heading with focus in the list. A wide film still
 reaches the right edge. Video uses the whole 16:9 frame, with title outside. Music uses a
 square sleeve and the right column for credits or lyrics. Never repeat a generic help line.
-Use the named app and its own artwork in Apps. Keep device settings and Original Home reachable offline.
+Use the named app and its own artwork in Apps. Keep device settings reachable offline.
 
-Keep the wordmark on one line. Omit it when it would touch the destinations. A warm light fill with dark text means
+Keep the viewer name on one line and truncate long names before the local clock. A warm light fill with dark text means
 the remote would act here. A saved choice keeps its indicator as focus moves. The active route
 can use a shorter baseline mark while focus is in the grid. Back restores the calling target.
 Use menus for finite choices, a stack for collections and a confirmation for destructive actions.
@@ -91,9 +91,9 @@ SmartTube's SponsorBlockController.toSeekBarSegments computes start and end rati
 
 ## Focused rail
 
-The Netflix television sequence enlarges the title being explored. Give the active row an artwork-led focus while keeping other titles identifiable. Leave the first row compact under the feature. Deeper down, enlarge the current card, reveal the remainder of the row on either side and reserve enough space to see the following row. Move real controls, including hit regions and accessibility bounds. Keep the grid’s logical order, column count and remote behavior. On horizontal input retarget scale and translation from their current values over 135 ms using ease-out cubic (0.215, 0.61, 0.355, 1). Focus contrast changes immediately. Snap on vertical row changes, reversal across the feature boundary and reduced motion. Reset transforms on collection replacement.
+The Netflix television sequence enlarges the title being explored. Give the active row an artwork-led focus while keeping other titles identifiable. Leave the first row compact under the feature. Deeper down, enlarge the current card, reveal the remainder of the row on either side and reserve enough space to see the following row. Move real controls, including hit regions and accessibility bounds. Keep the grid’s logical order, column count and remote behavior. On horizontal input retarget scale and translation from their current values over 135 ms using ease-out cubic (0.215, 0.61, 0.355, 1). Focus contrast changes immediately. Settle vertical row changes over 190 ms with the same curve. Snap under reduced motion. Reset transforms on collection replacement.
 
-Keep text for the principal destinations. Give Search, Queue and Settings compact Nucleo symbols, exposed names and a focused label. Do not shift adjacent destinations as focus changes.
+Keep text for the principal destinations. Give Search, Queue and Settings compact Nucleo symbols, exposed names and a tooltip below the icon after 700 ms of hover or focus. Do not shift adjacent destinations as focus changes.
 
 ## Anchoring choices
 
@@ -125,7 +125,7 @@ Sea is the original accent. Sky, lilac, rose and amber are equal alternatives fo
 
 ## Collection navigation
 
-Outside Home, reserve a leading column for available collections or recent searches. It stays in the layout alongside the results. Keep the current route in the viewer color, remote focus in paper and inactive labels in the foreground color. Use control corners, a minimum 48-unit target and up to two lines. Fit whole 16:9 thumbnail slots to the available content width after sidebar and outer padding. Reduce grid columns by one when the sidebar is present. Never impose this on a single-column track list. In Library use 2:3 posters at four, five or six across beside the sidebar, square sleeves at three, four or five and 16:9 episodes at two, three or four. The 8 dp artwork corner fits inside the focus outline with a 4 dp inset. Mixed movie and episode shelves use matching landscape backgrounds and episode stills rather than shrinking episodes inside portrait slots. Artwork uses contain scaling, including posters and square sleeves. Do not crop authored text.
+Outside Home, reserve a leading column for available collections or recent searches. Slide the list away on content entry and restore full width. Mark the current route with a tinted surface alone, remote focus in paper and inactive labels in the foreground color. Use control corners, a minimum 48-unit target and up to two lines. Fit whole 16:9 thumbnail slots to the available content width after sidebar and outer padding. Reduce grid columns by one when the sidebar is present. Never impose this on a single-column track list. In Library use 2:3 posters at four, five or six across beside the sidebar, square sleeves at three, four or five and 16:9 episodes at two, three or four. The 8 dp artwork corner fits inside the focus outline with a 4 dp inset. Mixed movie and episode shelves use matching landscape backgrounds and episode stills rather than shrinking episodes inside portrait slots. Artwork uses contain scaling, including posters and square sleeves. Do not crop authored text.
 
 ## Loading and density
 

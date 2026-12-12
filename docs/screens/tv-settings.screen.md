@@ -50,10 +50,25 @@ edited row focused. Cancelling a choice leaves the saved value intact.
 
 ## Behaviours
 
-Open Appearance for scale, density, material, motion and primary color. Preview each color while browsing. Confirm to save for this viewer alone or go Back to discard the preview. Open Playback for speed and subtitles.
+Open Appearance for scale, density, material, motion and primary color. Preview each color while browsing. Confirm to save for this viewer alone or go Back to discard the preview. Open Playback for speed. Open Subtitles for everything about subtitles.
 YouTube has separate community choices. Home categories retains ordering, visibility and naming.
 Use the existing viewer and library flows to change profile or access connected services.
 Reach common switches in one activation within their group. Show a choice list for other values.
+
+### Subtitles
+
+Subtitles lists, in order: Show subtitles, Language, Size, Style, Text color and Position. The panel during playback
+uses the same names.
+Beside the list show a sample frame: a dark picture with one subtitle line drawn exactly as playback draws it. In the
+list it shows the saved look. In a choice list it follows focus, so each style, color, size or position is seen before
+it is chosen. Confirm saves for this viewer; Back keeps the saved look.
+
+- Style: Clear is the default, white text with a soft shadow and no box. Outline draws a solid dark edge for bright
+  pictures. Shaded draws a translucent dark box behind each line.
+- Text color: White by default, or Yellow.
+- Size: 80, 100 or 120 percent of the base size.
+- Position: Low by default, or Raised for pictures with text or detail near the bottom edge.
+- Timing is not a preference. It belongs to one playback and lives in [[screens/tv-subtitle-controls.screen]].
 
 ## Navigation
 
@@ -69,6 +84,8 @@ Keep underlying content out of focus and accessibility traversal.
 ## Covers
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/SettingsPage.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/SubtitleLook.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/SubtitleSample.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/ViewerSettings.kt`
 - `apps/tv/src/main/res/layout/settings_page.xml`
 - `apps/tv/src/main/res/layout/setting.xml`

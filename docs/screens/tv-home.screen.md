@@ -12,11 +12,12 @@ TV Home, root screen.
 ## Description
 
 Start on Home. Combine the selected viewer’s Continue watching from Plex and Jellyfin with their signed-in YouTube Home feed. Installed television applications and device controls stay available without a connection or profile.
+Show the active viewer’s name at the top left and the device’s local time immediately before the tabs. Use the system clock preference. Keep the time visible during navigation. For icon tabs show the accessible label below the icon after 700 ms of hover or focus. Clear it after two seconds or immediately on leaving, activating or losing window focus.
 
 ## View
 
 ```text
- yaai.os                 [Home]    YouTube    Library    Search    Queue    Apps    Settings    Original Home
+ Viewer name      Local time    Search    Queue    [Home]    YouTube    Library    Apps    Settings
 
  Featured title                           [uncropped thumbnail]
  For you
@@ -25,7 +26,7 @@ Start on Home. Combine the selected viewer’s Continue watching from Plex and J
 
 ### For you
 
-Select a sole viewer automatically. For multiple viewers, ask before showing personal results. Show connected services independently and reuse the source picker, switching, queue and focus rules from [[screens/tv-search.screen]]. Fetch resume lists without recording a search. Reconcile equivalent resume items and alternate them with videos, starting with the first available title. Prefer video on a simultaneous arrival. Keep that first title in place when a slower service responds, including when it gains another source. Keep the remaining order within each list. Reuse unchanged tiles and their artwork within this request only. Attach Home cards in their final mixed order once per update. Lay out at least the visible rows and focused target immediately. Add subsequent rows progressively, catching up synchronously on directional input. Discard pending layout work when the list changes. Down from navigation reaches the featured item. Use Resume with the saved time for a single partially watched source. Up from the first row enters the featured actions for the current title. Left and Right choose between the primary action and details or queue. Down restores the same card. Up again or Back returns to navigation. OK on a card still opens it directly. Moving past the lead row gives the space to the collection and enlarges the focused title within its row. Restore the feature on return to the first row or navigation. Keep the focused title as other providers arrive. Returning Home refreshes the feed. Activate the Home tab again to choose For you or a visible category. Offer Continue watching, YouTube, Subscriptions, Watch later, Recently added, Music and Recently watched. Interleave signed-in YouTube History with both libraries in Recently watched, preserving each service’s order. After fixing the first visible item, place earlier Jellyfin items before a shared title. If the two servers rank shared titles in opposite order, retain Plex order for those ties. The Library menu still offers each server’s watched list separately. With a category selected, Back from Home returns to For you. Keep the selected category name above its grid and in the featured metadata. Include the series or artist beside the category when available. For a dense video thumbnail, keep the whole image beside the title. Overlay the known video duration in the lower trailing corner of each thumbnail. For recordings with a positive watched percentage show the played and remaining parts along the bottom, below the clock. For confirmed live video show Live instead of the clock or progress. Mark subscription and recently added provenance only when the collection confirms it. Never infer a first watch from absent history. Keep two smaller title lines under neighboring videos while the focused title expands. Show the channel alongside the category. Place available duration, view count and publication labels below the title without fetching a second page. Keep navigation available if artwork or a provider fails. When a service fails alongside usable results, keep the category heading and append the service warning.
+Select a sole viewer automatically. For multiple viewers, ask before showing personal results. Show connected services independently and reuse the source picker, switching, queue and focus rules from [[screens/tv-search.screen]]. Fetch resume lists without recording a search. Group each source into named independent carousels. Show Continue watching, recently added movies and series grouped by show, YouTube Home shelves in provider order, Watch later and library suggestions when available. Open recent items at the movie or series page. Preserve the focused title on late results, remember each row position and fetch continuations near either edge of the loaded content that has more results. Omit empty shelves. Down from navigation reaches the featured item. Use Resume with the saved time for a single partially watched source. Up from the first row enters the featured actions for the current title. Left and Right choose between the primary action and details or queue. Down restores the same card. Up again or Back returns to navigation. OK on a card still opens it directly. Moving past the lead row gives the space to the collection and enlarges the focused title within its row. Restore the feature on return to the first row or navigation. Keep the focused title as other providers arrive. Returning Home refreshes the feed. Activate the Home tab again to choose For you or a visible category. Offer Continue watching, Subscriptions, Watch later, Recently added, Music and Recently watched. Interleave signed-in YouTube History with both libraries in Recently watched, preserving each service’s order. After fixing the first visible item, place earlier Jellyfin items before a shared title. If the two servers rank shared titles in opposite order, retain Plex order for those ties. The Library menu still offers each server’s watched list separately. With a category selected, Back from Home returns to For you. Keep the selected category name above its grid and in the featured metadata. Include the series or artist beside the category when available. For a dense video thumbnail, keep the whole image beside the title. Overlay the known video duration in the lower trailing corner of each thumbnail. For recordings with a positive watched percentage show the played and remaining parts along the bottom, below the clock. For confirmed live video show Live instead of the clock or progress. Mark subscription and recently added provenance only when the collection confirms it. Never infer a first watch from absent history. Keep two smaller title lines under neighboring videos while the focused title expands. Show the channel alongside the category. Place available duration, view count and publication labels below the title without fetching a second page. Keep navigation available if artwork or a provider fails. When a service fails alongside usable results, keep the category heading and append the service warning.
 
 ### Getting started and recovery
 
@@ -43,7 +44,7 @@ Let wide library backdrops extend to the right screen edge behind navigation. Sh
 
 Use the same dark rounded surface and filled focus treatment for TV choice lists, including playback and discussion. Show an actionable focused row when a list opens, even after pointer input. Keep the current choice marked independently of focus. Separate previews with space and keep full comment text available on selection.
 
-Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Open Font License. Set the wordmark at weight 820, headings at 660 and interactive labels at 570. Use optical sizes matched to the role with moderate roundness. Keep system glyph fallback for unsupported scripts. Preserve caption styling separately.
+Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Open Font License. Set the viewer name at weight 660, headings at 660 and interactive labels at 570. Use optical sizes matched to the role with moderate roundness. Keep system glyph fallback for unsupported scripts. Preserve caption styling separately.
 
 ### Preferences
 
@@ -59,7 +60,7 @@ Open [[screens/tv-queue.screen]] for the current viewer. Hold OK on a YouTube ti
 
 ### Library
 
-Keep the left collection list visible beside YouTube and library content. Keep Home full width. Left at the leading card enters the list. Right returns to the remembered content, or the first card if none was selected. Move within the list without loading. OK selects a collection. Back or Up at its start returns to main navigation. Distinguish the current collection from the remote focus. Let content reflow from three to five full-width columns to two to four beside the list. Calculate image bounds from the remaining width after margins, gutters and padding. Keep missing and loaded images in the same slot. In Plex and Jellyfin libraries use posters for films, series and seasons, landscape stills for episode lists, square covers for albums and a single list for tracks. Preserve the focused item on return. Above the poster grid show the focused title, brief context and up to two lines of synopsis with its own backdrop on the right. Keep the whole first poster row visible. This preview has no separate focus target. Fill its background with the blurred poster while loading and fade in the matching full-resolution still. Respect reduced motion.
+Open the collection list on entry. OK or Right chooses the focused collection and slides the list away. Focus the remembered card or first result when ready. Left at the leading edge brings the list back. Use a tinted well for the current route and a paper fill for focus. On vertical moves settle the grid in the direction of travel, leaving the preceding Library captions visible. If a season has no backdrop retain its parent show artwork. Calculate image bounds from the remaining width after margins, gutters and padding. Keep missing and loaded images in the same slot. In Plex and Jellyfin libraries use posters for films, series and seasons, landscape stills for episode lists, square covers for albums and a single list for tracks. Preserve the focused item on return. Above the poster grid show the focused title, brief context and up to two lines of synopsis with its own backdrop on the right. Keep the whole first poster row visible. This preview has no separate focus target. Fill its background with the blurred poster while loading and fade in the matching full-resolution still. Respect reduced motion.
 
 When the page contains only tracks, Up and Down move by one title. Use source order. Keep the heading visible and restore the track on return. Other collections use the viewer’s grid density.
 
@@ -75,7 +76,7 @@ Keep card widths and row alignment stable even if fewer than a full row of resul
 
 ## Data
 
-Read launchable TV activities on entry to Apps. Omit this launcher, deduplicate activities by package and sort by display name. Resolve the original Home separately, excluding this app. During startup resolve only that recovery target. Defer installed app labels and icons until Apps opens.
+Read launchable TV activities on entry to Apps. Omit this launcher, deduplicate activities by package and sort by display name. Defer installed app labels and icons until Apps opens.
 
 ## States
 
@@ -105,10 +106,10 @@ On resume in Apps request discovery. Accept only results for the current request
 Left and Right move within the row. Up and Down move between rows, clamping the column in a short final row. Down enters the grid. Up from the first row returns to the active tab. On Home, align the focused row with the top of the grid on directional input and after late results. Keep the previous row’s captions out of the space beneath the heading, including on the final row. Leave free scrolling available for touch.
 
 **Return**  
-Back in the grid or navigation focuses the active tab.
+Back unwinds nested pages first. At the root return to Home and focus its first primary action. Back again focuses the Home tab.
 
 **Activate**  
-OK on an application opens it. Settings always offers device settings, even without a selected viewer. With a viewer selected it also opens their preferences. Original Home opens the system launcher without changing defaults. OK on Apps refreshes the list. YouTube opens the configured Home feed. Down enters the video grid, Back returns to the active tab.
+OK on an application opens it. Settings always offers device settings, even without a selected viewer. With a viewer selected it also opens their preferences. OK on Apps refreshes the list. Choose the YouTube tab between Home and Library to open its collections.
 
 ## Navigation
 
@@ -124,6 +125,8 @@ YouTube opens [[screens/youtube-home.screen]] for the configured account and ret
 Use four directions, OK and Back as above. Pointer activation selects the same target. Restore directional focus after touch and dialog dismissal so the first arrow moves immediately. Identify buttons by name, expose selection, keep the focused row visible and use a contrasting filled shape around focus.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/BrowseShelves.kt`
 
 - `apps/tv/src/lib.rs`
 - `apps/tv/src/android.rs`

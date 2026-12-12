@@ -782,7 +782,7 @@ impl<T: Transport> PlexServerClient<T> {
                     row.parent_thumb
                         .as_ref()
                         .and_then(serde_json::Value::as_str)
-                        .and_then(|path| self.on_server(path, "/library/metadata/"))
+                        .and_then(|path| self.on_server(path, "/library/"))
                         .or_else(|| {
                             let album = ItemKey::parse(row.parent_rating_key.as_ref()?.as_str()?)?;
                             self.on_server(

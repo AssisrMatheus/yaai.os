@@ -870,7 +870,8 @@ fn search_track_covers_fall_back_only_to_an_album_on_the_same_server() {
       {"ratingKey":"2","type":"track","title":"B","parentThumb":"https://other.invalid","parentRatingKey":"25"},
       {"ratingKey":"3","type":"track","title":"C","parentThumb":"/library/metadata/../../private","parentRatingKey":"25/../26"},
       {"ratingKey":"4","type":"movie","title":"D","parentRatingKey":"25"},
-      {"ratingKey":"5","type":"track","title":"E","thumb":"/library/metadata/5/thumb","parentRatingKey":"25"}
+      {"ratingKey":"5","type":"track","title":"E","thumb":"/library/metadata/5/thumb","parentRatingKey":"25"},
+      {"ratingKey":"6","type":"track","title":"F","parentThumb":"/library/art/25"}
     ]}]}}"#;
     let fake = FakeTransport::default()
         .reply(200, &identity_reply("abc123"))
@@ -887,7 +888,8 @@ fn search_track_covers_fall_back_only_to_an_album_on_the_same_server() {
             Some("/library/metadata/25/thumb"),
             None,
             None,
-            Some("/library/metadata/5/thumb")
+            Some("/library/metadata/5/thumb"),
+            Some("/library/art/25"),
         ]
     );
 }

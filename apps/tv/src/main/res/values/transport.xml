@@ -15,4 +15,6 @@
     <dimen name="transport_mark">4dp</dimen>
     <dimen name="transport_handle">10dp</dimen>
     <dimen name="transport_title">27sp</dimen>
+    <dimen name="choice_width">90dp</dimen>
+    <dimen name="choice_height">51dp</dimen>
 </resources>

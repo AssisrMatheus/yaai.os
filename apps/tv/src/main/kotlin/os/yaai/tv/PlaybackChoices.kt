@@ -34,6 +34,16 @@ internal data class PlaybackChoice(
     val thumbnail: String? = null
 )
 
+internal fun android.view.Window.placePlaybackShelf() {
+    setGravity(android.view.Gravity.BOTTOM)
+    val display = context.resources.displayMetrics
+    attributes = attributes.apply {
+        y = (display.heightPixels * 0.04f).toInt()
+        dimAmount = 0.22f
+    }
+    setLayout((display.widthPixels * 0.92f).toInt(), (display.heightPixels * 0.55f).toInt())
+}
+
 internal class PlaybackChoices(
     private val root: View,
     youtube: Boolean,
@@ -49,6 +59,9 @@ internal class PlaybackChoices(
         root.findViewById<TextView>(R.id.relatedHeading).setText(if (youtube) R.string.more_from_channel else R.string.related_titles)
         for (id in listOf(R.id.queueHeading, R.id.relatedHeading)) root.findViewById<TextView>(id).textSize = 21 * scale
         for (id in listOf(R.id.queueStatus, R.id.relatedStatus)) root.findViewById<TextView>(id).textSize = 16 * scale
+        for (id in listOf(R.id.queuePending, R.id.relatedPending)) {
+            root.findViewById<ShelfPlaceholder>(id).slots = shelfSlots(scale)
+        }
         for (row in listOf(queue, related)) {
             row.layoutManager = LinearLayoutManager(root.context, RecyclerView.HORIZONTAL, false)
             row.itemAnimator = null
@@ -81,6 +94,7 @@ internal class PlaybackChoices(
     fun atTop() = queue.hasFocus() || queue.adapter?.itemCount == 0 || !related.hasFocus()
 
     private fun bind(row: RecyclerView, status: Int, items: List<PlaybackChoice>, empty: Int) {
+        root.findViewById<View>(if (row === queue) R.id.queuePending else R.id.relatedPending).visibility = View.GONE
         root.findViewById<TextView>(status).apply {
             visibility = if (items.isEmpty()) View.VISIBLE else View.GONE
             setText(empty)
@@ -90,7 +104,7 @@ internal class PlaybackChoices(
             override fun onCreateViewHolder(parent: ViewGroup, type: Int): Holder {
                 val view = LayoutInflater.from(parent.context).inflate(R.layout.playback_choice, parent, false)
                 val params = view.layoutParams as RecyclerView.LayoutParams
-                val slots = if (scale > 1f) 2 else 3
+                val slots = shelfSlots(scale)
                 params.width = (parent.measuredWidth - parent.paddingLeft - parent.paddingRight) / slots -
                     params.leftMargin - params.rightMargin
                 view.setOnFocusChangeListener { target, focused -> target.isSelected = focused }

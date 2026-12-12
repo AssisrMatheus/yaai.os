@@ -1983,15 +1983,7 @@ class HomeActivity : Activity() {
                 true
             } else false
         }
-        sheet.window?.apply {
-            setGravity(android.view.Gravity.BOTTOM)
-            val display = resources.displayMetrics
-            attributes = attributes.apply {
-                y = (display.heightPixels * 0.04f).toInt()
-                dimAmount = 0.22f
-            }
-            setLayout((display.widthPixels * 0.92f).toInt(), (display.heightPixels * 0.55f).toInt())
-        }
+        sheet.window?.placePlaybackShelf()
         renderPlayback(layer)
         if (video != null && signedIn) {
             val action = Action(35, -1, playbackGeneration, video, owner, background = true)

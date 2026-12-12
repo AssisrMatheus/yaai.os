@@ -101,3 +101,35 @@ internal class PlaybackWait(context: Context, attrs: AttributeSet) : android.wid
         super.onDetachedFromWindow()
     }
 }
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+internal fun shelfSlots(scale: Float) = if (scale > 1f) 2 else 3
+
+internal class ShelfPlaceholder(context: Context, attrs: AttributeSet) : View(context, attrs) {
+    private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.credit) }
+    private val dp = resources.displayMetrics.density
+    private val art = resources.getDimension(R.dimen.radius_art)
+    private val w = resources.getDimension(R.dimen.choice_width)
+    private val h = resources.getDimension(R.dimen.choice_height)
+    var slots = 3
+        set(value) {
+            field = value
+            invalidate()
+        }
+
+    override fun onDraw(canvas: Canvas) {
+        val pitch = width.toFloat() / slots
+        val center = height / 2f
+        val radius = art / 2
+        repeat(slots) { index ->
+            val x = pitch * index + 16 * dp
+            ink.alpha = 42
+            canvas.drawRoundRect(x, center - h / 2, x + w, center + h / 2, art, art, ink)
+            val start = x + w + 10 * dp
+            val line = (pitch - w - 42 * dp).coerceAtLeast(0f)
+            canvas.drawRoundRect(start, center - 16 * dp, start + line, center - 4 * dp, radius, radius, ink)
+            ink.alpha = 27
+            canvas.drawRoundRect(start, center + 5 * dp, start + line * 0.62f, center + 15 * dp, radius, radius, ink)
+        }
+    }
+}

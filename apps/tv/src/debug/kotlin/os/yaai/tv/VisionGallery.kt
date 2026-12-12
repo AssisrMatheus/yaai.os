@@ -35,6 +35,7 @@ internal class VisionGallery : Activity() {
         val color = ViewerColor.entries.firstOrNull { it.key == intent.getStringExtra("primary") } ?: ViewerColor.SEA
         theme.applyStyle(color.style, true)
         specimen.theme.applyStyle(color.style, true)
+        specimen.theme.applyStyle(if (opaque) R.style.SolidSheets else R.style.GlassSheets, true)
         when (val example = intent.getStringExtra("case")) {
             "settings" -> settings()
             "lens" -> lens()
@@ -52,6 +53,19 @@ internal class VisionGallery : Activity() {
                     show(if (home) LoadingScene.Layout.HOME else LoadingScene.Layout.GRID,
                         mediaColumns(intent.getIntExtra("density", 5), !home), percent / 100f, sidebar.width)
                 }
+            }
+            "shelf-loading", "shelf-empty", "shelf-error" -> {
+                transport(false)
+                findViewById<View>(R.id.strip).visibility = View.INVISIBLE
+                val rows = layoutInflater.cloneInContext(specimen).inflate(R.layout.playback_shelf,
+                    findViewById(android.R.id.content), false)
+                val shelf = PlaybackChoices(rows, true, percent / 100f, { _, _ -> }) {}
+                if (example != "shelf-loading") {
+                    shelf.queue(emptyList(), null, example == "shelf-error")
+                    shelf.related(emptyList(), example == "shelf-error")
+                }
+                AlertDialog.Builder(specimen).setView(rows).setOnDismissListener { finish() }
+                    .show().window?.placePlaybackShelf()
             }
             "buffering" -> {
                 transport(false)

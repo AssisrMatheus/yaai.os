@@ -15,7 +15,7 @@ Inspect the real TV controls without starting a provider session or saving viewe
 
 ## View
 
-A specimen uses the available screen. Direct entry chooses navigation, choices, settings, music, playback, initial Home loading, collection loading, buffering or lens. Settings uses the production stack with in-memory preferences and a requested locale.
+A specimen uses the available screen. Direct entry chooses navigation, choices, settings, music, playback, initial Home loading, collection loading, buffering, pending playback rows (`shelf-loading`), empty rows (`shelf-empty`), failed rows (`shelf-error`) or lens. Settings uses the production stack with in-memory preferences and a requested locale.
 
 ## Data
 

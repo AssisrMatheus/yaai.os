@@ -9,6 +9,16 @@ import org.junit.Test
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 // screen: docs/screens/now-playing.screen.md#behaviours
 class PlaybackControlsTest {
+    @Test fun transportKeepsAccessibleTracksAndGroupsSecondaryActionsOnce() {
+        val primary = listOf(R.string.pause, R.string.track_audio, R.string.track_text)
+        val secondary = listOf(R.string.speed, R.string.quality, R.string.comments)
+        val actions = transportActions(primary + secondary)
+        assertEquals(primary + R.string.playback_more, actions.direct)
+        assertEquals(secondary, actions.more)
+        assertEquals(primary, transportActions(primary).direct)
+        assertTrue(transportActions(emptyList()).direct.isEmpty())
+    }
+
     @Test fun elapsedAndBufferAdvanceIndependentlyWithoutRebindingActions() {
         fun sample(ms: Long, buffered: Long) = playbackReadout(ms, 90000, buffered, false, 0, false)
         val initial = sample(1800, 8000)

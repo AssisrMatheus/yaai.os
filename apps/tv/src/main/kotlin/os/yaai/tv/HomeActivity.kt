@@ -1789,6 +1789,17 @@ class HomeActivity : Activity() {
         if (title == R.string.retry) { control(KeyEvent.KEYCODE_ENTER); return }
         val player = surface ?: return
         when (title) {
+            R.string.playback_more -> {
+                val choices = transportActions(playbackIcons(player)).more
+                if (choices.isEmpty()) return
+                val names = choices.map { message(it) }.toTypedArray()
+                optionSheet(AlertDialog.Builder(this).setTitle(title).choices(names) { menu, index ->
+                    menu.dismiss()
+                    val action = choices[index]
+                    if (surface === player && action in playbackIcons(player)) playbackAction(action)
+                })
+                return
+            }
             R.string.play, R.string.pause -> { control(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE); return }
             R.string.lyrics, R.string.credits -> {
                 musicView?.toggleLyrics()
@@ -2063,7 +2074,7 @@ class HomeActivity : Activity() {
             else -> ""
         }
         feedback.visibility = if (feedback.text.isEmpty()) View.GONE else View.VISIBLE
-        playerStrip?.show(playbackIcons(player))
+        playerStrip?.show(transportActions(playbackIcons(player)).direct)
         if (playbackState == "ready" && !ratingRequested && signedIn && youtubePlaying != null) {
             ratingRequested = true
             actions.offer(Action(1, -1, playbackGeneration, youtubePlaying!!, owner, background = true))

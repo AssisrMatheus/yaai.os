@@ -8,6 +8,21 @@ import android.widget.TextView
 import kotlin.math.roundToInt
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+internal data class TransportActions(val direct: List<Int>, val more: List<Int>)
+
+internal fun transportActions(available: List<Int>): TransportActions {
+    val (direct, more) = available.partition {
+        when (it) {
+            R.string.retry, R.string.play, R.string.pause, R.string.queue_previous,
+            R.string.queue_next, R.string.lyrics, R.string.credits, R.string.jump_live,
+            R.string.track_audio, R.string.track_text, R.string.queue -> true
+            else -> false
+        }
+    }
+    return TransportActions(if (more.isEmpty()) direct else direct + R.string.playback_more, more)
+}
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 internal class PlayerStrip(private val layer: View, private val activate: (Int) -> Unit, private val wake: () -> Unit) {
     private val row = layer.findViewById<LinearLayout>(R.id.playerActions)
     private val clock = layer.findViewById<TextView>(R.id.clock)
@@ -123,6 +138,7 @@ internal class PlayerStrip(private val layer: View, private val activate: (Int) 
     }
 
     private fun icon(label: Int) = when (label) {
+        R.string.playback_more -> R.drawable.player_playlist
         R.string.play -> R.drawable.player_play
         R.string.pause -> R.drawable.player_media_pause
         R.string.retry -> R.drawable.player_refresh

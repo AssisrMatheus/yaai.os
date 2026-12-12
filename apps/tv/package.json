@@ -7,6 +7,7 @@
     "lint": "../../bin/lint apps/tv"
   },
   "dependencies": {
+    "@yaai/player": "workspace:*",
     "@yaai/ui-behaviours": "workspace:*",
     "@yaai/ui-kernel": "workspace:*",
     "@yaai/youtube-source": "workspace:*"

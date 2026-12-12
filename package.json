@@ -40,8 +40,14 @@
           "@yaai/repositories"
         ]
       },
+      "packages/youtube-source": {
+        "ignoreDependencies": [
+          "@yaai/player"
+        ]
+      },
       "apps/tv": {
         "ignoreDependencies": [
+          "@yaai/player",
           "@yaai/ui-behaviours",
           "@yaai/ui-kernel",
           "@yaai/youtube-source"

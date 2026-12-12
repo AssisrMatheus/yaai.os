@@ -238,6 +238,9 @@ importers:
 
   apps/tv:
     dependencies:
+      '@yaai/player':
+        specifier: workspace:*
+        version: link:../../packages/player
       '@yaai/ui-behaviours':
         specifier: workspace:*
         version: link:../../packages/ui-behaviours
@@ -424,7 +427,11 @@ importers:
         specifier: workspace:*
         version: link:../ui-kernel
 
-  packages/youtube-source: {}
+  packages/youtube-source:
+    dependencies:
+      '@yaai/player':
+        specifier: workspace:*
+        version: link:../player
 
   tooling/doc-links: {}
 

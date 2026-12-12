@@ -7853,6 +7853,7 @@ dependencies = [
  "serde_json",
  "ui-behaviours",
  "ui-kernel",
+ "yaai-player",
  "yaai-youtube-source",
 ]
 
@@ -7883,6 +7884,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
  "url",
+ "yaai-player",
 ]
 
 [[package]]

@@ -100,10 +100,25 @@ pub(super) fn text_codec(codec: &str) -> bool {
     )
 }
 
-/// Keep file-backed subtitles out of embedded track order. INV-PLAYBACK-001
+/// Upper bound on versions offered for one item, so a hostile reply cannot
+/// grow the version picker without limit.
 /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
-fn tracks(direct: &mut Direct, streams: &[Value]) -> Vec<Track> {
+const MAX_VERSIONS: usize = 32;
+
+/// Read a positive picture height in pixels; anything else is unknown.
+fn height(stream: &Value) -> Option<u32> {
+    stream["Height"]
+        .as_u64()
+        .and_then(|h| u32::try_from(h).ok())
+        .filter(|&h| h > 0)
+}
+
+/// Keep file-backed subtitles out of embedded track order and return them
+/// with the first picture's height. INV-PLAYBACK-001
+/// spec: docs/specs/jellyfin-source.spec.md#direct-playback
+fn tracks(direct: &mut Direct, streams: &[Value]) -> (Vec<Track>, Option<u32>) {
     let mut files = Vec::new();
+    let mut picture = None;
     for stream in streams {
         let external = stream["IsExternal"] == true;
         if external && stream["Type"] != "Subtitle" {
@@ -120,6 +135,7 @@ fn tracks(direct: &mut Direct, streams: &[Value]) -> Vec<Track> {
             direct.dolby_vision_profile = stream["DvProfile"]
                 .as_u64()
                 .and_then(|p| u8::try_from(p).ok());
+            picture = height(stream);
             continue;
         }
         let Some(index) = stream["Index"].as_u64().and_then(|i| u32::try_from(i).ok()) else {
@@ -147,7 +163,7 @@ fn tracks(direct: &mut Direct, streams: &[Value]) -> Vec<Track> {
             Stream::Subtitle | Stream::Video | Stream::Other => {}
         }
     }
-    files
+    (files, picture)
 }
 
 impl Jellyfin {
@@ -156,6 +172,33 @@ impl Jellyfin {
     /// # Errors
     /// Returns request or response errors, or unavailable for an unsupported item.
     pub fn playback(&self, item: &Item) -> Result<Direct, Error> {
+        self.versions(item, 1)?
+            .into_iter()
+            .next()
+            .map(|(_, direct)| direct)
+            .ok_or(Error::Unavailable)
+    }
+
+    /// Resolve every distinct direct version of an item from one `PlaybackInfo`
+    /// read, in provider order, so the first entry is the one `playback` picks.
+    /// Each entry holds the picture height in pixels when known and that
+    /// version's complete direct plan with its own audio and text tracks.
+    /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
+    /// # Errors
+    /// Returns request or response errors, or unavailable for an unsupported
+    /// item or one with no eligible direct version.
+    pub fn play_versions(&self, item: &Item) -> Result<Vec<(Option<u32>, Direct)>, Error> {
+        let versions = self.versions(item, MAX_VERSIONS)?;
+        if versions.is_empty() {
+            return Err(Error::Unavailable);
+        }
+        Ok(versions)
+    }
+
+    /// Collect up to `limit` eligible sources, first occurrence of each
+    /// source identifier winning.
+    /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
+    fn versions(&self, item: &Item, limit: usize) -> Result<Vec<(Option<u32>, Direct)>, Error> {
         let route = match item.kind {
             Kind::Audio => "Audio",
             Kind::Video | Kind::Episode | Kind::Movie => "Videos",
@@ -176,7 +219,11 @@ impl Jellyfin {
         if info.get("ErrorCode").is_some_and(|code| !code.is_null()) {
             return Err(Error::Unavailable);
         }
+        let mut versions: Vec<(Option<u32>, Direct)> = Vec::new();
         for source in sources {
+            if versions.len() >= limit {
+                break;
+            }
             if source["SupportsDirectPlay"] != true || source["RequiresOpening"] == true {
                 continue;
             }
@@ -186,6 +233,12 @@ impl Jellyfin {
             else {
                 continue;
             };
+            if versions
+                .iter()
+                .any(|(_, seen)| seen.source.0.eq_ignore_ascii_case(&source_id.0))
+            {
+                continue;
+            }
             let Some(container) = label(&source["Container"]) else {
                 continue;
             };
@@ -206,8 +259,10 @@ impl Jellyfin {
                 subtitles: Vec::new(),
                 external: Vec::new(),
             };
+            let mut picture = None;
             if let Some(streams) = source["MediaStreams"].as_array() {
-                let files = tracks(&mut direct, streams);
+                let (files, found) = tracks(&mut direct, streams);
+                picture = found;
                 if item.kind != Kind::Audio && !files.is_empty() {
                     let timeline =
                         super::timeline::Timeline::new(item.id.clone(), direct.source.clone());
@@ -220,8 +275,11 @@ impl Jellyfin {
                         .collect();
                 }
             }
-            return Ok(direct);
+            if item.kind == Kind::Audio {
+                picture = None;
+            }
+            versions.push((picture, direct));
         }
-        Err(Error::Unavailable)
+        Ok(versions)
     }
 }

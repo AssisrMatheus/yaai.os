@@ -629,6 +629,121 @@ mod tests {
         );
     }
 
+    /// Minimal catalogue item for playback resolution.
+    fn playable(id: &str, kind: Kind) -> catalogue::Item {
+        catalogue::Item {
+            id: id.parse().unwrap(),
+            title: "Title".into(),
+            kind,
+            overview: None,
+            series: None,
+            album: None,
+            artists: Vec::new(),
+            year: None,
+            imdb: None,
+            tmdb: None,
+            tvdb: None,
+            edition: None,
+            version: None,
+            parent_index: None,
+            index: None,
+            index_end: None,
+            duration: None,
+            position: None,
+            artwork: None,
+            backdrop: None,
+        }
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
+    #[test]
+    fn inv_playback_001_versions_keep_distinct_sources_heights_and_own_tracks() {
+        let client = session(|request| {
+            assert_eq!(request.url().path(), "/jellyfin/Items/film/PlaybackInfo");
+            success(&json!({"MediaSources":[
+                {"Id":"convert","Container":"mkv","SupportsDirectPlay":false},
+                {"Id":"uhd","Container":"mkv","SupportsDirectPlay":true,"MediaStreams":[
+                    {"Type":"Video","Codec":"hevc","Height":2160,"VideoRangeType":"HDR10"},
+                    {"Type":"Audio","Index":1,"Codec":"truehd","Language":"eng"},
+                    {"Type":"Subtitle","Index":2,"Codec":"srt","Language":"eng"},
+                    {"Type":"Subtitle","Index":3,"Codec":"srt","IsExternal":true,"Language":"fr"}
+                ]},
+                {"Id":"UHD","Container":"mp4","SupportsDirectPlay":true},
+                {"Id":"live","Container":"ts","SupportsDirectPlay":true,"RequiresOpening":true},
+                {"Id":"bad/id","Container":"mkv","SupportsDirectPlay":true},
+                {"Id":"bare","SupportsDirectPlay":true},
+                {"Id":"hd","Container":"mp4","SupportsDirectPlay":true,"MediaStreams":[
+                    {"Type":"Video","Codec":"h264","Height":1080},
+                    {"Type":"Audio","Index":4,"Codec":"aac","Language":"deu"},
+                    {"Type":"Subtitle","Index":5,"Codec":"pgssub"}
+                ]},
+                {"Id":"odd","Container":"avi","SupportsDirectPlay":true,"MediaStreams":[
+                    {"Type":"Video","Codec":"mpeg4","Height":-1}
+                ]},
+                {"Id":"zero","Container":"avi","SupportsDirectPlay":true,"MediaStreams":[
+                    {"Type":"Video","Codec":"mpeg4","Height":0}
+                ]},
+                {"Id":"huge","Container":"avi","SupportsDirectPlay":true,"MediaStreams":[
+                    {"Type":"Video","Codec":"mpeg4","Height":4_294_967_296_u64}
+                ]}
+            ]}))
+        });
+        let item = playable("film", Kind::Movie);
+        let versions = client.play_versions(&item).unwrap();
+        let ids: Vec<_> = versions.iter().map(|(_, d)| d.source.as_ref()).collect();
+        assert_eq!(ids, ["uhd", "hd", "odd", "zero", "huge"]);
+        let heights: Vec<_> = versions.iter().map(|(h, _)| *h).collect();
+        assert_eq!(heights, [Some(2160), Some(1080), None, None, None]);
+        assert_eq!(versions[0].1, client.playback(&item).unwrap());
+        let (_, uhd) = &versions[0];
+        assert_eq!(uhd.dynamic_range.as_deref(), Some("HDR10"));
+        assert_eq!(uhd.audio[0].codec, "truehd");
+        assert_eq!(uhd.subtitles[0].index, playback::TrackIndex(2));
+        assert_eq!(
+            uhd.external[0].1,
+            "https://media.invalid/jellyfin/Videos/film/uhd/Subtitles/3/Stream.vtt"
+        );
+        let (_, hd) = &versions[1];
+        assert_eq!(
+            hd.url,
+            "https://media.invalid/jellyfin/Videos/film/stream?Static=true&MediaSourceId=hd"
+        );
+        assert_eq!(hd.audio.len(), 1);
+        assert_eq!(hd.audio[0].language.as_deref(), Some("deu"));
+        assert!(hd.subtitles.is_empty() && hd.external.is_empty());
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
+    #[test]
+    fn versions_are_bounded_and_refuse_items_without_a_direct_source() {
+        let many = session(|_| {
+            let sources: Vec<Value> = (0..40)
+                .map(|n| json!({"Id":format!("v{n}"),"Container":"mkv","SupportsDirectPlay":true}))
+                .collect();
+            success(&json!({ "MediaSources": sources }))
+        });
+        let item = playable("film", Kind::Movie);
+        let versions = many.play_versions(&item).unwrap();
+        assert_eq!(versions.len(), 32);
+        assert_eq!(versions[31].1.source.as_ref(), "v31");
+        let none = session(|_| {
+            success(
+                &json!({"MediaSources":[{"Id":"x","Container":"mkv","SupportsDirectPlay":false}]}),
+            )
+        });
+        assert_eq!(none.play_versions(&item), Err(Error::Unavailable));
+        let song = session(|_| {
+            success(
+                &json!({"MediaSources":[{"Id":"s","Container":"flac","SupportsDirectPlay":true,
+                "MediaStreams":[{"Type":"Video","Codec":"mjpeg","Height":600}]}]}),
+            )
+        });
+        let audio = playable("song", Kind::Audio);
+        assert_eq!(song.play_versions(&audio).unwrap()[0].0, None);
+        let folder = playable("dir", Kind::Folder);
+        assert_eq!(song.play_versions(&folder), Err(Error::Unavailable));
+    }
+
     /// spec: docs/specs/jellyfin-source.spec.md#direct-playback
     /// spec: docs/specs/jellyfin-source.spec.md#library-pages
     #[test]

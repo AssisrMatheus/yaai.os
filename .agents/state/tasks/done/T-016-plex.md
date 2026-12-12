@@ -13,8 +13,8 @@ Implement plex session for the TV worker using existing adapter and profile stor
 
 ## Done when
 
-- [ ] Restore, pairing, list, open, search, paging, back, stream plans and grant isolation covered by offline tests and review.
-- [ ] Applicable regression checks and docs are current
+- [x] Restore, pairing, list, open, search, paging, back, stream plans and grant isolation covered by offline tests and review.
+- [x] Applicable regression checks and docs are current
 
 ## Notes / evidence
 
@@ -46,3 +46,7 @@ Concurrent Jellyfin compilation prevented full checks. Cancel could drop a ready
 ### Attempt 2, 2026-12-12, Astra
 
 Keep durable and unsaved state on exit, discard the active key on stop even on transport failure. Added scripted regression coverage. All six Plex tests and TV host and ARM library Clippy passed. Ready for independent recheck.
+
+### Validation 2026-12-12, Antigravity Neon, attempt 2, PASS
+
+f7bae1f and staged library boundary. Six Plex tests, 19 TV tests, Clippy, rustfmt, doc-links and rustdoc passed independently. Confirmed state retention, stop retirement and coverage gaps resolved. Orchestrator also passed ARM library Clippy with NDK environment.

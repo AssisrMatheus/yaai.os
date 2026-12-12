@@ -20,12 +20,12 @@ Start on Home. Combine the selected viewer’s Continue watching from Plex and J
 
  Featured title                           [uncropped thumbnail]
  For you
- [resume] [resume] [video] [video] [video] ...
+ [video] [resume] [video] [resume] [video] ...
 ```
 
 ### For you
 
-Select a sole viewer automatically. For multiple viewers, ask before showing personal results. Show connected services independently and reuse the source picker, switching, queue and focus rules from [[screens/tv-search.screen]]. Fetch resume lists without recording a search. Put playable resume items first and reconcile equivalent sources before display. Keep the focused title as other providers arrive. Home refreshes the feed. For a dense video thumbnail, keep the whole image beside the title. Keep navigation available if artwork or a provider fails.
+Select a sole viewer automatically. For multiple viewers, ask before showing personal results. Show connected services independently and reuse the source picker, switching, queue and focus rules from [[screens/tv-search.screen]]. Fetch resume lists without recording a search. Reconcile equivalent resume items and alternate them with videos, starting with the featured video. Keep the original order within each list. Down from navigation reaches the featured item. Keep the focused title as other providers arrive. Home refreshes the feed. For a dense video thumbnail, keep the whole image beside the title. Keep navigation available if artwork or a provider fails.
 
 ### Typography
 

@@ -185,6 +185,7 @@ class HomeActivity : Activity() {
             requestFocus()
         }
         if (active == 0) feature()
+        if (selected >= tabs && active != 5) loadNearby()
         when ((result ushr 32).toInt()) {
             1 -> { if (active != 5) resetGrid(); active = 5; discover() }
             2 -> launch(Intent(Settings.ACTION_SETTINGS))
@@ -348,6 +349,7 @@ class HomeActivity : Activity() {
         findViewById<View>(R.id.feature).visibility = View.GONE
         findViewById<android.widget.ImageView>(R.id.feature_art).setImageDrawable(null)
         findViewById<TextView>(R.id.headline).text = ""
+        pictured.clear()
         emptyLibrary = false
         controls = controls.take(tabs)
         findViewById<GridLayout>(R.id.grid).removeAllViews()
@@ -975,14 +977,14 @@ class HomeActivity : Activity() {
     }
 
     private fun featuredCard(): Button? = if (selected >= tabs) controls.getOrNull(selected)
-        else controls.firstOrNull { it.tag is String } ?: controls.getOrNull(tabs)
+        else controls.getOrNull(tabs)
 
     private fun feature() {
         val card = featuredCard() ?: return
         val video = card.tag is String
         val art = findViewById<android.widget.ImageView>(R.id.feature_art)
         art.clipToOutline = true
-        art.visibility = if (video) View.VISIBLE else View.GONE
+        art.visibility = if (card.compoundDrawables[1] is BitmapDrawable) View.VISIBLE else View.INVISIBLE
         art.setImageBitmap((card.compoundDrawables[1] as? BitmapDrawable)?.bitmap)
         findViewById<TextView>(R.id.kicker).text = message(if (video) R.string.youtube else R.string.resume)
         findViewById<TextView>(R.id.headline).text = if (video) card.text else card.text.toString().substringBefore('\n')
@@ -1056,6 +1058,77 @@ class HomeActivity : Activity() {
     private fun sourceName(choice: SearchChoice) =
         message(if (choice.provider == "plex") R.string.plex else R.string.jellyfin)
 
+    // screen: docs/screens/tv-home.screen.md#for-you
+    private fun arrangeHome(grid: GridLayout) {
+        val local = controls.drop(tabs).take(rendered.size)
+        val videos = controls.drop(tabs + local.size)
+        val ordered = mutableListOf<Button>()
+        val sources = mutableListOf<List<SearchChoice>>()
+        for (i in 0 until maxOf(local.size, videos.size)) {
+            videos.getOrNull(i)?.let { ordered.add(it); sources.add(emptyList()) }
+            local.getOrNull(i)?.let { ordered.add(it); sources.add(rendered[i]) }
+        }
+        grid.removeAllViews()
+        ordered.forEachIndexed { i, card ->
+            card.setOnClickListener { send(-1, tabs + i) }
+            grid.addView(card)
+        }
+        rendered = sources
+        controls = controls.take(tabs) + ordered
+    }
+
+    // spec: docs/specs/tv-library.spec.md#browse
+    private val pictured = mutableSetOf<Button>()
+
+    private fun loadNearby() {
+        if (!combined && active != 2) return
+        val first = (selected - tabs).coerceAtLeast(0) / 5 * 5
+        val ticket = request
+        val grid = findViewById<GridLayout>(R.id.grid)
+        val visible = controls.subList(tabs + maxOf(0, first - 5), minOf(tabs + first + 15, controls.size))
+        pictured.removeIf { card ->
+            if (card in visible) false else {
+                card.setCompoundDrawables(null, null, null, null)
+                card.setTag(R.id.feature_art, null)
+                true
+            }
+        }
+        for (index in first until minOf(first + 15, controls.size - tabs)) {
+            val card = controls[index + tabs]
+            if (card.tag != null || card.id == R.id.more || card.getTag(R.id.feature_art) != null) continue
+            val choice = if (combined) rendered.getOrNull(index)?.firstOrNull() ?: continue
+                else SearchChoice(provider, index)
+            pictured.add(card)
+            val mark = Any()
+            card.setTag(R.id.feature_art, mark)
+            val payload = JSONObject().put("action", "artwork").put("owner", owner).put("term", "")
+                .put("provider", choice.provider).put("index", choice.index)
+            if (combined) payload.put("query", page?.ticket)
+            libraryThread.execute {
+                if (ticket != request) return@execute
+                val plan = JSONObject(library(filesDir.absolutePath, "", payload.toString()))
+                if (!plan.has("cover") || ticket != request) return@execute
+                runOnUiThread enqueue@{
+                    if (ticket != request || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@enqueue
+                    artwork.execute image@{
+                        if (ticket != request) return@image
+                        val bitmap = loadCardImage(plan) ?: return@image
+                        runOnUiThread {
+                            if (ticket != request || card.parent !== grid || card.getTag(R.id.feature_art) !== mark || isDestroyed) return@runOnUiThread
+                            val height = (resources.displayMetrics.density * 81).toInt()
+                            val ratio = bitmap.width.toFloat() / bitmap.height
+                            val width = minOf((height * ratio).toInt(), height * 16 / 9)
+                            val drawable = BitmapDrawable(resources, bitmap)
+                            drawable.setBounds(0, 0, width, (width / ratio).toInt())
+                            card.setCompoundDrawables(null, drawable, null, null)
+                            if (active == 0 && card === featuredCard()) feature()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun renderSearch(search: SearchPage) {
         if (videoLayer != null || libraryBusy || search.ticket != request || !combined) return
         val old = rendered.getOrNull(selected - tabs)?.firstOrNull()
@@ -1065,8 +1138,8 @@ class HomeActivity : Activity() {
         grid.removeAllViews()
         rendered = search.rows.indices.map { search.choices(it) }
         controls = controls.take(tabs) + search.rows.mapIndexed { i, row ->
-            val card = layoutInflater.inflate(R.layout.tile, grid, false) as Button
-            card.maxLines = 4
+            val card = layoutInflater.inflate(R.layout.video, grid, false) as Button
+            card.maxLines = 3
             card.text = listOf(row.getString("title"), row.getString("detail"),
                 rendered[i].joinToString(" · ") { sourceName(it) }).filter { it.isNotBlank() }.joinToString("\n")
             card.setOnClickListener { send(-1, i + tabs) }
@@ -1074,6 +1147,7 @@ class HomeActivity : Activity() {
             card
         }
         search.videos?.let { bindVideos(it, search.ticket, false) }
+        if (active == 0) arrangeHome(grid)
         selected = when {
             old != null -> rendered.indexOfFirst { old in it }.takeIf { it >= 0 }?.plus(tabs) ?: active
             video != null -> controls.indexOfFirst { it.tag == video }.takeIf { it >= tabs } ?: active
@@ -1082,6 +1156,7 @@ class HomeActivity : Activity() {
         }
         controls[selected].isSelected = true
         controls[selected].requestFocus()
+        loadNearby()
         if (active == 0) {
             feature()
             status.text = message(when (search.feedback()) {
@@ -1097,7 +1172,7 @@ class HomeActivity : Activity() {
     private fun activateSearch(index: Int) {
         if (libraryBusy) return
         val choices = rendered.getOrNull(index)
-        if (choices == null) { playVideo(index); return }
+        if (choices.isNullOrEmpty()) { playVideo(index); return }
         if (choices.size == 1) openChoice(choices.first())
         else dialog = AlertDialog.Builder(this).setTitle(R.string.find_source)
             .setItems(choices.map { sourceName(it) }.toTypedArray()) { _, choice -> openChoice(choices[choice]) }.show()
@@ -1342,8 +1417,8 @@ class HomeActivity : Activity() {
         val rows = reply.getJSONArray("rows")
         val size = rows.length() + if (reply.getBoolean("more")) 1 else 0
         val buttons = List(size) { index ->
-            val button = layoutInflater.inflate(R.layout.tile, grid, false) as Button
-            button.maxLines = 4
+            val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
+            button.maxLines = 3
             if (index == rows.length()) {
                 button.id = R.id.more
                 button.text = message(R.string.yt_more)
@@ -1366,5 +1441,6 @@ class HomeActivity : Activity() {
         selected = tabs + reply.getInt("focus").coerceIn(0, buttons.lastIndex)
         controls[selected].isSelected = true
         controls[selected].requestFocus()
+        loadNearby()
     }
 }

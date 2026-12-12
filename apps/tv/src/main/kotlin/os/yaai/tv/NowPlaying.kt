@@ -165,20 +165,34 @@ internal class NowPlaying(private val layer: View) {
         pending?.cancel()
         pending = null
     }
+}
 
-    private fun decode(call: Call): Bitmap? = call.execute().use { response ->
-        if (!response.isSuccessful) return null
-        val body = response.body ?: return null
-        if (body.contentLength() > COVER_LIMIT || body.contentType()?.type != "image") return null
-        val source = body.source()
-        if (source.request(COVER_LIMIT + 1)) return null
-        val data = source.readByteArray()
-        if (data.isEmpty()) return null
-        ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { decoder, info, _ ->
-            val edge = maxOf(info.size.width, info.size.height)
-            if (edge > 16384 || info.isAnimated) throw IOException("Unsupported cover")
-            decoder.setTargetSampleSize((edge + 767) / 768)
-            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        }
+private fun decode(call: Call, limit: Int = 768): Bitmap? = call.execute().use { response ->
+    if (!response.isSuccessful) return null
+    val body = response.body ?: return null
+    if (body.contentLength() > COVER_LIMIT || body.contentType()?.type != "image") return null
+    val source = body.source()
+    if (source.request(COVER_LIMIT + 1)) return null
+    val data = source.readByteArray()
+    if (data.isEmpty()) return null
+    ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(data))) { decoder, info, _ ->
+        val edge = maxOf(info.size.width, info.size.height)
+        if (edge > 16384 || info.isAnimated) throw IOException("Unsupported cover")
+        decoder.setTargetSampleSize((edge + limit - 1) / limit)
+        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+}
+
+// spec: docs/specs/tv-library.spec.md#browse
+internal fun loadCardImage(plan: JSONObject): Bitmap? {
+    if (!plan.has("cover")) return null
+    val request = sleeveRequest(plan.getString("origin"), plan.getString("cover"),
+        plan.getString("header"), plan.getString("value")) ?: return null
+    return try {
+        decode(sleeves.newCall(request), 640)
+    } catch (_: IOException) {
+        null
+    } catch (_: IllegalArgumentException) {
+        null
     }
 }

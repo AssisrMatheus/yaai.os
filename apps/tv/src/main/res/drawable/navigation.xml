@@ -2,5 +2,12 @@
     <item android:state_selected="true">
         <shape><solid android:color="@color/selected"/><corners android:radius="22dp"/></shape>
     </item>
+    <item android:state_activated="true">
+        <layer-list>
+            <item android:width="18dp" android:height="3dp" android:bottom="3dp" android:gravity="bottom|center_horizontal">
+                <shape><solid android:color="@color/played"/><corners android:radius="2dp"/></shape>
+            </item>
+        </layer-list>
+    </item>
     <item android:drawable="@android:color/transparent"/>
 </selector>

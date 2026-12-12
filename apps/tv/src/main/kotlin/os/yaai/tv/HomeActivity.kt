@@ -49,6 +49,7 @@ class HomeActivity : Activity() {
         setContentView(R.layout.home)
         controls = listOf(R.id.feed, R.id.youtube, R.id.library, R.id.find, R.id.queue, R.id.apps, R.id.settings, R.id.original).map { findViewById<Button>(it) }
         controls.forEachIndexed { index, button ->
+            button.isActivated = index == active
             button.setOnClickListener { send(-1, index) }
         }
         status = findViewById(R.id.status)
@@ -446,6 +447,11 @@ class HomeActivity : Activity() {
     private val actions = LinkedBlockingQueue<Action>()
     private lateinit var current: Action
     private var active = 0
+        set(value) {
+            controls[field].isActivated = false
+            field = value
+            controls[value].isActivated = true
+        }
     private var started = false
     private var signedIn = false
     private var busy = false

@@ -22,7 +22,7 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
 
     private val rail = if (progress > 0f) Paint(Paint.ANTI_ALIAS_FLAG).apply {
         strokeCap = Paint.Cap.ROUND
-        strokeWidth = radius * 0.32f
+        strokeWidth = radius * 0.48f
     } else null
 
     override fun onBoundsChange(bounds: Rect) {

@@ -91,7 +91,10 @@ impl Jellyfin {
                 .append_pair("DeviceId", &self.server.device)
                 .append_pair("PlaySessionId", session)
                 .append_pair("MediaSourceId", timeline.source().as_ref())
-                .append_pair("SegmentContainer", "mp4")
+                .append_pair("SegmentContainer", match mode {
+                    Delivery::ConvertVideo => "mp4",
+                    Delivery::Remux | Delivery::ConvertAudio => "ts",
+                })
                 // * INV-PLAYBACK-001: no subtitle in the picture, text stays separate.
                 .append_pair("SubtitleMethod", "External")
                 .append_pair("SubtitleStreamIndex", "-1")
@@ -261,7 +264,14 @@ mod tests {
                 ("DeviceId", "tv-1"),
                 ("PlaySessionId", ONE),
                 ("MediaSourceId", "source"),
-                ("SegmentContainer", "mp4"),
+                (
+                    "SegmentContainer",
+                    if mode == Delivery::ConvertVideo {
+                        "mp4"
+                    } else {
+                        "ts"
+                    },
+                ),
                 ("SubtitleMethod", "External"),
                 ("SubtitleStreamIndex", "-1"),
                 ("AlwaysBurnInSubtitleWhenTranscoding", "false"),

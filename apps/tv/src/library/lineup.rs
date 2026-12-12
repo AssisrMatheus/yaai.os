@@ -20,6 +20,18 @@ pub enum Origin {
 }
 
 impl Origin {
+    /// Recheck the viewer and the exact server binding before playback or a thumbnail.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn verified(
+        store: &mut ProfileStore,
+        owner: ProfileId,
+        source: SourceId,
+    ) -> Option<Self> {
+        let origin = Self::decode(source)?;
+        (origin.source(store, owner)? == source).then_some(origin)
+    }
+
     /// Reject unknown tags, including references from older development snapshots.
     #[must_use]
     pub const fn decode(source: SourceId) -> Option<Self> {
@@ -135,6 +147,25 @@ pub enum Change {
 }
 
 impl Lineup {
+    /// Look up one occurrence without fetching labels or selecting a new item.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn artwork(
+        store: &mut ProfileStore,
+        owner: ProfileId,
+        id: EntryId,
+    ) -> Option<(Origin, Media)> {
+        let queue = store.load_queue(owner).ok()?;
+        let entry = queue
+            .snapshot(owner)
+            .ok()?
+            .entries
+            .iter()
+            .find(|entry| entry.id == id)?;
+        let origin = Origin::verified(store, owner, entry.media.source)?;
+        Some((origin, entry.media.clone()))
+    }
+
     /// Do not overwrite an unreadable snapshot.
     pub fn load(store: &mut ProfileStore, owner: ProfileId) -> Option<Self> {
         let queue = store.load_queue(owner).ok()?;
@@ -259,7 +290,24 @@ mod persistence {
         let queue = Lineup::load(&mut store, owner).unwrap();
         let first = queue.snapshot().unwrap().entries.first().unwrap();
         assert_eq!(queue.label(first), "Film");
+        let before = store.load_queue(owner).unwrap();
+        assert_eq!(
+            Lineup::artwork(&mut store, owner, first.id),
+            Some((Origin::Plex, first.media.clone()))
+        );
+        let second = queue.snapshot().unwrap().entries.last().unwrap();
+        assert_eq!(
+            Lineup::artwork(&mut store, owner, second.id),
+            Some((Origin::YouTube, second.media.clone()))
+        );
+        assert!(Lineup::artwork(&mut store, other, first.id).is_none());
+        assert!(Lineup::artwork(&mut store, owner, EntryId(99)).is_none());
+        assert_eq!(
+            store.load_queue(owner).unwrap().snapshot(owner),
+            before.snapshot(owner)
+        );
         store.save_grant(owner, &grant("two")).unwrap();
+        assert!(Lineup::artwork(&mut store, owner, first.id).is_none());
         assert_ne!(
             Some(first.media.source),
             Origin::Plex.source(&mut store, owner)

@@ -85,10 +85,7 @@ fn resolve(
     session: &str,
     label: &str,
 ) -> Option<Value> {
-    let origin = Origin::decode(entry.media.source)?;
-    if origin.source(store, viewer.id)? != entry.media.source {
-        return None;
-    }
+    let origin = Origin::verified(store, viewer.id, entry.media.source)?;
     let key = entry.media.title.as_str();
     let reply = match origin {
         Origin::Plex => ready(&mut viewer.plex, store)?.queue_play(key),
@@ -118,6 +115,24 @@ fn resolve(
     Some(response)
 }
 
+/// The image loader performs the only network read. Never restore a provider or start a stream.
+/// spec: docs/specs/tv-library.spec.md#queue
+fn artwork(viewer: &mut Viewer, store: &mut ProfileStore, id: EntryId) -> Option<Value> {
+    let (origin, media) = Lineup::artwork(store, viewer.id, id)?;
+    let key = media.title.as_str();
+    match origin {
+        Origin::Plex => viewer.plex.transport()?.queue_artwork(key),
+        Origin::Jellyfin => viewer.jellyfin.transport()?.queue_artwork(key),
+        Origin::YouTube => {
+            if media.kind != MediaKind::Video {
+                return None;
+            }
+            let video = yaai_youtube_source::VideoId::try_from(key).ok()?;
+            Some(json!({"image":format!("https://i.ytimg.com/vi/{video}/hqdefault.jpg")}))
+        }
+    }
+}
+
 /// One request performs at most one network resolution. The host schedules
 /// the next failure action separately so Back can cancel a sequence of failures.
 pub(super) fn handle(
@@ -125,10 +140,13 @@ pub(super) fn handle(
     store: &mut ProfileStore,
     input: &Value,
 ) -> Option<Value> {
-    let queue = Lineup::load(store, viewer.id)?;
-    let snapshot = queue.snapshot()?;
     let verb = input.get("verb")?.as_str()?;
     let id = input.get("entry").and_then(Value::as_u64).map(EntryId);
+    if verb == "artwork" {
+        return Some(artwork(viewer, store, id?).unwrap_or_else(|| json!({})));
+    }
+    let queue = Lineup::load(store, viewer.id)?;
+    let snapshot = queue.snapshot()?;
     let change = if verb == "resolve" {
         let selected = snapshot.selected.filter(|entry| Some(*entry) == id)?;
         Change::Play(

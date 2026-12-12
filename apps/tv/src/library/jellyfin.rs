@@ -364,6 +364,33 @@ struct Connected<C: ClientApi> {
     browse: Browse<C::Cursor>,
 }
 
+#[cfg(any(target_os = "android", test))]
+impl Connected<SourceClient> {
+    /// Prefer a tagged image, including parent album art. Retain the server's path prefix.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    fn queue_artwork(&self, key: &str) -> Option<serde_json::Value> {
+        let id = key.parse::<ItemId>().ok()?;
+        let origin = self.client.server_root();
+        let thumb = format!("{origin}Items/{}/Images/Primary", id.as_ref());
+        let known = self
+            .browse
+            .current
+            .iter()
+            .chain(self.browse.history.iter().rev())
+            .flat_map(|view| &view.items)
+            .find(|item| item.id == id && is_playable(item.kind))
+            .and_then(|item| item.artwork.as_deref().or(item.backdrop.as_deref()));
+        Some(super::artwork_plan(
+            &serde_json::Value::Null,
+            origin,
+            (AUTH_HEADER, self.client.authorization()),
+            known.or(Some(&thumb)),
+            Some(&thumb),
+            None,
+        ))
+    }
+}
+
 impl<C: ClientApi> Connected<C> {
     /// Wrap a newly authenticated or restored client with empty browse state.
     const fn new(client: C) -> Self {
@@ -1167,6 +1194,16 @@ impl Jellyfin {
         })
     }
 
+    /// Resolve a thumbnail without requesting a new session or disturbing playback.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[cfg(target_os = "android")]
+    pub(super) fn queue_artwork(&self, key: &str) -> Option<serde_json::Value> {
+        let State::Connected(connection) = &self.core.state else {
+            return None;
+        };
+        connection.queue_artwork(key)
+    }
+
     /// Open a fresh item without moving focus or replacing the current page.
     /// spec: docs/specs/tv-library.spec.md#queue
     pub fn queue_play(&mut self, key: &str) -> Reply {
@@ -1746,6 +1783,43 @@ mod tests {
             artwork: Some(format!(
                 "https://media.invalid/jf/Items/{id}/Images/Primary?tag=t"
             )),
+        }
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[test]
+    fn queue_artwork_uses_the_exact_key_and_keeps_the_server_prefix() {
+        let client = SourceClient::restore("https://media.invalid/jf", "tv", "user", "token")
+            .expect("session");
+        let mut connected = Connected::new(client);
+        connected.browse.current = Some(View {
+            heading: None,
+            query: Query::Search("same".into()),
+            items: vec![
+                item("one", "same", Kind::Audio),
+                item("two", "same", Kind::Audio),
+            ],
+            next: None,
+            focus: 0,
+        });
+        let known = connected.queue_artwork("two").expect("visible album art");
+        assert_eq!(
+            known["cover"],
+            "https://media.invalid/jf/Items/two/Images/Primary?tag=t"
+        );
+        assert_eq!(
+            known["fallback"],
+            "https://media.invalid/jf/Items/two/Images/Primary"
+        );
+        assert_eq!(known["header"], AUTH_HEADER);
+        let other = connected.queue_artwork("three").expect("off-page item");
+        assert_eq!(
+            other["cover"],
+            "https://media.invalid/jf/Items/three/Images/Primary"
+        );
+        assert!(other["fallback"].is_null());
+        for bad in ["", "..", "../one", "two?tag=t", "https://other.invalid"] {
+            assert!(connected.queue_artwork(bad).is_none());
         }
     }
 

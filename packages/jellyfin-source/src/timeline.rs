@@ -164,7 +164,7 @@ impl Timeline {
             && self
                 .session
                 .as_ref()
-                .is_none_or(|PlaySession(bound)| bound != session)
+                .is_none_or(|PlaySession(bound)| !bound.eq_ignore_ascii_case(session))
     }
 
     /// Bind a new attempt's session and restart reporting with its method.

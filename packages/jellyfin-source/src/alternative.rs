@@ -344,6 +344,15 @@ mod tests {
             .unwrap();
         let bound = timeline.clone();
         assert_eq!(
+            client.alternative(
+                &mut timeline,
+                &ONE.to_ascii_uppercase(),
+                Delivery::ConvertAudio,
+                None
+            ),
+            Err(Error::InvalidInput)
+        );
+        assert_eq!(
             client.alternative(&mut timeline, ONE, Delivery::ConvertAudio, None),
             Err(Error::InvalidInput)
         );

@@ -35,6 +35,7 @@ internal class DiscoveryRail(private val caption: View) {
             it.translationY = 0f
             it.scaleX = 1f
             it.scaleY = 1f
+            ((it as? android.widget.Button)?.compoundDrawables?.get(1) as? TileArt)?.magnification = 1f
             it.clipBounds = null
             it.alpha = 1f
             it.isActivated = false
@@ -71,7 +72,7 @@ internal class DiscoveryRail(private val caption: View) {
         val reserve = (title.lineHeight + meta.lineHeight + gap * 2.4f)
         val maximum = (2 * card.height + gap - reserve) / imageHeight
         val zoom = minOf(grid.width * 0.47f / card.width, maximum).coerceAtLeast(1f)
-        val neighbor = 1f + (zoom - 1f) * 0.44f
+        val neighbor = minOf(1.28f, (imageHeight * zoom - gap) / card.height)
         val extra = (imageHeight * zoom + reserve - card.height).toInt()
         if (outlined !== card) {
             outlined?.overlay?.remove(ring)
@@ -92,7 +93,8 @@ internal class DiscoveryRail(private val caption: View) {
             val dx = x - item.left
             val dy = -extra.toFloat()
             item.isActivated = i == index
-            item.clipBounds = android.graphics.Rect(0, 0, item.width, imageHeight)
+            item.clipBounds = if (i == index) android.graphics.Rect(0, 0, item.width, imageHeight) else null
+            ((item as? android.widget.Button)?.compoundDrawables?.get(1) as? TileArt)?.magnification = factor
             item.pivotX = 0f
             item.pivotY = 0f
             if (same && motion) {

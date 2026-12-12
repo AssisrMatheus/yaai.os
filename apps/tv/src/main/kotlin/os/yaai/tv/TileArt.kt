@@ -12,7 +12,14 @@ import android.graphics.Shader
 import android.graphics.drawable.BitmapDrawable
 
 // screen: docs/screens/tv-home.screen.md#featured-artwork
-internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitmap? = null, private val progress: Float = 0f) : BitmapDrawable(resources, image) {
+internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitmap? = null, private val progress: Float = 0f, duration: String? = null) : BitmapDrawable(resources, image) {
+    private val time = duration?.takeIf { it.isNotBlank() }?.let { TimeLabel(resources, it) }
+    var magnification = 1f
+        set(value) {
+            if (value == field) return
+            field = value
+            if (time != null) invalidateSelf()
+        }
     private val radius = resources.getDimension(R.dimen.radius_art)
     private val played = resources.getColor(R.color.played, null)
     private val shadow = resources.getColor(R.color.track_shadow, null)
@@ -36,6 +43,7 @@ internal class TileArt(resources: Resources, image: Bitmap, val diffusion: Bitma
 
     override fun draw(canvas: Canvas) {
         canvas.drawRoundRect(frame, radius, radius, brush)
+        time?.draw(canvas, frame, magnification)
         val line = rail ?: return
         val left = frame.left + radius
         val right = frame.right - radius
@@ -54,4 +62,29 @@ internal fun nearbyRows(count: Int, selected: Int, columns: Int): IntRange {
     if (count <= 0) return 0 until 0
     val row = selected.coerceIn(0, count - 1) / columns
     return maxOf(0, row - 2) * columns until minOf(count, (row + 3) * columns)
+}
+
+// spec: docs/architecture/vision.md#thumbnail-time
+private class TimeLabel(resources: Resources, private val value: String) {
+    private val unit = resources.displayMetrics.density
+    private val plate = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = resources.getColor(R.color.duration_ink, null) }
+    private val digits = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = resources.getColor(R.color.foreground, null)
+        textSize = resources.getDimension(R.dimen.duration_size)
+        typeface = resources.getFont(R.font.allo)
+        fontFeatureSettings = "tnum"
+    }
+    private val width = digits.measureText(value) + 10 * unit
+    private val height = digits.descent() - digits.ascent() + 3 * unit
+    private val baseline = -digits.descent() - 1.5f * unit
+
+    fun draw(canvas: Canvas, rect: RectF, factor: Float) {
+        if (width > rect.width() * factor || height > rect.height() * factor) return
+        canvas.save()
+        canvas.translate(rect.right - 5 * unit, rect.bottom - 5 * unit)
+        canvas.scale(1 / factor, 1 / factor)
+        canvas.drawRoundRect(-width, -height, 0f, 0f, 4 * unit, 4 * unit, plate)
+        canvas.drawText(value, -width + 5 * unit, baseline, digits)
+        canvas.restore()
+    }
 }

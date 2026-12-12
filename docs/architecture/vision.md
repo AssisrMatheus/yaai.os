@@ -98,10 +98,14 @@ Keep text for the principal destinations. Give Search, Queue and Settings compac
 
 ## Anchoring choices
 
-Keep playback choices above the trailing controls, leaving the center of the video clear. Use a bottom sheet only for the contextual shelf. Give collection pickers a leading drawer and queue management a trailing drawer. An occurrence is a title with a subordinate source line. Show a Nucleo check only on a saved choice. Retain the focus and cancellation behavior of the native list. In a carousel, clip the enlarged controls to their original artwork and show the selected title and metadata once across the reading width beneath them. Text stays at reading size while the imagery expands.
+Keep playback choices above the trailing controls, leaving the center of the video clear. Use a bottom sheet only for the contextual shelf. Give collection pickers a leading drawer and queue management a trailing drawer. An occurrence is a title with a subordinate source line. Show a Nucleo check only on a saved choice. Retain the focus and cancellation behavior of the native list. In a carousel, clip only the selected title to its artwork, show its title and metadata across the reading width beneath it and retain up to two smaller title lines under neighbors. Text stays at reading size while the imagery expands.
 
 ## Retained navigation lens
 
 The Shield uses an Android 30 hardware Canvas above a separate video surface. Keep a small diffusion bitmap on the artwork worker. Draw it through a rounded-rectangle mask with a second, inset edge sample compressed toward the lens center. Use a narrow directional glint to separate the edge from the page. This is a bounded approximation of refraction without color splitting. No camera or video sampling, CPU meshes, repeated full-screen blur or image readback. Opaque navigation disables both samples. On art changes invalidate the entire navigation group including the rim. Never reuse partial samples across a new image.
 
 For a hypothetical partial renderer, propagate damage forward through every pass. A bilinear reduction by two can reach one input texel either side. Sum the per-level support times the input pixel pitch at that level, then add reconstruction support at the final pitch, the largest displacement and an antialias fringe. Round outwards and union old and new shape bounds. Feed that union through any later layer that samples it. Our full replacement of a bounded sample requires no dirty-region heuristic.
+
+## Thumbnail time
+
+Use tabular white digits on a compact ink backing, inset from the lower trailing edge of authored video artwork. Use four logical units of corner radius so the backing remains distinct from an interactive control. Counteract carousel enlargement to keep time subordinate to the title. Omit absent times. Keep controls and navigation monochrome. Reserve duotone for status or illustration where separate parts carry separate meanings.

@@ -949,6 +949,7 @@ class HomeActivity : Activity() {
             } else video.getString("title")
             button.tag = video.getString("id")
             button.setTag(R.id.kicker, video.opt("channel") as? String)
+            button.setTag(R.id.duration_label, video.opt("duration") as? String)
             button.setTag(R.id.byline, listOf("duration", "views", "published")
                 .mapNotNull { video.opt(it) as? String }.joinToString(getString(R.string.metadata_separator)))
             button.setOnClickListener { send(-1, index + offset) }
@@ -2533,7 +2534,8 @@ class HomeActivity : Activity() {
     private fun loadVideoArt(grid: GridLayout, button: Button, id: String, mark: ArtworkRequest) {
         fun bind(image: android.graphics.Bitmap) {
             val width = thumbnailWidth(grid)
-            val drawable = TileArt(resources, image)
+            val drawable = TileArt(resources, image, duration = button.getTag(R.id.duration_label) as? String)
+            drawable.magnification = button.scaleX.coerceAtLeast(1f)
             drawable.setBounds(0, 0, width, width * 9 / 16)
             button.setCompoundDrawables(null, drawable, null, null)
         }

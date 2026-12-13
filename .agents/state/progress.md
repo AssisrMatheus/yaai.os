@@ -1,9 +1,10 @@
 # Progress
 
-G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-vision-collections.md.
+G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-vision-edges.md.
 
-- Open 2, blocked 0, done 62.
-- T-061 through T-064 independently accepted. Household dc353c3 installed and verified on Shield. Emulator stopped. No running jobs.
+- Open 2, blocked 0, done 63.
+- T-065 carousel edges accepted. Household ee52139 installed and verified on Shield. Emulator stopped.
+- T-061 through T-064 independently accepted. Household dc353c3 superseded. Emulator stopped. No running jobs.
 - T-056 through T-060 accepted. Household f6ebb0f superseded. T-003 retains device coverage and T-051 tracks Vision.
 - Running: T-003 orchestrator owns Shield, browser, launcher and integration. T-033 through T-035 accepted. T-036 recording quality accepted. T-037 and T-038 accepted, T-039 through T-041 accepted. T-042 through T-044 accepted. T-045 Plex adapter accepted. T-046 Plex timed lyrics accepted. T-047 recording audio alternatives accepted. T-003 owns device evidence, performance and household packaging.
 - Blocked or awaiting owner: none.

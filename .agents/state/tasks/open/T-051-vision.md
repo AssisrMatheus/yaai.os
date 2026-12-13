@@ -5,7 +5,7 @@
 - Oracle: owner brief in work/vision/brief.md, production renderer and household Shield
 - Attempts: 0/3
 - Depends on: T-052 for design decisions
-- Children: T-052, T-053, T-054, T-055, T-061, T-062, T-063, T-064
+- Children: T-052, T-053, T-054, T-055, T-061, T-062, T-063, T-064, T-065
 
 ## Objective
 

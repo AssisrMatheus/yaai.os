@@ -28,6 +28,7 @@ internal class StreamsPage(
     private val play: (JSONObject) -> Unit,
     private val density: () -> Int = { 5 },
     private val youtube: (() -> Unit)? = null,
+    private val removeReturn: (String) -> Unit = {},
 ) {
     private val content get() = host.findViewById<LinearLayout>(R.id.home_content)
     private val art = StreamsArt(motion)
@@ -149,7 +150,7 @@ internal class StreamsPage(
         board = StreamsRows(host, art, scale(), columns, {
             takeFocus()
             position = it
-        }, ::activate)
+        }, ::activate, ::returnMenu)
         paneBody.addView(board.list, -1, -1)
         host.findViewById<View>(R.id.browse_content).visibility = View.GONE
         content.addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = host.streamPx(12) })
@@ -206,8 +207,8 @@ internal class StreamsPage(
         }
     }
 
-    fun recent(keys: List<String>) {
-        if (visible) render(state.copy(recent = keys))
+    fun recent(keys: List<String>, hidden: Set<String>) {
+        if (visible) render(state.copy(recent = keys, hidden = hidden))
     }
 
     fun finish() {
@@ -232,6 +233,7 @@ internal class StreamsPage(
             else -> null
         }
         if (retained != null) position = retained
+        if (rows != board.rows) cancelPress()
         board.update(rows, home, retained.takeIf { returnTo != null || board.list.hasFocus() })
         menu.forEachIndexed { index, button -> button.isActivated = next.section.ordinal == index }
         title.visibility = if (home && rows.isNotEmpty()) View.GONE else View.VISIBLE
@@ -267,6 +269,38 @@ internal class StreamsPage(
             board.focus(spot)
             recordsByFeed[card.feed]?.get(card.key)?.let(play)
         }
+    }
+
+    private var pressed: View? = null
+    private val hold = Runnable {
+        val target = pressed
+        cancelPress()
+        if (target != null && target === page?.findFocus() && target.hasWindowFocus()) target.performLongClick()
+    }
+
+    private fun cancelPress() {
+        pressed?.removeCallbacks(hold)
+        pressed?.isPressed = false
+        pressed = null
+    }
+
+    private fun returnMenu(spot: StreamSpot) {
+        val row = board.rows.getOrNull(spot.row) ?: return
+        val card = row.cards.getOrNull(spot.column) ?: return
+        if (row.shelf != StreamShelf.HISTORY || picker != null) return
+        val key = if (card.login.isEmpty()) card.key else "twitch:${card.login}"
+        position = spot
+        picker = AlertDialog.Builder(host).setTitle(card.author.ifBlank { card.title })
+            .choices(arrayOf(host.getString(R.string.streams_remove))) { _, _ ->
+                removeReturn(key)
+                render(state.removeReturn(key))
+                val first = board.rows.firstOrNull()
+                position = StreamSpot(0, if (first?.shelf == StreamShelf.HISTORY)
+                    minOf(spot.column, first.cards.lastIndex) else 0)
+            }.setOnDismissListener {
+                picker = null
+                restore()
+            }.show().anchorTo(Anchor.QUEUE, scale())
     }
 
     private fun languageName(code: String) = if (code.isEmpty()) host.getString(R.string.live_language)
@@ -323,6 +357,24 @@ internal class StreamsPage(
             else -> event.keyCode
         }
         if (key !in 19..23 && key != 4 && key != 66) return false
+        if (key == 23 || key == 66) {
+            if (event.action == KeyEvent.ACTION_UP && pressed != null) {
+                val target = pressed
+                cancelPress()
+                if (!event.isCanceled && target === page?.findFocus()) target?.performClick()
+                return true
+            }
+            val target = page?.findFocus()
+            if (target?.isLongClickable == true && board.list.hasFocus() && event.action == KeyEvent.ACTION_DOWN) {
+                if (event.repeatCount == 0) {
+                    cancelPress()
+                    pressed = target
+                    target.isPressed = true
+                    target.postDelayed(hold, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                } else if (event.isLongPress) hold.run()
+                return true
+            }
+        } else if (event.action == KeyEvent.ACTION_DOWN) cancelPress()
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0 && key !in 19..22) return true
         val index = menu.indexOfFirst { it.hasFocus() }
         val filter = language.hasFocus() || order.hasFocus()
@@ -354,6 +406,7 @@ internal class StreamsPage(
     }
 
     fun exit() {
+        cancelPress()
         generation++
         page?.let {
             page = null

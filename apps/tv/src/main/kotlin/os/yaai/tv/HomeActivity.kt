@@ -3997,7 +3997,7 @@ class HomeActivity : Activity() {
     private val twitchAccount by lazy { TwitchAccount({ filesDir.absolutePath }, message(R.string.twitch_client_id)) }
     private val streamPage by lazy {
         StreamsPage(this, { scale }, { motion }, ::focusTv, ::refreshStreams, ::pairTwitch,
-            ::streamCategory, ::watchStream, { preferences?.optInt("columns", 5) ?: 5 }, ::streamSignIn)
+            ::streamCategory, ::watchStream, { preferences?.optInt("columns", 5) ?: 5 }, ::streamSignIn, { rememberStream(remove = it) })
     }
 
     private fun selectStreams() {
@@ -4079,31 +4079,38 @@ class HomeActivity : Activity() {
     private fun readRecent(ticket: Long) {
         val profile = owner.toString()
         worker.execute {
-            val saved = getSharedPreferences("live_returns", MODE_PRIVATE).getString(profile, "").orEmpty()
+            val store = getSharedPreferences("live_returns", MODE_PRIVATE)
+            val saved = store.getString(profile, "").orEmpty()
+            val hidden = store.getStringSet("hidden:$profile", emptySet()).orEmpty()
             val keys = saved.split(',').filter { it.isNotEmpty() }.take(50)
             runOnUiThread {
                 if (active == 7 && ticket == request) {
                     recentKeys = keys
-                    streamPage.recent(keys)
+                    streamPage.recent(keys, hidden)
                     if (twitchConnected) recentChannels(ticket)
                 }
             }
         }
     }
 
-    private fun rememberStream(key: String? = null, forget: String? = null) {
+    private fun rememberStream(key: String? = null, forget: String? = null, remove: String? = null) {
         val profile = owner.toString()
         worker.execute {
             val store = getSharedPreferences("live_returns", MODE_PRIVATE)
             val previous = store.getString(profile, "").orEmpty().split(',')
             val keys = (listOfNotNull(key) + previous).filter {
-                it.isNotEmpty() && (forget == null || !it.startsWith(forget))
+                it.isNotEmpty() && it != remove && (forget == null || !it.startsWith(forget))
             }.distinct().take(50)
-            store.edit().putString(profile, keys.joinToString(",")).apply()
+            // YouTube may still return the dismissed broadcast in its own watch history.
+            val hidden = store.getStringSet("hidden:$profile", emptySet()).orEmpty().filterTo(mutableSetOf()) {
+                it != key && (forget == null || !it.startsWith(forget))
+            }
+            if (remove?.startsWith("youtube:") == true) hidden.add(remove)
+            store.edit().putString(profile, keys.joinToString(",")).putStringSet("hidden:$profile", hidden).apply()
             runOnUiThread {
                 if (!isDestroyed && active == 7 && profile == owner.toString()) {
                     recentKeys = keys
-                    streamPage.recent(keys)
+                    streamPage.recent(keys, hidden)
                     if (key != null && videoLayer == null) checkReturns()
                 }
             }

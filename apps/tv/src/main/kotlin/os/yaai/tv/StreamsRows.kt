@@ -36,6 +36,7 @@ internal class StreamsRows(
     private val columns: Int,
     private val selected: (StreamSpot) -> Unit,
     private val activate: (StreamSpot) -> Unit,
+    private val hold: (StreamSpot) -> Unit,
 ) : RecyclerView.Adapter<StreamsRows.Line>() {
     private val manager = LinearLayoutManager(host)
     val list = RecyclerView(host).apply {
@@ -149,7 +150,7 @@ internal class StreamsRows(
         override fun onBindViewHolder(holder: Card, position: Int) {
             val line = requireNotNull(row)
             val count = columns + if (line.portrait) 2 else 0
-            holder.bind(line.cards[position], list.width / count)
+            holder.bind(line.cards[position], list.width / count, line.shelf == StreamShelf.HISTORY)
         }
     }
 
@@ -198,6 +199,10 @@ internal class StreamsRows(
                 false
             }
             body.setOnClickListener { spot(bindingAdapterPosition)?.let(activate) }
+            body.setOnLongClickListener {
+                spot(bindingAdapterPosition)?.let(hold)
+                true
+            }
             body.accessibilityDelegate = object : View.AccessibilityDelegate() {
                 override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
                     super.onInitializeAccessibilityNodeInfo(host, info)
@@ -206,7 +211,8 @@ internal class StreamsRows(
             }
         }
 
-        fun bind(item: StreamItem, width: Int) {
+        fun bind(item: StreamItem, width: Int, history: Boolean) {
+            body.isLongClickable = history
             val portrait = item.category != null
             body.layoutParams = RecyclerView.LayoutParams(width, -2)
             val w = (width - host.streamPx(16)).coerceAtLeast(1)

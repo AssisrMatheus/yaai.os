@@ -2,7 +2,7 @@
 description: Connect a Twitch viewer and read current broadcasts and game artwork for Live.
 tags: [specs, tv, twitch, old]
 superseded_by: '[[specs/twitch.spec]]'
-commit: pending
+commit: 5908a13
 ---
 
 # Twitch source

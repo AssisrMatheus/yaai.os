@@ -2,7 +2,7 @@
 description: How sources and platform launchers respect the household's choices.
 tags: [architecture, old]
 superseded_by: '[[architecture/sources]]'
-commit: pending
+commit: 5908a13
 ---
 
 # Requested media and app launching

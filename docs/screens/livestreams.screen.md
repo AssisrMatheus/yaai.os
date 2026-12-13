@@ -76,6 +76,10 @@ Forget the selected viewer’s Twitch credentials on disconnect.
 **Browse** — Select Home for shelves, Following for live subscriptions across sources,
 or Categories for the game directory. Refresh retries the sources.
 
+**Remove from Come back to**
+
+Hold OK on a return card or long press it to open a channel menu. A short press still plays. Back cancels. Remove the Twitch channel or YouTube broadcast from this viewer’s returns until watched again. Preserve Following and the provider’s own history. Focus the nearest remaining card or the sidebar when empty.
+
 **Explore** — Open a category to see its cover and broadcasts. Filter by language.
 Choose Recommended for you, viewers high to low, viewers low to high or recently started.
 Keep filters local to the selected category.

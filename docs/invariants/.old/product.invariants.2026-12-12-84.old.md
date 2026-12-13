@@ -2,7 +2,7 @@
 description: Product invariants for yaai.os.
 tags: [invariants, product, old]
 superseded_by: '[[invariants/product.invariants]]'
-commit: pending
+commit: 5908a13
 ---
 
 # Product invariants

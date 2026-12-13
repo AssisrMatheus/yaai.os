@@ -39,6 +39,19 @@ class StreamsTest {
         assertEquals("Alex", audienceLine("Alex", null))
     }
 
+    @Test fun removalSurvivesRefreshAndLeavesFollowingAlone() {
+        val live = StreamsState(recent = listOf("twitch:alex", d.key))
+            .receive("recent", listOf(a.copy(login = "alex")), false)
+            .receive("following", listOf(a), false)
+            .receive("youtube", listOf(d), false)
+            .receive("history", listOf(d), false)
+        val removed = live.removeReturn("twitch:alex").removeReturn(d.key)
+            .choose(StreamSection.FOLLOWING).choose(StreamSection.HOME)
+            .receive("history", listOf(d), false)
+        assertEquals(listOf(StreamRow(StreamShelf.FOLLOWING, listOf(a, d))), removed.rows(3))
+        assertEquals(listOf(d), removed.copy(hidden = emptySet(), recent = listOf(d.key)).rows(3).first().cards)
+    }
+
     @Test fun pollingRespectsTheProviderDelayAndStopsOnDenial() {
         assertEquals(5L, nextPollSeconds("authorization_pending", 5))
         assertEquals(10L, nextPollSeconds("slow_down", 5))

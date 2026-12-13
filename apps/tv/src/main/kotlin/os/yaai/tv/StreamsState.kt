@@ -52,6 +52,7 @@ internal data class StreamsState(
     val failed: Set<String> = emptySet(),
     val loading: Boolean = true,
     val recent: List<String> = emptyList(),
+    val hidden: Set<String> = emptySet(),
 ) {
     val directory get() = detail?.let { "category:${it.category}" }
     val results get() = feeds[directory].orEmpty()
@@ -63,7 +64,7 @@ internal data class StreamsState(
         else -> failed.isNotEmpty()
     }
 
-    fun choose(target: StreamSection) = StreamsState(target, recent = recent, feeds = feeds.filterKeys { it != directory },
+    fun choose(target: StreamSection) = StreamsState(target, recent = recent, hidden = hidden, feeds = feeds.filterKeys { it != directory },
         failed = failed - listOfNotNull(directory).toSet(), loading = loading)
 
     fun explore(game: StreamItem) = choose(section).copy(detail = game)
@@ -84,6 +85,8 @@ internal data class StreamsState(
         else copy(feeds = feeds + (feed to cards), failed = failed - feed)
     }
 
+    fun removeReturn(key: String) = copy(recent = recent - key, hidden = hidden + key)
+
     private fun returns(): List<StreamItem> {
         val live = buildMap {
             for (name in listOf("youtube", "discovery", "recent")) {
@@ -95,7 +98,7 @@ internal data class StreamsState(
             }
         }
         val history = feeds["history"].orEmpty().map { it.key }
-        return (recent + history).mapNotNull(live::get).distinctBy { it.key }
+        return (recent + history).filterNot(hidden::contains).mapNotNull(live::get).distinctBy { it.key }
     }
 
     fun rows(columns: Int): List<StreamRow> = buildList {

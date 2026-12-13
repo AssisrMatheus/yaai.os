@@ -38,6 +38,7 @@ pub(crate) const TV: &[Message<'static>] = &[
     Message::TvStreamsFollowing,
     Message::TvStreamsCategories,
     Message::TvStreamsHistory,
+    Message::TvStreamsRemove,
     Message::TvStreamsPopular,
     Message::TvStreamsDiscovery,
     Message::TvStreamsGames,

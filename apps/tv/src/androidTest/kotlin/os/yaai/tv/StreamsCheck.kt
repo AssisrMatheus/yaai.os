@@ -30,7 +30,10 @@ internal fun Instrumentation.checkStreams() {
         error("Missing $label")
     }
     fun key(code: Int) {
-        runOnMainSync { check(page.key(KeyEvent(KeyEvent.ACTION_DOWN, code))) }
+        runOnMainSync {
+            check(page.key(KeyEvent(KeyEvent.ACTION_DOWN, code)))
+            check(page.key(KeyEvent(KeyEvent.ACTION_UP, code)))
+        }
         waitForIdleSync()
     }
     fun card(name: String) = waitFor(name) { host.currentFocus?.contentDescription?.startsWith(name) == true }

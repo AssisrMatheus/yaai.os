@@ -1,0 +1,40 @@
+package os.yaai.tv
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+// screen: docs/screens/tv-home.screen.md#library
+class BrowseShelvesTest {
+    private val first = Any()
+    private val second = Any()
+
+    @Test fun onlyTravelToAnotherRowReplaysTheSettle() {
+        assertTrue(replaysSettle(RowAnchor(first, 5), RowAnchor(second, 5), previousAttached = true))
+        // Left and Right stay in the row, so its leading card is unchanged.
+        assertFalse(replaysSettle(RowAnchor(first, 5), RowAnchor(first, 5), previousAttached = true))
+    }
+
+    @Test fun entryReplacementAndColumnChangesSnap() {
+        assertFalse(replaysSettle(null, RowAnchor(first, 5), previousAttached = false))
+        assertFalse(replaysSettle(RowAnchor(first, 5), RowAnchor(second, 5), previousAttached = false))
+        assertFalse(replaysSettle(RowAnchor(first, 5), RowAnchor(second, 6), previousAttached = true))
+    }
+
+    @Test fun bothVisibleEdgesKeepArtworkDuringHorizontalTravel() {
+        assertTrue(shelfWindow(0, 3, 4, 15).containsAllCards(0..4))
+        assertTrue(shelfWindow(0, 4, 4, 15).containsAllCards(0..5))
+        assertTrue(shelfWindow(6, 6, 4, 15).containsAllCards(6..10))
+        assertTrue(shelfWindow(10, 14, 4, 15).containsAllCards(11..14))
+        assertEquals(0..1, shelfWindow(0, 1, 4, 2))
+    }
+
+    private fun IntRange.containsAllCards(cards: IntRange) = cards.all { it in this }
+
+    @Test fun focusedRowMeetsTheViewportTop() {
+        // No allowance for the preceding row's title and year.
+        assertEquals(492, rowTop(500, 8))
+        assertEquals(0, rowTop(4, 8))
+    }
+}

@@ -58,6 +58,22 @@ class HomeActivity : Activity() {
 
     private fun loading(kind: LoadingScene.Layout) {
         waiting.translationY = if (kind == LoadingScene.Layout.HOME) 0f else 46 * resources.displayMetrics.density
+        if (active == 1) {
+            val grid = findViewById<GridLayout>(R.id.grid)
+            val viewport = grid.parent as View
+            val ticket = request
+            waiting.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
+                override fun onPreDraw(): Boolean {
+                    waiting.viewTreeObserver.removeOnPreDrawListener(this)
+                    if (request == ticket && waiting.isShown) {
+                        val location = IntArray(2)
+                        viewport.getLocationInWindow(location)
+                        waiting.translationY = (location[1] - waiting.top).toFloat()
+                    }
+                    return true
+                }
+            })
+        }
         waiting.show(kind, columns, scale, sidebar.width)
     }
 
@@ -94,6 +110,7 @@ class HomeActivity : Activity() {
     }
 
     private fun leaveSidebar(content: Boolean) {
+        if (active == 1 && !content) cancelFeedPreview()
         val target = if (content && controls.size > tabs) selected.coerceIn(tabs, controls.lastIndex) else activeTab
         if (target >= tabs) send(-4, target)
         if (target < tabs) {
@@ -108,6 +125,10 @@ class HomeActivity : Activity() {
         if (!sidebar.available) return false
         val key = event.keyCode
         if (!sidebar.focused) {
+            if (active == 1 && selected >= tabs && key == KeyEvent.KEYCODE_BACK) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) enterSidebar()
+                return true
+            }
             if (event.action != KeyEvent.ACTION_DOWN || key != KeyEvent.KEYCODE_DPAD_LEFT ||
                 selected < tabs || !(if (shelves.enabled) shelves.leading(selected - tabs) else (selected - tabs) % findViewById<GridLayout>(R.id.grid).columnCount == 0)) return false
             enterSidebar()
@@ -119,7 +140,7 @@ class HomeActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_DOWN -> sidebar.move(1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (active == 3) leaveSidebar(true) else if (event.repeatCount == 0) sidebar.activate()
             KeyEvent.KEYCODE_BACK -> if (event.repeatCount == 0) {
-                if (active == 2 && provider.isEmpty()) returnHome() else send(key)
+                if (active == 1 || active == 2 && provider.isEmpty()) returnHome() else send(key)
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (event.repeatCount == 0) sidebar.activate()
             KeyEvent.KEYCODE_DPAD_LEFT -> Unit
@@ -237,6 +258,7 @@ class HomeActivity : Activity() {
 
     override fun onDestroy() {
         request++
+        previewFeed?.let { status.removeCallbacks(it) }
         previewRevision++
         worker.shutdownNow()
         cancelBrowsing()
@@ -451,7 +473,13 @@ class HomeActivity : Activity() {
     private var laterAvailable = false
     private var returning = false
 
-    private fun mountShelves() = shelves.mount(findViewById(R.id.grid), controls.drop(tabs), scale, motion, ::browseViewport)
+    private fun mountShelves() {
+        val preview = active == 1 && sidebar.visible
+        shelves.mount(findViewById(R.id.grid), controls.drop(tabs), scale, motion, preview, ::browseViewport)
+        if (active == 1) status.text = if (preview) {
+            (controls.getOrNull(tabs)?.getTag(R.id.browse_shelf) as? Shelf)?.title.orEmpty().ifBlank { message(R.string.youtube) }
+        } else ""
+    }
 
     private fun browseViewport(index: Int) {
         loadNearby(index)
@@ -472,12 +500,22 @@ class HomeActivity : Activity() {
         }
     }
 
+    private var libraryAnchor: RowAnchor? = null
+
+    // screen: docs/screens/tv-home.screen.md#library
+    // spec: docs/architecture/vision.md#collection-navigation
+    // Library settles rows like Home: the focused row meets the viewport top and the next row stays clipped below.
     private fun alignLibrary(animateRows: Boolean = motion) {
         val card = controls.getOrNull(selected) ?: return
         val grid = findViewById<GridLayout>(R.id.grid)
         if (card.parent !== grid || !card.isLaidOut) return
-        val previous = if (libraryArt == LibraryArt.TRACK) 0 else (48 * scale * resources.displayMetrics.density).toInt()
-        settleScroll(grid.parent as android.widget.ScrollView, card.top - previous, animateRows)
+        val columns = grid.columnCount.coerceAtLeast(1)
+        val anchor = RowAnchor(controls[tabs + (selected - tabs) / columns * columns], columns)
+        val previous = libraryAnchor
+        val replay = replaysSettle(previous, anchor, (previous?.lead as? View)?.parent === grid)
+        libraryAnchor = anchor
+        val margins = card.layoutParams as GridLayout.LayoutParams
+        settleScroll(grid.parent as android.widget.ScrollView, rowTop(card.top, margins.topMargin), animateRows && replay)
     }
 
     private fun pageNear(index: Int) {
@@ -777,15 +815,56 @@ class HomeActivity : Activity() {
     private val sections = listOf(R.string.yt_home, R.string.yt_subscriptions, R.string.yt_later,
         R.string.yt_history, R.string.yt_liked, R.string.yt_search)
 
+    // screen: docs/screens/youtube-home.screen.md#tv-collections
+    private var previewFeed: Runnable? = null
+    private var readingFeed = false
+
+    private fun cancelFeedPreview() {
+        previewFeed?.let { status.removeCallbacks(it) }
+        previewFeed = null
+        focusFeed = false
+        if (!readingFeed) return
+        readingFeed = false
+        request++
+        cancelBrowsing()
+        busy = false
+        loaded()
+        status.text = message(if (section == 0) R.string.youtube else sections[section])
+    }
+
+    private fun previewCollection(index: Int) {
+        if (index == section && (readingFeed || controls.size > tabs)) {
+            previewFeed?.let { status.removeCallbacks(it) }
+            previewFeed = null
+            return
+        }
+        cancelFeedPreview()
+        if (index >= sections.lastIndex) return
+        previewFeed = Runnable {
+            previewFeed = null
+            if (active == 1 && sidebar.focused) openFeed(index)
+        }.also { status.postDelayed(it, resources.getInteger(R.integer.collection_intent).toLong()) }
+    }
+
+    private fun enterFeed() {
+        focusFeed = false
+        if (controls.size <= tabs) return
+        resizeCollection(false)
+        leaveSidebar(true)
+    }
+
     private fun collections() {
-        sidebar.show((sections + R.string.yt_disconnect).map { message(it) }, section, scale, motion) { index ->
+        sidebar.show((sections + R.string.yt_disconnect).map { message(it) }, section, scale, motion,
+            preview = ::previewCollection, leave = { if (!focusFeed) cancelFeedPreview() }) { index ->
+            previewFeed?.let { status.removeCallbacks(it) }
+            previewFeed = null
             when (index) {
                 sections.size -> disconnectYouTube()
                 sections.lastIndex -> search()
-                section -> {
-                    focusFeed = true
-                    resizeCollection(false)
-                    if (controls.size > tabs) { focusFeed = false; leaveSidebar(true) }
+                section -> when {
+                    readingFeed -> focusFeed = true
+                    controls.size > tabs -> enterFeed()
+                    else -> openFeed(index, focus = true)
                 }
                 else -> openFeed(index, focus = true)
             }
@@ -828,9 +907,13 @@ class HomeActivity : Activity() {
         actions.removeIf { it.kind >= 0 && it.kind != 6 && it.kind != 12 }
     }
 
-    private fun resetGrid() {
+    private fun resetGrid(keepSidebar: Boolean = false) {
+        previewFeed?.let { status.removeCallbacks(it) }
+        previewFeed = null
+        readingFeed = false
+        focusFeed = false
         loaded()
-        sidebar.hide()
+        if (!keepSidebar) sidebar.hide()
         shelves.clear()
         laterAvailable = false
         rowContinuations.clear()
@@ -883,20 +966,20 @@ class HomeActivity : Activity() {
     private var parentStill: android.graphics.Bitmap? = null
 
     private fun openFeed(index: Int = 0, query: String = "", focus: Boolean = false) {
-        focusFeed = focus
+        val keep = active == 1 && sidebar.visible
         request++
         active = 1
         section = index
         term = query
-        resetGrid()
         controls.getOrNull(selected)?.isSelected = false
+        resetGrid(keepSidebar = keep)
         selected = activeTab
-        controls[selected].isSelected = true
-        controls[selected].requestFocus()
+        focusFeed = focus
+        readingFeed = true
         status.text = message(R.string.yt_loading)
-        if (signedIn) {
+        if (keep) sidebar.mark(index) else {
             collections()
-            if (focus) resizeCollection(false) else enterSidebar()
+            enterSidebar()
         }
         loading(LoadingScene.Layout.GRID)
         startAccount()
@@ -1045,11 +1128,20 @@ class HomeActivity : Activity() {
                 return@runOnUiThread
             }
             if (active != 1) return@runOnUiThread
-            if (action.kind == 0) loaded()
+            if (action.kind == 0) {
+                readingFeed = false
+                loaded()
+                if (!result.has("videos")) focusFeed = false
+            }
             busy = false
             when {
                 action.kind in 10..13 -> youtubePairing(action, result)
-                result.optBoolean("signIn") -> { signedIn = false; connectYouTube() }
+                result.optBoolean("signIn") -> {
+                    signedIn = false
+                    sidebar.hide()
+                    leaveSidebar(false)
+                    connectYouTube()
+                }
                 action.kind in 7..9 || action.kind in 29..33 || action.kind == 38 -> accountResult(action, result)
                 result.optBoolean("error") && action.kind == 5 -> status.text = message(R.string.yt_more_failed)
                 result.optBoolean("error") -> status.text = message(if (action.kind == 0) R.string.yt_failed else R.string.yt_error)
@@ -1212,10 +1304,6 @@ class HomeActivity : Activity() {
     private fun bindVideos(result: JSONObject, append: Boolean) {
         val videos = result.getJSONArray("videos")
         val grid = findViewById<GridLayout>(R.id.grid)
-        if (!append && active == 1 && !sidebar.available) {
-            collections()
-            if (focusFeed) resizeCollection(false) else enterSidebar()
-        }
         if (!append) community.clear()
         val offset = controls.size
         val buttons = List(videos.length()) { index ->
@@ -1251,15 +1339,15 @@ class HomeActivity : Activity() {
         controls = controls + buttons
         if (active == 1) {
             if (section == 0 && controls.size > tabs) mountShelves()
-            if (focusFeed && controls.size > tabs) {
-                focusFeed = false
-                leaveSidebar(true)
+            if (focusFeed) {
+                enterFeed()
             } else if (selected >= tabs && !sidebar.focused) controls[selected].requestFocus()
             loadNearby()
         }
         status.text = when {
             controls.size == tabs -> message(R.string.yt_empty)
             term.isNotEmpty() -> term
+            active == 1 && section == 0 -> status.text
             section == 0 -> ""
             else -> message(sections[section])
         }
@@ -3125,10 +3213,12 @@ class HomeActivity : Activity() {
         val ticket = request
         val range = if (shelves.enabled) shelves.nearby(anchor.coerceAtLeast(0), width)
             else nearbyRows(controls.size - tabs, anchor, width).toList()
+        // Touch scrolling may report a neighbouring row while the focused card is still visible.
         val visible = range.map { controls[tabs + it] }
+        val focused = controls.getOrNull(selected)
         pictured.removeIf { card ->
             val mark = card.getTag(R.id.feature_art) as? ArtworkRequest
-            if (card in visible && (mark?.ticket == ticket || card.compoundDrawables[1] is TileArt)) false else {
+            if ((card === focused || card in visible) && (mark?.ticket == ticket || card.compoundDrawables[1] is TileArt)) false else {
                 mark?.cancelled = true
                 if (width != 1) reserveArtwork(grid, card)
                 card.setTag(R.id.feature_art, null)

@@ -13,6 +13,8 @@ use thiserror::Error;
 mod android;
 /// Credential-free community titles, thumbnails and sponsor skips.
 pub mod community;
+#[cfg(any(target_os = "android", test))]
+pub use android::collection_read;
 #[cfg(target_os = "android")]
 use android::transfer;
 /// Select and validate compatible native streams for a requested video.

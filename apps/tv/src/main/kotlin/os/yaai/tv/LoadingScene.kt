@@ -53,7 +53,7 @@ internal class LoadingScene(context: Context, attrs: AttributeSet) : View(contex
             ink.alpha = opacity
             canvas.drawRoundRect(x, y, x + width, y + height, radius, radius, ink)
         }
-        var y = 10 * dp
+        var y = 9 * dp
         if (layout == Layout.HOME) {
             val feature = resources.getDimension(featureHeight(columns))
             val preview = resources.getDimension(videoHeight(columns))

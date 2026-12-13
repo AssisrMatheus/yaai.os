@@ -11,6 +11,7 @@
     <integer name="art_arrival">160</integer>
     <integer name="row_settle">190</integer>
     <integer name="collection_slide">200</integer>
+    <integer name="collection_intent">160</integer>
     <style name="VisionDisplay" parent="Heading">
         <item name="android:textSize">@dimen/display_title</item>
         <item name="android:letterSpacing">-0.025</item>

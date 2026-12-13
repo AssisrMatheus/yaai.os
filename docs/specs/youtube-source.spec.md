@@ -21,6 +21,8 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 
 ### Transport
 
+On Android, cancel superseded collection reads while awaiting headers or body bytes. Limit cancellation to reads on the requesting worker. Leave credential exchange, account writes and playback reporting independent.
+
 - Use HTTPS with certificate validation, no redirects and bounded request duration and body. Reject HTTP and malformed response failures without printing provider payloads or credentials. Report a rejected authorization as unauthorized so the caller can refresh once.
 - On Android ARMv7, use the blocking native TLS client with vendored OpenSSL and Android system trust roots. Verify the server certificate and hostname. Keep desktop curl. Both transports preserve OAuth form encoding, JSON requests, TV user agent, provider status and response media type.
 - Keep the paired exchange separate. Use the existing OpenSSL and Hyper stack with a dedicated trust store and asynchronous TLS through tokio-openssl as specified in [[specs/television-oauth.spec]].

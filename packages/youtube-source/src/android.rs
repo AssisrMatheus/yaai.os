@@ -2,10 +2,10 @@
 //! Android system roots through native TLS and verifies the host and chain.
 //! spec: docs/specs/youtube-source.spec.md#transport
 
-use std::{io::Read, sync::LazyLock};
+use std::{sync::LazyLock, time::Duration};
 
 use reqwest::{
-    blocking::{Client, Request as HttpRequest},
+    Client, Request as HttpRequest,
     header::{CONTENT_TYPE, USER_AGENT},
     redirect::Policy,
 };
@@ -49,31 +49,64 @@ fn prepare(client: &Client, request: &Request<'_>) -> Result<HttpRequest, Source
         .map_err(|_| SourceError::Transport)
 }
 
-/// Read one byte past the limit to distinguish exact-length and oversized bodies.
-/// spec: docs/specs/youtube-source.spec.md#transport
-fn bounded_body(reader: impl Read, limit: usize) -> Result<Vec<u8>, SourceError> {
-    let cap = u64::try_from(limit)
-        .ok()
-        .and_then(|n| n.checked_add(1))
-        .ok_or(SourceError::InvalidResponse)?;
-    let mut body = Vec::new();
-    let count = reader
-        .take(cap)
-        .read_to_end(&mut body)
-        .map_err(|_| SourceError::Transport)?;
-    if count > limit {
-        return Err(SourceError::InvalidResponse);
-    }
-    Ok(body)
+tokio::task_local! {
+    /// Scoped to one synchronous account action, never inherited by unrelated writes.
+    static CURRENT: Box<dyn Fn() -> bool>;
 }
 
-/// Retain provider errors for OAuth and API classification by the caller.
+/// Run a collection read with a liveness probe on the calling Android worker.
 /// spec: docs/specs/youtube-source.spec.md#transport
-#[cfg(target_os = "android")]
+pub fn collection_read<T>(current: impl Fn() -> bool + 'static, read: impl FnOnce() -> T) -> T {
+    CURRENT.sync_scope(Box::new(current), read)
+}
+
+/// Keep the connection pool and runtime available across reads.
+static RUNTIME: LazyLock<Result<tokio::runtime::Runtime, SourceError>> = LazyLock::new(|| {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|_| SourceError::Transport)
+});
+
+/// Dropping the future cancels a pending connection or body without publishing partial data.
+async fn while_current<T>(
+    read: impl Future<Output = Result<T, SourceError>>,
+) -> Result<T, SourceError> {
+    const PROBE: Duration = Duration::from_millis(50);
+    let mut pending = std::pin::pin!(read);
+    while CURRENT.try_with(|current| current()).unwrap_or(true) {
+        if let Ok(result) = tokio::time::timeout(PROBE, pending.as_mut()).await {
+            return result;
+        }
+    }
+    Err(SourceError::Transport)
+}
+
+/// Only signed-in reads participate. Token exchange and anonymous images remain independent.
 pub(super) fn transfer(request: &Request<'_>) -> Result<super::Response, SourceError> {
+    let runtime = RUNTIME.as_ref().map_err(|error| *error)?;
+    if request.bearer.is_some() && CURRENT.try_with(|_| ()).is_ok() {
+        runtime.block_on(while_current(fetch(request)))
+    } else {
+        runtime.block_on(fetch(request))
+    }
+}
+
+/// Reject an oversized response before extending the output buffer.
+fn append(body: &mut Vec<u8>, chunk: &[u8], limit: usize) -> Result<(), SourceError> {
+    if chunk.len() > limit.saturating_sub(body.len()) {
+        return Err(SourceError::InvalidResponse);
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
+}
+
+/// Retain provider status for OAuth and API classification by the caller.
+async fn fetch(request: &Request<'_>) -> Result<super::Response, SourceError> {
     let client = CLIENT.as_ref().map_err(|error| *error)?;
-    let response = client
+    let mut response = client
         .execute(prepare(client, request)?)
+        .await
         .map_err(|_| SourceError::Transport)?;
     let status = response.status().as_u16();
     let content_type = response
@@ -81,7 +114,10 @@ pub(super) fn transfer(request: &Request<'_>) -> Result<super::Response, SourceE
         .get(CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .map(str::to_owned);
-    let body = bounded_body(response, request.limit)?;
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|_| SourceError::Transport)? {
+        append(&mut body, &chunk, request.limit)?;
+    }
     Ok(super::Response {
         status,
         content_type,
@@ -195,10 +231,30 @@ mod tests {
     /// spec: docs/specs/youtube-source.spec.md#transport
     #[test]
     fn accepts_the_last_allowed_byte_and_rejects_the_next_one() {
-        assert_eq!(bounded_body("abc".as_bytes(), 3).unwrap(), b"abc");
+        let mut body = Vec::new();
+        append(&mut body, b"abc", 3).unwrap();
         assert_eq!(
-            bounded_body("abcd".as_bytes(), 3),
+            append(&mut body, b"d", 3),
             Err(SourceError::InvalidResponse)
         );
+        assert_eq!(body, b"abc");
+    }
+
+    /// A superseded request never opens a socket and cannot cancel the next action.
+    #[test]
+    fn collection_cancellation_ends_with_its_scope() {
+        let request = Request {
+            endpoint: "https://www.youtube.com/",
+            body: None,
+            bearer: Some("fixture"),
+            user_agent: None,
+            timeout: REQUEST_TIMEOUT,
+            limit: RESPONSE_LIMIT,
+        };
+        collection_read(
+            || false,
+            || assert!(matches!(transfer(&request), Err(SourceError::Transport))),
+        );
+        assert!(CURRENT.try_with(|_| ()).is_err());
     }
 }

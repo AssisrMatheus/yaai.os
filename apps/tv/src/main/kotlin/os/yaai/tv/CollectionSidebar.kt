@@ -31,7 +31,7 @@ internal class CollectionSidebar(private val pane: ScrollView) {
         pane.scrollTo(0, 0)
     }
 
-    fun show(labels: List<String>, active: Int, scale: Float, motion: Boolean, preview: ((Int) -> Unit)? = null, choose: (Int) -> Unit) {
+    fun show(labels: List<String>, active: Int, scale: Float, motion: Boolean, preview: ((Int) -> Unit)? = null, leave: (() -> Unit)? = null, choose: (Int) -> Unit) {
         val inflater = LayoutInflater.from(pane.context)
         rows.removeAllViews()
         current = active.coerceIn(0, labels.lastIndex)
@@ -43,9 +43,22 @@ internal class CollectionSidebar(private val pane: ScrollView) {
             button.textSize = 17 * scale
             button.isActivated = index == active
             button.setOnFocusChangeListener { view, focused -> view.isSelected = focused; if (focused) preview?.invoke(index) }
+            if (preview != null) button.setOnHoverListener { view, event ->
+                when (event.action) {
+                    android.view.MotionEvent.ACTION_HOVER_ENTER ->
+                        if (view.hasFocus()) preview(index) else view.requestFocusFromTouch()
+                    android.view.MotionEvent.ACTION_HOVER_EXIT -> if (view.hasFocus()) leave?.invoke()
+                }
+                false
+            }
             button.setOnClickListener { choose(index) }
             rows.addView(button)
         }
+    }
+
+    fun mark(index: Int) {
+        current = index
+        for (row in 0 until rows.childCount) rows.getChildAt(row).isActivated = row == index
     }
 
     fun enter() = rows.getChildAt(current)?.requestFocusFromTouch() == true

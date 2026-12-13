@@ -294,7 +294,17 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
                     active = None;
                     active = Some(Viewer::open(&directory,owner)?);
                 }
-                active.as_mut().ok_or(SourceError::InvalidResponse)?.run(action,index,&query,&mut handoff, || {
+                let viewer = active.as_mut().ok_or(SourceError::InvalidResponse)?;
+                if matches!(action, 0 | 5 | 36) {
+                    let vm = env.get_java_vm().map_err(|_| SourceError::Transport)?;
+                    let receiver = env.new_global_ref(&host).map_err(|_| SourceError::Transport)?;
+                    return yaai_youtube_source::collection_read(move || {
+                        vm.attach_current_thread(|frame| {
+                            frame.call_method(&receiver, jni_str!("itemCurrent"), jni_sig!("()Z"), &[])?.z()
+                        }).unwrap_or(false)
+                    }, || viewer.run(action,index,&query,&mut handoff, || true));
+                }
+                viewer.run(action,index,&query,&mut handoff, || {
                     env.call_method(&host, jni_str!("itemCurrent"), jni_sig!("()Z"), &[])
                         .and_then(jni::objects::JValueOwned::z).unwrap_or(false)
                 })

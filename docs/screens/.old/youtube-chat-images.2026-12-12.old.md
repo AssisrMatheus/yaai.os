@@ -2,7 +2,7 @@
 description: Original public image policy for TV chat.
 tags: [screens, youtube, old]
 superseded_by: '[[screens/youtube-playback-controls.screen#Android TV]]'
-commit: pending
+commit: 684848e
 ---
 
 # Native chat images

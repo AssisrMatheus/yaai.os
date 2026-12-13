@@ -50,6 +50,8 @@ edited row focused. Cancelling a choice leaves the saved value intact.
 
 ## Behaviours
 
+Settings → Shelf order lists Home, Library, Videos and Live. Select a shelf and move it up or down, or reset the scope. Available service and TV rows appear after browsing them. Orders belong to the viewer. Unlisted shelves follow in provider order.
+
 Open Appearance for scale, density, material, motion and primary color. Preview each color while browsing. Confirm to save for this viewer alone or go Back to discard the preview. Open Playback for speed. Open Subtitles for everything about subtitles.
 YouTube has separate community choices. Home categories retains ordering, visibility and naming.
 Offer Switch profile and Connected services. Choose a service to connect, manage library shortcuts or confirm disconnection for this viewer only.

@@ -51,7 +51,18 @@ private fun HorizontalScrollView.pitch(columns: Int): Int {
     return (width - line.paddingStart - line.paddingEnd) / columns
 }
 
+internal fun shelfId(name: String) = java.util.UUID.nameUUIDFromBytes(name.toByteArray()).toString().take(13)
+
 internal class BrowseShelves {
+    var order = emptyList<String>()
+    var discovered: MutableMap<String, String>? = null
+    val lead get() = rows.firstOrNull()?.indices?.firstOrNull() ?: 0
+    // Keep variable-length provider headings out of profile storage.
+    private val Shelf.preferenceKey get() = when {
+        key.startsWith("yt:") -> shelfId("yt:$title")
+        key.startsWith("tv:") -> shelfId(key)
+        else -> key
+    }
     private class Row(val shelf: Shelf, val view: LinearLayout, val strip: HorizontalScrollView, var ordinal: Int) {
         val indices = mutableListOf<Int>()
     }
@@ -93,6 +104,7 @@ internal class BrowseShelves {
     }
 
     fun move(index: Int, direction: Int): Int? {
+        if (index < 0 && direction == 20 && enabled) return lead
         val row = row(index) ?: return null
         val current = row.ordinal
         val column = byIndex[index].column
@@ -164,10 +176,21 @@ internal class BrowseShelves {
             val shelf = card.getTag(R.id.browse_shelf) as Shelf
             val tail = tails[shelf]
             val target = if (tail != null && (shelf.horizontal || tail.indices.size < grid.columnCount)) tail else {
-                val ordinal = tail?.let { it.ordinal + 1 } ?: rows.size
-                val heading = tail == null && shelf.title.isNotEmpty() && !(firstHeadingOutside && rows.isEmpty())
+                val key = shelf.preferenceKey
+                if (key != shelf.key || key == "videos") {
+                    discovered?.takeIf { it.size < 64 }?.put(key, shelf.title)
+                }
+                val rank = order.rank(key)
+                val ordinal = tail?.let { it.ordinal + 1 } ?: if (rank == order.size) rows.size
+                    else rows.indexOfFirst { order.rank(it.shelf.preferenceKey) > rank }.takeIf { it >= 0 } ?: rows.size
+                if (ordinal == 0 && firstHeadingOutside) {
+                    (rows.firstOrNull()?.view?.getChildAt(0) as? TextView)?.visibility = View.VISIBLE
+                }
+                val heading = tail == null && shelf.title.isNotEmpty()
                 val container = LinearLayout(grid.context).apply { orientation = LinearLayout.VERTICAL }
-                if (heading) container.addView(shelfHeading(grid.context, shelf.title, scale), LinearLayout.LayoutParams(
+                if (heading) container.addView(shelfHeading(grid.context, shelf.title, scale).apply {
+                    if (firstHeadingOutside && ordinal == 0) visibility = View.GONE
+                }, LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ).apply { marginStart = start; marginEnd = end })
                 val strip = HorizontalScrollView(grid.context).apply {

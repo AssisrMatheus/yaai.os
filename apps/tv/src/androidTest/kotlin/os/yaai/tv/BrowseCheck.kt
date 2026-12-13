@@ -125,6 +125,13 @@ internal fun Instrumentation.checkBrowse() {
         check(shelves.move(1, 20) == 2 && shelves.key(2) == "tv:Local")
         check(shelves.move(2, 22) == 3 && shelves.move(3, 20) == 4 && shelves.key(4) == "tv:Sports")
         check(shelves.move(4, 19) == 3 && shelves.move(3, 19) == 1)
+        shelves.order = listOf(shelfId("tv:Sports"), "streams:history")
+        shelves.mount(grid, tiles.take(4), 1.1f, false, false) {}
+        shelves.append(grid, tiles.takeLast(1), 1.1f, false, false) {}
+        layout()
+        check(shelves.lead == 4 && shelves.move(-1, 20) == 4)
+        check(shelves.move(4, 20) == 1 && shelves.move(1, 19) == 4)
+        check(shelves.key(2) == "tv:Local" && shelves.move(1, 20) == 3)
         feed.receive("recent", JSONObject("""{"rows":[]}"""))
         check(feed.cards.first().key == "youtube:a")
         feed.receive("youtube", JSONObject())

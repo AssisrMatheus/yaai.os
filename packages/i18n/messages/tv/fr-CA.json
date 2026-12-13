@@ -90,6 +90,8 @@
   "buffering": "Mise en mémoire tampon…",
   "cancel": "Annuler",
   "categories": "Catégories de l’accueil",
+  "shelf-order": "Ordre des rangées",
+  "reset-order": "Rétablir l’ordre",
   "chat": "Clavardage en direct",
   "chat-disabled": "Clavardage indisponible",
   "chat-failed": "Échec du chargement du clavardage",

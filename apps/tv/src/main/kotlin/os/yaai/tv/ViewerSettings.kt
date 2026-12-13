@@ -5,7 +5,16 @@ import android.app.AlertDialog
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
 import android.icu.text.NumberFormat
+import org.json.JSONArray
 import org.json.JSONObject
+
+// screen: docs/screens/tv-settings.screen.md#behaviours
+internal fun shelfOrder(prefs: JSONObject?, scope: String): List<String> {
+    val keys = prefs?.optJSONObject("shelf_orders")?.optJSONArray(scope) ?: return emptyList()
+    return List(keys.length()) { keys.getString(it) }
+}
+
+internal fun List<String>.rank(key: String) = indexOf(key).takeIf { it >= 0 } ?: size
 
 // screen: docs/screens/tv-home.screen.md#preferences
 internal data class HomeCategory(val key: String, val title: String, val visible: Boolean) {
@@ -108,6 +117,7 @@ internal class ViewerSettings(
         PLAYBACK(R.string.playback, R.drawable.player_play),
         SUBTITLES(R.string.subtitles, R.drawable.player_subtitles),
         CATEGORIES(R.string.categories, R.drawable.player_playlist_4),
+        SHELVES(R.string.shelf_order, R.drawable.player_playlist_4),
         YOUTUBE(R.string.youtube, R.drawable.player_playlist),
         SERVICES(R.string.connected_services, R.drawable.player_server),
         EDIT(R.string.edit_profile, R.drawable.vision_icon_user),
@@ -136,6 +146,7 @@ internal class ViewerSettings(
         }
         display(labelsContext.getString(R.string.settings), rows, focus, ::close, viewer = viewer, face = prefs?.optInt("avatar", 0)) { index ->
             when (val group = groups[index]) {
+                Group.SHELVES -> if (prefs != null) scopes(viewer, prefs, 0)
                 Group.DEVICE -> device()
                 Group.EDIT -> if (prefs != null) edit(viewer, prefs, 0)
                 Group.PROFILE -> { close(); profile() }
@@ -347,6 +358,65 @@ internal class ViewerSettings(
             }
             persist(generation, next) {}
         }.show()
+    }
+
+    val discovered = mutableMapOf<String, LinkedHashMap<String, String>>()
+
+    // screen: docs/screens/tv-settings.screen.md#behaviours
+    private fun scopes(viewer: String, prefs: JSONObject, focus: Int) {
+        val scopes = listOf("home" to R.string.yt_home, "library" to R.string.library,
+            "videos" to R.string.channel_videos, "live" to R.string.streams)
+        val rows = scopes.map { SettingRow(labelsContext.getString(it.second), opens = true) }
+        display(labelsContext.getString(R.string.shelf_order), rows, focus,
+            { show(viewer, prefs, Group.SHELVES.ordinal) }) { index ->
+            reorder(viewer, prefs, scopes[index].first, rows[index].title, index, 0)
+        }
+    }
+
+    private fun reorder(viewer: String, prefs: JSONObject, scope: String, title: String, parent: Int, focus: Int) {
+        val labels = linkedMapOf<String, String>()
+        fun label(key: String, id: Int) { labels[key] = labelsContext.getString(id) }
+        if (scope == "home" || scope == "library") {
+            label("library:resume", R.string.resume)
+            label("library:for_you", R.string.for_you)
+            label("library:recent", R.string.recent)
+        }
+        if (scope == "home") label("streams:history", R.string.streams_history)
+        if (scope == "videos" || scope == "home") label("later", R.string.yt_later)
+        if (scope == "live") {
+            label("HISTORY", R.string.streams_history)
+            label("FOLLOWING", R.string.streams_following)
+            label("GAMES", R.string.streams_games)
+            label("POPULAR", R.string.streams_popular)
+            label("DISCOVERY", R.string.streams_discovery)
+        }
+        labels.putAll(discovered[scope].orEmpty())
+        val order = shelfOrder(prefs, scope)
+        val keys = labels.keys.sortedBy { order.rank(it) }.take(64).toMutableList()
+        val rows = keys.map { SettingRow(labels.getValue(it), opens = keys.size > 1) } +
+            SettingRow(labelsContext.getString(R.string.reset_order))
+        display(title, rows, focus, { scopes(viewer, prefs, parent) }) { index ->
+            fun commit(position: Int) {
+                val next = JSONObject(prefs.toString())
+                val orders = next.optJSONObject("shelf_orders") ?: JSONObject()
+                if (index == keys.size) orders.remove(scope) else orders.put(scope, JSONArray((keys + (order - keys.toSet())).take(64)))
+                next.put("shelf_orders", orders)
+                persist(generation, next) {
+                    reorder(viewer, if (it) next else prefs, scope, title, parent, if (it) position else index)
+                }
+            }
+            if (index == keys.size) commit(0)
+            else if (keys.size > 1) {
+                val moves = listOf(index - 1 to R.string.queue_up, index + 1 to R.string.queue_down)
+                    .filter { it.first in keys.indices }
+                display(rows[index].title, moves.map { SettingRow(labelsContext.getString(it.second)) }, 0,
+                    { reorder(viewer, prefs, scope, title, parent, index) }) { choice ->
+                    val target = moves[choice].first
+                    keys.add(target, keys.removeAt(index))
+                    commit(target)
+                }
+            }
+        }
     }
 
     private fun manage(viewer: String, prefs: JSONObject, parent: Int, focus: Int) {

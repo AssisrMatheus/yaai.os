@@ -90,6 +90,8 @@
   "buffering": "Carregando…",
   "cancel": "Cancelar",
   "categories": "Categorias do Início",
+  "shelf-order": "Ordem das fileiras",
+  "reset-order": "Redefinir ordem",
   "chat": "Chat ao vivo",
   "chat-disabled": "Chat indisponível",
   "chat-failed": "Não foi possível carregar o chat",

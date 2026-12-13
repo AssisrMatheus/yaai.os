@@ -16,7 +16,7 @@ internal data class CatalogLocation(
     val path: String = "",
     val title: String = section,
     val parent: CatalogLocation? = null,
-    val focus: Int = 0,
+    val focus: Int = -1,
     val summary: String = "",
     val still: android.graphics.Bitmap? = null,
     val caller: ShowCaller? = null,

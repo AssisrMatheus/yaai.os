@@ -90,6 +90,8 @@
   "buffering": "Buffering…",
   "cancel": "Cancel",
   "categories": "Home categories",
+  "shelf-order": "Shelf order",
+  "reset-order": "Reset order",
   "chat": "Live chat",
   "chat-disabled": "Chat is unavailable",
   "chat-failed": "Couldn’t load live chat",

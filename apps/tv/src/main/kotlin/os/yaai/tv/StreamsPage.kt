@@ -209,6 +209,12 @@ internal class StreamsPage(
         }
     }
 
+    private var shelfOrder = emptyList<String>()
+    fun order(keys: List<String>, refresh: Boolean) {
+        shelfOrder = keys
+        if (refresh) render(state)
+    }
+
     private fun render(next: StreamsState, returnTo: StreamItem? = null) {
         val row = board.rows.getOrNull(position.row)
         val anchor = row?.cards?.getOrNull(position.column)
@@ -216,7 +222,7 @@ internal class StreamsPage(
         state = next
         val detail = next.detail
         val home = next.section == StreamSection.HOME && detail == null
-        val rows = next.rows(columns)
+        val rows = next.rows(columns).let { list -> if (home) list.sortedBy { shelfOrder.rank(it.shelf.name) } else list }
         val retained = when {
             returnTo != null -> rows.locate(StreamShelf.GAMES, returnTo.key)
             row != null && anchor != null -> rows.locate(row.shelf, anchor.key)
@@ -284,9 +290,9 @@ internal class StreamsPage(
             .choices(arrayOf(host.getString(R.string.streams_remove))) { _, _ ->
                 removeReturn(key)
                 render(state.removeReturn(key))
-                val first = board.rows.firstOrNull()
-                position = StreamSpot(0, if (first?.shelf == StreamShelf.HISTORY)
-                    minOf(spot.column, first.cards.lastIndex) else 0)
+                val history = board.rows.indexOfFirst { it.shelf == StreamShelf.HISTORY }
+                position = if (history < 0) StreamSpot(0, 0)
+                    else StreamSpot(history, minOf(spot.column, board.rows[history].cards.lastIndex))
             }.setOnDismissListener {
                 picker = null
                 restore()

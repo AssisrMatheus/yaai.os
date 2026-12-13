@@ -39,6 +39,8 @@ platform-private yaai.os data directory. See [[specs/device-store.spec]] and [[a
 
 ### Preferences
 
+Optional `shelf_orders` maps home, library, videos and live to ordered lists of up to 64 distinct shelf keys (128 characters each). Missing orders use provider order. The existing overall preference size limit still applies.
+
 - Migration `20261212000003` adds nullable `profile.preferences_json`, JSON object text of at most 4096 bytes. Existing rows start with null, which reads as the defaults below. A failed read never resets the value.
 - `primary_color` stores one lowercase identifier per profile. Accept only `sea`, `sky`, `lilac`, `rose`, `amber`, `coral`, `orange`, `lime`, `mint`, `teal`, `blue`, `violet`, `pink` or `slate`. New profiles and older objects without the key use `sea`. A present but invalid value, including null, fails validation. The theme supplies the actual colors.
 - `avatar` stores a stable integer emoji index from 0 through 23 in this order (🦊 🦉 🤖 🪐 🎬 🎧 🐱 🐻 🐺 🐼 🐧 🐰 👽 👻 🚀 🌙 🌞 ⭐ 🌵 🍄 🍃 ☕ 🍿 👑). Default to 0 for a new profile or an older object without the key. Reject null and unknown indices. Derive the avatar background from `primary_color`.

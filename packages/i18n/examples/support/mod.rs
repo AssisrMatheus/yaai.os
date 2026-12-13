@@ -101,6 +101,8 @@ pub(crate) const TV: &[Message<'static>] = &[
     Message::TvBuffering,
     Message::TvCancel,
     Message::TvCategories,
+    Message::TvShelfOrder,
+    Message::TvResetOrder,
     Message::TvChat,
     Message::TvChatDisabled,
     Message::TvChatFailed,

@@ -122,7 +122,7 @@ class HomeActivity : Activity() {
     private fun leaveSidebar(content: Boolean) {
         cancelCategoryPreview()
         if (active == 1 && !content) cancelFeedPreview()
-        val target = if (content && controls.size > tabs) selected.coerceIn(tabs, controls.lastIndex) else activeTab
+        val target = if (content && controls.size > tabs) selected.takeIf { it in tabs..controls.lastIndex } ?: (tabs + shelves.lead) else activeTab
         if (target >= tabs) send(-4, target)
         if (target < tabs) {
             controls.getOrNull(selected)?.isSelected = false
@@ -544,11 +544,23 @@ class HomeActivity : Activity() {
     private var laterAvailable = false
     private var returning = false
 
+    private fun configureShelves() {
+        val scope = when {
+            catalog?.home == true -> "library"
+            active == 0 -> "home"
+            active == 1 && section == 0 -> "videos"
+            else -> ""
+        }
+        shelves.order = shelfOrder(preferences, scope)
+        shelves.discovered = if (scope.isEmpty()) null else settings.discovered.getOrPut(scope) { linkedMapOf() }
+    }
+
     private fun mountShelves() {
+        configureShelves()
         val preview = active == 1 && sidebar.visible
         shelves.mount(findViewById(R.id.grid), controls.drop(tabs), scale, motion, preview, ::browseViewport)
         if (active == 1) status.text = if (preview) {
-            (controls.getOrNull(tabs)?.getTag(R.id.browse_shelf) as? Shelf)?.title.orEmpty().ifBlank { message(R.string.youtube) }
+            (controls.getOrNull(tabs + shelves.lead)?.getTag(R.id.browse_shelf) as? Shelf)?.title.orEmpty().ifBlank { message(R.string.youtube) }
         } else ""
     }
 
@@ -565,7 +577,7 @@ class HomeActivity : Activity() {
     private fun focusPrimary() {
         if (!returning || active != 0 || controls.size <= tabs) return
         returning = false
-        send(-4, tabs)
+        send(-4, tabs + shelves.lead)
         if (featureActions.isShown && findViewById<Button>(R.id.feature_start).requestFocusFromTouch()) {
             controls[selected].isSelected = false
         }
@@ -676,7 +688,7 @@ class HomeActivity : Activity() {
             send(-4, tabs + destination, animateRows = animateRows)
             return
         }
-        val result = input(selected, activeTab, controls.size - tabs, findViewById<GridLayout>(R.id.grid).columnCount, key, index, restored)
+        val result = if (destination == -1) activeTab.toLong() else input(selected, activeTab, controls.size - tabs, findViewById<GridLayout>(R.id.grid).columnCount, key, index, restored)
         controls.getOrNull(selected)?.isSelected = false
         selected = result.toInt()
         if (active == 0 && selected >= tabs) {
@@ -3413,7 +3425,7 @@ class HomeActivity : Activity() {
     }
 
     private fun featuredCard(): Button? = if (selected >= tabs) controls.getOrNull(selected)
-        else controls.getOrNull(tabs)
+        else controls.getOrNull(tabs + shelves.lead)
 
     // screen: docs/screens/tv-home.screen.md#queue
 
@@ -3440,7 +3452,8 @@ class HomeActivity : Activity() {
         val fields = card.getTag(R.id.detail_summary) as? JSONObject
         val live = card.tag as? HomeLiveCard
         val playable = video || live != null || fields?.optBoolean("playable") == true
-        val multiple = catalog == null && (rendered.getOrNull(maxOf(0, selected - tabs))?.size ?: 0) > 1
+        val sources = rendered.getOrNull(if (selected < tabs) shelves.lead else selected - tabs).orEmpty()
+        val multiple = catalog == null && sources.size > 1
         val resume = fields?.optLong("resume") ?: 0L
         val primary = when {
             multiple -> message(R.string.find_source)
@@ -3467,7 +3480,6 @@ class HomeActivity : Activity() {
         (art.parent as View).visibility = if (catalog != null && sidebar.visible) View.GONE else View.VISIBLE
         val preview = resources.getDimensionPixelSize(videoHeight(count))
         if (art.layoutParams.height != preview) art.layoutParams = art.layoutParams.apply { this.height = preview }
-        val sources = rendered.getOrNull(maxOf(0, selected - tabs)).orEmpty()
         titleArtwork(sources)
         val tile = card.compoundDrawables[1] as? TileArt
         val bitmap = heroImage ?: tile?.bitmap
@@ -3800,7 +3812,7 @@ class HomeActivity : Activity() {
         val grid = findViewById<GridLayout>(R.id.grid)
         val width = grid.columnCount
         val ticket = request
-        val range = if (shelves.enabled) shelves.nearby(anchor.coerceAtLeast(0), width)
+        val range = if (shelves.enabled) shelves.nearby(if (anchor < 0) shelves.lead else anchor, width)
             else nearbyRows(controls.size - tabs, anchor, width).toList()
         // Touch scrolling may report a neighbouring row while the focused card is still visible.
         val visible = range.map { controls[tabs + it] }
@@ -4037,7 +4049,7 @@ class HomeActivity : Activity() {
             grid.post { if (active == 0 && selected >= tabs) alignHomeRow(grid) }
         }
         if (focusedAction != null && active == 0 && controls.size > tabs) {
-            if (selected < tabs) selected = tabs
+            if (selected < tabs) selected = tabs + shelves.lead
             shelves.reveal(selected - tabs)
             focusedAction.requestFocusFromTouch()
         } else if (!sidebar.focused) {
@@ -4192,7 +4204,9 @@ class HomeActivity : Activity() {
                 if (saved) {
                     val savedPreferences = result.getJSONObject("preferences")
                     val old = preferences
-                    val resize = old?.optInt("scale") != savedPreferences.optInt("scale") ||
+                    val reordered = old?.optJSONObject("shelf_orders").toString() != savedPreferences.optJSONObject("shelf_orders").toString()
+                    if (reordered && active == 7) streamPage.order(shelfOrder(savedPreferences, "live"), true)
+                    val resize = (reordered && shelves.enabled) || old?.optInt("scale") != savedPreferences.optInt("scale") ||
                         old.optInt("columns") != savedPreferences.optInt("columns")
                     val refresh = active == 0 && old?.optJSONArray("categories").toString() !=
                         savedPreferences.getJSONArray("categories").toString()
@@ -4347,6 +4361,7 @@ class HomeActivity : Activity() {
         active = 7
         twitchConnected = false
         recentKeys = emptyList()
+        streamPage.order(shelfOrder(preferences, "live"), false)
         streamPage.open(false)
         status.postDelayed(returnCheck, RETURN_INTERVAL_MS)
         refreshStreams()
@@ -4809,7 +4824,10 @@ class HomeActivity : Activity() {
     // Preserve the caller's selection while rebuilding a reconciled page in frame-sized groups.
     private fun publishCatalog(destination: CatalogLocation, search: SearchPage, more: Boolean,
                                hasNext: Boolean, shuffle: Int) {
-        val focus = (if (more) selected - tabs else destination.focus).coerceIn(search.rows.indices)
+        if (destination.home) configureShelves()
+        val focus = if (destination.home && !more && destination.focus < 0)
+            search.rows.indices.minByOrNull { shelves.order.rank("library:" + search.rows[it].optString("shelf")) } ?: 0
+        else (if (more) selected - tabs else destination.focus).coerceIn(search.rows.indices)
         if (more) {
             resetGrid(keepSidebar = true)
             selected = activeTab
@@ -4857,7 +4875,7 @@ class HomeActivity : Activity() {
             }
             controls = controls + buttons
             if (destination.home) shelves.append(grid, buttons, scale, motion, false, ::browseViewport)
-            if (start == 0 && destination.home) feature()
+            if (destination.home && (start == 0 || shelves.lead in frame)) feature()
             if (start == 0 && more) controls[activeTab].isSelected = false
             if (focus in frame) {
                 if (enterResults) {
@@ -5034,6 +5052,7 @@ class HomeActivity : Activity() {
                         }
                     }
                     "selected" -> {
+                        if (owner != reply.getLong("id")) settings.discovered.clear()
                         owner = reply.getLong("id")
                         liveTv.profile(owner)
                         viewer = reply.getString("name")

@@ -3,7 +3,7 @@
 
 use super::{StoreError, storage_error, valid_text};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Supported interface scales in percent.
 pub const SCALES: [u16; 3] = [90, 100, 110];
@@ -29,6 +29,10 @@ const LEGACY_CATEGORY_COUNT: usize = 6;
 pub const LABEL_LIMIT: usize = 32;
 /// Maximum stored JSON length in bytes, checked before parsing and by SQLite.
 const STORED_LIMIT: usize = 4096;
+/// Per-scope cap for ordered rows.
+const SHELF_LIMIT: usize = 64;
+/// Maximum length of a shelf identifier.
+const SHELF_KEY_LIMIT: usize = 128;
 
 /// Stable index in the TV emoji palette.
 /// spec: docs/specs/profile-store.spec.md#preferences
@@ -187,6 +191,9 @@ pub struct Preferences {
     pub speed: u16,
     /// Home categories in display order, each key from [`CATEGORY_KEYS`] once.
     pub categories: Vec<Category>,
+    /// Viewer-defined shelf order by Home surface.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub shelf_orders: BTreeMap<String, Vec<String>>,
 }
 
 /// Preserve the default appearance of profiles saved before the glass switch.
@@ -217,6 +224,7 @@ impl Default for Preferences {
             subtitle_color: SubtitleColor::default(),
             subtitle_position: SubtitlePosition::default(),
             speed: 100,
+            shelf_orders: BTreeMap::new(),
             categories: CATEGORY_KEYS
                 .iter()
                 .map(|key| Category {
@@ -268,6 +276,12 @@ fn valid(preferences: &Preferences) -> bool {
                     .subtitle_language
                     .bytes()
                     .all(|b| b.is_ascii_lowercase())))
+        && preferences.shelf_orders.iter().all(|(scope, keys)| {
+            matches!(scope.as_str(), "home" | "library" | "videos" | "live")
+                && keys.len() <= SHELF_LIMIT
+                && keys.iter().all(|key| valid_text(key, SHELF_KEY_LIMIT))
+                && keys.iter().collect::<BTreeSet<_>>().len() == keys.len()
+        })
         && preferences.categories.len() <= CATEGORY_KEYS.len().saturating_add(LIBRARY_LIMIT)
         && preferences.categories.iter().all(|category| {
             (CATEGORY_KEYS.contains(&category.key.as_str()) || shortcut(category))
@@ -381,6 +395,9 @@ mod tests {
             ..Preferences::default()
         };
         preferences.categories.reverse();
+        let _ = preferences
+            .shelf_orders
+            .insert("home".into(), vec!["later".into(), "library:recent".into()]);
         if let Some(first) = preferences.categories.first_mut() {
             first.label = Some("  Songs ".to_owned());
             first.visible = false;
@@ -395,6 +412,24 @@ mod tests {
             first.label = Some("Songs".to_owned());
         }
         preferences
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#preferences
+    #[test]
+    fn shelf_orders_reject_unknown_scopes_duplicates_and_overflow() {
+        for (scope, keys) in [
+            ("bad", vec!["recent".to_owned()]),
+            ("home", vec!["later".to_owned(); 2]),
+            ("library", vec!["x".repeat(super::SHELF_KEY_LIMIT + 1)]),
+            (
+                "videos",
+                (0..=super::SHELF_LIMIT).map(|i| i.to_string()).collect(),
+            ),
+        ] {
+            let mut prefs = Preferences::default();
+            let _ = prefs.shelf_orders.insert(scope.to_owned(), keys);
+            assert!(super::encode(&prefs).is_err());
+        }
     }
 
     /// spec: docs/specs/profile-store.spec.md#preferences

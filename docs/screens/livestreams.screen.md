@@ -73,6 +73,8 @@ Forget the selected viewer’s Twitch credentials on disconnect.
 
 ## Behaviours
 
+Apply the viewer’s Live shelf order to Home only. Preserve the focused item when rows move.
+
 **Browse** — Select Home for shelves, Following for live subscriptions across sources,
 or Categories for the game directory. Refresh retries the sources.
 

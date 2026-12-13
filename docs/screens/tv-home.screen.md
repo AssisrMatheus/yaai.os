@@ -31,7 +31,7 @@ Keep For you as a menu choice only. Omit that generic heading and its empty line
 
 Apply video continuations in place, with at most two new cards per frame while extending a row. Leave focus, existing artwork and row offsets untouched. While another request is in flight, remember demand at the current edge and recheck it on completion. Remember one Right at a loading edge and advance once when the neighbor arrives, only if the same card still owns focus. Leaving the collection cancels pending presentation.
 
-On For you, show Come back to using the same viewer history, dismissals and live checks as [[screens/livestreams.screen]]. Open a broadcast directly. Show one horizontal shelf for each named channel group saved in [[screens/live-tv.screen]], in creation order. Use the group name as its heading and show available stations in lineup order, including a station in every group it belongs to. Select a station to tune it in TV. Omit empty rows and keep these shelves independent of library and video availability.
+On For you, show Come back to using the same viewer history, dismissals and live checks as [[screens/livestreams.screen]]. Open a broadcast directly. Show one horizontal shelf for each named channel group saved in [[screens/live-tv.screen]], in creation order unless reordered in Settings. Use the group name as its heading and show available stations in lineup order, including a station in every group it belongs to. Select a station to tune it in TV. Omit empty rows and keep these shelves independent of library and video availability.
 
 ### Getting started and recovery
 
@@ -52,6 +52,8 @@ Use the same dark rounded surface and filled focus treatment for TV choice lists
 Use [Allo Variable 1.2.4](https://allo.joshpuckett.me/) under the bundled SIL Open Font License. Set the viewer name at weight 660, headings at 660 and interactive labels at 570. Use optical sizes matched to the role with moderate roundness. Keep system glyph fallback for unsupported scripts. Preserve caption styling separately.
 
 ### Preferences
+
+Shelf order changes the visible vertical order and entry point for each Home view independently. Keep card identities, within-row order and provider cursors intact. Dynamic video shelves use their heading across feed refreshes.
 
 Offer large, standard and compact thumbnail sizes. Use three, four or five media columns at full width. Default to standard. Keep remote navigation and nearby artwork aligned with the displayed count. Let the viewer adjust interface size to 90, 100 or 110 percent, reduce motion, choose a default video speed and request captions. Offer subtitle text at 80, 100 and 120 percent and a preferred language independent of the interface. Start with the device language. Prefer human captions in the requested language over automatic captions, then try the device language and finally an unspecified library track. Never start unrelated languages automatically. Leave every supported track selectable. Let viewers reorder, rename, hide and restore Home categories while keeping at least one visible. For you mixes only visible Continue watching and YouTube sections. If both are hidden, use the first visible category. Offer independent DeArrow and SponsorBlock controls. Group SponsorBlock and DeArrow under YouTube in Settings. Community lookups require opt-in. Keep device settings available on failure. After a save or cancellation, restore the selected setting even if the last input was touch. Apply saved changes to this viewer only. Restore them on selection and restart.
 

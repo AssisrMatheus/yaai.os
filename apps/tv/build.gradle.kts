@@ -26,7 +26,7 @@ android {
         resValue("string", "twitch_client_id", twitchId)
         minSdk = 30
         testInstrumentationRunner = "os.yaai.tv.DialogueCheck"
-        ndk { abiFilters += "armeabi-v7a" }
+        ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         targetSdk = 35
         versionCode = 1
         versionName = "0.1"
@@ -36,7 +36,7 @@ android {
     sourceSets["main"].jniLibs.srcDir("build/native")
 }
 
-// Package exactly the Rust build for the 32-bit Shield, including native TLS dependencies.
+// Build for the 32-bit Shield and 64-bit Android projectors, including native TLS dependencies.
 val rust = tasks.register<Exec>("buildRust") {
     val sdk = androidComponents.sdkComponents.sdkDirectory.get().asFile
     val ndk = sdk.resolve("ndk/27.2.12479018")
@@ -48,13 +48,19 @@ val rust = tasks.register<Exec>("buildRust") {
     environment("CARGO_TARGET_ARMV7_LINUX_ANDROIDEABI_LINKER", compiler)
     environment("CC_armv7_linux_androideabi", compiler)
     environment("AR_armv7_linux_androideabi", tools.resolve("llvm-ar"))
-    commandLine("cargo", "build", "--locked", "--release", "--target", "armv7-linux-androideabi", "-p", "yaai-tv")
+    val arm64 = tools.resolve("aarch64-linux-android30-clang")
+    environment("CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER", arm64)
+    environment("CC_aarch64_linux_android", arm64)
+    environment("AR_aarch64_linux_android", tools.resolve("llvm-ar"))
+    commandLine("cargo", "build", "--locked", "--release", "--target", "armv7-linux-androideabi",
+        "--target", "aarch64-linux-android", "-p", "yaai-tv")
 }
 
 val stageRust = tasks.register<Copy>("stageRust") {
     dependsOn(rust)
-    from("../../target/armv7-linux-androideabi/release/libyaai_tv.so")
-    into(layout.buildDirectory.dir("native/armeabi-v7a"))
+    from("../../target/armv7-linux-androideabi/release/libyaai_tv.so") { into("armeabi-v7a") }
+    from("../../target/aarch64-linux-android/release/libyaai_tv.so") { into("arm64-v8a") }
+    into(layout.buildDirectory.dir("native"))
 }
 
 // spec: docs/architecture/platforms.md#tv-home-surface

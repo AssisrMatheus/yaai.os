@@ -78,6 +78,14 @@ it is chosen. Confirm saves for this viewer; Back keeps the saved look.
 - Position: Low by default, or Raised for pictures with text or detail near the bottom edge.
 - Timing is not a preference. It belongs to one playback and lives in [[screens/tv-subtitle-controls.screen]].
 
+### Projector and inputs
+
+Device settings opens Android settings. Default Home app asks Android to choose a launcher. Neither requires a viewer. Keep the stock launcher enabled because it can own projection, calibration and remote controls.
+
+On projector hardware or devices with HDMI input, offer Projector and inputs. Recheck connected HDMI passthrough inputs when opening the list and before switching. Route them to the native TV handler or, when no handler is exposed, a fullscreen Android TvView passthrough session. Never capture or decode HDMI frames in the launcher. Release the session on leaving the screen. Also expose available firmware input, projection, correction and focus tools. Warn before starting focus because it can clear a calibrated image. If Android blocks a destination, report the failure and retain Settings. Firmware can restrict individual tools to privileged apps.
+
+The [HY450 Control project](https://github.com/visorcraft/HY450-Control) documents a retail H713 build, its native source and focus activities, and the calibration reset. [HDMI Launcher](https://github.com/vipluk/HDMI-Launcher) documents another Allwinner input path. [Clean Your TV](https://github.com/Gathin23/cleanyourtv/tree/main/examples/hotack-l018) documents the LuminaOS settings activity. Treat [M800](https://www.magcubic.com/products/magcubic-projector-m800) and [HY450 Max](https://www.magcubic.com/products/home-projector-hy450max) as separate device candidates. Detect capabilities at runtime. Verify the actual firmware, Home after reboot, remote return, HDMI signal changes, input delay and correction retention on hardware before claiming compatibility.
+
 ## Navigation
 
 Enter from Settings in [[screens/tv-home.screen]]. Back returns from a choice to its preference,
@@ -93,6 +101,7 @@ Keep underlying content out of focus and accessibility traversal.
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/ProfileAvatar.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/Projector.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/SettingsPage.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/SubtitleLook.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/SubtitleSample.kt`

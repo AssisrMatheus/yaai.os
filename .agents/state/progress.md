@@ -1,5 +1,7 @@
 # Progress
 
+- T-099 implemented. Projector hardware verification blocked pending ADB.
+
 G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-home-shelves.md.
 
 - T-098 accepted. Shield integration pending under T-003.

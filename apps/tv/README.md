@@ -1,9 +1,9 @@
 # yaai.os on Android TV
 
 Build on Linux or macOS with Gradle 9.4.1, Android SDK 36, build tools 36, NDK 27.2.12479018 and the pinned Rust toolchain.
-Set ANDROID_HOME to the SDK root and install the Rust target with `rustup target add armv7-linux-androideabi`.
+Set ANDROID_HOME to the SDK root and install both Rust targets with `rustup target add armv7-linux-androideabi aarch64-linux-android`.
 From the repository root run `gradle -p apps/tv assembleDebug`. The APK under `apps/tv/build/outputs/apk/debug/`
-includes the Rust library for the 32-bit Shield.
+includes native libraries for the 32-bit Shield and 64-bit ARM devices.
 
 Install with `adb install -r apps/tv/build/outputs/apk/debug/*.apk`. Open `os.yaai.tv/.HomeActivity` before selecting it
 as Home. Keep your current launcher installed and enabled. Record its component before installing with
@@ -17,7 +17,7 @@ To undo a Home change, run `adb shell cmd package set-home-activity PACKAGE/ACTI
 - Open Library to switch profiles or choose a server. Hold OK on a library to pin it to Home. Hold OK on a playable title to add it to the queue.
 - During playback, Menu shows controls and Down opens Play next. Back returns to the controls. More groups secondary actions. For music use Lyrics to switch views. Press Up for the timeline, Left or Right to preview, OK to seek or Back to cancel. Previews show a time alone if a frame is unavailable.
 - Open Settings, choose Appearance and switch Liquid Glass off for opaque controls. Reduce motion is independent. Both settings belong to the selected viewer.
-- Device settings remain available from Settings.
+- In Settings, Default Home app opens the Android chooser. Device settings opens native settings. On supported projectors, Projector and inputs lists connected HDMI ports and firmware controls. Keep the manufacturer launcher enabled for projection tools. Auto focus can reset saved keystone adjustments.
 
 ## Update a provisioned development Shield
 

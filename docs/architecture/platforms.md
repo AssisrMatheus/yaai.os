@@ -15,6 +15,8 @@ The Android TV emulator result and Linux native overlay evidence are in [[resear
 
 ## TV Home surface
 
+Package armeabi-v7a and arm64-v8a together for 32-bit and 64-bit Android systems. Install both Rust targets before building. On Android projectors, support standard Launcher and Home resolution even without Leanback. Offer the system Home chooser. Keep the vendor launcher installed and enabled. Include regular launchable apps on non-Leanback devices. See [[screens/tv-settings.screen#Projector and inputs]].
+
 Android TV takes its interface text from the host-owned `tv` bundle in [[specs/message-catalogue.spec]]. Generate platform resources for the catalogue locales during the build. Negotiate the device language at activity entry, including language-only matches and the catalogue default. Preserve provider titles and names. Keep playback times and rate digits locale-aware.
 
 The Shield host starts Rust and forwards lifecycle and input. Rust controls focus and projects [[screens/tv-home.screen]] onto Android system controls through the platform boundary. Keep the original Home handler enabled. Opening another app always requires an explicit selection. Discover installed TV activities off the interaction thread.

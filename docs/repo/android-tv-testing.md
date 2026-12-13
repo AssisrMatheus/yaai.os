@@ -36,7 +36,7 @@ adb -s "$tv" shell getprop sys.boot_completed
 
 ## Install the current checkout
 
-Skip this section to explore an already installed build. For changed code, rebuild. The standard TV APK packages ARMv7 for the Shield. Build the matching x86_64 Rust library, replace the native libraries in a temporary copy of the debug APK, then align and sign it. This leaves the Gradle outputs intact. The host needs the Android SDK, Gradle and ARM target in `apps/tv/README.md`, plus `rustup target add x86_64-linux-android` once. Cargo reuses unchanged inputs.
+Skip this section to explore an already installed build. For changed code, rebuild. The standard TV APK packages ARMv7 and ARM64. Build the matching x86_64 Rust library, replace the native libraries in a temporary copy of the debug APK, then align and sign it. This leaves the Gradle outputs intact. The host needs the Android SDK, Gradle and ARM targets in `apps/tv/README.md`, plus `rustup target add x86_64-linux-android` once. Cargo reuses unchanged inputs.
 
 ```bash
 (

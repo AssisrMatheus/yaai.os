@@ -248,6 +248,7 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        settings.detectProjector()
         starts.resume()
         liveTv.resume()
         if (active == 5) discover()
@@ -760,7 +761,9 @@ class HomeActivity : Activity() {
             val snapshot = runCatching {
                 val manager = packageManager
                 val apps = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER)
-                val entries = manager.queryIntentActivities(apps, 0)
+                val regular = if (manager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_LEANBACK))
+                    emptyList() else manager.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+                val entries = (manager.queryIntentActivities(apps, 0) + regular)
                     .filter { it.activityInfo.packageName != packageName && it.activityInfo.exported }
                     .distinctBy { it.activityInfo.packageName }
                     .map {
@@ -4170,7 +4173,7 @@ class HomeActivity : Activity() {
     private var libraryBusy = false
     // screen: docs/screens/tv-home.screen.md#preferences
     private var preferences: JSONObject? = null
-    private val settings = ViewerSettings(this, { launch(Intent(Settings.ACTION_SETTINGS)) },
+    private val settings = ViewerSettings(this, { openSystem(Intent(Settings.ACTION_SETTINGS)) },
         { profilePicker() }, { plex, forget -> openLibrary(plex, forget = forget) }, { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
         renameViewer = ::renameViewer, save = ::storePreferences)
 
@@ -4204,7 +4207,7 @@ class HomeActivity : Activity() {
                 if (saved) {
                     val savedPreferences = result.getJSONObject("preferences")
                     val old = preferences
-                    val reordered = old?.optJSONObject("shelf_orders").toString() != savedPreferences.optJSONObject("shelf_orders").toString()
+                    val reordered = old?.optJSONObject("shelf_orders")?.toString() != savedPreferences.optJSONObject("shelf_orders")?.toString()
                     if (reordered && active == 7) streamPage.order(shelfOrder(savedPreferences, "live"), true)
                     val resize = (reordered && shelves.enabled) || old?.optInt("scale") != savedPreferences.optInt("scale") ||
                         old.optInt("columns") != savedPreferences.optInt("columns")

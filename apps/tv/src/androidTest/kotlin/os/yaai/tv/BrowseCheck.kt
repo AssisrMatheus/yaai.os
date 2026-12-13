@@ -18,6 +18,13 @@ import org.json.JSONObject
 internal fun Instrumentation.checkBrowse() {
     runOnMainSync {
         val context = targetContext
+        // screen: docs/screens/tv-settings.screen.md#projector-and-inputs
+        check(firmwareTools { false }.isEmpty())
+        val tools = firmwareTools { it.packageName in setOf("com.hysd.vafocus", "com.softwinner.awsource") }
+        check(tools.map { it.label } == listOf(R.string.input_source, R.string.keystone, R.string.auto_keystone))
+        check(tools.last().intent.component?.className == "com.hysd.vafocus.VajzActivity")
+        val lumina = firmwareTools { it.packageName == "com.htc.luminaos" }
+        check(lumina.any { it.label == R.string.projection } && lumina.none { it.label == R.string.auto_keystone })
         // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
         val themed = android.view.ContextThemeWrapper(context, R.style.vision)
         val layer = LayoutInflater.from(themed).inflate(R.layout.playback, null)

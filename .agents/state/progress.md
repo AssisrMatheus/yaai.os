@@ -1,5 +1,6 @@
 # Progress
 
+- T-105 accepted. Six History cards had no community frames.
 - T-104 accepted. Home show ordering and artwork deployed to Shield.
 - T-103 accepted. Shield confirmed live audience refresh from both tabs.
 - T-102 accepted. Live audience badges and playback verified with emulator fixtures and source tests.
@@ -7,9 +8,9 @@
 - T-100 accepted. Shield search matches SmartTube with DeArrow enabled.
 - T-099 implemented. Projector hardware verification blocked pending ADB.
 
-G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-home-shows.md.
+G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-history-dearrow.md.
 
-Open 2, blocked 1, done 101. No jobs running. T-099 awaits projector ADB.
+Open 2, blocked 1, done 102. No jobs running. T-099 awaits projector ADB.
 
 - T-098 accepted. Shield checks recorded in latest handoff.
 

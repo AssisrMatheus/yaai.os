@@ -117,6 +117,8 @@ OK on an application opens it. Settings always offers device settings, even with
 
 ## Navigation
 
+Open [[screens/live-tv.screen]] from TV between Apps and Settings. Keep the same navbar mounted as it scrolls offscreen on OK or Down. Back from guide content restores focus to TV.
+
 YouTube opens [[screens/youtube-home.screen]] for the configured account and returns to the same control.
 
 - Reached from: system Home or app launcher.

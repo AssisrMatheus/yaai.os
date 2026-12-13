@@ -7,7 +7,7 @@ use ui_behaviours::roving_focus::{
 use ui_kernel::Position;
 
 /// Navigation destinations preceding the application grid.
-pub const TABS: usize = 7;
+pub const TABS: usize = 8;
 /// Number of application tiles in a complete row.
 pub const COLUMNS: usize = 5;
 
@@ -41,6 +41,8 @@ pub enum Command {
     Search,
     /// Open the viewer’s mixed playback queue.
     Queue,
+    /// Open the profile’s TV guide.
+    LiveTv,
     /// Open the device settings.
     Settings,
     /// Launch an entry in the current snapshot.
@@ -139,7 +141,11 @@ impl Home {
                 self.active = 5;
                 Command::Discover
             }
-            6 => Command::Settings,
+            6 => {
+                self.active = 6;
+                Command::LiveTv
+            }
+            7 => Command::Settings,
             index => Command::Launch(Position(index.saturating_sub(TABS))),
         }
     }
@@ -287,6 +293,7 @@ mod tests {
             Command::YouTube,
             Command::Library,
             Command::Discover,
+            Command::LiveTv,
             Command::Settings,
         ] {
             assert_eq!(model.update(Input::Activate), Some(command));
@@ -294,7 +301,7 @@ mod tests {
         }
         assert_eq!(model.update(Input::Click(Position(TABS))), None);
         assert_eq!(model.update(Input::Back), None);
-        assert_eq!(model.focus(), Position(5));
+        assert_eq!(model.focus(), Position(6));
     }
 }
 
@@ -310,3 +317,10 @@ mod youtube;
 
 /// Worker-owned media server sessions.
 pub mod library;
+
+/// Virtual TV schedule.
+pub mod guide;
+/// IPTV source adapters.
+pub mod iptv;
+#[cfg(any(test, target_os = "android"))]
+mod live;

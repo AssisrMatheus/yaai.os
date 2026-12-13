@@ -7835,13 +7835,18 @@ version = "0.1.0"
 name = "yaai-tv"
 version = "0.1.0"
 dependencies = [
+ "flate2",
+ "jiff",
  "jni",
  "jni-sys 0.4.1",
+ "reqwest",
+ "serde",
  "serde_json",
  "sha2",
  "tempfile",
  "ui-behaviours",
  "ui-kernel",
+ "xml-rs",
  "yaai-jellyfin-source",
  "yaai-player",
  "yaai-plex-source",

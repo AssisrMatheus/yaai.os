@@ -37,12 +37,13 @@ class HomeActivity : Activity() {
     private var tiles = emptyList<Tile>()
     private lateinit var controls: List<Button>
     private lateinit var status: TextView
-    private val tabs = 7
+    private val tabs = 8
     private fun tabFor(route: Int) = if (route == 0 && catalog != null) 4 else when (route) {
         1 -> 3
         2 -> 4
         3 -> 0
         5 -> 5
+        6 -> 6
         else -> 2
     }
     private val activeTab get() = tabFor(active)
@@ -168,7 +169,7 @@ class HomeActivity : Activity() {
         super.onCreate(state)
         System.loadLibrary("yaai_tv")
         setContentView(R.layout.home)
-        controls = listOf(R.id.find, R.id.queue, R.id.feed, R.id.youtube, R.id.library, R.id.apps, R.id.settings)
+        controls = listOf(R.id.find, R.id.queue, R.id.feed, R.id.youtube, R.id.library, R.id.apps, R.id.live_tv, R.id.settings)
             .map { findViewById<Button>(it) }
         controls.forEachIndexed { index, button ->
             button.isActivated = index == activeTab
@@ -247,12 +248,14 @@ class HomeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         starts.resume()
+        liveTv.resume()
         if (active == 5) discover()
     }
 
     // screen: docs/screens/tv-home.screen.md#lifecycle
     override fun onPause() {
         starts.pause()
+        liveTv.pause()
         if (changing.visibility == View.VISIBLE) stopChange()
         cancelQueue()
         closeVideo()
@@ -271,6 +274,7 @@ class HomeActivity : Activity() {
         previewFeed?.let { status.removeCallbacks(it) }
         previewRevision++
         worker.shutdownNow()
+        liveTv.destroy()
         cancelBrowsing()
         actions.offer(Action(-1, 0, 0))
         accountWorker.shutdown()
@@ -304,6 +308,7 @@ class HomeActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (!settings.visible && liveTv.key(event)) return true
         val key = event.keyCode
         if (settings.visible) {
             if (key == KeyEvent.KEYCODE_BACK || key == KeyEvent.KEYCODE_DPAD_LEFT) {
@@ -574,6 +579,10 @@ class HomeActivity : Activity() {
     }
 
     private fun send(key: Int, index: Int = -1, restored: Int = -1, animateRows: Boolean = motion) {
+        if (selected == 6 && key == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (owner == 0L) profilePicker(forTv = true) else enterTv()
+            return
+        }
         if (key in 19..23 || key == -1) showReturn = null
         waitingRight = null
         if (catalog != null && enterResults && catalogLoading && selected == activeTab &&
@@ -663,6 +672,7 @@ class HomeActivity : Activity() {
         when (command) {
             1 -> { if (active != 5) resetGrid(); active = 5; discover() }
             2 -> settings.show(viewer, preferences)
+            10 -> if (owner == 0L) profilePicker(forTv = true) else enterTv()
             5 -> when {
                 owner == 0L -> profilePicker(forYouTube = true)
                 active == 1 && sidebar.available -> enterSidebar()
@@ -851,6 +861,7 @@ class HomeActivity : Activity() {
     private lateinit var current: Action
     private var active = 0
         set(value) {
+            if (field == 6 && value != 6) liveTv.exit()
             controls.take(tabs).forEach { it.isActivated = false }
             field = value
             controls[tabFor(value)].isActivated = true
@@ -3845,6 +3856,7 @@ class HomeActivity : Activity() {
                     val attached = grid.childCount
                     if (resize) { shelves.detach(); grid.removeAllViews() }
                     applyPreferences(savedPreferences)
+                    if (active == 6) liveTv.preferences()
                     if (refresh) enterHome()
                     else {
                         if (resize) {
@@ -3913,10 +3925,47 @@ class HomeActivity : Activity() {
 
     private var choosingForYouTube = false
     private var choosingForHome = false
+    private var choosingForTv = false
+    // screen: docs/screens/live-tv.screen.md#navigation
+    private fun enterTv() {
+        if (active != 6) {
+            request++
+            libraryBusy = false
+            controls.getOrNull(selected)?.isSelected = false
+            resetGrid()
+            active = 6
+        }
+        focusTv(false)
+        liveTv.open()
+    }
 
-    private fun profilePicker(forYouTube: Boolean = false, forSearch: Boolean = false, forQueue: Boolean = false, forHome: Boolean = false) {
+    private fun focusTv(navbar: Boolean) {
+        controls.getOrNull(selected)?.isSelected = false
+        selected = activeTab
+        controls[selected].isSelected = navbar
+        if (navbar) controls[selected].requestFocusFromTouch()
+    }
+
+    private val liveTv by lazy { LiveTv(this, { scale }, { glass }, { motion }, ::focusTv) {
+        if (active != 6) {
+            request++
+            libraryBusy = false
+            controls.getOrNull(selected)?.isSelected = false
+            resetGrid()
+            active = 6
+            focusTv(false)
+        }
+        starts.invalidate()
+        if (surface?.autoplay == true) surface?.toggle()
+        settings.close()
+        dialog?.dismiss()
+        closeVideo()
+    } }
+
+    private fun profilePicker(forYouTube: Boolean = false, forSearch: Boolean = false, forQueue: Boolean = false, forHome: Boolean = false, forTv: Boolean = false) {
         setupReturn = null
         choosingForHome = forHome
+        choosingForTv = forTv
         choosingForQueue = forQueue
         choosingForSearch = forSearch
         choosingForYouTube = forYouTube
@@ -4285,7 +4334,7 @@ class HomeActivity : Activity() {
                 when (kind) {
                     "profiles" -> {
                         val rows = reply.getJSONArray("rows")
-                        if ((choosingForHome || choosingForQueue || choosingForSearch || choosingForYouTube) && rows.length() == 1) {
+                        if ((choosingForTv || choosingForHome || choosingForQueue || choosingForSearch || choosingForYouTube) && rows.length() == 1) {
                             libraryRequest("select", profile = rows.getJSONObject(0).getLong("id"))
                             return@runOnUiThread
                         }
@@ -4298,11 +4347,12 @@ class HomeActivity : Activity() {
                     }
                     "selected" -> {
                         owner = reply.getLong("id")
+                        liveTv.profile(owner)
                         viewer = reply.getString("name")
                         provider = ""
                         clearProfilePresentation()
                         applyPreferences(reply.getJSONObject("preferences"))
-                        if (choosingForQueue) {
+                        if (choosingForTv) enterTv() else if (choosingForQueue) {
                             controls[selected].isSelected = false
                             selected = 1
                             controls[selected].isSelected = true
@@ -4310,6 +4360,7 @@ class HomeActivity : Activity() {
                             showQueue()
                         } else if (choosingForHome) enterHome() else if (choosingForSearch) enterSearch() else if (choosingForYouTube) openFeed() else libraryMenu()
                         choosingForHome = false
+                        choosingForTv = false
                         choosingForQueue = false
                         choosingForSearch = false
                         choosingForYouTube = false

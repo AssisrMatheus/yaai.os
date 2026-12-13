@@ -1,0 +1,49 @@
+---
+description: Profile IPTV sources, guide interaction and reminders.
+tags: [tv, playback]
+---
+
+# Live TV
+
+Connect a viewer to one playlist or account. Preserve the current picture while exploring the schedule.
+
+## Rules
+
+### Sources
+
+Treat names enclosed in at least three hash marks on each side as section headings even if they carry an EPG ID. Carry the heading into following rows of the same provider category as searchable context. Keep single hash names. Normalize uppercase display titles while preserving network acronyms, region codes, resolution labels and authored mixed case. Keep provider identifiers stable. Validate replacement sources before changing persisted selections.
+Xtream and signed M3U links require credentials in provider-defined paths or queries. Restrict this exception to the private transport and saved source. Never include them in diagnostics, reminder data or the guide.
+
+Accept an HTTP(S) M3U URL or Xtream server, username and password and an optional XMLTV URL. Keep credentials private to the profile. Never log URLs. Fetch with bounded workers and timeouts. Make channels usable before schedule and on-demand work finishes. A guide failure leaves tuning available. Distinguish expired access and offer replacement. Keep the prior preview through failed replacement. Release it when the new source is saved. A successful playback retry restores the tuned station and reminder suppression. Group live variants by normalized station name and region, preserving numbered networks and time shifts. Rank advertised resolution descending, retain all streams for explicit selection. Keep on-demand titles separate.
+
+### Guide
+
+See [[screens/live-tv.screen]]. Project bounded visible rows and a time window, preserving a common time across vertical moves. Search station names. Pin one station first and save multiple favourites by stable key per viewer. Select a live programme to tune and a future programme to offer Notify me. Persist title, station and start and end times. While the app is active, offer a due reminder across screens unless already tuned. Dismiss keeps playback. Accept pauses existing playback before switching. Never record.
+
+### Playback
+
+Use one native video surface. A continuous transport stream has no second recording download, even if the extractor reports a static timeline. Down opens a compact guide above uninterrupted playback. Show programme time and progress, channel choices and return to live. Avoid seeking on linear streams. Retry failures without losing the guide.
+
+### Filters
+
+Combine collection (channels, favourites or on demand), region, category, language and availability. Show current selections. Use provider labels for region and explicit language metadata or named language sections when available. Working means playback reached ready this session. Keep unknown streams in All, never probe the lineup. Include a with-guide choice and report matching and scheduled station counts. Build options on demand, show only a window and preserve Back.
+
+## Covers
+
+- `apps/tv/src/live/bridge.rs`
+- `apps/tv/src/live/tests.rs`
+- `apps/tv/src/guide/tests.rs`
+- `apps/tv/src/guide/filters.rs`
+- `apps/tv/src/iptv/lineup.rs`
+- `apps/tv/src/iptv/xmltv.rs`
+- `apps/tv/src/iptv/xtream.rs`
+- `apps/tv/src/iptv/tests.rs`
+- `apps/tv/src/iptv/titles.rs`
+
+- `apps/tv/src/live.rs`
+- `apps/tv/src/iptv.rs`
+- `apps/tv/src/guide.rs`
+
+## References
+
+[Channels settings](https://getchannels.com/docs/apps/usage/settings/) separates quick browsing and favourite collections from tuning.

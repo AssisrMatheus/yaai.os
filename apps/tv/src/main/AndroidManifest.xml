@@ -12,7 +12,7 @@
             <category android:name="android.intent.category.HOME" />
         </intent>
     </queries>
-    <application android:localeConfig="@xml/locales" android:label="@string/brand" android:allowBackup="false"
+    <application android:usesCleartextTraffic="true" android:localeConfig="@xml/locales" android:label="@string/brand" android:allowBackup="false"
         android:theme="@style/vision"
         android:icon="@drawable/mark" android:banner="@drawable/mark">
         <activity android:name=".HomeActivity" android:exported="true"

@@ -12,6 +12,14 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [dependencies]
+# spec: docs/specs/live-tv.spec.md#sources
+# Reuse the workspace transport and wire codecs. Stream gzip XMLTV with explicit UTC offsets.
+jiff = { version = "0.2", default-features = false, features = ["std"] }
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+xml = { package = "xml-rs", version = "0.8", default-features = false }
 sha2 = { version = "0.10", default-features = false }
 yaai-jellyfin-source = { version = "0.1.0", path = "../../packages/jellyfin-source" }
 yaai-plex-source = { version = "0.1.0", path = "../../packages/plex-source" }
@@ -23,11 +31,10 @@ ui-kernel = { version = "0.1.0", path = "../../packages/ui-kernel" }
 ui-behaviours = { version = "0.1.0", path = "../../packages/ui-behaviours" }
 
 [target.'cfg(target_os = "android")'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["native-tls-vendored"] }
 jni-sys = "0.4.1"
 jni = "0.22.4"
-serde_json = "1"
 yaai-youtube-source = { version = "0.1.0", path = "../../packages/youtube-source" }
 
 [dev-dependencies]
-serde_json = "1"
 tempfile = "3"

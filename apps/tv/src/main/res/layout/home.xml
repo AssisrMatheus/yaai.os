@@ -26,9 +26,10 @@
         <Button style="@style/Navigation" android:id="@+id/youtube" android:text="@string/youtube"/>
         <Button style="@style/Navigation" android:id="@+id/library" android:text="@string/library"/>
         <Button style="@style/Navigation" android:id="@+id/apps" android:text="@string/apps"/>
+        <Button style="@style/Navigation" android:id="@+id/live_tv" android:text="@string/live_tv"/>
         <Button style="@style/NavSymbol" android:id="@+id/settings" android:contentDescription="@string/settings" android:drawableStart="@drawable/vision_icon_settings"/>
     </os.yaai.tv.NavigationBar>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+    <LinearLayout android:id="@+id/browse_content" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
         android:clipChildren="false">
     <ScrollView android:id="@+id/catalog_pane" android:layout_width="188dp" android:layout_height="match_parent"
         android:layout_marginEnd="18dp" android:layout_marginTop="10dp" android:scrollbars="none" android:focusable="false" android:visibility="gone">

@@ -83,6 +83,10 @@ private const val STREAM_LIMIT = 2
 private const val MANIFEST_PREFIX = "manifest/"
 
 // spec: docs/specs/android-video.spec.md#transport
+// spec: docs/specs/live-tv.spec.md#playback
+internal fun iptvTarget(origin: HttpUrl, target: HttpUrl): Boolean =
+    (!origin.isHttps || target.isHttps) && target.username.isEmpty() && target.password.isEmpty() && target.fragment == null
+
 private fun HttpUrl.secure() = isHttps && username.isEmpty() && password.isEmpty() && fragment == null
 private fun HttpUrl.googleVideo() = port == 443 && host.endsWith(".googlevideo.com")
 
@@ -99,13 +103,13 @@ internal fun permitted(origin: HttpUrl, target: HttpUrl, authenticated: Boolean 
 internal fun ignoredRange(range: String?, status: Int): Boolean =
     status in 200..299 && status != 206 && range != null && !range.startsWith("bytes=0-")
 
-private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String, String>, agent: String?): DataSource.Factory {
+private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String, String>, agent: String?, iptv: Boolean = false): DataSource.Factory {
     // Redirects are resolved before the next connection, even before its DNS lookup.
     val restricted = client.newBuilder().followRedirects(false).addInterceptor { chain ->
         val original = chain.request()
         var target = original.url
         for (hop in 0..MAX_REDIRECTS) {
-            if (!permitted(origin, target, headers.isNotEmpty())) throw IOException("Unapproved media origin")
+            if (if (iptv) !iptvTarget(origin, target) else !permitted(origin, target, headers.isNotEmpty())) throw IOException("Unapproved media origin")
             val request = original.newBuilder().url(target)
             if (target.host == origin.host && target.port == origin.port) {
                 for ((name, value) in headers) request.header(name, value)
@@ -467,6 +471,7 @@ class VideoSurface(
         if (session.complete && durationMs > 0) return durationMs
         return session.bufferedEnd()
     }
+    fun mutePreview(value: Boolean) { current?.player?.volume = if (value) 0f else 1f }
     val autoplay get() = current?.player?.playWhenReady == true
     val playing get() = current?.player?.isPlaying == true
 
@@ -476,7 +481,8 @@ class VideoSurface(
         stop()
         val video = videoUrl.toHttpUrlOrNull()
         val audio = audioUrl?.toHttpUrlOrNull()
-        if (video == null || !video.secure() ||
+        val iptv = provider == "iptv" && headers.isEmpty() && audioUrl == null
+        if (video == null || !(if (iptv) iptvTarget(video, video) else video.secure()) ||
             (audioUrl != null && (audio == null || !permitted(video, audio)))) {
             onState("failed")
             return
@@ -799,7 +805,7 @@ class VideoSurface(
         fun start(inputs: List<HttpUrl>, headers: Map<String, String>, storage: PlaybackCache?, agent: String?) {
             cache = storage
             val upstream = if (DEVELOPMENT && specimenSource != null) specimenSource
-                else transport(client, inputs.first(), headers, agent)
+                else transport(client, inputs.first(), headers, agent, provider == "iptv" && headers.isEmpty())
             if (headers.isNotEmpty()) {
                 val bounded = client.newBuilder().dispatcher(textCalls).readTimeout(35, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
                 val text = transport(bounded, inputs.first(), headers, null)
@@ -845,7 +851,7 @@ class VideoSurface(
                     val uri = inputs.first()
                     previewSource = { PreviewFrames(cached, Uri.parse(uri.toString()), library?.preview, trace) }
                 }
-                if (broadcast) HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists()).createMediaSource(it.item)
+                if (broadcast && provider != "iptv") HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists()).createMediaSource(it.item)
                 else if (library != null) DefaultMediaSourceFactory(
                     if (headers.isEmpty()) data else DataSource.Factory { LibraryWindow(data.createDataSource()) }, library
                 )
@@ -873,7 +879,7 @@ class VideoSurface(
                     trace?.ready(android.os.SystemClock.elapsedRealtime())
                     // The host may reject a stream with missing audio and immediately replace it.
                     onState("ready")
-                    if (current === this && !started && !player.isCurrentMediaItemLive) {
+                    if (current === this && !started && !broadcast && !player.isCurrentMediaItemLive) {
                         started = true
                         sample.run()
                         cache?.let { storage -> streams.forEach { prefetch(storage, it) } }

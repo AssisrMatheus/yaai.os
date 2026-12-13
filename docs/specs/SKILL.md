@@ -53,3 +53,4 @@ Use the contracts indexed below.
 | TV stream selection | [[specs/tv-streams.spec]] |
 | Android video surface | [[specs/android-video.spec]] |
 | Paired TV grant exchange | [[specs/television-oauth.spec]] |
+| Live TV | [[specs/live-tv.spec]] |

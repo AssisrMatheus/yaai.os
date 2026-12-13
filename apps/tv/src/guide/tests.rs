@@ -419,6 +419,41 @@ fn memberships_persist_by_station_and_follow_playback_overlays() {
     }
 }
 
+/// screen: docs/screens/live-tv.screen.md#behaviours
+#[test]
+fn right_renames_highlighted_group_without_switching_or_losing_members() {
+    let mut g = guide();
+    drive(&mut g, &["left"]);
+    memberships(&mut g);
+    assert_eq!(g.update("ok", NOW), "create_group");
+    assert_eq!(submit(&mut g, "News"), "save");
+    assert_eq!(g.update("right", NOW), "rename_group");
+    assert_eq!(g.view(NOW)["groupName"], "News");
+    drive(
+        &mut g,
+        &[
+            "group_cancel",
+            "back",
+            "back",
+            "left",
+            "ok",
+            "down",
+            "down",
+            "down",
+        ],
+    );
+    assert_eq!(g.update("right", NOW), "rename_group");
+    assert_eq!(submit(&mut g, "World"), "save");
+    assert_eq!(g.view(NOW)["total"], 10);
+    let mut restored = guide();
+    restored.prefs = serde_json::from_slice(&serde_json::to_vec(&g.prefs).unwrap()).unwrap();
+    let groups = restored.home_groups();
+    let group = groups.first().expect("renamed group");
+    assert_eq!(group["name"], "World");
+    assert_eq!(group["shelf"], "News");
+    assert_eq!(group["stations"].as_array().unwrap().len(), 1);
+}
+
 /// Removing the last station returns focus to the collection selector. Editing
 /// an empty group cannot rename or remove another collection.
 #[test]

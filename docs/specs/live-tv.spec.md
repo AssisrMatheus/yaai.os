@@ -18,6 +18,8 @@ Accept an HTTP(S) M3U URL or Xtream server, username and password and an optiona
 
 ### Guide
 
+Rename the highlighted group independently of the current filter. Preserve station membership and Home shelf identity across renames. Older groups use their original display name as shelf identity.
+
 See [[screens/live-tv.screen]]. Project bounded visible rows and a time window, preserving a common time across vertical moves. Search station names. Pin one station first and save multiple favourites by stable key per viewer. Store named channel groups as additional per-profile collections of stable station keys. Preserve older saved favourites and scope groups to the same source. Trim names, limit them to 40 Unicode scalar values, reject controls, blanks and case-insensitive duplicates, and keep long lists windowed. Group membership changes must preserve a valid selection even when the group empties. Select a live programme to tune and a future programme to offer Notify me. Persist title, station and start and end times. While the app is active, offer a due reminder across screens unless already tuned. Dismiss keeps playback. Accept pauses existing playback before switching. Never record.
 
 ### Playback

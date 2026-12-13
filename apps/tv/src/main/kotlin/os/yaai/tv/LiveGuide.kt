@@ -576,10 +576,17 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
                 val option = if (dropdown == 1 && item.optString("value").isNotBlank())
                     region(item.optString("value")) else if (dropdown == 3 && item.optString("value").isNotBlank())
                     language(item.optString("value")) else label(item)
-                val title = if (item.optString("label") == "group")
-                    option + separator + numbers.format(item.optInt("count")) else option
+                val group = item.optString("label") == "group"
+                val count = if (group) separator + numbers.format(item.optInt("count")) else ""
+                val hint = if (group && item.optBoolean("focus")) "  → " + context.getString(R.string.live_rename_group) else ""
+                val title = if (hint.isEmpty()) option + count else {
+                    textSize = 17f * scale
+                    val space = (w - dp(72) - paint.measureText(count + hint)).coerceAtLeast(0f)
+                    TextUtils.ellipsize(option, paint, space, TextUtils.TruncateAt.END).toString() + count + hint
+                }
                 bind(item, title, 17f)
-                accessibilityDelegate = if (item.optString("label") == "group") membership else null
+                if (group) contentDescription = option + count + hint
+                accessibilityDelegate = if (group) membership else null
                 if (item.optBoolean("active")) text = "✓  $title"
                 place(dp(12), offset + i * dp(50), w - dp(24), dp(48))
             }

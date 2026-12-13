@@ -235,7 +235,12 @@ impl Guide {
             "up" => self.navigate(Direction::Up, now),
             "down" => self.navigate(Direction::Down, now),
             "left" => self.navigate(Direction::Left, now),
-            "right" => self.navigate(Direction::Right, now),
+            "right" => {
+                if let Some(effect) = self.rename_highlighted() {
+                    return effect;
+                }
+                self.navigate(Direction::Right, now);
+            }
             _ => {
                 if let Some(query) = event.strip_prefix("query:")
                     && self.menu.is_none()

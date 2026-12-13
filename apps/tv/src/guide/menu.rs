@@ -160,6 +160,22 @@ impl Guide {
         format!("tune:{source}:{index}:{variant}")
     }
 
+    /// Right edits the highlighted group without selecting it or toggling membership.
+    pub(super) fn rename_highlighted(&mut self) -> Option<String> {
+        let menu = self.menu.as_ref()?;
+        let ("group", _) = self.option(menu.index)? else {
+            return None;
+        };
+        let offset = if menu.dropdown.is_some() {
+            COLLECTIONS.len()
+        } else {
+            1
+        };
+        let group = GroupIndex(menu.index.checked_sub(offset)?);
+        let menu = self.menu.take()?;
+        Some(self.edit_group(menu, Action::Rename(group)))
+    }
+
     /// Commit one focused action, never a hovered sibling.
     pub(super) fn activate(&mut self, now: i64) -> String {
         if let Some(menu) = &self.menu {

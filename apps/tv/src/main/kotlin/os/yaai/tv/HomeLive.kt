@@ -34,7 +34,7 @@ internal fun stationCards(groups: JSONArray) = buildList {
     for (index in 0 until groups.length()) {
         val group = groups.getJSONObject(index)
         val name = group.getString("name")
-        val shelf = Shelf("tv:$name", name)
+        val shelf = Shelf("tv:" + group.optString("shelf", name), name)
         val stations = group.getJSONArray("stations")
         for (column in 0 until stations.length()) {
             val station = stations.getJSONObject(column)

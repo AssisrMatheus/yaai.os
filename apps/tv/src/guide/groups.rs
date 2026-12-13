@@ -16,8 +16,22 @@ pub(super) struct GroupIndex(pub(super) usize);
 pub(super) struct Group {
     /// Trimmed display name.
     pub(super) name: String,
+    /// Original Home identifier after renaming, absent on legacy groups.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    shelf: String,
     /// Membership persists across changes in provider ordering.
     pub(super) members: BTreeSet<String>,
+}
+
+impl Group {
+    /// Keep older Home orders keyed by the original group name.
+    fn shelf_key(&self) -> &str {
+        if self.shelf.is_empty() {
+            &self.name
+        } else {
+            &self.shelf
+        }
+    }
 }
 
 /// Requests for the native text editor or confirmation alert.
@@ -142,7 +156,18 @@ impl Guide {
                 let Some(channel) = self.channel(self.row) else {
                     return String::new();
                 };
+                // Reusing a former display name must not merge two Home rows.
+                let mut identifier = name.to_owned();
+                while self
+                    .prefs
+                    .groups
+                    .iter()
+                    .any(|group| group.shelf_key() == identifier)
+                {
+                    identifier.push('#');
+                }
                 let group = Group {
+                    shelf: identifier,
                     name: name.into(),
                     members: BTreeSet::from([channel.id.clone()]),
                 };
@@ -157,6 +182,9 @@ impl Guide {
                 let Some(group) = self.prefs.groups.get_mut(i.0) else {
                     return String::new();
                 };
+                if group.shelf.is_empty() {
+                    group.shelf.clone_from(&group.name);
+                }
                 name.clone_into(&mut group.name);
                 self.menu = None;
             }
@@ -195,7 +223,7 @@ impl Guide {
                     })
                     .collect();
                 (!stations.is_empty())
-                    .then(|| serde_json::json!({"name": group.name, "stations": stations}))
+                    .then(|| serde_json::json!({"name": group.name, "shelf": group.shelf_key(), "stations": stations}))
             })
             .collect()
     }

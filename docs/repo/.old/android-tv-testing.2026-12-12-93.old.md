@@ -2,7 +2,7 @@
 description: Run the Android TV emulator, install the current app, drive the remote and verify a change before using the Shield.
 tags: [repo, android, testing, old]
 superseded_by: '[[repo/android-tv-testing#Drive the remote and check the result]]'
-commit: pending
+commit: 512a53d
 ---
 
 # Android TV testing

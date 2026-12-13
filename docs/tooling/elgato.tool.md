@@ -15,9 +15,10 @@ bin/elgato /tmp/sound.wav --seconds 5 --json
 
 ## Commands
 
-The card shows the HDMI output of the physical NVIDIA Shield (non-Pro). Open each new PNG to inspect the current screen.
-After sending a control input separately, confirm the focus or screen change in a fresh capture. If the picture is blank
-or still loading, retry before deciding what to do. Use a short clip to inspect transitions.
+The card shows the physical Shield's HDMI output. From known focus, batch predictable remote inputs and inspect
+one fresh PNG at the destination. Pause sooner if the next action depends on the result or you need to check an
+intermediate state. Retry blank or loading frames. Use a short clip to inspect transitions. See
+[[repo/android-tv-testing#Drive the remote and check the result]] for an ADB example.
 
 Give a new file path. PNG skips the first half second while the card settles, then takes one 1280×720 SDR frame. MP4 records 720p60 SDR H.264 with AAC stereo. WAV records 48 kHz stereo PCM.
 Use Linux with FFmpeg (V4L2, PulseAudio, libx264) and pactl for sound. PipeWire's PulseAudio service works.

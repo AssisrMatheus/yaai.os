@@ -305,6 +305,18 @@ class HomeActivity : Activity() {
         }
         if (videoLayer != null) {
             if (handleMediaKey(event)) return true
+            if (discussion.chatFocused && key != KeyEvent.KEYCODE_BACK) {
+                when (discussion.chatKey(event)) {
+                    ChatRoute.NATIVE -> return super.dispatchKeyEvent(event)
+                    ChatRoute.TRANSPORT -> if (event.action == KeyEvent.ACTION_DOWN) {
+                        playerStrip?.yielded = false
+                        reveal()
+                        playerStrip?.restore()
+                    }
+                    else -> Unit
+                }
+                return true
+            }
             if (key !in 19..23 && key != 4 && key != 66 && key != KeyEvent.KEYCODE_MENU) return super.dispatchKeyEvent(event)
             if (event.action == KeyEvent.ACTION_DOWN && (event.repeatCount == 0 || key in 21..22)) control(key)
             return true
@@ -1361,7 +1373,7 @@ class HomeActivity : Activity() {
     private external fun caption(requested: String, index: Int): ByteArray
     private var recordingCaptions: RecordingCaptions? = null
     private external fun rate(live: Boolean, index: Int): Int
-    private external fun transport(key: Int, position: Long, duration: Long, failed: Boolean): Long
+    private external fun transport(key: Int, position: Long, duration: Long, failed: Boolean, overlay: Boolean = false): Long
     private val textWorker = Executors.newSingleThreadExecutor()
     private val resolver = Executors.newSingleThreadExecutor()
     private var videoLayer: View? = null
@@ -1577,7 +1589,9 @@ class HomeActivity : Activity() {
         if (entry != 0L && (state == "ended" || state == "failed")) {
             completion.record(entry, state)
             layer.post { if (videoLayer === layer) finishQueueItem() }
-        } else if (state == "ended") closeVideo() else reveal()
+        } else if (state == "ended") closeVideo()
+        else if (dismissedTransport && state != "failed") renderPlayback(layer)
+        else reveal()
     }
 
     private fun playVideo(index: Int, local: JSONObject? = null, queued: JSONObject? = null, prior: SourceTracks? = null) {
@@ -2163,14 +2177,27 @@ class HomeActivity : Activity() {
         }
         if (key in 21..22) {
             reveal()
-            playerStrip?.move(if (key == 21) -1 else 1)
+            if (playerStrip?.move(if (key == 21) -1 else 1) == false && key == 22 && discussion.chatOpen) {
+                playerStrip?.yielded = true
+                discussion.focusChat()
+            }
             return
         }
         if ((key == 23 || key == 66) && !hidden && playbackState != "failed") {
             playerStrip?.choose()
             return
         }
-        when (val command = transport(key, player?.positionMs ?: 0, player?.durationMs ?: 0, playbackState == "failed")) {
+        val overlay = backLayer(!hidden && musicView == null && playbackState != "opening", discussion.chatOpen)
+        when (val command = transport(key, player?.positionMs ?: 0, player?.durationMs ?: 0, playbackState == "failed", overlay != null)) {
+            -8L -> {
+                if (overlay == OverlayLayer.CHAT) {
+                    discussion.close()
+                    playerStrip?.yielded = false
+                }
+                dismissedTransport = true
+                videoLayer?.let(::renderPlayback)
+                return
+            }
             -1L -> { closeVideo(); if (combined) page?.let { renderSearch(it) } }
             -2L -> if (active == 2) { closeVideo(); libraryRequest("open", playbackIndex) }
                 else if (combined) { closeVideo(); activateSearch(playbackIndex) } else playVideo(playbackIndex)
@@ -2446,6 +2473,7 @@ class HomeActivity : Activity() {
             R.string.jump_live -> { player.jumpLive(); return }
             R.string.comments, R.string.chat -> {
                 youtubePlaying?.let {
+                    playerStrip?.yielded = title == R.string.chat
                     discussion.open(it, videoLayer, title == R.string.chat, glass, scale, motion) {
                         if (surface === player) {
                             reveal()
@@ -2643,7 +2671,10 @@ class HomeActivity : Activity() {
         .mapNotNull { (video.opt(it) as? String)?.takeIf(String::isNotBlank) }
         .joinToString(getString(R.string.metadata_separator))
 
+    private var dismissedTransport = false
+
     private fun reveal() {
+        dismissedTransport = false
         revealUntil = SystemClock.uptimeMillis() + 3000
         videoLayer?.let { renderPlayback(it) }
     }
@@ -2742,9 +2773,13 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun shouldHidePlayback() = discussion.visible || choicesSheet?.isShowing == true ||
-        subtitleSheet?.isShowing == true || musicView == null && optionsDialog?.isShowing != true &&
-        !dragging && surface?.playing == true && SystemClock.uptimeMillis() > revealUntil
+    private fun shouldHidePlayback() = transportHidden(
+        modal = discussion.visible || choicesSheet?.isShowing == true || subtitleSheet?.isShowing == true,
+        held = musicView != null || optionsDialog?.isShowing == true || dragging,
+        dismissed = dismissedTransport,
+        playing = surface?.playing == true,
+        expired = SystemClock.uptimeMillis() > revealUntil
+    )
 
     private fun positionCaptions(layer: View, strip: View) {
         val captions = layer.findViewById<View>(R.id.captions)

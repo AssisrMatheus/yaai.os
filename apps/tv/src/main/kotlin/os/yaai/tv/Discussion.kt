@@ -21,6 +21,7 @@ import android.view.Window
 import android.view.WindowManager
 import android.widget.AbsListView
 import android.widget.BaseAdapter
+import android.widget.FrameLayout
 import android.widget.ImageButton
 import android.widget.ListView
 import android.widget.TextView
@@ -51,6 +52,36 @@ internal fun chatSelection(size: Int, removed: Int, selected: Int, previousLast:
 // screen: docs/screens/youtube-home.screen.md#tv-discussion
 internal fun moreAfterFailure(action: Int, more: Boolean) = action in 24..27 && more
 
+/** Where a remote key goes while live chat owns focus. Chat never lets focus search escape to the page. */
+internal enum class ChatRoute { NATIVE, MESSAGES, TRANSPORT, STAY }
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+internal fun chatRoute(key: Int, onPlacement: Boolean, hasMessages: Boolean): ChatRoute = when {
+    key == KeyEvent.KEYCODE_MENU -> ChatRoute.TRANSPORT
+    !onPlacement -> ChatRoute.NATIVE
+    key == KeyEvent.KEYCODE_DPAD_LEFT -> ChatRoute.TRANSPORT
+    key == KeyEvent.KEYCODE_DPAD_DOWN -> if (hasMessages) ChatRoute.MESSAGES else ChatRoute.STAY
+    key == KeyEvent.KEYCODE_DPAD_UP || key == KeyEvent.KEYCODE_DPAD_RIGHT -> ChatRoute.STAY
+    else -> ChatRoute.NATIVE
+}
+
+/** Hosts live chat in the playback layer. It consumes clicks so the picture keeps its pause action. */
+private class ChatFrame(context: android.content.Context, private val wake: () -> Unit) : FrameLayout(context) {
+    init {
+        isClickable = true
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        wake()
+        return super.dispatchTouchEvent(event)
+    }
+
+    override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_HOVER_MOVE || event.actionMasked == MotionEvent.ACTION_SCROLL) wake()
+        return super.dispatchGenericMotionEvent(event)
+    }
+}
+
 // screen: docs/screens/youtube-home.screen.md#tv-discussion
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 internal class Discussion(
@@ -68,6 +99,17 @@ internal class Discussion(
     private var voteFocus: DiscussionEntry? = null
     private var sheet: Dialog? = null
     val visible get() = sheet?.isShowing == true
+    private var frame: ChatFrame? = null
+    private var placement: ImageButton? = null
+    private var wake: () -> Unit = {}
+    private var release: () -> Unit = {}
+    private var heading: View? = null
+    private var headingEnd = 0
+
+    /** Live chat shares the playback layer and stays open beside the transport. */
+    val chatOpen get() = frame != null
+    val chatFocused get() = frame?.hasFocus() == true
+    private val opened get() = sheet != null || frame != null
     private var picture: View? = null
     private var originalWidth = 0
     private var panelWidth = 0
@@ -84,7 +126,7 @@ internal class Discussion(
     private var rows = emptyList<DiscussionEntry>()
     private lateinit var list: ListView
     private lateinit var status: TextView
-    private val poll = Runnable { if (live && sheet != null) request(37, 1) }
+    private val poll = Runnable { if (live && opened) request(37, 1) }
 
     fun close() {
         ticket++
@@ -96,6 +138,14 @@ internal class Discussion(
         emotes?.close()
         emotes = null
         fit(false)
+        frame?.let { chat -> (chat.parent as? ViewGroup)?.removeView(chat) }
+        frame = null
+        release()
+        release = {}
+        placement = null
+        wake = {}
+        indentHeading(false)
+        heading = null
         picture = null
         sheet?.dismiss()
         sheet = null
@@ -119,6 +169,45 @@ internal class Discussion(
         }
     }
 
+    /** Keep the playback title clear of an overlaid chat panel. */
+    private fun indentHeading(indent: Boolean) {
+        val title = heading ?: return
+        val end = headingEnd + if (indent) panelWidth else 0
+        if (title.paddingEnd != end) title.setPaddingRelative(title.paddingStart, title.paddingTop, end, title.paddingBottom)
+    }
+
+    /**
+     * Overlaid chat sits inside the playback layer, above the picture and below the transport strip.
+     * Side by side it follows the narrowed layer. Moving between the two keeps focus on placement.
+     */
+    private fun mount(over: Boolean) {
+        val chat = frame ?: return
+        val layer = picture as? ViewGroup ?: return
+        val refocus = placement?.hasFocus() == true
+        (chat.parent as? ViewGroup)?.removeView(chat)
+        val bounds = FrameLayout.LayoutParams(panelWidth, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END)
+        if (over) layer.addView(chat, layer.indexOfChild(layer.findViewById(R.id.strip)).coerceAtLeast(0), bounds)
+        else (layer.parent as? ViewGroup)?.addView(chat, bounds)
+        indentHeading(over)
+        fit(!over)
+        if (refocus) placement?.requestFocus()
+    }
+
+    /** Give remote focus to the reader, or to placement until a message arrives. */
+    fun focusChat() {
+        if (frame == null) return
+        if (rows.isNotEmpty()) list.requestFocus() else placement?.requestFocus()
+    }
+
+    /** Route a remote key that reached chat. Native routes go back to the window for the focused view. */
+    fun chatKey(event: KeyEvent): ChatRoute {
+        if (frame == null) return ChatRoute.STAY
+        if (event.action == KeyEvent.ACTION_DOWN) wake()
+        val route = chatRoute(event.keyCode, placement?.hasFocus() == true, rows.isNotEmpty())
+        if (route == ChatRoute.MESSAGES && event.action == KeyEvent.ACTION_DOWN) list.requestFocus()
+        return route
+    }
+
     fun open(id: String, layer: View? = null, chat: Boolean = false, glass: Boolean = true,
              scale: Float = 1f, motion: Boolean = true, dismissed: () -> Unit = {}) {
         close()
@@ -133,6 +222,7 @@ internal class Discussion(
         panelWidth = (host.resources.displayMetrics.widthPixels * 0.36f * scale.coerceIn(0.9f, 1.1f)).toInt()
         val panel = host.layoutInflater.inflate(R.layout.discussion, null)
         val placement = panel.findViewById<ImageButton>(R.id.chatPlacement)
+        this.placement = placement
         val tip = panel.findViewById<TextView>(R.id.chatTip)
         val hideTip = Runnable { tip.visibility = View.INVISIBLE }
         val showTip = Runnable {
@@ -226,7 +316,7 @@ internal class Discussion(
             list.setOnScrollListener(object : AbsListView.OnScrollListener {
                 override fun onScrollStateChanged(view: AbsListView, state: Int) = Unit
                 override fun onScroll(view: AbsListView, start: Int, count: Int, total: Int) {
-                    if (view === list && count > 0 && pending == null && sheet != null) {
+                    if (view === list && count > 0 && pending == null && opened) {
                         prefetch(start, start + count)
                     }
                 }
@@ -248,6 +338,29 @@ internal class Discussion(
             if (params.height == 0) headerVisible(true)
             panel.removeCallbacks(idle)
             panel.postDelayed(idle, host.resources.getInteger(R.integer.chat_header_idle).toLong())
+        }
+        fun place() {
+            val over = overlay
+            panel.setBackgroundColor(if (over && glass) host.getColor(R.color.track_shadow)
+                else host.getColor(R.color.background))
+            placement.contentDescription = host.getString(if (over) R.string.chat_side else R.string.chat_overlay)
+            placement.setImageResource(if (over) R.drawable.chat_beside else R.drawable.chat_overlay)
+            if (frame != null) mount(over) else fit(!over)
+        }
+        placement.setOnClickListener { hint(false); overlay = !overlay; place() }
+        val stage = layer as? ViewGroup
+        if (live && stage != null) {
+            // Live chat stays in the playback window so the transport keeps working beside it.
+            heading = stage.findViewById(R.id.videoHeading)
+            headingEnd = heading?.paddingEnd ?: 0
+            frame = ChatFrame(host) { activity() }.also { it.addView(panel) }
+            wake = { activity() }
+            release = { panel.removeCallbacks(idle); hint(false) }
+            place()
+            activity()
+            placement.requestFocusFromTouch()
+            request(37, 0)
+            return
         }
         val dialog = object : Dialog(host, R.style.Sheet) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
@@ -294,15 +407,6 @@ internal class Discussion(
             setLayout(panelWidth, ViewGroup.LayoutParams.MATCH_PARENT)
             setWindowAnimations(0)
         }
-        fun place() {
-            val over = overlay
-            panel.setBackgroundColor(if (over && glass) host.getColor(R.color.track_shadow)
-                else host.getColor(R.color.background))
-            placement.contentDescription = host.getString(if (over) R.string.chat_side else R.string.chat_overlay)
-            placement.setImageResource(if (over) R.drawable.chat_beside else R.drawable.chat_overlay)
-            fit(!over)
-        }
-        placement.setOnClickListener { hint(false); overlay = !overlay; place() }
         place()
         dialog.show()
         activity()
@@ -464,7 +568,7 @@ internal class Discussion(
         view.viewTreeObserver.addOnPreDrawListener(object : android.view.ViewTreeObserver.OnPreDrawListener {
             override fun onPreDraw(): Boolean {
                 view.viewTreeObserver.removeOnPreDrawListener(this)
-                if (view !== list || sheet == null || view.lastVisiblePosition != rows.lastIndex) return true
+                if (view !== list || !opened || view.lastVisiblePosition != rows.lastIndex) return true
                 val first = view.getChildAt(view.childCount - count) ?: return true
                 view.animate().cancel()
                 view.translationY = (view.height - first.top).coerceIn(0, view.height / 5).toFloat()

@@ -9,6 +9,22 @@ import org.junit.Test
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 // screen: docs/screens/now-playing.screen.md#behaviours
 class PlaybackControlsTest {
+    @Test fun backDismissesOneLayerEvenWhilePaused() {
+        assertEquals(OverlayLayer.TRANSPORT, backLayer(true, true))
+        assertEquals(OverlayLayer.CHAT, backLayer(false, true))
+        assertNull(backLayer(false, false))
+        assertTrue(transportHidden(false, false, true, false, false))
+        assertFalse(transportHidden(false, false, false, false, true))
+        assertTrue(transportHidden(true, true, false, false, false))
+    }
+
+    @Test fun chatYieldsFocusToTransportWithoutClosing() {
+        assertEquals(ChatRoute.TRANSPORT, chatRoute(android.view.KeyEvent.KEYCODE_MENU, false, true))
+        assertEquals(ChatRoute.TRANSPORT, chatRoute(android.view.KeyEvent.KEYCODE_DPAD_LEFT, true, true))
+        assertEquals(ChatRoute.MESSAGES, chatRoute(android.view.KeyEvent.KEYCODE_DPAD_DOWN, true, true))
+        assertEquals(ChatRoute.STAY, chatRoute(android.view.KeyEvent.KEYCODE_DPAD_DOWN, true, false))
+    }
+
     @Test fun transportKeepsAccessibleTracksAndGroupsSecondaryActionsOnce() {
         val primary = listOf(R.string.pause, R.string.track_audio, R.string.track_text)
         val secondary = listOf(R.string.speed, R.string.quality, R.string.comments)

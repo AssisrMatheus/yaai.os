@@ -16,6 +16,8 @@ const STEP_MS: i64 = 5000;
 pub enum Action {
     /// Cancel opening or return to the selected video.
     Exit,
+    /// Hide the topmost visible overlay and keep playing.
+    Hide,
     /// Try the same title after a failure.
     Retry,
     /// Toggle current playback intent.
@@ -53,10 +55,12 @@ pub enum Input {
     Reveal,
 }
 
-/// Resolve remote input without performing transport effects.
+/// Resolve remote input without performing transport effects. `overlay` reports a
+/// dismissable overlay over started playback; hosts pass `false` during startup.
 #[must_use]
-pub fn press(key: Input, position: i64, duration: i64, failed: bool) -> Action {
+pub fn press(key: Input, position: i64, duration: i64, failed: bool, overlay: bool) -> Action {
     match key {
+        Input::Back if overlay && !failed => Action::Hide,
         Input::Back => Action::Exit,
         Input::Activate if failed => Action::Retry,
         _ if failed => Action::Reveal,
@@ -82,16 +86,19 @@ mod tests {
     /// No seek escapes the recording and unknown timelines cannot seek.
     #[test]
     fn seek_bounds() {
-        assert_eq!(press(Input::Rewind, 47, 90, false), Action::Seek(0));
-        assert_eq!(press(Input::Forward, i64::MAX, 90, false), Action::Seek(90));
-        assert_eq!(press(Input::Forward, 0, 0, false), Action::Reveal);
+        assert_eq!(press(Input::Rewind, 47, 90, false, false), Action::Seek(0));
+        assert_eq!(
+            press(Input::Forward, i64::MAX, 90, false, true),
+            Action::Seek(90)
+        );
+        assert_eq!(press(Input::Forward, 0, 0, false, false), Action::Reveal);
     }
 
     /// Option input never toggles the current stream.
     #[test]
     fn recording_options() {
-        assert_eq!(press(Input::Options, 0, 100, false), Action::Options);
-        assert_eq!(press(Input::Options, 0, 100, true), Action::Reveal);
+        assert_eq!(press(Input::Options, 0, 100, false, false), Action::Options);
+        assert_eq!(press(Input::Options, 0, 100, true, false), Action::Reveal);
         assert_eq!(rates(false), [75, 100, 125, 150, 175]);
         assert_eq!(rates(true), []);
     }
@@ -99,8 +106,19 @@ mod tests {
     /// Retry is explicit and cannot take priority over cancellation.
     #[test]
     fn cancel_and_retry() {
-        assert_eq!(press(Input::Back, 0, 0, true), Action::Exit);
-        assert_eq!(press(Input::Activate, 0, 0, true), Action::Retry);
-        assert_eq!(press(Input::Activate, 0, 0, false), Action::Toggle);
+        assert_eq!(press(Input::Back, 0, 0, true, false), Action::Exit);
+        assert_eq!(press(Input::Back, 0, 0, true, true), Action::Exit);
+        assert_eq!(press(Input::Activate, 0, 0, true, true), Action::Retry);
+        assert_eq!(press(Input::Activate, 0, 0, false, false), Action::Toggle);
+    }
+
+    /// Back hides a visible overlay first, for recordings and live alike, and exits
+    /// only once nothing is shown.
+    #[test]
+    fn back_hides_before_exit() {
+        assert_eq!(press(Input::Back, 4000, 90_000, false, true), Action::Hide);
+        assert_eq!(press(Input::Back, 4000, 0, false, true), Action::Hide);
+        assert_eq!(press(Input::Back, 4000, 90_000, false, false), Action::Exit);
+        assert_eq!(press(Input::Back, 0, 0, false, false), Action::Exit);
     }
 }

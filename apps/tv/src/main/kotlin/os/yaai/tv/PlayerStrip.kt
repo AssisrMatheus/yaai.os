@@ -23,6 +23,24 @@ internal fun transportActions(available: List<Int>): TransportActions {
     return TransportActions(if (more.isEmpty()) direct else direct + R.string.playback_more, more)
 }
 
+/** Overlays Back dismisses, topmost first, before it may stop playback. */
+internal enum class OverlayLayer { TRANSPORT, CHAT }
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+internal fun backLayer(transport: Boolean, chat: Boolean): OverlayLayer? = when {
+    transport -> OverlayLayer.TRANSPORT
+    chat -> OverlayLayer.CHAT
+    else -> null
+}
+
+/**
+ * A modal surface always covers the transport and a held one (music, an open chooser, a seek) always keeps it.
+ * Otherwise Back hides it, including while paused, and the idle timer hides it while playing.
+ */
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+internal fun transportHidden(modal: Boolean, held: Boolean, dismissed: Boolean, playing: Boolean, expired: Boolean) =
+    modal || !held && (dismissed || playing && expired)
+
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 internal class PlayerStrip(
     private val layer: View,
@@ -41,6 +59,16 @@ internal class PlayerStrip(
     private var index = 0
     private var timeline = false
     private var hidden = false
+
+    /** While live chat owns remote focus the strip still renders but never selects or focuses a control. */
+    var yielded = false
+        set(value) {
+            field = value
+            if (value) {
+                dismiss()
+                buttons.forEach { it.isSelected = false }
+            }
+        }
 
     init {
         for (id in listOf(R.id.videoTitle, R.id.videoMeta, R.id.feedback, R.id.playerTip, R.id.seekTime, R.id.clock)) {
@@ -75,7 +103,7 @@ internal class PlayerStrip(
         dismiss()
         hidden = true
         index = primary()
-        buttons.forEachIndexed { i, button -> button.isSelected = i == index }
+        buttons.forEachIndexed { i, button -> button.isSelected = !yielded && i == index }
     }
 
     fun focusBar(value: Boolean) {
@@ -87,7 +115,12 @@ internal class PlayerStrip(
         focus(index, true)
     }
 
-    fun move(direction: Int) = focus(index + direction, true)
+    /** Moves along the icons. Returns false at either end, leaving the selection in place. */
+    fun move(direction: Int): Boolean {
+        if (buttons.isEmpty() || index + direction !in buttons.indices) return false
+        focus(index + direction, true)
+        return true
+    }
 
     fun choose() {
         dismiss()
@@ -101,15 +134,16 @@ internal class PlayerStrip(
 
     fun resumeRemote() {
         val button = buttons.getOrNull(index) ?: return
-        if (!timeline && button.isShown && button.isInTouchMode) button.requestFocusFromTouch()
+        if (yielded || timeline || !button.isShown || !button.isInTouchMode) return
+        button.requestFocusFromTouch()
     }
 
     private fun focus(target: Int, hint: Boolean) {
         dismiss()
         if (buttons.isEmpty()) return
         index = target.coerceIn(0, buttons.lastIndex)
-        buttons.forEachIndexed { i, button -> button.isSelected = !timeline && i == index }
-        if (timeline) return
+        buttons.forEachIndexed { i, button -> button.isSelected = !timeline && !yielded && i == index }
+        if (timeline || yielded) return
         if (buttons[index].isInTouchMode) resumeRemote() else buttons[index].requestFocus()
         if (hint && labels[index] != R.string.play && labels[index] != R.string.pause) tip.postDelayed(describe, 700)
     }
@@ -160,10 +194,11 @@ internal class PlayerStrip(
                 setPadding(padding, padding, padding, padding)
                 contentDescription = context.getString(action)
                 isFocusable = true
-                setOnClickListener { focus(i, false); choose() }
+                setOnClickListener { yielded = false; focus(i, false); choose() }
                 setOnHoverListener { _, event ->
                     if (event.actionMasked == MotionEvent.ACTION_HOVER_ENTER) {
                         wake()
+                        yielded = false
                         focus(i, true)
                     } else if (event.actionMasked == MotionEvent.ACTION_HOVER_EXIT) dismiss()
                     false

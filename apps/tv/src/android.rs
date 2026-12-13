@@ -93,6 +93,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_transport(
     position: i64,
     duration: i64,
     failed: jni_sys::jboolean,
+    overlay: jni_sys::jboolean,
 ) -> jlong {
     use yaai_player::transport::{Action, Input};
     let key = match key {
@@ -104,8 +105,9 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_transport(
         85 => Input::PlayPause,
         _ => Input::Reveal,
     };
-    match yaai_player::transport::press(key, position, duration, failed) {
+    match yaai_player::transport::press(key, position, duration, failed, overlay) {
         Action::Exit => -1,
+        Action::Hide => -8,
         Action::Retry => -2,
         Action::Toggle => -3,
         Action::Volume(true) => -4,

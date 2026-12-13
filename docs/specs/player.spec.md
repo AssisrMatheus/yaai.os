@@ -40,7 +40,7 @@ Moonfin's native desktop window preserves an HDR path its texture route can lose
 
 ### Remote transport
 
-Hosts translate native inputs to semantic actions. Back exits even during startup. Activate toggles playback or retries after failure. Relative seeks move five seconds and clamp to the known duration. A missing duration reveals the controls without committing a seek.
+Hosts translate native inputs to semantic actions. Once playback has started, Back hides a visible overlay and keeps playing; it exits only when no overlay is shown. Back exits during startup and after failure. Activate toggles playback or retries after failure. Relative seeks move five seconds and clamp to the known duration. A missing duration reveals the controls without committing a seek.
 
 Options reveals the direct controls without toggling playback. Each track or rate control opens its own chooser. Offer 0.75×, 1×, 1.25×, 1.5× and 1.75× for recordings. Live sessions omit rate adjustment. Failure leaves only recovery and exit available.
 

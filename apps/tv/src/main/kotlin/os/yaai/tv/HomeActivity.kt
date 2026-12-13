@@ -37,13 +37,13 @@ class HomeActivity : Activity() {
     private var tiles = emptyList<Tile>()
     private lateinit var controls: List<Button>
     private lateinit var status: TextView
-    private val tabs = 8
+    private val tabs = 9
     private fun tabFor(route: Int) = if (route == 0 && catalog != null) 4 else when (route) {
         1 -> 3
         2 -> 4
         3 -> 0
         5 -> 5
-        6 -> 6
+        6, 7 -> route
         else -> 2
     }
     private val activeTab get() = tabFor(active)
@@ -169,7 +169,7 @@ class HomeActivity : Activity() {
         super.onCreate(state)
         System.loadLibrary("yaai_tv")
         setContentView(R.layout.home)
-        controls = listOf(R.id.find, R.id.queue, R.id.feed, R.id.youtube, R.id.library, R.id.apps, R.id.live_tv, R.id.settings)
+        controls = listOf(R.id.find, R.id.queue, R.id.feed, R.id.youtube, R.id.library, R.id.apps, R.id.live_tv, R.id.streams, R.id.settings)
             .map { findViewById<Button>(it) }
         controls.forEachIndexed { index, button ->
             button.isActivated = index == activeTab
@@ -275,6 +275,8 @@ class HomeActivity : Activity() {
         previewRevision++
         worker.shutdownNow()
         liveTv.destroy()
+        streamPage.destroy()
+        twitchAccount.destroy()
         cancelBrowsing()
         actions.offer(Action(-1, 0, 0))
         accountWorker.shutdown()
@@ -295,6 +297,7 @@ class HomeActivity : Activity() {
     private fun restoreRemote() {
         if (settings.visible) settings.focus()
         else if (videoLayer != null) playerStrip?.resumeRemote()
+        else if (active == 7) return
         else if (!sidebar.focused) controls.getOrNull(selected)?.takeIf { it.isShown && it.isInTouchMode }?.requestFocusFromTouch()
     }
 
@@ -350,6 +353,7 @@ class HomeActivity : Activity() {
             }
             return true
         }
+        if (active == 7 && streamPage.key(event)) return true
         if (sidebarKey(event)) return true
         if (active == 0 && featureActions.isShown && handleFeatureKey(event)) return true
         if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
@@ -579,6 +583,10 @@ class HomeActivity : Activity() {
     }
 
     private fun send(key: Int, index: Int = -1, restored: Int = -1, animateRows: Boolean = motion) {
+        if (selected == 7 && key == KeyEvent.KEYCODE_DPAD_DOWN) {
+            if (active == 7) streamPage.enter() else selectStreams()
+            return
+        }
         if (selected == 6 && key == KeyEvent.KEYCODE_DPAD_DOWN) {
             if (owner == 0L) profilePicker(forTv = true) else enterTv()
             return
@@ -673,6 +681,7 @@ class HomeActivity : Activity() {
             1 -> { if (active != 5) resetGrid(); active = 5; discover() }
             2 -> settings.show(viewer, preferences)
             10 -> if (owner == 0L) profilePicker(forTv = true) else enterTv()
+            11 -> selectStreams()
             5 -> when {
                 owner == 0L -> profilePicker(forYouTube = true)
                 active == 1 && sidebar.available -> enterSidebar()
@@ -862,6 +871,10 @@ class HomeActivity : Activity() {
     private var active = 0
         set(value) {
             if (field == 6 && value != 6) liveTv.exit()
+            if (field == 7 && value != 7) {
+                streamPage.exit()
+                twitchAccount.cancel()
+            }
             controls.take(tabs).forEach { it.isActivated = false }
             field = value
             controls[tabFor(value)].isActivated = true
@@ -1117,19 +1130,20 @@ class HomeActivity : Activity() {
                             request++
                             busy = false
                             actions.offer(Action(12, 0, request, viewerId = owner))
-                            if (setupReturn != null) enterHome(category) else status.text = message(R.string.yt_account)
+                            if (active == 7) refreshStreams() else if (setupReturn != null) enterHome(category) else status.text = message(R.string.yt_account)
                         }
                     }.show()
             }
             status.postDelayed({
-                if (ticket == request && active == 1 && dialog?.isShowing == true && !isDestroyed) submit(11, 0)
+                if (ticket == request && (active == 1 || active == 7) && dialog?.isShowing == true && !isDestroyed) submit(11, 0)
             }, result.getLong("delay").coerceIn(1, 3600) * 1000)
             return
         }
         dialog?.dismiss()
         when {
-            result.optBoolean("connected") -> { setupReturn = null; signedIn = true; openFeed() }
+            result.optBoolean("connected") -> { setupReturn = null; signedIn = true; if (active == 7) refreshStreams() else openFeed() }
             result.optBoolean("disconnected") -> {
+                rememberStream(forget = "youtube:")
                 signedIn = false
                 request++
                 resetGrid()
@@ -1154,6 +1168,18 @@ class HomeActivity : Activity() {
         }
         runOnUiThread {
             if (action.viewerId != owner || isDestroyed) return@runOnUiThread
+            if (action.kind in 10..13 && active == 7) {
+                if (action.generation == request) {
+                    busy = false
+                    youtubePairing(action, result)
+                    if (result.optBoolean("error")) notifyViewer(R.string.yt_failed)
+                }
+                return@runOnUiThread
+            }
+            if (action.kind in 41..43) {
+                if (active == 7 && action.generation == request) streamYouTube(action.kind, result)
+                return@runOnUiThread
+            }
             if (action.kind == 35) {
                 val pending = channelReply
                 if (pending != null && pending.first === action) {
@@ -1522,6 +1548,7 @@ class HomeActivity : Activity() {
     private var surface: VideoSurface? = null
     @Volatile private var playbackGeneration = 0L
     private var playbackIndex = 0
+    private var streamRetry: JSONObject? = null
     private var playbackState = "opening"
     private var revealUntil = 0L
     private var dragging = false
@@ -1758,6 +1785,7 @@ class HomeActivity : Activity() {
         }
         fixedRate = false
         playbackIndex = index
+        streamRetry = queued.takeIf { active == 7 }
         playbackState = "opening"
         val layer = layoutInflater.inflate(R.layout.playback, findViewById<ViewGroup>(android.R.id.content), false)
         videoLayer = layer
@@ -1857,6 +1885,7 @@ class HomeActivity : Activity() {
                         if (renditions?.handle(state) == true) return@VideoSurface
                         playerEvent(layer, state)
                         if (defaultsPending && state == "ready") {
+                            if (local == null && surface?.live == true) rememberStream("youtube:$id")
                             if (qualityPending) {
                                 qualityPending = false
                                 if (delivery?.restoreQuality() == true) return@VideoSurface
@@ -2319,6 +2348,7 @@ class HomeActivity : Activity() {
         musicView = null
         timeline = null
         youtubePlaying = null
+        streamRetry = null
         accountPending = false
         occurrence = 0L
         lastTransport = ""
@@ -2329,7 +2359,7 @@ class HomeActivity : Activity() {
         surface = null
         dragging = false
         (layer.parent as? ViewGroup)?.removeView(layer)
-        controls.getOrNull(selected)?.requestFocus()
+        if (active == 7) streamPage.restore() else controls.getOrNull(selected)?.requestFocus()
         if (active == 2 && selected >= tabs) {
             presentLibraryTitle()
             alignLibrary()
@@ -2419,7 +2449,8 @@ class HomeActivity : Activity() {
                 return
             }
             -1L -> { closeVideo(); if (combined) page?.let { renderSearch(it) } }
-            -2L -> if (active == 2 && catalog == null) { closeVideo(); libraryRequest("open", playbackIndex) }
+            -2L -> if (streamRetry != null) playVideo(-1, queued = streamRetry)
+                else if (active == 2 && catalog == null) { closeVideo(); libraryRequest("open", playbackIndex) }
                 else if (combined) { closeVideo(); activateSearch(playbackIndex) } else playVideo(playbackIndex)
             -3L -> player?.toggle()
             -7L -> playerStrip?.restore()
@@ -3899,6 +3930,199 @@ class HomeActivity : Activity() {
     }
 
     private var choosingForYouTube = false
+    // screen: docs/screens/livestreams.screen.md
+    private var choosingForStreams = false
+    private var twitchConnected = false
+    private var streamPending = 0
+    private var recentKeys = emptyList<String>()
+    private val twitchAccount by lazy { TwitchAccount({ filesDir.absolutePath }, message(R.string.twitch_client_id)) }
+    private val streamPage by lazy {
+        StreamsPage(this, { scale }, { motion }, ::focusTv, ::refreshStreams, ::pairTwitch,
+            ::streamCategory, ::watchStream, { preferences?.optInt("columns", 5) ?: 5 }, ::streamSignIn)
+    }
+
+    private fun selectStreams() {
+        if (owner == 0L) profilePicker(forStreams = true) else enterStreams()
+    }
+
+    private fun enterStreams() {
+        libraryBusy = false
+        controls.getOrNull(selected)?.isSelected = false
+        resetGrid()
+        active = 7
+        twitchConnected = false
+        recentKeys = emptyList()
+        streamPage.open(false)
+        refreshStreams()
+    }
+
+    private fun refreshStreams() {
+        val ticket = ++request
+        streamPending = 2
+        readRecent(ticket)
+        startAccount()
+        actions.offer(Action(41, 0, ticket, viewerId = owner))
+        twitchAccount.restore(owner) { connected ->
+            if (active != 7 || ticket != request) return@restore
+            twitchConnected = connected == true
+            streamPage.sources(twitchConnected, signedIn)
+            if (twitchConnected) {
+                streamPending += 3
+                recentChannels(ticket)
+                for (section in listOf("following", "popular", "categories")) {
+                    twitchAccount.read(section) { result ->
+                        if (active == 7 && ticket == request) {
+                            publishStreams(section, result)
+                            streamsSettled()
+                        }
+                    }
+                }
+            } else if (connected == null) streamPage.submit("following", emptyList(), true)
+            streamsSettled()
+        }
+    }
+
+    private fun streamsSettled() {
+        if (--streamPending == 0) streamPage.finish()
+    }
+
+    private fun publishStreams(section: String, result: JSONObject) {
+        val rows = result.optJSONArray("rows")
+        streamPage.submit(section, if (rows == null) emptyList() else List(rows.length()) { rows.getJSONObject(it) },
+            error = rows == null)
+    }
+
+    private fun streamYouTube(kind: Int, result: JSONObject) {
+        val absent = result.optBoolean("signIn") || result.optBoolean("unpaired")
+        if (absent || result.has("rows")) {
+            signedIn = !absent
+            streamPage.sources(twitchConnected, signedIn)
+        }
+        if (kind == 41) {
+            if (!absent) {
+                streamPending += 2
+                actions.offer(Action(42, 0, request, viewerId = owner))
+                actions.offer(Action(43, 0, request, viewerId = owner))
+            }
+        }
+        if (!absent) publishStreams(when (kind) {
+            41 -> "youtube"
+            42 -> "discovery"
+            else -> "history"
+        }, result)
+        streamsSettled()
+    }
+
+    private var gameRequest = 0L
+    // screen: docs/screens/livestreams.screen.md#data
+    private fun readRecent(ticket: Long) {
+        val profile = owner.toString()
+        worker.execute {
+            val saved = getSharedPreferences("live_returns", MODE_PRIVATE).getString(profile, "").orEmpty()
+            val keys = saved.split(',').filter { it.isNotEmpty() }.take(50)
+            runOnUiThread {
+                if (active == 7 && ticket == request) {
+                    recentKeys = keys
+                    streamPage.recent(keys)
+                    if (twitchConnected) recentChannels(ticket)
+                }
+            }
+        }
+    }
+
+    private fun rememberStream(key: String? = null, forget: String? = null) {
+        val profile = owner.toString()
+        worker.execute {
+            val store = getSharedPreferences("live_returns", MODE_PRIVATE)
+            val previous = store.getString(profile, "").orEmpty().split(',')
+            val keys = (listOfNotNull(key) + previous).filter {
+                it.isNotEmpty() && (forget == null || !it.startsWith(forget))
+            }.distinct().take(50)
+            store.edit().putString(profile, keys.joinToString(",")).apply()
+            runOnUiThread {
+                if (!isDestroyed && active == 7 && profile == owner.toString()) {
+                    recentKeys = keys
+                    streamPage.recent(keys)
+                }
+            }
+        }
+    }
+
+    private var recentTicket = -1L
+    private fun recentChannels(ticket: Long) {
+        if (recentTicket == ticket) return
+        val channels = recentKeys.filter { it.startsWith("twitch:") }.joinToString(",") { it.substringAfter(':') }
+        if (channels.isEmpty()) return
+        recentTicket = ticket
+        twitchAccount.read("recent", channels) {
+            if (active == 7 && ticket == request) publishStreams("recent", it)
+        }
+    }
+
+    private fun streamCategory(game: String) {
+        val selection = ++gameRequest
+        val ticket = request
+        twitchAccount.read("category", game) {
+            if (active == 7 && ticket == request && selection == gameRequest) publishStreams("category:$game", it)
+        }
+    }
+
+    private fun streamSignIn() {
+        startAccount()
+        connectYouTube()
+    }
+
+    private fun pairTwitch() {
+        if (!twitchAccount.configured) {
+            dialog = AlertDialog.Builder(this).setTitle(R.string.streams_twitch)
+                .setMessage(R.string.streams_client).setNegativeButton(R.string.cancel, null).show()
+            return
+        }
+        if (twitchConnected) {
+            dialog = AlertDialog.Builder(this).setTitle(R.string.streams_forget)
+                .setNegativeButton(R.string.cancel, null).setPositiveButton(R.string.disconnect) { _, _ ->
+                    twitchAccount.disconnect(owner) { success ->
+                        if (!success) notifyViewer(R.string.streams_denied)
+                        else rememberStream(forget = "twitch:")
+                        enterStreams()
+                    }
+                }.show()
+            return
+        }
+        val prompt = AlertDialog.Builder(this).setTitle(R.string.streams_connect)
+            .setMessage(message(R.string.loading))
+            .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
+            .setOnCancelListener { twitchAccount.cancel(); refreshStreams() }.show()
+        dialog = prompt
+        twitchAccount.connect(owner, { code ->
+            prompt.setMessage(message(R.string.streams_pair) + "\n\n" + code)
+        }) { connected ->
+            prompt.dismiss()
+            if (!connected) notifyViewer(R.string.streams_denied)
+            refreshStreams()
+        }
+    }
+
+    private fun watchStream(item: JSONObject) {
+        if (item.optString("source") == "youtube") {
+            playVideo(-1, queued = item)
+            return
+        }
+        val channel = item.getString("channel")
+        dialog = AlertDialog.Builder(this).setTitle(item.getString("author"))
+            .choices(arrayOf(message(R.string.streams_open), message(R.string.chat))) { _, choice ->
+                if (choice == 1) {
+                    discussion.openTwitch(channel, item.getString("broadcasterId"), glass = glass,
+                        scale = scale, motion = motion, dismissed = streamPage::restore)
+                } else {
+                    val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.twitch.tv/$channel"))
+                        .setPackage("tv.twitch.android.app")
+                    if (runCatching { startActivity(intent) }.isFailure) notifyViewer(R.string.unavailable)
+                    else rememberStream("twitch:$channel")
+                }
+            }.show().anchorTo(Anchor.QUEUE, scale)
+    }
+
     private var choosingForHome = false
     private var choosingForTv = false
     // screen: docs/screens/live-tv.screen.md#navigation
@@ -3937,10 +4161,11 @@ class HomeActivity : Activity() {
         closeVideo()
     } }
 
-    private fun profilePicker(forYouTube: Boolean = false, forSearch: Boolean = false, forQueue: Boolean = false, forHome: Boolean = false, forTv: Boolean = false) {
+    private fun profilePicker(forYouTube: Boolean = false, forSearch: Boolean = false, forQueue: Boolean = false, forHome: Boolean = false, forTv: Boolean = false, forStreams: Boolean = false) {
         setupReturn = null
         choosingForHome = forHome
         choosingForTv = forTv
+        choosingForStreams = forStreams
         choosingForQueue = forQueue
         choosingForSearch = forSearch
         choosingForYouTube = forYouTube
@@ -4309,7 +4534,7 @@ class HomeActivity : Activity() {
                 when (kind) {
                     "profiles" -> {
                         val rows = reply.getJSONArray("rows")
-                        if ((choosingForTv || choosingForHome || choosingForQueue || choosingForSearch || choosingForYouTube) && rows.length() == 1) {
+                        if ((choosingForStreams || choosingForTv || choosingForHome || choosingForQueue || choosingForSearch || choosingForYouTube) && rows.length() == 1) {
                             libraryRequest("select", profile = rows.getJSONObject(0).getLong("id"))
                             return@runOnUiThread
                         }
@@ -4327,7 +4552,7 @@ class HomeActivity : Activity() {
                         provider = ""
                         clearProfilePresentation()
                         applyPreferences(reply.getJSONObject("preferences"))
-                        if (choosingForTv) enterTv() else if (choosingForQueue) {
+                        if (choosingForStreams) enterStreams() else if (choosingForTv) enterTv() else if (choosingForQueue) {
                             controls[selected].isSelected = false
                             selected = 1
                             controls[selected].isSelected = true
@@ -4336,6 +4561,7 @@ class HomeActivity : Activity() {
                         } else if (choosingForHome) enterHome() else if (choosingForSearch) enterSearch() else if (choosingForYouTube) openFeed() else libraryMenu()
                         choosingForHome = false
                         choosingForTv = false
+                        choosingForStreams = false
                         choosingForQueue = false
                         choosingForSearch = false
                         choosingForYouTube = false

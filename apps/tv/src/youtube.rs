@@ -179,6 +179,7 @@ impl Account {
             36 => return self.more_row(index),
             37 => return self.live_chat(index, term),
             39 | 40 => return self.watch_later_row(action == 40),
+            41..=43 => return self.broadcasts(action),
             _ => {}
         }
         // spec: docs/specs/youtube-source.spec.md#more-videos-from-this-channel
@@ -296,7 +297,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
                     active = Some(Viewer::open(&directory,owner)?);
                 }
                 let viewer = active.as_mut().ok_or(SourceError::InvalidResponse)?;
-                if matches!(action, 0 | 5 | 36) {
+                if matches!(action, 0 | 5 | 36 | 41..=43) {
                     let vm = env.get_java_vm().map_err(|_| SourceError::Transport)?;
                     let receiver = env.new_global_ref(&host).map_err(|_| SourceError::Transport)?;
                     return yaai_youtube_source::collection_read(move || {

@@ -31,6 +31,7 @@ The shared screen contract is rendered through each supporting theme's flow. See
 | YouTube playback controls         | [[screens/youtube-playback-controls.screen]] |
 | TV Home                           | [[screens/tv-home.screen]]                   |
 | Live TV                           | [[screens/live-tv.screen]]                   |
+| Live streams                      | [[screens/livestreams.screen]]               |
 | TV show                           | [[screens/tv-show.screen]]                   |
 | TV settings                       | [[screens/tv-settings.screen]]               |
 | TV subtitle controls              | [[screens/tv-subtitle-controls.screen]]      |

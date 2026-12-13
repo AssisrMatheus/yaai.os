@@ -533,7 +533,8 @@ impl<T: Transport + Clone> Worker<T> {
                 };
                 self.discover(store, owner, token, machine_id.as_ref())
             }
-            Ok(Some(Grant::YouTube { .. } | Grant::Jellyfin { .. })) | Err(_) => Reply::Failed,
+            Ok(Some(Grant::YouTube { .. } | Grant::Twitch { .. } | Grant::Jellyfin { .. }))
+            | Err(_) => Reply::Failed,
         }
     }
 

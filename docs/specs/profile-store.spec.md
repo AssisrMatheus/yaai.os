@@ -5,7 +5,7 @@ tags: [specs, data, profiles]
 
 # Profile store
 
-Each profile repository has a single background owner. The TV account worker opens its own connection only for YouTube grants. The library worker owns viewer selection and other profile writes. The composition root supplies its absolute,
+Each profile repository has a single background owner. The YouTube and Twitch account workers each open a separate connection only for their own grants. The library worker owns viewer selection and other profile writes. The composition root supplies its absolute,
 platform-private yaai.os data directory. See [[specs/device-store.spec]] and [[architecture/layers]].
 
 ## Rules
@@ -54,6 +54,7 @@ platform-private yaai.os data directory. See [[specs/device-store.spec]] and [[a
 - `profile_plex` uses `profile_id` as its primary key. Store the account token in `credential` and an optional selected `machine_id`. Save before server choice if necessary. Rediscover connections and server tokens through [[specs/plex-source.spec]].
 - `profile_jellyfin` uses `profile_id` as its primary key. Save the durable session token in `credential`, the configured `server` base URL including any path prefix and the selected `user_id`. Reject a missing HTTP(S) authority, user information, backslashes, queries and fragments. The adapter validates the URL before use per [[specs/jellyfin-source.spec]]. The composition root supplies the stable device identity.
 - `profile_youtube` uses the composite primary key `(profile_id, client_id)`. Keep only the refresh token in `credential` for that OAuth client. Never persist temporary access tokens, client secrets, passwords or pairing codes.
+- Migration `20261212000004` adds a separate strict `profile_twitch` table. Key by required integer `profile_id` referencing `profile.id` with cascading deletion and required `client_id` as a composite primary key. Store only the rotating refresh token in `credential`. Leave existing grants untouched and every profile initially disconnected from Twitch. The account worker saves the replacement before using the session, as in [[specs/twitch.spec#Device authorization]].
 - All non-key data and the OAuth client ID are text. Require nonempty values when present. Reject surrounding whitespace and control characters on save and restore. Keep credentials and grant details out of diagnostics.
 - Atomically replace one grant on sign-in or rotation. Load by exact key, returning absence only for a missing grant on an existing profile. Remove that key idempotently on sign-out or definitive revocation. Retain it on transient errors. Storage failures follow [[specs/device-store.spec#Connection and migrations]].
 

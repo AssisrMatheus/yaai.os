@@ -1,0 +1,133 @@
+package os.yaai.tv
+
+// screen: docs/screens/livestreams.screen.md
+internal enum class StreamSection { HOME, FOLLOWING, CATEGORIES }
+internal enum class StreamOrder { RECOMMENDED, HIGH, LOW, NEW }
+internal enum class StreamShelf { HISTORY, FOLLOWING, GAMES, POPULAR, DISCOVERY, RESULTS }
+
+internal data class StreamItem(
+    val key: String,
+    val title: String,
+    val image: String = "",
+    val author: String = "",
+    val language: String = "",
+    val viewers: Long? = null,
+    val started: String = "",
+    val game: String = "",
+    val category: String? = null,
+    val login: String = "",
+)
+
+internal data class StreamRow(val shelf: StreamShelf, val cards: List<StreamItem>) {
+    val portrait get() = shelf == StreamShelf.GAMES
+}
+
+internal data class StreamSpot(val row: Int, val column: Int)
+
+// Keep the source and shelf in the anchor. A followed stream can also appear in history.
+internal fun List<StreamRow>.locate(shelf: StreamShelf, key: String): StreamSpot? {
+    forEachIndexed { row, line ->
+        if (line.shelf == shelf) {
+            val column = line.cards.indexOfFirst { it.key == key }
+            if (column >= 0) return StreamSpot(row, column)
+        }
+    }
+    return null
+}
+
+internal fun List<StreamRow>.neighbor(spot: StreamSpot, vertical: Int, horizontal: Int): StreamSpot? {
+    val row = spot.row + vertical
+    val cards = getOrNull(row)?.cards ?: return null
+    val column = if (vertical == 0) spot.column + horizontal else minOf(spot.column, cards.lastIndex)
+    return if (column in cards.indices) StreamSpot(row, column) else null
+}
+
+internal data class StreamsState(
+    val section: StreamSection = StreamSection.HOME,
+    val detail: StreamItem? = null,
+    val order: StreamOrder = StreamOrder.RECOMMENDED,
+    val language: String = "",
+    val feeds: Map<String, List<StreamItem>> = emptyMap(),
+    val failed: Set<String> = emptySet(),
+    val loading: Boolean = true,
+    val recent: List<String> = emptyList(),
+) {
+    val directory get() = detail?.let { "category:${it.category}" }
+    val results get() = feeds[directory].orEmpty()
+    val pending get() = directory?.let { it !in feeds && it !in failed } ?: loading
+    val error get() = when {
+        detail != null -> directory in failed
+        section == StreamSection.CATEGORIES -> "categories" in failed
+        section == StreamSection.FOLLOWING -> "following" in failed || "youtube" in failed
+        else -> failed.isNotEmpty()
+    }
+
+    fun choose(target: StreamSection) = StreamsState(target, recent = recent, feeds = feeds.filterKeys { it != directory },
+        failed = failed - listOfNotNull(directory).toSet(), loading = loading)
+
+    fun explore(game: StreamItem) = choose(section).copy(detail = game)
+
+    fun disconnect(twitch: Boolean): StreamsState {
+        val previous = if (twitch) choose(section) else this
+        val removed = if (twitch) setOf("following", "popular", "categories", "recent") else setOf("youtube", "discovery")
+        val source = if (twitch) "twitch:" else "youtube:"
+        val keep = previous.feeds - removed
+        return previous.copy(feeds = keep.mapValues { (name, items) ->
+            if (name == "history") items.filterNot { it.key.startsWith(source) } else items
+        }, failed = previous.failed - removed)
+    }
+
+    fun receive(feed: String, cards: List<StreamItem>, error: Boolean): StreamsState {
+        if (feed.startsWith("category:") && feed != directory) return this
+        return if (error) copy(failed = failed + feed)
+        else copy(feeds = feeds + (feed to cards), failed = failed - feed)
+    }
+
+    private fun returns(): List<StreamItem> {
+        val history = feeds["history"].orEmpty()
+        if (recent.isEmpty()) return history
+        val available = listOf("youtube", "discovery", "history", "following", "popular", "recent")
+            .flatMap { feeds[it].orEmpty() }.associateBy {
+                if (it.login.isEmpty()) it.key else "twitch:${it.login}"
+            }
+        return (recent.mapNotNull(available::get) + history).distinctBy { it.key }
+    }
+
+    fun rows(columns: Int): List<StreamRow> = buildList {
+        fun shelf(type: StreamShelf, cards: List<StreamItem>) {
+            if (cards.isEmpty()) return
+            if (section == StreamSection.HOME && detail == null) add(StreamRow(type, cards))
+            else cards.chunked(if (type == StreamShelf.GAMES) columns + 2 else columns)
+                .forEach { add(StreamRow(type, it)) }
+        }
+        if (detail != null) {
+            val matches = if (language.isEmpty()) results else results.filter { it.language == language }
+            val selected = when (order) {
+                StreamOrder.RECOMMENDED -> {
+                    val followed = feeds["following"].orEmpty().mapTo(hashSetOf()) { it.key }
+                    matches.sortedByDescending { it.key in followed }
+                }
+                StreamOrder.HIGH -> matches.sortedByDescending { it.viewers }
+                StreamOrder.LOW -> matches.sortedBy { it.viewers ?: Long.MAX_VALUE }
+                StreamOrder.NEW -> matches.sortedByDescending { it.started }
+            }
+            shelf(StreamShelf.RESULTS, selected)
+        } else {
+            if (section == StreamSection.HOME) shelf(StreamShelf.HISTORY, returns())
+            if (section != StreamSection.CATEGORIES) {
+                val following = feeds["following"].orEmpty() + feeds["youtube"].orEmpty()
+                shelf(StreamShelf.FOLLOWING, following.distinctBy { it.key })
+            }
+            if (section != StreamSection.FOLLOWING) {
+                val games = feeds["categories"].orEmpty()
+                val favorites = feeds["following"].orEmpty().mapTo(hashSetOf()) { it.game }
+                shelf(StreamShelf.GAMES, if (section == StreamSection.HOME)
+                    games.sortedByDescending { it.title in favorites } else games)
+            }
+            if (section == StreamSection.HOME) {
+                shelf(StreamShelf.POPULAR, feeds["popular"].orEmpty())
+                shelf(StreamShelf.DISCOVERY, feeds["discovery"].orEmpty())
+            }
+        }
+    }
+}

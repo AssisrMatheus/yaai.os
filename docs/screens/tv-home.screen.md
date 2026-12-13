@@ -17,7 +17,7 @@ Show the active viewer’s circular emoji avatar beside their name at the top le
 ## View
 
 ```text
- Viewer name      Local time    Search    Queue    [Home]    YouTube    Library    Apps    Settings
+ Viewer name      Local time    Search    Queue    [Home]    YouTube    Library    Apps    TV    Live    Settings
 
  Featured title                           [uncropped thumbnail]
  [video] [resume] [video] [resume] [video] ...
@@ -116,6 +116,8 @@ Back unwinds nested pages first. At the root return to Home and focus its first 
 OK on an application opens it. Settings always offers device settings, even without a selected viewer. With a viewer selected it also opens their preferences. OK on Apps refreshes the list. Choose the YouTube tab between Home and Library to open its collections.
 
 ## Navigation
+
+Open [[screens/livestreams.screen]] from Live beside TV.
 
 Open [[screens/live-tv.screen]] from TV between Apps and Settings. Keep the same navbar mounted as it scrolls offscreen on OK or Down. Back from guide content restores focus to TV.
 

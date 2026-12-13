@@ -1,0 +1,175 @@
+package os.yaai.tv
+
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import org.json.JSONObject
+
+// spec: docs/specs/twitch.spec.md#device-authorization
+internal fun nextPollSeconds(error: String, interval: Long): Long? = when (error) {
+    "authorization_pending" -> interval
+    "slow_down" -> interval + 5
+    else -> null
+}
+
+/** The serial worker owns grants. Directory workers only borrow a short-lived access token. */
+internal class TwitchAccount(private val directory: () -> String, private val client: String) {
+    private external fun fetch(operation: String, argument: String, client: String, token: String): String
+    private external fun credential(directory: String, viewer: Long, client: String, operation: String, token: String): String?
+
+    val configured get() = client.isNotEmpty()
+    private val main = Handler(Looper.getMainLooper())
+    private val worker = Executors.newSingleThreadScheduledExecutor()
+    private val reads = Executors.newFixedThreadPool(4)
+    @Volatile private var generation = 0L
+    private var profile = 0L
+    private var access = ""
+    private var renewAt = 0L
+    private val pending = mutableMapOf<Long, JSONObject>()
+    private var validateAt = 0L
+
+    private fun command(name: String, argument: String = "", token: String = "") =
+        JSONObject(fetch(name, argument, client, token))
+
+    private fun store(operation: String, value: String = "") =
+        credential(directory(), profile, client, operation, value)
+
+    private fun install(grant: JSONObject): Boolean {
+        pending[profile] = grant
+        if (store("save", grant.getString("refresh_token")) == null) return false
+        pending.remove(profile)
+        access = grant.getString("access_token")
+        validateAt = 0L
+        renewAt = SystemClock.elapsedRealtime() + (grant.getLong("expires_in") - 60).coerceAtLeast(0) * 1000
+        return true
+    }
+
+    private fun select(viewer: Long) {
+        if (viewer != profile) {
+            profile = viewer
+            access = ""
+        }
+    }
+
+    // Null means a transient failure. A missing or revoked grant is disconnected.
+    private fun authorize(): Boolean? {
+        if (!configured) return false
+        pending[profile]?.let { if (!install(it)) return null }
+        if (access.isNotEmpty() && SystemClock.elapsedRealtime() < renewAt) return validate()
+        val refresh = store("load") ?: return null
+        if (refresh.isEmpty()) return false
+        val result = command("refresh", token = refresh)
+        if (result.optString("error") == "unauthorized") {
+            access = ""
+            return if (store("forget") != null) false else null
+        }
+        if (!result.has("access_token") || !install(result)) return null
+        return validate()
+    }
+
+    private fun validate(): Boolean? {
+        val now = SystemClock.elapsedRealtime()
+        if (now < validateAt) return true
+        val reply = command("validate", token = access)
+        if (!reply.has("user_id")) {
+            if (reply.optString("error") == "unauthorized") renewAt = 0
+            return null
+        }
+        validateAt = now + TimeUnit.HOURS.toMillis(1)
+        return true
+    }
+
+    fun restore(viewer: Long, done: (Boolean?) -> Unit) {
+        val ticket = ++generation
+        worker.execute {
+            if (ticket != generation) return@execute
+            select(viewer)
+            val result = authorize()
+            main.post { if (ticket == generation) done(result) }
+        }
+    }
+
+    fun disconnect(viewer: Long, done: (Boolean) -> Unit) {
+        val ticket = ++generation
+        worker.execute {
+            select(viewer)
+            val success = store("forget") != null
+            if (success) {
+                access = ""
+                pending.remove(profile)
+            }
+            main.post { if (ticket == generation) done(success) }
+        }
+    }
+
+    fun connect(viewer: Long, showCode: (String) -> Unit, done: (Boolean) -> Unit) {
+        val ticket = ++generation
+        fun finish(success: Boolean) = main.post { if (ticket == generation) done(success) }
+        worker.execute {
+            select(viewer)
+            val grant = command("device")
+            if (ticket != generation) return@execute
+            if (!grant.has("device_code")) {
+                finish(false)
+                return@execute
+            }
+            val code = grant.getString("user_code")
+            val expiry = SystemClock.elapsedRealtime() + grant.getLong("expires_in") * 1000
+            main.post { if (ticket == generation) showCode(code) }
+            fun poll(interval: Long) {
+                worker.schedule({
+                    if (ticket != generation) return@schedule
+                    if (SystemClock.elapsedRealtime() >= expiry) {
+                        finish(false)
+                        return@schedule
+                    }
+                    val reply = command("poll", grant.getString("device_code"))
+                    if (ticket != generation) return@schedule
+                    val delay = nextPollSeconds(reply.optString("error"), interval)
+                    if (delay != null) poll(delay)
+                    else finish(reply.has("refresh_token") && install(reply))
+                }, interval, TimeUnit.SECONDS)
+            }
+            poll(grant.getLong("interval"))
+        }
+    }
+
+    // spec: docs/specs/twitch.spec.md#directory
+    fun read(name: String, argument: String = "", done: (JSONObject) -> Unit) {
+        val ticket = generation
+        fun publish(result: JSONObject) = main.post { if (ticket == generation) done(result) }
+        fun request(retry: Boolean) {
+            worker.execute {
+                if (ticket != generation) return@execute
+                if (authorize() != true) {
+                    publish(JSONObject().put("error", "unavailable"))
+                    return@execute
+                }
+                val token = access
+                reads.execute read@{
+                    if (ticket != generation) return@read
+                    val result = command(name, argument, token)
+                    if (ticket != generation) return@read
+                    if (retry && result.optString("error") == "unauthorized") {
+                        worker.execute {
+                            if (ticket == generation) {
+                                if (token == access) renewAt = 0
+                                request(false)
+                            }
+                        }
+                    } else publish(result)
+                }
+            }
+        }
+        request(true)
+    }
+
+    fun cancel() { generation++ }
+    fun destroy() {
+        cancel()
+        reads.shutdownNow()
+        worker.shutdownNow()
+    }
+}

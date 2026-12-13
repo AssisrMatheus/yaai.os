@@ -1,9 +1,13 @@
+import java.util.Properties
+
 // spec: docs/architecture/platforms.md#tv-home-surface
 plugins {
     id("com.android.application") version "9.1.0"
 }
 
 android {
+    buildFeatures { resValues = true }
+    // spec: docs/specs/twitch.spec.md#device-authorization
     namespace = "os.yaai.tv"
     compileSdk = 36
     buildTypes {
@@ -14,6 +18,12 @@ android {
         }
     }
     defaultConfig {
+        val local = rootProject.file("local.properties")
+        val installation = Properties()
+        if (local.isFile) local.inputStream().use { installation.load(it) }
+        val twitchId = providers.gradleProperty("twitchClientId").orNull ?: installation.getProperty("twitchClientId", "")
+        require(twitchId.matches(Regex("[a-zA-Z0-9]{0,128}")))
+        resValue("string", "twitch_client_id", twitchId)
         minSdk = 30
         testInstrumentationRunner = "os.yaai.tv.DialogueCheck"
         ndk { abiFilters += "armeabi-v7a" }

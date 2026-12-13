@@ -50,6 +50,19 @@ diesel::table! {
     }
 }
 
+// spec: docs/specs/profile-store.spec.md#provider-grants
+diesel::table! {
+    /// Twitch authorization per client.
+    profile_twitch (profile_id, client_id) {
+        /// Owner.
+        profile_id -> BigInt,
+        /// Public OAuth client identity.
+        client_id -> Text,
+        /// Rotating refresh token.
+        credential -> Text,
+    }
+}
+
 /// Secret material for a trusted provider adapter.
 /// spec: docs/specs/profile-store.spec.md#provider-grants
 #[derive(PartialEq, Eq)]
@@ -86,6 +99,8 @@ pub enum Provider<'a> {
     Jellyfin,
     /// Authorization specific to an OAuth client.
     YouTube(&'a ClientId),
+    /// Twitch authorization specific to the configured public client.
+    Twitch(&'a ClientId),
 }
 
 /// Durable data required for session restoration.
@@ -113,6 +128,13 @@ pub enum Grant {
         /// Client that issued the grant.
         client_id: ClientId,
         /// Durable refresh token.
+        refresh_token: Secret,
+    },
+    /// A single-use refresh token for the Twitch device grant.
+    Twitch {
+        /// Client that issued the grant.
+        client_id: ClientId,
+        /// Replace on each successful refresh.
         refresh_token: Secret,
     },
 }
@@ -155,6 +177,10 @@ fn valid_grant(grant: &Grant) -> bool {
         Grant::YouTube {
             client_id,
             refresh_token,
+        }
+        | Grant::Twitch {
+            client_id,
+            refresh_token,
         } => valid(&client_id.0) && valid(&refresh_token.0),
     }
 }
@@ -167,7 +193,7 @@ fn require_profile(conn: &mut SqliteConnection, id: i64) -> Result<(), StoreErro
 
 /// Resolve and validate a read or removal key.
 fn grant_key(owner: ProfileId, provider: Provider<'_>) -> Result<i64, StoreError> {
-    if let Provider::YouTube(client) = provider
+    if let Provider::YouTube(client) | Provider::Twitch(client) = provider
         && !valid(&client.0)
     {
         return Err(StoreError::InvalidGrant);
@@ -185,6 +211,7 @@ impl ProfileStore {
     pub fn save_grant(&mut self, owner: ProfileId, grant: &Grant) -> Result<(), StoreError> {
         use profile_jellyfin as j;
         use profile_plex as p;
+        use profile_twitch as t;
         use profile_youtube as y;
         let id = key(owner)?;
         if !valid_grant(grant) {
@@ -239,6 +266,19 @@ impl ProfileStore {
                 .do_update()
                 .set(y::credential.eq(excluded(y::credential)))
                 .execute(&mut self.connection),
+            Grant::Twitch {
+                client_id,
+                refresh_token,
+            } => diesel::insert_into(t::table)
+                .values((
+                    t::profile_id.eq(id),
+                    t::client_id.eq(&client_id.0),
+                    t::credential.eq(&refresh_token.0),
+                ))
+                .on_conflict((t::profile_id, t::client_id))
+                .do_update()
+                .set(t::credential.eq(excluded(t::credential)))
+                .execute(&mut self.connection),
         };
         match result {
             Err(Error::DatabaseError(DatabaseErrorKind::ForeignKeyViolation, _)) => {
@@ -261,6 +301,7 @@ impl ProfileStore {
     ) -> Result<Option<Grant>, StoreError> {
         use profile_jellyfin as j;
         use profile_plex as p;
+        use profile_twitch as t;
         use profile_youtube as y;
         let id = grant_key(owner, provider)?;
         require_profile(&mut self.connection, id)?;
@@ -290,6 +331,15 @@ impl ProfileStore {
                 .first::<String>(&mut self.connection)
                 .optional()?
                 .map(|token| Grant::YouTube {
+                    client_id: client.clone(),
+                    refresh_token: Secret(token),
+                }),
+            Provider::Twitch(client) => t::table
+                .find((id, &client.0))
+                .select(t::credential)
+                .first::<String>(&mut self.connection)
+                .optional()?
+                .map(|token| Grant::Twitch {
                     client_id: client.clone(),
                     refresh_token: Secret(token),
                 }),
@@ -325,6 +375,8 @@ impl ProfileStore {
                 diesel::delete(profile_youtube::table.find((id, &client.0)))
                     .execute(&mut self.connection)?
             }
+            Provider::Twitch(client) => diesel::delete(profile_twitch::table.find((id, &client.0)))
+                .execute(&mut self.connection)?,
         };
         Ok(())
     }
@@ -356,6 +408,47 @@ mod tests {
             client_id: client_id.clone(),
             refresh_token: Secret(token.to_owned()),
         }
+    }
+
+    /// A synthetic grant with a rotating refresh token.
+    fn twitch(client_id: &ClientId, token: &str) -> Grant {
+        Grant::Twitch {
+            client_id: client_id.clone(),
+            refresh_token: Secret(token.to_owned()),
+        }
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#provider-grants
+    #[test]
+    fn twitch_upgrade_keeps_existing_youtube_sessions_and_starts_disconnected() {
+        let dir = tempfile::tempdir().expect("private fixture");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let owner = store.create("Existing").expect("profile").id;
+        let client = ClientId("tv".into());
+        let grant = youtube(&client, "original");
+        store
+            .save_grant(owner, &grant)
+            .expect("save existing grant");
+        let reverted = store
+            .connection
+            .revert_last_migration(MIGRATIONS)
+            .expect("previous schema");
+        assert_eq!(reverted.to_string(), "20261212000004");
+        drop(store);
+
+        let mut store = ProfileStore::open(dir.path()).expect("upgrade");
+        assert_eq!(
+            store
+                .load_grant(owner, Provider::YouTube(&client))
+                .expect("original grant"),
+            Some(grant)
+        );
+        assert_eq!(
+            store
+                .load_grant(owner, Provider::Twitch(&client))
+                .expect("new provider"),
+            None
+        );
     }
 
     /// spec: docs/specs/profile-store.spec.md#provider-grants
@@ -431,10 +524,18 @@ mod tests {
                 youtube(&client, "initial"),
                 youtube(&client, "rotated"),
             ),
+            (
+                Provider::Twitch(&client),
+                twitch(&client, "initial-twitch"),
+                twitch(&client, "rotated-twitch"),
+            ),
         ];
         store
             .save_grant(a, &youtube(&other, "other"))
             .expect("second client");
+        store
+            .save_grant(a, &twitch(&other, "other-twitch"))
+            .expect("second Twitch client");
         for (provider, first, second) in &cases {
             store.save_grant(a, first).expect("initial");
             assert_eq!(store.load_grant(b, *provider).expect("absent"), None);
@@ -465,6 +566,12 @@ mod tests {
                 .load_grant(a, Provider::YouTube(&other))
                 .expect("other client"),
             Some(youtube(&other, "other"))
+        );
+        assert_eq!(
+            store
+                .load_grant(a, Provider::Twitch(&other))
+                .expect("other Twitch client"),
+            Some(twitch(&other, "other-twitch"))
         );
     }
 
@@ -542,6 +649,8 @@ mod tests {
             },
             youtube(&ClientId(String::new()), "private"),
             youtube(&ClientId("tv".into()), ""),
+            twitch(&ClientId(String::new()), "private"),
+            twitch(&ClientId("tv".into()), "private\n"),
         ] {
             let err = store
                 .save_grant(owner, &invalid)

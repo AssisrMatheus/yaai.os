@@ -121,3 +121,51 @@ impl Account {
         Ok(json!({"videos":tiles,"more":self.home.later.is_some()}))
     }
 }
+
+// screen: docs/screens/livestreams.screen.md
+impl Account {
+    /// Keep subscriptions separate from discovery and leave `YouTube` navigation cursors intact.
+    pub(super) fn broadcasts(&self, action: i32) -> Result<Value, SourceError> {
+        let videos = if action == 43 {
+            self.client
+                .collection(&self.token, Collection::History, None)?
+                .videos
+        } else if action == 41 {
+            let mut page = self.client.subscriptions(&self.token, None)?;
+            let mut videos = page.videos;
+            // Live entries lead the feed. Bound continuation work on the shared account worker.
+            for _ in 0..3 {
+                let Some(cursor) = page.next_page_token else {
+                    break;
+                };
+                if !videos.last().is_some_and(|video| video.live) {
+                    break;
+                }
+                page = self.client.subscriptions(&self.token, Some(&cursor))?;
+                videos.extend(page.videos);
+                if page.next_page_token.as_ref() == Some(&cursor) {
+                    break;
+                }
+            }
+            videos
+        } else {
+            self.client
+                .shelf_rows(&self.token, ShelfFeed::Lives, None)?
+                .rows
+                .into_iter()
+                .flat_map(|row| row.videos)
+                .collect()
+        };
+        let mut seen = HashSet::new();
+        let rows = videos
+            .into_iter()
+            .filter(|video| video.live && seen.insert(video.id.clone()))
+            .map(|video| {
+                json!({"source":"youtube","id":video.id.as_str(),"video":video.id.as_str(),
+                "title":video.title,"image":video.thumbnail_url.unwrap_or_default(),
+                "author":video.channel.unwrap_or_default(),"views":video.views.unwrap_or_default()})
+            })
+            .collect::<Vec<_>>();
+        Ok(json!({"rows":rows}))
+    }
+}

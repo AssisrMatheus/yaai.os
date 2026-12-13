@@ -957,7 +957,7 @@ mod tests {
             .expect("labeled save");
         drop(store);
         let mut conn = fixture(dir.path());
-        for version in ["20261212000003", "20261212000002"] {
+        for version in ["20261212000004", "20261212000003", "20261212000002"] {
             let reverted = conn
                 .revert_last_migration(super::MIGRATIONS)
                 .expect("revert to the label column");

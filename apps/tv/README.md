@@ -58,3 +58,20 @@ Only a debug APK includes the gallery. On a development TV run
 `adb shell am start -S -n os.yaai.tv/.VisionGallery --es case music --es locale fr-CA`.
 Use `navigation`, `choices`, `music` or `playback`. Add `--ez opaque true` for solid navigation.
 The gallery never opens a viewer session. Back exits a specimen.
+
+## Private release updates
+
+Use a fine-grained GitHub token restricted to this repository with read-only Contents access. With the device
+connected over trusted ADB, supply it through standard input and restart Home. Replace the serial first.
+
+```bash
+tv=DEVICE_SERIAL
+read -rs -p 'Read-only release token: ' token
+printf '%s' "$token" | adb -s "$tv" shell content write --uri content://os.yaai.tv.token/release
+unset token
+adb -s "$tv" shell am start -S -n os.yaai.tv/.HomeActivity
+```
+
+To clear the credential, run the same write with empty input. Revoke an unused token in GitHub.
+Home checks at startup and hourly. Select the download icon after Settings and follow Android’s install prompts.
+Use the same signing identity for all releases. Never share the private APK or the keystore.

@@ -1,0 +1,4 @@
+<!-- spec: docs/repo/ci.md#tv-releases -->
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <cache-path name="release" path="updates/"/>
+</paths>

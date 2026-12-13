@@ -25,6 +25,8 @@ Show the active viewer’s circular emoji avatar beside their name at the top le
 
 Search, Queue and Settings use icons with accessible names. Left and Right follow the displayed order.
 
+Show an Update icon immediately after Settings only when the latest stable GitHub release has a newer TV version and a matching APK. Keep navigation usable during checks and downloads. OK starts one download and reports progress. Verify the digest, package, newer version and installed signer before handing off to Android. Respect install permission and confirmation. Back or Left returns focus to Settings. On failure allow retry. An unavailable feed adds no control.
+
 ### For you
 
 Show each identified title once across visible shelves. Prefer Continue watching, then Recently added, then suggestions. Keep a video once across discovery, Watch later and live returns. Show each station only once. Omit empty rows. Opening an individual collection still shows its full contents. Use the live source picker from [[screens/livestreams.screen#Behaviours]] for matching Twitch and YouTube broadcasts.
@@ -143,6 +145,9 @@ Videos opens [[screens/youtube-home.screen]] for the configured account and retu
 Use four directions, OK and Back as above. Pointer activation selects the same target. Restore directional focus after touch and dialog dismissal so the first arrow moves immediately. Identify buttons by name, expose selection, keep the focused row visible and use a contrasting filled shape around focus.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/TvUpdate.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/NavigationBar.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/HomeLive.kt`
 - `apps/tv/src/guide/groups.rs`

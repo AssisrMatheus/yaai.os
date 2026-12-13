@@ -16,6 +16,7 @@
     "typecheck": "turbo run typecheck && tsc --noEmit"
   },
   "devDependencies": {
+    "@changesets/cli": "^3.2.0",
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
     "@types/bun": "^1.4.5",

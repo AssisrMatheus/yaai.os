@@ -1,0 +1,10 @@
+{
+  "baseBranch": "main",
+  "access": "restricted",
+  "privatePackages": { "version": true, "tag": false },
+  "updateInternalDependencies": "patch",
+  "fixed": [],
+  "linked": [],
+  "ignore": [],
+  "commit": false
+}

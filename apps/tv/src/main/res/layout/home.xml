@@ -30,6 +30,7 @@
         <Button style="@style/Navigation" android:id="@+id/live_tv" android:text="@string/live_tv"/>
         <Button style="@style/Navigation" android:id="@+id/apps" android:text="@string/apps"/>
         <Button style="@style/NavSymbol" android:id="@+id/settings" android:contentDescription="@string/settings" android:drawableStart="@drawable/vision_icon_settings"/>
+        <Button style="@style/NavSymbol" android:id="@+id/tv_update" android:visibility="gone" android:contentDescription="@string/tv_update" android:drawableStart="@drawable/tv_update"/>
     </os.yaai.tv.NavigationBar>
     <LinearLayout android:id="@+id/browse_content" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
         android:clipChildren="false">

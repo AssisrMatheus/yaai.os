@@ -58,7 +58,21 @@ The initial 12-second warm budget allows a little over twice the slowest measure
 
 Declare the job beside the existing jobs, give it read-only permissions, pin each action SHA with its release in a comment and add its result to the aggregate. Check the workflow with actionlint and measure the cold and warm commands before raising the budget.
 
+## TV releases
+
+Add a changeset for `@yaai/tv` with `pnpm changeset`. A separate main workflow runs the Changesets CLI, builds both ARM targets in one release APK and signs it with the configured release key. It publishes a stable `tv-vMAJOR.MINOR.PATCH` GitHub release containing `yaai-tv.apk` and the TV changelog entry. Never publish the household build. The package version sets the Android version code as major × 1,000,000 + minor × 1,000 + patch. Each lower component fits three digits. Keep the signing identity across upgrades.
+
+Configure Actions secrets `TV_KEYSTORE` (base64), `TV_KEYSTORE_PASSWORD` (same key and store password) and `TV_TWITCH_CLIENT_ID` (public registration). Only main can release. The bot pushes the version commit before creating the release. If publication fails after the push, rerun the job on its original revision and verify the existing version commit before publishing.
+
+Keep a fine-grained Contents read token for this repository in private, backup-excluded device storage. Only the Android shell may provision or clear it. Fetch metadata and the asset from the GitHub API over HTTPS. Follow a signed release asset redirect without credentials. Require the published SHA-256 digest and bound the APK to 128 MiB.
+
 ## Covers
+
+- `apps/tv/src/update.rs`
+- `apps/tv/src/main/kotlin/os/yaai/tv/UpdateToken.kt`
+- `apps/tv/build.gradle.kts`
+- `.github/workflows/tv-release.yml`
+- `.changeset/config.json`
 
 - `.github/`
 - `Cargo.toml`

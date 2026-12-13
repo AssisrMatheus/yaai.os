@@ -1,4 +1,7 @@
 {
+  "tv-update": "Atualizar yaai.os",
+  "update-downloading": "Baixando atualização…",
+  "update-failed": "Não foi possível atualizar. Tente novamente.",
   "streams": "Ao vivo",
   "streams-following": "Seguindo",
   "streams-categories": "Categorias",

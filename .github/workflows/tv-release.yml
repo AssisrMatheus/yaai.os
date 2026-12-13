@@ -1,0 +1,83 @@
+# spec: docs/repo/ci.md#tv-releases
+name: TV release
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: tv-release
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+      - name: Version the private TV package
+        id: version
+        run: |
+          pnpm install --frozen-lockfile --ignore-scripts
+          pnpm exec changeset status --allow-no-changes --output "$RUNNER_TEMP/plan.json"
+          if ! jq -e '.releases[] | select(.name == "@yaai/tv")' "$RUNNER_TEMP/plan.json"; then exit 0; fi
+          jq -e 'all(.releases[]; .name == "@yaai/tv")' "$RUNNER_TEMP/plan.json"
+          pnpm exec changeset version
+          pnpm exec oxfmt --check apps/tv/package.json apps/tv/CHANGELOG.md
+          echo "tag=tv-v$(jq -r .version apps/tv/package.json)" >> "$GITHUB_OUTPUT"
+      - if: steps.version.outputs.tag
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+        with:
+          gradle-version: '9.4.1'
+      - name: Build and test both ARM targets
+        if: steps.version.outputs.tag
+        env:
+          ORG_GRADLE_PROJECT_twitchClientId: ${{ secrets.TV_TWITCH_CLIENT_ID }}
+        run: |
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
+          rustup target add armv7-linux-androideabi aarch64-linux-android
+          gradle -p apps/tv testDebugUnitTest assembleRelease
+      - name: Sign and verify
+        if: steps.version.outputs.tag
+        env:
+          KEYSTORE: ${{ secrets.TV_KEYSTORE }}
+          PASSWORD: ${{ secrets.TV_KEYSTORE_PASSWORD }}
+        run: |
+          umask 077
+          key="$(mktemp)"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          signer="$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          "$signer" sign --ks "$key" --ks-pass env:PASSWORD --out yaai-tv.apk apps/tv/build/outputs/apk/release/*-unsigned.apk
+          "$signer" verify yaai-tv.apk
+      - name: Publish the signed APK
+        if: steps.version.outputs.tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add .changeset apps/tv/package.json apps/tv/CHANGELOG.md
+          git commit -m "chore(tv): release $TAG"
+          gh auth setup-git
+          target="$(git rev-parse HEAD)"
+          if ! git push origin HEAD:main; then
+            git fetch origin main
+            target="$(git rev-list --first-parent --reverse "$GITHUB_SHA..FETCH_HEAD" | sed -n "1p")"
+            test -n "$target"
+            test "$(git rev-parse "$target^")" = "$GITHUB_SHA"
+            test "$(git rev-parse "$target^{tree}")" = "$(git rev-parse HEAD^{tree})"
+          fi
+          jq -r '.changesets[].summary' "$RUNNER_TEMP/plan.json" > "$RUNNER_TEMP/notes"
+          gh release create "$TAG" yaai-tv.apk --target "$target" --title "$TAG" --notes-file "$RUNNER_TEMP/notes" --latest

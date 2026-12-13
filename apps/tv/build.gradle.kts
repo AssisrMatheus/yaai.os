@@ -1,3 +1,4 @@
+import groovy.json.JsonSlurper
 import java.util.Properties
 
 // spec: docs/architecture/platforms.md#tv-home-surface
@@ -28,8 +29,12 @@ android {
         testInstrumentationRunner = "os.yaai.tv.DialogueCheck"
         ndk { abiFilters += listOf("armeabi-v7a", "arm64-v8a") }
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        // spec: docs/repo/ci.md#tv-releases
+        val version = (JsonSlurper().parse(file("package.json")) as Map<*, *>)["version"] as String
+        val parts = version.split(".").map(String::toInt)
+        require(parts.size == 3 && parts[0] in 0..2099 && parts.drop(1).all { it in 0..999 })
+        versionCode = parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2]
+        versionName = version
     }
     sourceSets["household"].kotlin.srcDir("src/release/kotlin")
     sourceSets["main"].res.srcDirs("build/generated/tvResources", "build/generated/visionRoles")
@@ -86,6 +91,7 @@ val visionRoles = tasks.register<Exec>("visionRoles") {
 tasks.named("preBuild") { dependsOn(stageRust, tvResources, visionRoles) }
 
 dependencies {
+    implementation("androidx.core:core:1.8.0")
     implementation("androidx.recyclerview:recyclerview:1.3.0")
     testImplementation("junit:junit:4.13.2")
     implementation("androidx.media3:media3-exoplayer:1.11.1")

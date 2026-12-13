@@ -38,6 +38,7 @@ class HomeActivity : Activity() {
     private lateinit var controls: List<Button>
     private lateinit var status: TextView
     private val tabs = 9
+    private lateinit var updates: TvUpdate
     private fun tabFor(route: Int) = if (route == 0 && catalog != null) 3 else when (route) {
         1 -> 4
         2 -> 3
@@ -174,6 +175,7 @@ class HomeActivity : Activity() {
         super.onCreate(state)
         System.loadLibrary("yaai_tv")
         setContentView(R.layout.home)
+        updates = TvUpdate(this)
         controls = listOf(R.id.find, R.id.queue, R.id.feed, R.id.library, R.id.youtube, R.id.streams, R.id.live_tv, R.id.apps, R.id.settings)
             .map { findViewById<Button>(it) }
         controls.forEachIndexed { index, button ->
@@ -252,6 +254,7 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        updates.check()
         settings.detectProjector()
         starts.resume()
         liveTv.resume()
@@ -278,6 +281,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onDestroy() {
+        updates.close()
         cancelCategoryPreview()
         request++
         previewFeed?.let { status.removeCallbacks(it) }
@@ -367,6 +371,7 @@ class HomeActivity : Activity() {
             }
             return true
         }
+        if (updates.key(event)) return true
         if (active == 7 && streamPage.key(event)) return true
         if (sidebarKey(event)) return true
         if (active == 0 && featureActions.isShown && handleFeatureKey(event)) return true

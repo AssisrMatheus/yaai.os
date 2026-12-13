@@ -4,6 +4,9 @@ use yaai_i18n::Message;
 
 /// One template per Android resource, also used for catalogue coverage.
 pub(crate) const TV: &[Message<'static>] = &[
+    Message::TvTvUpdate,
+    Message::TvUpdateDownloading,
+    Message::TvUpdateFailed,
     Message::TvLiveGroups,
     Message::TvLiveCreateGroup,
     Message::TvLiveRenameGroup,

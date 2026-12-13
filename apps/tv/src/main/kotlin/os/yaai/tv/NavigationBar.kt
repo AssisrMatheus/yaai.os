@@ -106,9 +106,12 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
 
     override fun onFinishInflate() {
         super.onFinishInflate()
-        for (id in listOf(R.id.find, R.id.queue, R.id.settings)) {
+        for (id in listOf(R.id.find, R.id.queue, R.id.settings, R.id.tv_update)) {
             val icon = findViewById<View>(id)
-            icon.setOnFocusChangeListener(::hint)
+            icon.setOnFocusChangeListener { view, focused ->
+                if (id == R.id.tv_update) view.isSelected = focused
+                hint(view, focused)
+            }
             icon.setOnHoverListener { button, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_HOVER_ENTER -> hint(button, true)
@@ -135,7 +138,7 @@ internal class NavigationBar(context: Context, attributes: AttributeSet) : Linea
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         super.onLayout(changed, l, t, r, b)
         val first = findViewById<android.view.View>(R.id.find)
-        val last = findViewById<android.view.View>(R.id.settings)
+        val last = findViewById<View>(R.id.tv_update).takeIf { it.visibility == VISIBLE } ?: findViewById<View>(R.id.settings)
         val start = minOf(first.left, last.left) - 4 * density
         val end = maxOf(first.right, last.right) + 4 * density
         if (!changed && start == bounds.left && end == bounds.right) return

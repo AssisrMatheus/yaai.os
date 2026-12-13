@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <queries>
@@ -29,6 +30,11 @@
     <application android:usesCleartextTraffic="true" android:localeConfig="@xml/locales" android:label="@string/brand" android:allowBackup="false"
         android:theme="@style/vision"
         android:icon="@drawable/mark" android:banner="@drawable/mark">
+        <!-- spec: docs/repo/ci.md#tv-releases -->
+        <provider android:name=".UpdateToken" android:authorities="os.yaai.tv.token" android:exported="true" android:permission="android.permission.DUMP"/>
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="os.yaai.tv.updates" android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/updates"/>
+        </provider>
         <activity android:name=".HdmiActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".HomeActivity" android:exported="true"
             android:launchMode="singleTask" android:screenOrientation="landscape">

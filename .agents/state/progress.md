@@ -1,7 +1,8 @@
 # Progress
 
-G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-nav.md.
+G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-home-shelves.md.
 
+- T-094 accepted at 05d70e7. Shield updated and verified. Emulator stopped. Open 2, blocked 0, done 92.
 - T-093 accepted at 512a53d. Open 2, blocked 0, done 91. Emulator stopped. Shield verified on 512a53d.
 - T-092 accepted. Native YouTube emoji playback installed on Shield at 5646e29.
 - T-091 accepted. Registered emotes animate in both live chats on Shield at 93e5d31.

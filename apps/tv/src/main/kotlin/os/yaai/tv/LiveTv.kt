@@ -75,6 +75,7 @@ internal class LiveTv(
     fun resume() {
         active = true
         if (restore) { restore = false; open() }
+        else if (homeGroups != null) send("home")
         main.removeCallbacks(clock)
         main.post(clock)
     }
@@ -110,6 +111,20 @@ internal class LiveTv(
 
     fun preferences() {
         guide?.preferences(scale(), glass(), motion())
+    }
+
+    // screen: docs/screens/tv-home.screen.md#for-you
+    private var homeGroups: ((List<HomeLiveCard>) -> Unit)? = null
+
+    fun home(publish: (List<HomeLiveCard>) -> Unit) {
+        homeGroups = publish
+        if (active) send("home")
+    }
+
+    fun leaveHome() { homeGroups = null }
+
+    fun tune(group: String, id: String) {
+        send("station:" + org.json.JSONArray().put(group).put(id))
     }
 
     fun open() {
@@ -218,13 +233,21 @@ internal class LiveTv(
             guide?.resetPicture()
         }
         val ticket = generation
+        val home = homeGroups
         worker.execute {
             val file = host.noBackupFilesDir.resolve("tv-$id.json")
             val data = dispatch(file.absolutePath, event, System.currentTimeMillis() / 1000)
             if (data != "null") {
                 val reply = JSONObject(data)
+                val stations = reply.optJSONArray("groups")?.let(::stationCards)
                 main.post {
-                    if (active && !host.isDestroyed && id == viewer && ticket == generation) apply(reply)
+                    if (!active || host.isDestroyed || id != viewer || ticket != generation) return@post
+                    if (home === homeGroups && stations != null) home?.invoke(stations)
+                    if (event.startsWith("station:") && home !== homeGroups) {
+                        send("stop")
+                        return@post
+                    }
+                    if (event != "home") apply(reply)
                 }
             }
         }
@@ -416,7 +439,7 @@ internal class LiveTv(
 
     private val client by lazy { OkHttpClient.Builder().callTimeout(6, TimeUnit.SECONDS).followRedirects(false).build() }
 
-    private fun logo(url: String, publish: (Bitmap?) -> Unit) {
+    fun logo(url: String, publish: (Bitmap?) -> Unit) {
         art.execute {
             val bitmap = try {
                 val request = Request.Builder().url(url).build()

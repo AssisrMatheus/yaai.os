@@ -48,6 +48,8 @@ struct Session {
     pending: Option<Reminder>,
     last_refresh: i64,
     retry_station: String,
+    /// Publish a cold Home request once the existing lineup job settles.
+    home_pending: bool,
 }
 
 impl Session {
@@ -275,7 +277,46 @@ impl Session {
         model
     }
 
+    /// screen: docs/screens/tv-home.screen.md#for-you
     fn handle(&mut self, event: &str, now: i64) -> Value {
+        if event == "home" {
+            if !self.guide.prefs.has_members() {
+                return json!({"groups":[]});
+            }
+            if !self.source.url.is_empty()
+                && (self.guide.live.is_empty() || now.saturating_sub(self.last_refresh) >= 3600)
+            {
+                self.home_pending = self.load(Kind::Live, now);
+            }
+            return json!({"groups":self.guide.home_groups()});
+        }
+        if let Some(data) = event.strip_prefix("station:") {
+            let Ok((group, id)) = serde_json::from_str::<(String, String)>(data) else {
+                return json!({"effect":"failed"});
+            };
+            let Some(index) = self.guide.home_station(&group, &id) else {
+                return json!({"effect":"failed"});
+            };
+            return self
+                .tune(&format!("live:{index}:0"), now)
+                .unwrap_or_else(|| json!({"effect":"failed"}));
+        }
+        let mut reply = self.guide_event(event, now);
+        if self.home_pending
+            && !self
+                .jobs
+                .iter()
+                .any(|job| job.generation == self.generation && job.kind == Kind::Live)
+            && let Some(fields) = reply.as_object_mut()
+        {
+            self.home_pending = false;
+            let _ = fields.insert("groups".into(), json!(self.guide.home_groups()));
+        }
+        reply
+    }
+
+    /// Run guide input, playback notifications and background completions.
+    fn guide_event(&mut self, event: &str, now: i64) -> Value {
         let mut effect = String::new();
         if let Some(data) = event.strip_prefix("source:") {
             let Ok(source) = serde_json::from_str::<Source>(data) else {

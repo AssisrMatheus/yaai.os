@@ -252,6 +252,7 @@ class HomeActivity : Activity() {
         liveTv.resume()
         if (active == 5) discover()
         if (active == 7 && streamPage.checkingReturns) checkReturns()
+        homeLive?.let { checkHomeReturns(it) }
     }
 
     // screen: docs/screens/tv-home.screen.md#lifecycle
@@ -278,6 +279,7 @@ class HomeActivity : Activity() {
         worker.shutdownNow()
         liveTv.destroy()
         streamPage.destroy()
+        homeArt.destroy()
         twitchAccount.destroy()
         cancelBrowsing()
         actions.offer(Action(-1, 0, 0))
@@ -430,6 +432,22 @@ class HomeActivity : Activity() {
     private fun inspectCard(full: Boolean = false) {
         val card = controls.getOrNull(selected) ?: return
         if (card.id == R.id.more || card.tag is HomeAction || libraryBusy) return
+        (card.tag as? HomeLiveCard)?.let { live ->
+            if (!live.station) {
+                val feed = homeLive ?: return
+                dialog = AlertDialog.Builder(this).setTitle(card.text)
+                    .setPositiveButton(R.string.streams_remove) { _, _ ->
+                        if (homeLive === feed) {
+                            val key = if (live.record.optString("source") == "twitch")
+                                "twitch:" + live.record.getString("channel") else live.key
+                            feed.state = feed.state.removeReturn(key)
+                            rememberStream(remove = key)
+                            page?.let(::renderSearch)
+                        }
+                    }.setNegativeButton(R.string.cancel, null).show()
+            }
+            return
+        }
         if (card.tag is String) {
             if (active == 1) submit(1, selected - tabs) else addToQueue(selected - tabs)
             return
@@ -996,6 +1014,12 @@ class HomeActivity : Activity() {
 
     private fun resetGrid(keepSidebar: Boolean = false) {
         showReturn = null
+        if (homeLive != null) {
+            homeLive = null
+            homeButtons.clear()
+            liveTv.leaveHome()
+            status.removeCallbacks(returnCheck)
+        }
         (findViewById<View>(R.id.feature_art).parent as View).visibility = View.VISIBLE
         findViewById<HomeBackdrop>(R.id.backdrop).reserve(0)
         waitingRight = null
@@ -1187,6 +1211,16 @@ class HomeActivity : Activity() {
                         visibility = View.VISIBLE
                     }
                     videoLayer?.postDelayed(audienceCheck, AUDIENCE_INTERVAL_MS)
+                }
+                return@runOnUiThread
+            }
+            if (action.kind in 41..43 && active == 0 && action.generation == request) {
+                val feed = homeLive ?: return@runOnUiThread
+                val name = when (action.kind) { 41 -> "youtube"; 42 -> "discovery"; else -> "history" }
+                homeBroadcasts(feed, name, result)
+                if (action.kind == 41 && !result.optBoolean("signIn") && !result.optBoolean("unpaired")) {
+                    actions.offer(action.copy(kind = 42))
+                    if (!action.background) actions.offer(action.copy(kind = 43))
                 }
                 return@runOnUiThread
             }
@@ -1818,7 +1852,7 @@ class HomeActivity : Activity() {
         }
         fixedRate = false
         playbackIndex = index
-        streamRetry = queued.takeIf { active == 7 }
+        streamRetry = queued.takeIf { active == 7 || (active == 0 && occurrence == 0L) }
         playbackState = "opening"
         val layer = layoutInflater.inflate(R.layout.playback, findViewById<ViewGroup>(android.R.id.content), false)
         videoLayer = layer
@@ -2406,7 +2440,10 @@ class HomeActivity : Activity() {
         if (active == 7) {
             streamPage.restore()
             if (starts.resumed) checkReturns()
-        } else controls.getOrNull(selected)?.requestFocus()
+        } else {
+            controls.getOrNull(selected)?.requestFocus()
+            if (starts.resumed) homeLive?.let { checkHomeReturns(it) }
+        }
         if (active == 2 && selected >= tabs) {
             presentLibraryTitle()
             alignLibrary()
@@ -3191,6 +3228,7 @@ class HomeActivity : Activity() {
             submit(0, section)
         }
         if (local) pollResults(home, "home", target ?: "mixed")
+        if (chosen == null) loadHomeLive(home, account)
     }
 
     private fun featuredCard(): Button? = if (selected >= tabs) controls.getOrNull(selected)
@@ -3219,7 +3257,8 @@ class HomeActivity : Activity() {
         }
         val video = card.tag is String
         val fields = card.getTag(R.id.detail_summary) as? JSONObject
-        val playable = video || fields?.optBoolean("playable") == true
+        val live = card.tag as? HomeLiveCard
+        val playable = video || live != null || fields?.optBoolean("playable") == true
         val multiple = catalog == null && (rendered.getOrNull(maxOf(0, selected - tabs))?.size ?: 0) > 1
         val resume = fields?.optLong("resume") ?: 0L
         val primary = when {
@@ -3235,7 +3274,10 @@ class HomeActivity : Activity() {
                 setCompoundDrawablesRelativeWithIntrinsicBounds(if (playable && !multiple) R.drawable.player_play else 0, 0, 0, 0)
             }
         }
-        findViewById<Button>(R.id.feature_more).setText(if (video) R.string.queue_add else R.string.full_details)
+        findViewById<Button>(R.id.feature_more).apply {
+            visibility = if (live?.station == true) View.GONE else View.VISIBLE
+            setText(when { live != null -> R.string.streams_remove; video -> R.string.queue_add; else -> R.string.full_details })
+        }
         findViewById<TextView>(R.id.headline).setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
             resources.getDimension(if (video) R.dimen.video_title else R.dimen.cinema_title) * scale.coerceAtMost(1.03f))
         val lines = if (count == 3) 1 else 2
@@ -3465,6 +3507,34 @@ class HomeActivity : Activity() {
     private var boundPage: SearchPage? = null
     private var boundVideos: JSONObject? = null
 
+    // screen: docs/screens/tv-home.screen.md#for-you
+    private fun liveButton(grid: GridLayout, live: HomeLiveCard) = homeButtons.getOrPut(live.identity) {
+        val card = layoutInflater.inflate(R.layout.video, grid, false) as Button
+        card.maxLines = 2
+        card.setTag(R.id.browse_shelf, live.shelf)
+        card.setTag(R.id.duration_label, VideoOverlay(message(R.string.live), true, 0))
+        addCard(grid, card, attach = false)
+        card
+    }
+
+    private fun insertHomeLive(grid: GridLayout, previous: List<Button>, cards: List<HomeLiveCard>) {
+        val buttons = cards.map { live ->
+            val card = liveButton(grid, live)
+            card.tag = live
+            card.text = live.record.getString("title")
+            card.setTag(R.id.kicker, if (live.station) live.shelf.title else live.record.optString("author"))
+            card
+        }
+        val lead = previous.firstOrNull()?.tag as? HomeLiveCard
+        val first = controls.getOrNull(tabs)?.getTag(R.id.browse_shelf)
+        val offset = if (lead != null || first == null) 0 else
+            controls.drop(tabs).takeWhile { it.getTag(R.id.browse_shelf) == first }.size
+        val ordered = if (lead == null) buttons else buttons.sortedBy { it.getTag(R.id.browse_shelf) != lead.shelf }
+        controls = controls.take(tabs + offset) + ordered + controls.drop(tabs + offset)
+        rendered = rendered.take(offset) + List(buttons.size) { emptyList<SearchChoice>() } + rendered.drop(offset)
+        for (index in tabs + offset until controls.size) controls[index].setOnClickListener { send(-1, index) }
+    }
+
     private fun arrangeHome(first: SearchChoice?, videoFirst: Boolean = false) {
         val local = controls.drop(tabs).take(rendered.size)
         val videos = controls.drop(tabs + local.size)
@@ -3570,6 +3640,23 @@ class HomeActivity : Activity() {
             if (card.tag is HomeAction || card.id == R.id.more || card.getTag(R.id.library_section) != null || card.getTag(R.id.feature_art) != null) continue
             val video = card.tag as? String
             val mark = ArtworkRequest(ticket)
+            val live = card.tag as? HomeLiveCard
+            if (live != null) {
+                pictured.add(card)
+                card.setTag(R.id.feature_art, mark)
+                val url = live.record.optString("image")
+                if (url.isBlank()) continue
+                fun show(image: android.graphics.Bitmap?) {
+                    if (image == null || mark.cancelled || request != ticket || !ownsCard(grid, card)) return
+                    val size = thumbnailWidth(grid)
+                    val tile = TileArt(resources, image, viewerPrimary(), duration = message(R.string.live), live = true)
+                    tile.setBounds(0, 0, size, libraryArt.height(size))
+                    card.setCompoundDrawables(null, tile, null, null)
+                    if (card === featuredCard()) feature()
+                }
+                if (live.station) liveTv.logo(url, ::show) else homeArt.preview(url, ::show)
+                continue
+            }
             if (video != null) {
                 pictured.add(card)
                 card.setTag(R.id.feature_art, mark)
@@ -3657,7 +3744,8 @@ class HomeActivity : Activity() {
     private fun renderSearch(search: SearchPage) {
         if (catalog != null) return
         if (videoLayer != null || libraryBusy || search.ticket != request || !combined) return
-        if (search.rows.isNotEmpty() || (search.videos?.optJSONArray("videos")?.length() ?: 0) > 0 ||
+        val liveCards = homeLive?.cards.orEmpty()
+        if (liveCards.isNotEmpty() || search.rows.isNotEmpty() || (search.videos?.optJSONArray("videos")?.length() ?: 0) > 0 ||
             search.feedback() != R.string.find_pending) loaded()
         val previous = if (boundPage === search) controls.drop(tabs) else emptyList()
         val reusable = previous.mapIndexedNotNull { index, card ->
@@ -3669,6 +3757,7 @@ class HomeActivity : Activity() {
         val previousTicket = boundPage?.ticket
         val video = controls.getOrNull(selected)?.tag as? String
         val videoShelf = shelves.key(selected - tabs)
+        val liveFocus = (controls.getOrNull(selected)?.tag as? HomeLiveCard)?.identity
         val focusedAction = featureActions.focusedChild
         val grid = findViewById<GridLayout>(R.id.grid)
         controls.getOrNull(selected)?.isSelected = false
@@ -3713,7 +3802,7 @@ class HomeActivity : Activity() {
         boundPage = search
         boundVideos = search.videos
         if (active == 0) {
-            if (category == null && controls.size > tabs) {
+            if (category == null && (controls.size > tabs || liveCards.isNotEmpty())) {
                 search.rows.forEachIndexed { index, row ->
                     val key = row.optString("shelf", "resume")
                     val title = when (key) {
@@ -3724,6 +3813,7 @@ class HomeActivity : Activity() {
                     controls[tabs + index].setTag(R.id.browse_shelf, Shelf("library:$key", title))
                 }
                 arrangeHome(first, videoFirst = previous.firstOrNull()?.tag is String)
+                if (liveCards.isNotEmpty()) insertHomeLive(grid, previous, liveCards)
                 mountShelves()
             } else arrangeHome(first)
             if (controls.size == tabs) showHomeActions(grid, search.feedback())
@@ -3731,6 +3821,8 @@ class HomeActivity : Activity() {
             showHomeActions(grid, R.string.find_failed)
         }
         selected = when {
+            liveFocus != null -> controls.indexOfFirst { (it.tag as? HomeLiveCard)?.identity == liveFocus }
+                .takeIf { it >= tabs } ?: activeTab
             old != null -> rendered.indexOfFirst { old in it }.takeIf { it >= 0 }?.plus(tabs) ?: activeTab
             video != null -> controls.indexOfFirst {
                 it.tag == video && (it.getTag(R.id.browse_shelf) as? Shelf)?.key == videoShelf
@@ -3775,7 +3867,7 @@ class HomeActivity : Activity() {
             feature()
             focusPrimary()
             val heading = visibleCategories.firstOrNull { it.key == category }?.title.orEmpty()
-            status.text = when (search.feedback()) {
+            status.text = if (liveCards.isNotEmpty()) heading else when (search.feedback()) {
                 R.string.find_empty -> message(R.string.home_empty)
                 R.string.find_pending -> if (controls.size == tabs) message(R.string.home_pending) else heading
                 R.string.find_offline -> message(R.string.home_connect)
@@ -3817,6 +3909,10 @@ class HomeActivity : Activity() {
         if (catalog == null && !fromDetails && shelves.key(index) == "library:recent" &&
             (controls.getOrNull(index + tabs)?.getTag(R.id.detail_summary) as? JSONObject)?.optBoolean("playable") == true) {
             inspectCard()
+            return
+        }
+        (controls.getOrNull(index + tabs)?.tag as? HomeLiveCard)?.let { live ->
+            if (live.station) liveTv.tune(live.shelf.title, live.key) else watchStream(live.record)
             return
         }
         val action = controls.getOrNull(index + tabs)?.tag as? HomeAction
@@ -3992,6 +4088,63 @@ class HomeActivity : Activity() {
     private var choosingForYouTube = false
     // screen: docs/screens/livestreams.screen.md
     private var choosingForStreams = false
+
+    // screen: docs/screens/tv-home.screen.md#for-you
+    private var homeLive: HomeLive? = null
+    private val homeArt = StreamsArt { motion }
+    private val homeButtons = mutableMapOf<Pair<String, String>, Button>()
+
+    // Prepare large groups in frame-sized batches before merging them with other providers.
+    private fun prepareStations(feed: HomeLive, home: SearchPage, stations: List<HomeLiveCard>) {
+        val grid = findViewById<GridLayout>(R.id.grid)
+        val batch = ++feed.revision
+        fun prepare(start: Int) {
+            if (homeLive !== feed || batch != feed.revision || home.ticket != request || isDestroyed) return
+            val end = minOf(start + columns, stations.size)
+            for (index in start until end) liveButton(grid, stations[index])
+            if (end < stations.size) grid.postOnAnimation { prepare(end) }
+            else {
+                feed.stations = stations
+                homeButtons.keys.retainAll(feed.cards.mapTo(mutableSetOf()) { it.identity })
+                renderSearch(home)
+            }
+        }
+        prepare(0)
+    }
+
+    private fun loadHomeLive(home: SearchPage, youtube: Boolean) {
+        val feed = HomeLive(message(R.string.streams_history))
+        homeLive = feed
+        liveTv.home { stations ->
+            if (homeLive === feed && home.ticket == request &&
+                (stations.isNotEmpty() || feed.stations.isNotEmpty() || homeButtons.isNotEmpty())) {
+                prepareStations(feed, home, stations)
+            }
+        }
+        readRecent(home.ticket, youtube)
+        status.postDelayed(returnCheck, RETURN_INTERVAL_MS)
+    }
+
+    private fun homeBroadcasts(feed: HomeLive, name: String, result: JSONObject) {
+        if (homeLive !== feed || isDestroyed) return
+        val before = feed.state.returns()
+        feed.receive(name, result)
+        if (before != feed.state.returns()) page?.let(::renderSearch)
+    }
+
+    private fun checkHomeReturns(feed: HomeLive) {
+        val channels = feed.state.recent.filter { it.startsWith("twitch:") }.joinToString(",") { it.substringAfter(':') }
+        if (channels.isNotEmpty()) twitchAccount.restore(owner) { status ->
+            if (homeLive !== feed) return@restore
+            if (status == TwitchStatus.CONNECTED) twitchAccount.read("recent", channels) {
+                homeBroadcasts(feed, "recent", it)
+            } else homeBroadcasts(feed, "recent", JSONObject())
+        }
+        if ("history" in feed.state.feeds && (feed.state.recent.any { it.startsWith("youtube:") } ||
+            !feed.state.feeds["history"].isNullOrEmpty())) {
+            actions.offer(Action(41, 0, request, viewerId = owner, background = true))
+        }
+    }
     private var twitchConnected = false
     private var streamPending = 0
     private var recentKeys = emptyList<String>()
@@ -4077,7 +4230,7 @@ class HomeActivity : Activity() {
 
     private var gameRequest = 0L
     // screen: docs/screens/livestreams.screen.md#data
-    private fun readRecent(ticket: Long) {
+    private fun readRecent(ticket: Long, homeYouTube: Boolean = false) {
         val profile = owner.toString()
         worker.execute {
             val store = getSharedPreferences("live_returns", MODE_PRIVATE)
@@ -4085,6 +4238,12 @@ class HomeActivity : Activity() {
             val hidden = store.getStringSet("hidden:$profile", emptySet()).orEmpty()
             val keys = saved.split(',').filter { it.isNotEmpty() }.take(50)
             runOnUiThread {
+                if (active == 0 && ticket == request) homeLive?.let { feed ->
+                    feed.state = feed.state.copy(recent = keys, hidden = hidden)
+                    // Apply local dismissals before provider history can publish a card.
+                    if (homeYouTube) actions.offer(Action(41, 0, ticket, viewerId = owner))
+                    checkHomeReturns(feed)
+                }
                 if (active == 7 && ticket == request) {
                     recentKeys = keys
                     streamPage.recent(keys, hidden)
@@ -4109,6 +4268,9 @@ class HomeActivity : Activity() {
             if (remove?.startsWith("youtube:") == true) hidden.add(remove)
             store.edit().putString(profile, keys.joinToString(",")).putStringSet("hidden:$profile", hidden).apply()
             runOnUiThread {
+                if (!isDestroyed && active == 0 && profile == owner.toString()) homeLive?.let { feed ->
+                    feed.state = feed.state.copy(recent = keys, hidden = hidden)
+                }
                 if (!isDestroyed && active == 7 && profile == owner.toString()) {
                     recentKeys = keys
                     streamPage.recent(keys, hidden)
@@ -4178,7 +4340,13 @@ class HomeActivity : Activity() {
     // screen: docs/screens/livestreams.screen.md#data
     private val returnCheck = object : Runnable {
         override fun run() {
-            if (active != 7 || isDestroyed) return
+            if (isDestroyed) return
+            homeLive?.let {
+                if (starts.resumed && videoLayer == null) checkHomeReturns(it)
+                status.postDelayed(this, RETURN_INTERVAL_MS)
+                return
+            }
+            if (active != 7) return
             if (starts.resumed && videoLayer == null && streamPage.checkingReturns) checkReturns()
             status.postDelayed(this, RETURN_INTERVAL_MS)
         }

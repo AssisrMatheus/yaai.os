@@ -188,17 +188,7 @@ internal class StreamsPage(
         if (!visible) return
         val ticket = generation
         parser.execute {
-            val records = mutableMapOf<String, JSONObject>()
-            val cards = rows.mapNotNull { json ->
-                val id = json.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
-                val game = section == "categories"
-                val key = if (game) "game:$id" else json.optString("source") + ":" + id
-                if (records.putIfAbsent(key, json) != null) return@mapNotNull null
-                StreamItem(key, json.optString("title"), json.opt("image") as? String ?: "",
-                    json.optString("author"), json.optString("language"),
-                    json.optLong("viewers", -1).takeIf { it >= 0 }, json.optString("started"),
-                    json.optString("game"), id.takeIf { game }, json.optString("channel"), section)
-            }
+            val (cards, records) = streamRecords(section, rows)
             host.runOnUiThread {
                 if (ticket != generation || section.startsWith("category:") && section != state.directory) return@runOnUiThread
                 if (!error) recordsByFeed[section] = records
@@ -426,4 +416,20 @@ internal class StreamsPage(
         parser.shutdownNow()
         art.destroy()
     }
+}
+
+// screen: docs/screens/livestreams.screen.md#data
+internal fun streamRecords(section: String, rows: List<JSONObject>): Pair<List<StreamItem>, Map<String, JSONObject>> {
+    val records = mutableMapOf<String, JSONObject>()
+    val cards = rows.mapNotNull { json ->
+        val id = json.optString("id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+        val game = section == "categories"
+        val key = if (game) "game:$id" else json.optString("source") + ":" + id
+        if (records.putIfAbsent(key, json) != null) return@mapNotNull null
+        StreamItem(key, json.optString("title"), json.opt("image") as? String ?: "",
+            json.optString("author"), json.optString("language"),
+            json.optLong("viewers", -1).takeIf { it >= 0 }, json.optString("started"),
+            json.optString("game"), id.takeIf { game }, json.optString("channel"), section)
+    }
+    return cards to records
 }

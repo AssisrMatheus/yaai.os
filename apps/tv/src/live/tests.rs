@@ -144,3 +144,55 @@ fn successful_replacement_signals_player_release_before_new_preview() {
     assert_eq!(tv.guide.playing.len(), 0);
     assert_eq!(tv.handle("preview", 97)["effect"], "preview");
 }
+
+/// screen: docs/screens/tv-home.screen.md#for-you
+#[test]
+fn home_groups_follow_membership_and_tune_by_stable_key() {
+    let mut tv = fixture();
+    assert_eq!(tv.handle("home", 0)["groups"], json!([]));
+    assert!(tv.jobs.is_empty());
+    tv.guide.prefs = serde_json::from_value(json!({"groups":[
+        {"name":"News","members":["9","missing"]},
+        {"name":"Gone","members":["missing"]},
+        {"name":"Shared","members":["9"]}
+    ]}))
+    .unwrap();
+    let groups = tv.handle("home", 0);
+    assert_eq!(groups["groups"].as_array().unwrap().len(), 2);
+    assert_eq!(groups["groups"][0]["name"], "News");
+    assert_eq!(groups["groups"][1]["name"], "Shared");
+    assert_eq!(
+        groups["groups"][0]["stations"],
+        json!([{"id":"9","title":"Nine","image":""}])
+    );
+    assert_eq!(tv.handle(r#"station:["Gone","9"]"#, 0)["effect"], "failed");
+    assert_eq!(tv.handle(r#"station:["Shared","9"]"#, 0)["name"], "Nine");
+    tv.guide.live = Arc::default();
+    assert_eq!(
+        tv.handle(r#"station:["Shared","9"]"#, 0)["effect"],
+        "failed"
+    );
+}
+
+/// screen: docs/screens/tv-home.screen.md#for-you
+#[test]
+fn home_shares_the_cold_lineup_job_and_publishes_once() {
+    let mut tv = fixture();
+    let rows = std::mem::take(&mut tv.guide.live);
+    tv.source.url = "https://invalid.test/lineup".into();
+    tv.guide.prefs =
+        serde_json::from_value(json!({"groups":[{"name":"News","members":["9"]}]})).unwrap();
+    let (sender, receiver) = mpsc::sync_channel(1);
+    tv.jobs.push(Job {
+        kind: Kind::Live,
+        generation: 0,
+        receiver,
+    });
+    assert_eq!(tv.handle("home", 1)["groups"], json!([]));
+    assert_eq!(tv.jobs.len(), 1);
+    sender
+        .send(Ok(Loaded::Live(rows.as_ref().clone())))
+        .unwrap();
+    assert_eq!(tv.handle("tick", 2)["groups"][0]["name"], "News");
+    assert!(tv.handle("tick", 15).get("groups").is_none());
+}

@@ -248,3 +248,15 @@ impl Guide {
         }
     }
 }
+
+impl Filters {
+    #[cfg(any(test, target_os = "android"))]
+    /// A Home shortcut bypasses temporary filters while retaining playback evidence.
+    /// screen: docs/screens/tv-home.screen.md#for-you
+    pub(super) fn clear_selection(&mut self) {
+        self.region.clear();
+        self.category.clear();
+        self.language.clear();
+        self.availability = Availability::All;
+    }
+}

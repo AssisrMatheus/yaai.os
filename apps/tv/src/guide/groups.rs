@@ -174,3 +174,54 @@ impl Guide {
         "save".into()
     }
 }
+
+impl Guide {
+    #[cfg(any(test, target_os = "android"))]
+    /// Project only saved memberships, independent of the guide's temporary filters.
+    /// screen: docs/screens/tv-home.screen.md#for-you
+    pub(crate) fn home_groups(&self) -> Vec<serde_json::Value> {
+        self.prefs
+            .groups
+            .iter()
+            .filter_map(|group| {
+                let stations: Vec<_> = self
+                    .live
+                    .iter()
+                    .filter(|station| group.members.contains(&station.id))
+                    .map(|station| {
+                        serde_json::json!({
+                            "id": station.id, "title": station.name, "image": station.logo
+                        })
+                    })
+                    .collect();
+                (!stations.is_empty())
+                    .then(|| serde_json::json!({"name": group.name, "stations": stations}))
+            })
+            .collect()
+    }
+
+    #[cfg(any(test, target_os = "android"))]
+    /// Revalidate both the named group and stable station key after a lineup refresh.
+    /// screen: docs/screens/tv-home.screen.md#for-you
+    pub(crate) fn home_station(&mut self, name: &str, id: &str) -> Option<usize> {
+        let group = self
+            .prefs
+            .groups
+            .iter()
+            .position(|g| g.name == name && g.members.contains(id))?;
+        let index = self.live.iter().position(|station| station.id == id)?;
+        self.filter = Filter::Group(GroupIndex(group));
+        self.query.clear();
+        self.filters.clear_selection();
+        self.rebuild(Some(index));
+        Some(index)
+    }
+}
+
+#[cfg(any(test, target_os = "android"))]
+impl super::Prefs {
+    /// Avoid loading a provider on Home for viewers with no saved stations.
+    pub(crate) fn has_members(&self) -> bool {
+        self.groups.iter().any(|group| !group.members.is_empty())
+    }
+}

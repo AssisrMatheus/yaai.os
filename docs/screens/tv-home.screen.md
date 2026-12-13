@@ -31,6 +31,8 @@ Keep For you as a menu choice only. Omit that generic heading and its empty line
 
 Apply video continuations in place, with at most two new cards per frame while extending a row. Leave focus, existing artwork and row offsets untouched. While another request is in flight, remember demand at the current edge and recheck it on completion. Remember one Right at a loading edge and advance once when the neighbor arrives, only if the same card still owns focus. Leaving the collection cancels pending presentation.
 
+On For you, show Come back to using the same viewer history, dismissals and live checks as [[screens/livestreams.screen]]. Open a broadcast directly. Show one horizontal shelf for each named channel group saved in [[screens/live-tv.screen]], in creation order. Use the group name as its heading and show available stations in lineup order, including a station in every group it belongs to. Select a station to tune it in TV. Omit empty rows and keep these shelves independent of library and video availability.
+
 ### Getting started and recovery
 
 On an empty Home wait for enabled services to settle. If disconnected, offer YouTube, Plex and Jellyfin directly. Start connection only on an explicit selection. Name the failed service when known. If loading failed, offer Try again for the same category. For an empty collection offer Search and a category choice. Preserve the top navigation and allow Back from every action. Never treat recovery actions as titles. Cancelling setup from Home returns to the selected service.
@@ -135,6 +137,11 @@ Videos opens [[screens/youtube-home.screen]] for the configured account and retu
 Use four directions, OK and Back as above. Pointer activation selects the same target. Restore directional focus after touch and dialog dismissal so the first arrow moves immediately. Identify buttons by name, expose selection, keep the focused row visible and use a contrasting filled shape around focus.
 
 ## Covers
+
+- `apps/tv/src/guide/groups.rs`
+- `apps/tv/src/guide/filters.rs`
+- `apps/tv/src/live.rs`
+- `apps/tv/src/live/tests.rs`
 
 - `apps/tv/src/test/kotlin/os/yaai/tv/BrowseShelvesTest.kt`
 - `apps/tv/src/androidTest/kotlin/os/yaai/tv/BrowseCheck.kt`

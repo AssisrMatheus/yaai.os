@@ -113,6 +113,14 @@ internal class StreamsArt(private val motion: () -> Boolean) {
         }
     }
 
+    // screen: docs/screens/tv-home.screen.md#featured-artwork
+    fun preview(address: String, publish: (Bitmap) -> Unit) {
+        workers.execute {
+            val image = read(address, Load()) ?: return@execute
+            main.post { publish(image) }
+        }
+    }
+
     private fun read(address: String, load: Load): Bitmap? {
         if (!streamArtwork(address)) return null
         return try {

@@ -87,7 +87,7 @@ internal data class StreamsState(
 
     fun removeReturn(key: String) = copy(recent = recent - key, hidden = hidden + key)
 
-    private fun returns(): List<StreamItem> {
+    fun returns(): List<StreamItem> {
         val live = buildMap {
             for (name in listOf("youtube", "discovery", "recent")) {
                 if (name in failed) continue

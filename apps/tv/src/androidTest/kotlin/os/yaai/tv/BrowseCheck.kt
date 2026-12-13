@@ -10,6 +10,8 @@ import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import org.json.JSONArray
+import org.json.JSONObject
 
 // screen: docs/screens/tv-home.screen.md#for-you
 /** Drive real Android strips with out-of-order page arrivals and no signed-in account. */
@@ -80,5 +82,34 @@ internal fun Instrumentation.checkBrowse() {
         check(shelves.move(29, KeyEvent.KEYCODE_DPAD_DOWN) == 26)
         shelves.clear()
         check(!shelves.enabled && shelves.move(12, KeyEvent.KEYCODE_DPAD_RIGHT) == null)
+        val feed = HomeLive(context.getString(R.string.streams_history))
+        feed.state = feed.state.copy(recent = listOf("twitch:news", "youtube:a", "youtube:ended"),
+            hidden = setOf("youtube:hidden"))
+        feed.receive("history", JSONObject("""{"rows":[{"source":"youtube","id":"hidden"}]}"""))
+        check(feed.cards.isEmpty())
+        feed.receive("youtube", JSONObject("""{"rows":[{"source":"youtube","id":"a","title":"Now"},
+            {"source":"youtube","id":"hidden","title":"Dismissed"}]}"""))
+        feed.receive("recent", JSONObject("""{"rows":[{"source":"twitch","channel":"news","id":"7","title":"News"}]}"""))
+        feed.stations = stationCards(JSONArray("""[
+            {"name":"Local","stations":[{"id":"1","title":"One"},{"id":"2","title":"Two"}]},
+            {"name":"Empty","stations":[]},
+            {"name":"Sports","stations":[{"id":"1","title":"One"}]}]"""))
+        val live = feed.cards
+        check(live.map { it.key } == listOf("twitch:7", "youtube:a", "1", "2", "1"))
+        check(live.map { it.identity }.distinct().size == live.size)
+        val tiles = cards(0, live.size).onEachIndexed { index, tile ->
+            tile.setTag(R.id.browse_shelf, live[index].shelf)
+            tile.text = live[index].record.getString("title")
+        }
+        shelves.mount(grid, tiles, 1.1f, false, false) {}
+        layout()
+        check(grid.childCount == 3 && shelves.key(0) == "streams:history")
+        check(shelves.move(1, 20) == 2 && shelves.key(2) == "tv:Local")
+        check(shelves.move(2, 22) == 3 && shelves.move(3, 20) == 4 && shelves.key(4) == "tv:Sports")
+        check(shelves.move(4, 19) == 3 && shelves.move(3, 19) == 1)
+        feed.receive("recent", JSONObject("""{"rows":[]}"""))
+        check(feed.cards.first().key == "youtube:a")
+        feed.receive("youtube", JSONObject())
+        check(feed.cards.all { it.station })
     }
 }

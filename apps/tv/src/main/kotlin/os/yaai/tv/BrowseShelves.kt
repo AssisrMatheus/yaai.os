@@ -32,7 +32,9 @@ private fun shelfHeading(context: android.content.Context, title: String, scale:
 
 // screen: docs/screens/tv-home.screen.md#for-you
 // Retain the entering edge and the outgoing card during a one-column scroll.
-internal fun shelfWindow(first: Int, column: Int, width: Int, count: Int): IntRange {
+internal fun shelfWindow(first: Int?, column: Int, width: Int, count: Int): IntRange {
+    // During remount the focused card may land at either edge. Retain both possible windows until layout.
+    if (first == null) return (column - width).coerceAtLeast(0) until minOf(count, column + width + 2)
     val start = first.coerceIn(column - width + 1, column).coerceIn(0, (count - width).coerceAtLeast(0))
     return (start - 1).coerceAtLeast(0) until minOf(count, start + width + 2)
 }
@@ -97,7 +99,7 @@ internal class BrowseShelves {
             val row = rows.getOrNull(anchor + delta) ?: return@flatMap emptyList()
             val column = if (delta == 0) row.indices.indexOf(index).coerceAtLeast(0) else positions[row.shelf.key] ?: 0
             val pitch = row.strip.pitch(width)
-            val first = if (pitch > 0) row.strip.scrollX / pitch else column
+            val first = if (pitch > 0) row.strip.scrollX / pitch else null
             row.indices.slice(shelfWindow(first, column, width, row.indices.size))
         }
     }

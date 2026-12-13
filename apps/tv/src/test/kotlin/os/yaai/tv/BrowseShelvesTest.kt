@@ -32,6 +32,13 @@ class BrowseShelvesTest {
 
     private fun IntRange.containsAllCards(cards: IntRange) = cards.all { it in this }
 
+    @Test fun remountKeepsBothPreviewsUntilTheNewStripIsMeasured() {
+        val pending = shelfWindow(null, 5, 4, 15)
+        assertTrue(pending.containsAllCards(1..6))
+        assertTrue(pending.containsAllCards(4..9))
+        assertEquals(0..1, shelfWindow(null, 1, 4, 2))
+    }
+
     @Test fun onlyFullColumnsCountWhenCrossingEitherPreview() {
         assertEquals(0, shelfOffset(0, 3, 4, 300))
         assertEquals(300, shelfOffset(0, 4, 4, 300))

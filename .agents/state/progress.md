@@ -2,6 +2,7 @@
 
 G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-streams.md.
 
+- T-092 accepted. Native YouTube emoji playback installed on Shield at 5646e29.
 - T-091 accepted. Registered emotes animate in both live chats on Shield at 93e5d31.
 - T-084 through T-090 accepted. Native Twitch, chat, live returns and press options installed on Shield at c4e104e. Emulator stopped.
 - T-080 through T-083 accepted. Live built at ffc5c59. Emulator stopped. Shield unchanged.

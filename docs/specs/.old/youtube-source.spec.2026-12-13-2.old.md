@@ -2,7 +2,7 @@
 description: Previous coupling between channel labels and view counts.
 tags: [specs, youtube]
 superseded_by: '[[specs/youtube-source.spec#Accepted couplings]]'
-commit: pending
+commit: f211181
 ---
 
 # Accepted couplings

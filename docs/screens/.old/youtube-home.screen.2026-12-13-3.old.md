@@ -2,7 +2,7 @@
 description: Previous recording totals on channel pages.
 tags: [screens, youtube]
 superseded_by: '[[screens/youtube-home.screen#Android account check]]'
-commit: pending
+commit: f211181
 ---
 
 # Android account check

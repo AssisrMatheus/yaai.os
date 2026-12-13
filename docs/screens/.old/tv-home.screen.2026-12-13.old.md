@@ -2,7 +2,7 @@
 description: Previous featured metadata on Home.
 tags: [screens, tv]
 superseded_by: '[[screens/tv-home.screen#For you]]'
-commit: pending
+commit: f211181
 ---
 
 # For you

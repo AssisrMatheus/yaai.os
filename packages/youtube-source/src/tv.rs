@@ -372,8 +372,12 @@ impl super::YouTubeClient {
 
 /// POST one TV endpoint with the pinned client context and decode its JSON.
 fn innertube(token: &AccessToken, path: &str, payload: Value) -> Result<Value, SourceError> {
-    let body =
-        serde_json::to_vec(&request_body(payload)).map_err(|_| SourceError::InvalidResponse)?;
+    post_tv(token, path, &request_body(payload))
+}
+
+/// Send a TV request whose client context has already been assembled by the adapter.
+fn post_tv(token: &AccessToken, path: &str, request: &Value) -> Result<Value, SourceError> {
+    let body = serde_json::to_vec(request).map_err(|_| SourceError::InvalidResponse)?;
     let endpoint = format!("{INNERTUBE_URL}{path}?prettyPrint=false");
     let response = perform(&Request {
         endpoint: &endpoint,

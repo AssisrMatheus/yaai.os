@@ -7,6 +7,7 @@ use crate::YouTubeClient;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
+mod history;
 mod uploads;
 pub use uploads::ChannelPage;
 

@@ -19,7 +19,9 @@ import org.json.JSONObject
 internal class ChannelPage(
     private val host: Activity, private val scale: Float, private val motion: Boolean, private val dearrow: Boolean,
     private val load: (String, (Bitmap) -> Unit) -> Unit,
-    private val request: (Int) -> Boolean, private val play: (JSONObject, List<JSONObject>) -> Unit
+    private val request: (Int) -> Boolean,
+    private val history: (String, String) -> Unit,
+    private val play: (JSONObject, List<JSONObject>) -> Unit
 ) : Dialog(host, R.style.vision) {
     private fun dp(value: Int) = (value * context.resources.displayMetrics.density).toInt()
     private val stack = LinearLayout(context).apply {
@@ -159,6 +161,11 @@ internal class ChannelPage(
         if (size == 204) card.text = title
         card.textSize = 14 * scale
         card.tag = item
+        // screen: docs/screens/youtube-home.screen.md#watch-history
+        if (!item.optBoolean("live")) card.setOnLongClickListener {
+            history(item.getString("id"), title)
+            true
+        }
         card.setOnClickListener {
             val row = (0 until line.childCount).mapNotNull { line.getChildAt(it).tag as? JSONObject }
             dismiss()

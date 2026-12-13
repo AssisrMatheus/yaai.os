@@ -10,7 +10,8 @@ import android.widget.TextView
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 // screen: docs/screens/now-playing.screen.md#behaviours
-internal data class QueuePick(val entry: Long, val title: String, val provider: String, val failed: Boolean)
+internal data class QueuePick(val entry: Long, val title: String, val provider: String, val failed: Boolean,
+                              val video: String? = null)
 internal data class Upcoming(val items: List<QueuePick>, val next: Int?)
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
@@ -58,7 +59,8 @@ internal data class PlaybackChoice(
     val source: SearchChoice? = null,
     val video: String? = null,
     val thumbnail: String? = null,
-    val sibling: Int? = null
+    val sibling: Int? = null,
+    val historyVideo: String? = video
 )
 
 internal fun android.view.Window.placePlaybackShelf() {
@@ -75,6 +77,7 @@ internal class PlaybackChoices(
     private val root: View,
     private val youtube: Boolean,
     private val scale: Float,
+    private val history: (String, String) -> Unit,
     private val artwork: (PlaybackChoice, ImageView) -> Unit,
     private val activate: (PlaybackChoice) -> Unit
 ) {
@@ -150,6 +153,13 @@ internal class PlaybackChoices(
                 holder.image.setImageDrawable(null)
                 artwork(item, holder.image)
                 holder.itemView.setOnClickListener { activate(item) }
+                // screen: docs/screens/youtube-home.screen.md#watch-history
+                holder.itemView.setOnLongClickListener {
+                    val video = item.historyVideo ?: return@setOnLongClickListener false
+                    history(video, item.title)
+                    true
+                }
+                holder.itemView.isLongClickable = item.historyVideo != null
             }
         }
     }

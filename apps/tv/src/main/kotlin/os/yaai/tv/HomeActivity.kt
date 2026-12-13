@@ -112,6 +112,10 @@ class HomeActivity : Activity() {
     }
 
     private fun enterSidebar() {
+        if (managingHistory) {
+            managingHistory = false
+            status.text = message(R.string.yt_history)
+        }
         waitingRight = null
         enterResults = false
         resizeCollection(true)
@@ -258,6 +262,7 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/tv-home.screen.md#lifecycle
     override fun onPause() {
+        historyPrompt?.dismiss()
         starts.pause()
         liveTv.pause()
         if (changing.visibility == View.VISIBLE) stopChange()
@@ -453,8 +458,19 @@ class HomeActivity : Activity() {
             }
             return
         }
-        if (card.tag is String) {
-            if (active == 1) submit(1, selected - tabs) else addToQueue(selected - tabs)
+        val video = card.tag as? String
+        if (video != null) {
+            val index = selected - tabs
+            if (active == 1) submit(1, index)
+            else if ((card.getTag(R.id.duration_label) as? VideoOverlay)?.live == true) addToQueue(index)
+            else {
+                val items = arrayOf(message(R.string.queue_add), message(R.string.yt_history_remove))
+                dialog = AlertDialog.Builder(this).setTitle(card.text).choices(items) { _, choice ->
+                    if (card === controls.getOrNull(index + tabs)) {
+                        if (choice == 0) addToQueue(index) else confirmHistory(video, card.text.toString())
+                    }
+                }.show()
+            }
             return
         }
         val ticket = request
@@ -735,7 +751,9 @@ class HomeActivity : Activity() {
             4 -> if (combined) activateSearch(selected - tabs) else if (active == 2) {
                 libraryRequest("open", selected - tabs)
             } else if (active == 1) {
-                playVideo(selected - tabs)
+                val card = controls[selected]
+                if (managingHistory) confirmHistory(card.tag as? String ?: return, card.text.toString())
+                else playVideo(selected - tabs)
             } else launch(tiles.getOrNull(selected - tabs)?.let { Intent.makeMainActivity(it.component) })
         }
     }
@@ -983,12 +1001,13 @@ class HomeActivity : Activity() {
     }
 
     private fun collections() {
-        sidebar.show((sections + R.string.yt_disconnect).map { message(it) }, section, scale, motion,
+        sidebar.show((sections + listOf(R.string.yt_history_manage, R.string.yt_disconnect)).map { message(it) }, section, scale, motion,
             preview = ::previewCollection, leave = { if (!focusFeed) cancelFeedPreview() }) { index ->
             previewFeed?.let { status.removeCallbacks(it) }
             previewFeed = null
             when (index) {
-                sections.size -> disconnectYouTube()
+                sections.size + 1 -> disconnectYouTube()
+                sections.size -> openFeed(sections.indexOf(R.string.yt_history), focus = true, manage = true)
                 sections.lastIndex -> search()
                 section -> when {
                     readingFeed -> focusFeed = true
@@ -1030,15 +1049,17 @@ class HomeActivity : Activity() {
     private var libraryHeading: String? = null
     private var emptyLibrary = false
 
-    // A navigation change cancels browsing, but a final playback report still belongs to its account.
+    // A confirmed History edit and a final playback report still belong to their original account.
     private fun cancelBrowsing() {
         community.clear()
         status.removeCallbacks(fillCredits)
         creditAction = null
-        actions.removeIf { it.kind >= 0 && it.kind != 6 && it.kind != 12 }
+        actions.removeIf { it.kind >= 0 && it.kind != 6 && it.kind != 12 && it.kind != 45 }
     }
 
     private fun resetGrid(keepSidebar: Boolean = false) {
+        historyPrompt?.dismiss()
+        managingHistory = false
         showReturn = null
         if (homeLive != null) {
             homeLive = null
@@ -1124,7 +1145,7 @@ class HomeActivity : Activity() {
     private var moreAvailable = false
     private var parentStill: android.graphics.Bitmap? = null
 
-    private fun openFeed(index: Int = 0, query: String = "", focus: Boolean = false) {
+    private fun openFeed(index: Int = 0, query: String = "", focus: Boolean = false, manage: Boolean = false) {
         val keep = active == 1 && sidebar.visible
         request++
         active = 1
@@ -1140,6 +1161,7 @@ class HomeActivity : Activity() {
             collections()
             enterSidebar()
         }
+        managingHistory = manage
         loading(LoadingScene.Layout.GRID)
         startAccount()
         submit(0, section)
@@ -1224,6 +1246,11 @@ class HomeActivity : Activity() {
             return
         }
         runOnUiThread {
+            if (action.kind == 45) {
+                if (historyPending === action) historyPending = null
+                if (action.viewerId == owner && !isDestroyed) historyResult(action, result)
+                return@runOnUiThread
+            }
             if (action.viewerId != owner || isDestroyed) return@runOnUiThread
             if (action.kind == 46) {
                 receiveCredit(action, result)
@@ -1459,7 +1486,7 @@ class HomeActivity : Activity() {
                 val bitmap = thumbnail(url)?.let { videoBitmap(it, 800) }
                 if (bitmap != null) runOnUiThread { publish(bitmap) }
             }
-        }, { kind -> accountAction(kind, index) }, { item, row ->
+        }, { kind -> accountAction(kind, index) }, ::confirmHistory, { item, row ->
             playVideo(-1, queued = item, channel = row)
         })
         channelPage = page
@@ -1487,6 +1514,56 @@ class HomeActivity : Activity() {
             })
     }
 
+    // screen: docs/screens/youtube-home.screen.md#watch-history
+    private var managingHistory = false
+    private var historyPending: Action? = null
+    private var historyPrompt: AlertDialog? = null
+
+    private fun confirmHistory(video: String, title: String) {
+        if (owner == 0L || video.isBlank()) return
+        if (historyPending != null) return notifyViewer(R.string.yt_check)
+        val action = Action(45, -1, request, video, owner)
+        val prompt = AlertDialog.Builder(this).setTitle(R.string.yt_history_confirm).setMessage(title)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.yt_history_remove) { _, _ ->
+                if (action.viewerId == owner && action.generation == request && historyPending == null) {
+                    notifyViewer(R.string.yt_check)
+                    startAccount()
+                    historyPending = action
+                    actions.offer(action)
+                }
+            }.show()
+        historyPrompt = prompt
+        prompt.setOnDismissListener { if (historyPrompt === prompt) historyPrompt = null }
+        prompt.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocusFromTouch()
+    }
+
+    private fun historyResult(action: Action, result: JSONObject) {
+        if (result.optString("removed") != action.term) {
+            notifyViewer(if (result.optBoolean("signIn")) R.string.yt_account else R.string.yt_change_failed)
+            return
+        }
+        notifyViewer(R.string.yt_history_removed)
+        if (action.generation != request) return
+        if (active == 1 && sections[section] == R.string.yt_history && videoLayer == null) {
+            openFeed(section, focus = !sidebar.focused, manage = managingHistory)
+            return
+        }
+        if (combined) page?.videos?.optJSONArray("videos")?.let { items ->
+            for (index in 0 until items.length()) {
+                val item = items.optJSONObject(index) ?: continue
+                if (item.optString("id") == action.term) item.remove("watchedPercent")
+            }
+        }
+        for (card in controls) {
+            if (card.tag != action.term) continue
+            val overlay = card.getTag(R.id.duration_label) as? VideoOverlay ?: continue
+            card.setTag(R.id.duration_label, overlay.copy(watched = 0))
+            (card.compoundDrawables[1] as? TileArt)?.watched(0)
+        }
+        if (active == 0) feature()
+    }
+
     private fun showActions(index: Int, state: JSONObject) {
         val liked = state.getBoolean("liked")
         val disliked = state.getBoolean("disliked")
@@ -1498,12 +1575,18 @@ class HomeActivity : Activity() {
             add(R.string.comments)
             add(R.string.yt_channel)
             add(R.string.yt_playlists)
+            if (index >= 0 && (sections[section] == R.string.yt_history ||
+                    (controls[index + tabs].getTag(R.id.duration_label) as? VideoOverlay)?.live == false))
+                add(R.string.yt_history_remove)
         }
         val title = if (index < 0) message(R.string.youtube) else controls[index + tabs].text
         accountSheet(index, AlertDialog.Builder(this).setTitle(title)
             .choices(labels.map { message(it) }.toTypedArray()) { _, choice ->
                 when (labels[choice]) {
                     R.string.play -> playVideo(index)
+                    R.string.yt_history_remove -> (controls.getOrNull(index + tabs)?.tag as? String)?.let {
+                        confirmHistory(it, title.toString())
+                    }
                     R.string.comments -> {
                         val id = if (index < 0) youtubePlaying else controls.getOrNull(index + tabs)?.tag as? String
                         id?.let { discussion.open(it, scale = scale, motion = motion) }
@@ -1639,6 +1722,7 @@ class HomeActivity : Activity() {
             controls.size == tabs -> message(R.string.yt_empty)
             term.isNotEmpty() -> term
             active == 1 && usesShelves -> status.text
+            managingHistory && active == 1 -> message(R.string.yt_history_manage)
             section == 0 -> ""
             else -> message(sections[section])
         }
@@ -1681,7 +1765,7 @@ class HomeActivity : Activity() {
     private var hasNext = false
     private var occurrence = 0L
     private var reportingProvider = ""
-    private val queueMenu = QueueMenu(this, ::queueArtwork, { scale }) { verb, entry, index -> queueAction(verb, entry, index) }
+    private val queueMenu = QueueMenu(this, ::queueArtwork, { scale }, ::confirmHistory) { verb, entry, index -> queueAction(verb, entry, index) }
 
     private fun notifyViewer(text: Int) {
         android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
@@ -2793,7 +2877,7 @@ class HomeActivity : Activity() {
                 val source = choice?.let { sources[it.provider] } ?: defaultSource
                 val context = listOfNotNull(detail.ifBlank { null }, card.getTag(R.id.byline) as? String, source)
                     .filter { it.isNotBlank() }.joinToString(separator)
-                items.add(PlaybackChoice(title, context, index = index, source = choice))
+                items.add(PlaybackChoice(title, context, index = index, source = choice, historyVideo = card.tag as? String))
             }
         }
         return items
@@ -2822,7 +2906,7 @@ class HomeActivity : Activity() {
         }
         var switching = false
         var uploads = emptyList<JSONObject>()
-        val shelf = PlaybackChoices(content, youtube, scale, { item, image ->
+        val shelf = PlaybackChoices(content, youtube, scale, ::confirmHistory, { item, image ->
             item.sibling?.let { index ->
                 libraryThread.execute {
                     val plan = siblings("artwork", index)
@@ -2919,7 +3003,8 @@ class HomeActivity : Activity() {
             val picks = if (rows == null) emptyList() else List(rows.length()) { index ->
                 val item = rows.getJSONObject(index)
                 val source = item.optString("provider")
-                QueuePick(item.getLong("entry"), item.recordingTitle(formatTitles && source == "youtube"), source, item.getBoolean("failed"))
+                QueuePick(item.getLong("entry"), item.recordingTitle(formatTitles && source == "youtube"), source,
+                    item.getBoolean("failed"), item.opt("video") as? String)
             }
             val queue = upcoming(picks, playing)
             runOnUiThread {
@@ -2930,7 +3015,8 @@ class HomeActivity : Activity() {
                 val separator = getString(R.string.metadata_separator)
                 val items = queue.items.mapIndexed { index, item ->
                     val label = if (queue.next == index) next else null
-                    PlaybackChoice(item.title, listOfNotNull(label, sources[item.provider]).joinToString(separator), item.entry)
+                    PlaybackChoice(item.title, listOfNotNull(label, sources[item.provider]).joinToString(separator), item.entry,
+                        historyVideo = item.video)
                 }
                 shelf.queue(items, queue.next, rows == null)
                 if (lookup) {
@@ -5279,6 +5365,7 @@ class HomeActivity : Activity() {
     }
 
     private fun clearProfilePresentation() {
+        historyPending = null
         signedIn = false
         if (started) actions.offer(Action(-2, 0, 0))
         cancelQueue()

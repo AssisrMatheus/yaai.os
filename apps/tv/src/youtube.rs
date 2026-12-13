@@ -32,6 +32,8 @@ struct Account {
     videos: Vec<Video>,
     /// The cursor is never shared with the platform or another query.
     next: Option<String>,
+    /// First displayed index of each History continuation and its account-bound cursor.
+    history_pages: Vec<(usize, String)>,
     /// Independent horizontal pages and discovery membership.
     home: home::Shelves,
     /// Live continuation bound to the active video.
@@ -62,6 +64,7 @@ impl Account {
             issued: worker_time(),
             videos: Vec::new(),
             next: None,
+            history_pages: Vec::new(),
             home: home::Shelves::default(),
             chat: None,
             history: None,
@@ -76,6 +79,7 @@ impl Account {
             Some(self.next.as_deref().ok_or(SourceError::InvalidResponse)?)
         } else {
             self.videos.clear();
+            self.history_pages.clear();
             self.home = home::Shelves::default();
             self.next = None;
             None
@@ -96,6 +100,11 @@ impl Account {
             }
             _ => return Err(SourceError::InvalidQuery),
         }?;
+        if index == 3
+            && let Some(key) = cursor
+        {
+            self.history_pages.push((self.videos.len(), key.to_owned()));
+        }
         self.next = page
             .next_page_token
             .filter(|next| Some(next.as_str()) != cursor);
@@ -241,6 +250,22 @@ impl Account {
             return Ok(
                 json!({"channel":labels.channel,"published":labels.published,"views":labels.views}),
             );
+        }
+        // spec: docs/specs/youtube-source.spec.md#remove-from-watch-history
+        if action == 45 && index == -1 {
+            let cursor = self
+                .videos
+                .iter()
+                .position(|video| video.id == id)
+                .and_then(|position| {
+                    self.history_pages
+                        .iter()
+                        .rev()
+                        .find(|(start, _)| *start <= position)
+                })
+                .map(|(_, key)| key.as_str());
+            self.client.remove_from_history(&self.token, &id, cursor)?;
+            return Ok(json!({"removed":id.as_str()}));
         }
         if matches!(action, 29..=34 | 38) {
             return self

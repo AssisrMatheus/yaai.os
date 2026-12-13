@@ -14,6 +14,7 @@ internal class QueueMenu(
     private val host: Activity,
     private val artwork: (Long, ImageView) -> Unit,
     private val scale: () -> Float,
+    private val history: (String, String) -> Unit,
     private val send: (String, Long, Int) -> Unit
 ) {
     private var sheet: AlertDialog? = null
@@ -80,17 +81,20 @@ internal class QueueMenu(
             dialog.dismiss()
             val item = items[index]
             val entry = item.getLong("entry")
+            val video = item.opt("video") as? String
             focus = entry
             val actions = buildList {
                 add(R.string.play)
                 if (index > 0) add(R.string.queue_up)
                 if (index < items.lastIndex) add(R.string.queue_down)
                 add(R.string.queue_remove)
+                if (video != null) add(R.string.yt_history_remove)
             }
             sheet = AlertDialog.Builder(host).setTitle(names[index].first)
                 .choices(actions.map { host.getString(it) }.toTypedArray()) { _, choice ->
                     when (actions[choice]) {
                         R.string.play -> send("play", entry, index)
+                        R.string.yt_history_remove -> if (video != null) history(video, names[index].first)
                         R.string.queue_up -> send("move", entry, index - 1)
                         R.string.queue_down -> send("move", entry, index + 1)
                         R.string.queue_remove -> {
@@ -101,6 +105,12 @@ internal class QueueMenu(
                 }.setOnCancelListener { show(rows, dearrow) }.show().anchorTo(Anchor.QUEUE)
         }.show().anchorTo(Anchor.QUEUE)
         surface.listView.apply {
+            // screen: docs/screens/youtube-home.screen.md#watch-history
+            setOnItemLongClickListener { _, _, index, _ ->
+                val video = items[index].opt("video") as? String ?: return@setOnItemLongClickListener false
+                history(video, names[index].first)
+                true
+            }
             post {
                 if (isAttachedToWindow) {
                     requestFocusFromTouch()

@@ -63,7 +63,7 @@ internal class VisionGallery : Activity() {
                 findViewById<View>(R.id.strip).visibility = View.INVISIBLE
                 val rows = layoutInflater.cloneInContext(specimen).inflate(R.layout.playback_shelf,
                     findViewById(android.R.id.content), false)
-                val shelf = PlaybackChoices(rows, true, percent / 100f, { _, _ -> }) {}
+                val shelf = PlaybackChoices(rows, true, percent / 100f, { _, _ -> }, { _, _ -> }) {}
                 if (example != "shelf-loading") {
                     shelf.queue(emptyList(), null, example == "shelf-error")
                     shelf.related(emptyList(), example == "shelf-error")

@@ -106,6 +106,11 @@ Identify the TV watch screen and its app capabilities when requesting the conver
 
 On explicit request resolve the selected video's live chat continuation from TV watch next. Read the live chat endpoint with the supplied continuation only. Return bounded text, author, message identity and provider polling interval. On discovery also return the public channel ID when the primary watch owner matches this broadcast. Ignore suggested owners. Missing owner metadata must never block chat. Preserve native emoji runs and author badge descriptions with their optional public YouTube images. Keep text fallbacks for accessibility. Keep the opaque continuation on the account, bound to this video. End when the continuation disappears. Never log chat or continuations.
 
+### Remove from watch history
+
+- Android action 45 accepts one video ID after explicit confirmation. On the account worker, look up that ID only in the signed TV History grid (`FEhistory`). Start on the selected History page when known. Otherwise follow at most twelve pages and reject a repeated continuation. Stop without editing when the target is missing, ambiguous or inconsistent.
+- Follow SmartTube's single-item feedback request. Request English for this private menu lookup so the History removal label is stable when the icon is generic. Keep displayed collections in the viewer's locale. Select only the matching tile's remove-from-history menu command. Never forward a suggestion dismissal, playlist edit, arbitrary provider command or bulk deletion. Keep opaque tokens on the worker. Send exactly one token to the signed `feedback` endpoint once and require a processed response. Never replay the edit on authorization or transport failure.
+
 ### Playback history
 
 - Start tracking by reading the video's playback tracking URLs from the TV player endpoint. Accept only `https://www.youtube.com` or `https://s.youtube.com` URLs under `/api/stats/playback` and `/api/stats/watchtime`. Create a fresh client playback nonce per session.

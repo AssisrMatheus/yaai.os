@@ -169,11 +169,16 @@ pub(super) fn handle(
                 return Some(json!({"kind":"head","entry":queue.first_available().map(|id|id.0)}));
             }
             "list" => {
-                let rows=snapshot.entries.iter().map(|entry|json!({
-                "entry":entry.id.0,"title":queue.label(entry),"selected":Some(entry.id)==snapshot.selected,
-                "failed":entry.availability==Availability::Failed,
-                "provider":Origin::decode(entry.media.source).map(Origin::name)
-            })).collect::<Vec<_>>();
+                // screen: docs/screens/youtube-home.screen.md#watch-history
+                let rows = snapshot.entries.iter().map(|entry| {
+                    let origin = Origin::decode(entry.media.source);
+                    let video = (origin == Some(Origin::YouTube)).then(|| entry.media.title.as_str());
+                    json!({
+                        "entry":entry.id.0,"title":queue.label(entry),"selected":Some(entry.id)==snapshot.selected,
+                        "failed":entry.availability==Availability::Failed,
+                        "video":video,"provider":origin.map(Origin::name)
+                    })
+                }).collect::<Vec<_>>();
                 let (previous, next) = snapshot
                     .selected
                     .and_then(|id| queue.neighbors(id))

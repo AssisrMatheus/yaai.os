@@ -81,6 +81,12 @@ Offer Lives after Liked videos and before Search. Preview YouTube’s signed-in 
 
 Start on the collection list. Focus or pointer hover previews the highlighted feed in place. Cancel superseded reads on movement or departure. Search and Disconnect require activation. Keep list focus and its width while loading. Reserve the final heading and card geometry. While the list is open, use the first shelf name in the heading slot. Return it to the shelf on grid entry. OK or Right enters the loaded grid once, waiting for a nonempty result before sliding the list away. Empty and failed reads keep the list available. Back from the grid or Left at the first card expands the list and restores the collection. Keep the scrolled row behind the list background from the first frame of Back and restore the focused card fully inside the content insets on re-entry. Back from the list leaves YouTube. Keep native shelf names and horizontal rails alongside vertical video rows. Fetch more as focus approaches the end. Short OK plays immediately. Hold OK for actions. Watch later saves directly and reports the result. Channel opens a page with banner, avatar, subscription action, featured video, recommendations and latest uploads first. Back restores the source.
 
+### Watch history
+
+On TV, hold OK on a YouTube recording in a collection, History, Home, Search, a channel, Queue or the playback shelves to reach Remove from watch history. Keep queue edits separate. Since watched markers can be missing, check membership on YouTube using the selected video ID. Preserve short OK for playback and normal queue actions. For a pointer or a remote without hold, select Manage history in Videos and activate a History card with OK to request removal. Show the mode in the heading and exit it when leaving the grid.
+
+Confirm the title and YouTube watch history before sending anything. Cancel and Back leave the video alone. Show pending feedback and then a confirmed removal or failure. On success refresh a visible History collection and clear matching progress on other cards. Keep unrelated videos, queue occurrences and other viewers untouched. Discard late results after a viewer change.
+
 ### TV discussion
 
 Open Comments from the video action menu or recording controls. On playback reserve the trailing side for the discussion, fitting the continuing video and captions in the remaining space. Read the selected comment and toggle its replies in place. Expand one thread at a time. Back collapses that thread and restores its parent before closing the discussion. Keep like changes explicit when available. A failed vote is unconfirmed. Load approaching pages without advancing focus. Distinguish disabled comments, empty results and request failure. Closing the discussion or replacing the video invalidates pending responses.
@@ -96,6 +102,9 @@ Keep each comment one vertical step. Indent replies beside a thread line. Keep t
 Play opens [[screens/youtube-playback-controls.screen]] on the native video surface. The selection stays on its video when the viewer cancels or returns. A failed stream offers retry. A late result must never start playback.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackChoices.kt`
+- `apps/tv/src/library/bridge/queue.rs`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/YouTubeCard.kt`
 - `apps/tv/src/main/res/layout/youtube_card.xml`

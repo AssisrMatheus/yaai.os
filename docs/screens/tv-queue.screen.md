@@ -50,6 +50,8 @@ Each play resolves the item afresh. Queue edits alone never start playback.
 
 ## Behaviours
 
+For a YouTube occurrence, hold OK or use its action list for [[screens/youtube-home.screen#Watch history]]. This targets only YouTube watch history. Preserve every occurrence and the current selection.
+
 During direct playback, the first available queued entry takes priority over automatic shelf or library continuation. Refresh this choice after edits.
 
 **Add**  

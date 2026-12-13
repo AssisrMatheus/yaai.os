@@ -37,7 +37,16 @@ internal enum class ViewerColor(val key: String, val label: Int, val color: Int,
     SKY("sky", R.string.color_sky, R.color.sky, R.style.PrimarySky),
     LILAC("lilac", R.string.color_lilac, R.color.lilac, R.style.PrimaryLilac),
     ROSE("rose", R.string.color_rose, R.color.rose, R.style.PrimaryRose),
-    AMBER("amber", R.string.color_amber, R.color.amber, R.style.PrimaryAmber);
+    AMBER("amber", R.string.color_amber, R.color.amber, R.style.PrimaryAmber),
+    CORAL("coral", R.string.color_coral, R.color.accent_coral, R.style.PrimaryCoral),
+    ORANGE("orange", R.string.color_orange, R.color.accent_orange, R.style.PrimaryOrange),
+    LIME("lime", R.string.color_lime, R.color.accent_lime, R.style.PrimaryLime),
+    MINT("mint", R.string.color_mint, R.color.accent_mint, R.style.PrimaryMint),
+    TEAL("teal", R.string.color_teal, R.color.accent_teal, R.style.PrimaryTeal),
+    BLUE("blue", R.string.color_blue, R.color.accent_blue, R.style.PrimaryBlue),
+    VIOLET("violet", R.string.color_violet, R.color.accent_violet, R.style.PrimaryViolet),
+    PINK("pink", R.string.color_pink, R.color.accent_pink, R.style.PrimaryPink),
+    SLATE("slate", R.string.color_slate, R.color.accent_slate, R.style.PrimarySlate);
 
     companion object {
         fun from(prefs: JSONObject?) = entries.firstOrNull { it.key == prefs?.optString("primary_color") } ?: SEA
@@ -52,6 +61,7 @@ internal class ViewerSettings(
     private val restore: () -> Unit,
     private val worker: java.util.concurrent.Executor,
     private val labelsContext: android.content.Context = host,
+    private val renameViewer: (String, (Boolean) -> Unit) -> Unit,
     private val save: (JSONObject, (Boolean) -> Unit) -> Unit
 ) {
     private var sheet: AlertDialog? = null
@@ -100,20 +110,21 @@ internal class ViewerSettings(
         CATEGORIES(R.string.categories, R.drawable.player_playlist_4),
         YOUTUBE(R.string.youtube, R.drawable.player_playlist),
         SERVICES(R.string.connected_services, R.drawable.player_server),
+        EDIT(R.string.edit_profile, R.drawable.vision_icon_user),
         PROFILE(R.string.switch_profile, R.drawable.player_queue),
         DEVICE(R.string.device_settings, R.drawable.player_equalizer)
     }
 
     private fun display(title: String, rows: List<SettingRow>, focus: Int, back: () -> Unit,
                         checked: Int? = null, viewer: String? = null, caption: ((Int) -> SubtitleLook)? = null,
-                        activate: (Int) -> Unit) {
+                        face: Int? = null, activate: (Int) -> Unit) {
         generation++
         saving = false
         sheet?.dismiss()
         sheet = null
         val screen = page ?: SettingsPage(host).also { page = it }
         screen.primary = primary.color
-        screen.display(title, rows, focus, scale, back, viewer, checked, caption) { if (!saving) activate(it) }
+        screen.display(title, rows, focus, scale, back, viewer, checked, caption, face) { if (!saving) activate(it) }
     }
 
     fun show(viewer: String, prefs: JSONObject?, focus: Int = 0) {
@@ -123,9 +134,10 @@ internal class ViewerSettings(
         val rows = groups.map { group ->
             SettingRow(labelsContext.getString(group.title), icon = group.icon, opens = group != Group.DEVICE)
         }
-        display(labelsContext.getString(R.string.settings), rows, focus, ::close, viewer = viewer) { index ->
+        display(labelsContext.getString(R.string.settings), rows, focus, ::close, viewer = viewer, face = prefs?.optInt("avatar", 0)) { index ->
             when (val group = groups[index]) {
                 Group.DEVICE -> device()
+                Group.EDIT -> if (prefs != null) edit(viewer, prefs, 0)
                 Group.PROFILE -> { close(); profile() }
                 Group.SERVICES -> connections(viewer, prefs, index)
                 Group.CATEGORIES -> if (prefs != null) manage(viewer, prefs, index, 0)
@@ -152,6 +164,42 @@ internal class ViewerSettings(
                         .setPositiveButton(R.string.disconnect) { _, _ -> close(); services(index == 0, true) }.show()
                 }
             }
+        }
+    }
+
+    // screen: docs/screens/tv-settings.screen.md#edit-profile
+    private fun edit(viewer: String, prefs: JSONObject, focus: Int) {
+        primary = ViewerColor.from(prefs)
+        val face = prefs.optInt("avatar", 0)
+        val rows = listOf(
+            SettingRow(labelsContext.getString(R.string.rename_profile), opens = true),
+            SettingRow(labelsContext.getString(R.string.avatar), opens = true),
+            SettingRow(labelsContext.getString(R.string.primary_color), labelsContext.getString(primary.label), opens = true)
+        )
+        display(labelsContext.getString(R.string.edit_profile), rows, focus,
+            { show(viewer, prefs, Group.EDIT.ordinal) }, viewer = viewer, face = face) { index ->
+            fun back() = edit(viewer, prefs, index)
+            fun commit(key: String, value: Any) {
+                val next = JSONObject(prefs.toString()).put(key, value)
+                persist(generation, next) { edit(viewer, if (it) next else prefs, index) }
+            }
+            when (index) {
+                0 -> rename(viewer, ::back, profileName = true) { name ->
+                    if (name == viewer) back()
+                    else submit(generation, { renameViewer(name, it) }) { edit(if (it) name else viewer, prefs, index) }
+                }
+                1 -> sheet = labelsContext.avatarPicker(face, primary.color, scale) {
+                    if (it == face) back() else commit("avatar", it)
+                }
+                else -> pickColor(face, ::back) { commit("primary_color", it.key) }
+            }
+        }
+    }
+
+    private fun pickColor(face: Int, back: () -> Unit, choose: (ViewerColor) -> Unit) {
+        val colors = ViewerColor.entries.map { SettingRow(labelsContext.getString(it.label), swatch = it.color) }
+        display(labelsContext.getString(R.string.primary_color), colors, primary.ordinal, back, primary.ordinal, face = face) {
+            if (it == primary.ordinal) back() else choose(ViewerColor.entries[it])
         }
     }
 
@@ -216,16 +264,14 @@ internal class ViewerSettings(
             }
             fun pick(item: Option) {
                 val selected = current(item)
-                val choices = item.labels.mapIndexed { i, label ->
-                    val color = if (item.key == "primary_color") ViewerColor.entries[i].color else null
-                    SettingRow(label, icon = rows[index].icon, swatch = color)
-                }
+                val choices = item.labels.map { SettingRow(it, icon = rows[index].icon) }
                 val preview = if (sample != null && item.key in look.stored()) lookPreview(look, item.key, item.values) else null
                 display(rows[index].title, choices, selected, ::back, selected, caption = preview) { change(item, it) }
             }
             val item = items[index]
             when {
                 item.values.first() is Boolean -> change(item, 1 - current(item))
+                item.key == "primary_color" -> pickColor(prefs.optInt("avatar", 0), ::back) { change(item, it.ordinal) }
                 item.key != "subtitle_language" -> pick(item)
                 else -> {
                     val ticket = generation
@@ -242,7 +288,10 @@ internal class ViewerSettings(
         }
     }
 
-    private fun persist(ticket: Long, next: JSONObject, done: (Boolean) -> Unit) {
+    private fun persist(ticket: Long, next: JSONObject, done: (Boolean) -> Unit) =
+        submit(ticket, { save(next, it) }, done)
+
+    private fun submit(ticket: Long, write: ((Boolean) -> Unit) -> Unit, done: (Boolean) -> Unit) {
         val pending = Runnable {
             if (ticket == generation && !host.isDestroyed) {
                 page?.pending(labelsContext.getString(R.string.setting_saving))
@@ -250,7 +299,7 @@ internal class ViewerSettings(
         }
         saving = true
         host.window.decorView.postDelayed(pending, 250)
-        save(next) { saved ->
+        write { saved ->
             host.window.decorView.removeCallbacks(pending)
             if (ticket == generation) {
                 saving = false
@@ -259,12 +308,12 @@ internal class ViewerSettings(
                 else if (page != null) {
                     val rows = listOf(R.string.retry, R.string.cancel).map { SettingRow(labelsContext.getString(it)) }
                     display(labelsContext.getString(R.string.storage_error), rows, 0, { done(false) }) {
-                        if (it == 0) persist(generation, next, done) else done(false)
+                        if (it == 0) submit(generation, write, done) else done(false)
                     }
                 } else sheet = AlertDialog.Builder(labelsContext).setMessage(R.string.storage_error)
                     .setOnCancelListener { done(false) }
                     .setNegativeButton(R.string.cancel) { _, _ -> done(false) }
-                    .setPositiveButton(R.string.retry) { _, _ -> persist(ticket, next, done) }.show()
+                    .setPositiveButton(R.string.retry) { _, _ -> submit(ticket, write, done) }.show()
             }
         }
     }
@@ -353,14 +402,19 @@ internal class ViewerSettings(
         }
     }
 
-    private fun rename(title: String, back: () -> Unit, accept: (String) -> Unit) {
+    private fun rename(title: String, back: () -> Unit, profileName: Boolean = false, accept: (String) -> Unit) {
         val field = EditText(host).apply {
             setSingleLine()
-            setText(title)
-            setSelectAllOnFocus(true)
+            if (profileName) {
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PERSON_NAME
+                hint = title
+            } else {
+                setText(title)
+                setSelectAllOnFocus(true)
+            }
             imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
         }
-        val dialog = AlertDialog.Builder(labelsContext).setTitle(R.string.rename_category).setView(field)
+        val dialog = AlertDialog.Builder(labelsContext).setTitle(if (profileName) R.string.rename_profile else R.string.rename_category).setView(field)
             .setNegativeButton(R.string.cancel) { _, _ -> back() }
             .setOnCancelListener { back() }
             .setPositiveButton(R.string.save, null).show()
@@ -368,8 +422,8 @@ internal class ViewerSettings(
         val button = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
         button.setOnClickListener {
             val value = field.text.toString().trim()
-            if (value.codePointCount(0, value.length) !in 1..32 || value.any { it.isISOControl() }) {
-                field.error = labelsContext.getString(R.string.label_error)
+            if (value.codePointCount(0, value.length) !in 1..(if (profileName) 64 else 32) || value.any { it.isISOControl() }) {
+                field.error = labelsContext.getString(if (profileName) R.string.profile_name_error else R.string.label_error)
             } else {
                 dialog.dismiss()
                 accept(value)

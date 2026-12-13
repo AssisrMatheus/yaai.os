@@ -1007,7 +1007,6 @@ class HomeActivity : Activity() {
         endChange()
         cancelPress()
         checking = null
-        findViewById<View>(R.id.queue_hint).visibility = View.GONE
         discussion.close()
         findViewById<View>(R.id.feature).visibility = View.GONE
         findViewById<android.widget.ImageView>(R.id.feature_art).setImageDrawable(null)
@@ -1675,8 +1674,6 @@ class HomeActivity : Activity() {
                 if (starting && result.optString("kind") != "unavailable") endChange()
                 when (result.optString("kind")) {
                     "added" -> {
-                        queueLearned = true
-                        findViewById<View>(R.id.queue_hint).visibility = View.GONE
                         notifyViewer(R.string.queue_added)
                     }
                     "notPlayable" -> notifyViewer(R.string.queue_not_playable)
@@ -3123,17 +3120,11 @@ class HomeActivity : Activity() {
         else controls.getOrNull(tabs)
 
     // screen: docs/screens/tv-home.screen.md#queue
-    private var queueLearned = false
 
     private fun feature() {
         val card = featuredCard()
         val deep = !featureActions.hasFocus() && if (shelves.enabled) !shelves.first(selected - tabs)
             else selected - tabs >= findViewById<GridLayout>(R.id.grid).columnCount
-        val hint = !queueLearned && deep && card != null && card.tag !is HomeAction && card.id != R.id.more
-        findViewById<TextView>(R.id.queue_hint).apply {
-            setText(if (card?.tag is String) R.string.hold_queue else R.string.hold_details)
-            visibility = if (hint) View.VISIBLE else View.GONE
-        }
         val region = findViewById<View>(R.id.feature)
         val count = findViewById<GridLayout>(R.id.grid).columnCount
         val height = resources.getDimensionPixelSize(featureHeight(count))
@@ -3814,7 +3805,25 @@ class HomeActivity : Activity() {
     private var preferences: JSONObject? = null
     private val settings = ViewerSettings(this, { launch(Intent(Settings.ACTION_SETTINGS)) },
         { profilePicker() }, { plex, forget -> openLibrary(plex, forget = forget) }, { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
-        save = ::storePreferences)
+        renameViewer = ::renameViewer, save = ::storePreferences)
+
+    // screen: docs/screens/tv-settings.screen.md#edit-profile
+    private fun renameViewer(name: String, done: (Boolean) -> Unit) {
+        val profile = owner
+        val payload = JSONObject().put("action", "rename").put("owner", profile).put("term", name).toString()
+        libraryThread.execute {
+            val result = JSONObject(library(filesDir.absolutePath, "", payload))
+            runOnUiThread {
+                if (owner != profile || isDestroyed) return@runOnUiThread
+                val saved = result.optString("kind") == "renamed"
+                if (saved) {
+                    viewer = result.getString("name")
+                    findViewById<TextView>(R.id.viewer_name).text = viewer
+                }
+                done(saved)
+            }
+        }
+    }
 
     private fun storePreferences(next: JSONObject, done: (Boolean) -> Unit) {
         val profile = owner
@@ -3865,7 +3874,11 @@ class HomeActivity : Activity() {
         val palette = VisionAccent(this)
         findViewById<HomeBackdrop>(R.id.backdrop).accent(palette)
         findViewById<NavigationBar>(R.id.navigation).accent(palette)
-        findViewById<TextView>(R.id.viewer_name).text = viewer
+        findViewById<TextView>(R.id.viewer_name).apply {
+            text = viewer
+            val side = (32 * resources.displayMetrics.density * scale).toInt()
+            setCompoundDrawablesRelativeWithIntrinsicBounds(avatar(value.optInt("avatar", 0), accent.color, side), null, null, null)
+        }
         findViewById<TextView>(R.id.nav_tip).setBackgroundResource(
             if (glass) R.drawable.player_label else R.drawable.player_label_solid)
         findViewById<Button>(R.id.feature_start).background = getDrawable(R.drawable.primary_action)
@@ -4276,9 +4289,8 @@ class HomeActivity : Activity() {
                             libraryRequest("select", profile = rows.getJSONObject(0).getLong("id"))
                             return@runOnUiThread
                         }
-                        val names = List(rows.length()) { rows.getJSONObject(it).getString("name") } + message(R.string.add_profile)
                         val current = (0 until rows.length()).indexOfFirst { rows.getJSONObject(it).getLong("id") == owner }
-                        dialog = profilePage(names, current, scale) { choice ->
+                        dialog = profilePage(rows, current, scale) { choice ->
                                 if (choice == rows.length()) prompt(R.string.profile_name, R.string.save) {
                                     libraryRequest("create", term = it)
                                 } else libraryRequest("select", profile = rows.getJSONObject(choice).getLong("id"))
@@ -4371,7 +4383,6 @@ class HomeActivity : Activity() {
     }
 
     private fun clearProfilePresentation() {
-        queueLearned = false
         signedIn = false
         if (started) actions.offer(Action(-2, 0, 0))
         cancelQueue()
@@ -4406,10 +4417,6 @@ class HomeActivity : Activity() {
             }
         }
         val shortcuts = reply.optJSONArray("shortcuts")
-        if (shortcuts != null) findViewById<TextView>(R.id.queue_hint).apply {
-            setText(R.string.pin_hint)
-            visibility = View.VISIBLE
-        }
         moreAvailable = reply.getBoolean("more")
         val size = rows.length()
         val buttons = List(size) { index ->

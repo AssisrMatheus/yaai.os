@@ -16,7 +16,7 @@
                 android:layout_height="wrap_content" android:layout_width="wrap_content" android:textSize="66sp"
                 android:letterSpacing="-0.055" android:fontVariationSettings="'wght' 820, 'ROND' 50, 'opsz' 60"
                 android:text="@string/brand" android:importantForAccessibility="no"/>
-            <TextView android:id="@+id/setting_viewer" android:textColor="?attr/viewerPrimary"
+            <TextView android:id="@+id/setting_viewer" android:layout_marginTop="10dp" android:textColor="?attr/viewerPrimary"
                 android:fontFamily="@font/allo" android:textSize="22sp" android:maxLines="1" android:ellipsize="end"
                 android:layout_height="wrap_content" android:layout_width="wrap_content"/>
         </LinearLayout>

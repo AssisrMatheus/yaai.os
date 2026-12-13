@@ -12,6 +12,7 @@
             android:layout_marginEnd="18dp">
             <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:baselineAligned="true" android:gravity="top">
                 <TextView android:id="@+id/viewer_name" android:layout_width="wrap_content" android:layout_weight="1"
+                    android:drawablePadding="9dp" android:gravity="center_vertical"
                     android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:textSize="23sp"
                     android:maxLines="1" android:ellipsize="end" style="@style/Heading" android:textColor="@color/foreground"/>
                 <TextClock android:id="@+id/local_time" android:layout_width="wrap_content" android:layout_height="wrap_content"
@@ -70,9 +71,6 @@
         android:layout_height="wrap_content" android:accessibilityLiveRegion="polite" android:maxLines="2" android:ellipsize="end"
         style="@style/Heading" android:textColor="@color/foreground" android:textSize="24sp"
         android:text="@string/loading"/>
-    <TextView android:id="@+id/queue_hint" android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:visibility="gone" android:text="@string/hold_queue" android:textColor="@color/credit"
-        android:fontFamily="@font/allo" android:textSize="15sp" android:layout_marginStart="16dp"/>
     </LinearLayout>
     <LinearLayout android:orientation="horizontal" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
     <ScrollView android:id="@+id/collection_pane" android:layout_width="188dp" android:layout_height="match_parent"

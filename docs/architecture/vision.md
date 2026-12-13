@@ -113,7 +113,7 @@ For YouTube use the supplied lower-edge history treatment. The bright leading se
 
 ## Focus on imagery
 
-In the first Home and YouTube rows, trace the thumbnail perimeter in paper with a narrow inset of dark space. Align the caption to the picture and keep it outside the outline. This keeps the art as prominent as the deep row while giving the feature room. Use the same focus boundary around a profile portrait. A check beside the name identifies the current viewer independently of focus. Reserve one grapheme for an initial and a larger monochrome identity glyph for profile creation.
+In the first Home and YouTube rows, trace the thumbnail perimeter in paper with a narrow inset of dark space. Align the caption to the picture and keep it outside the outline. This keeps the art as prominent as the deep row while giving the feature room. Use the same focus boundary around a profile portrait. A check on the portrait identifies the current viewer independently of focus. Center a color emoji in a circle with a light upper rim and a strong vertical gradient from the viewer accent to a deeper, saturated shade of the same hue. Use a monochrome identity glyph for profile creation.
 
 ## Playback shelves
 
@@ -121,7 +121,7 @@ Use the same ink, heading face, two-line titles and paper focus as discovery. On
 
 ## Viewer color
 
-Sea is the original accent. Sky, lilac, rose and amber are equal alternatives for the active route, settings artwork and played media. Pair each with the dark canvas and always name a swatch in the viewer’s language. Keep paper for focus, dark ink for focused content, red for live, green for skipped sponsors and neutral buffer and remaining ranges. Use the same viewer accent on all elapsed tracks, including YouTube history, video and audio, the current lyric, progress indicators, primary actions and active navigation. Mix the viewer color into ink at 24% near the Settings illustration and 9% at midpoint. Music and featured video blend the accent into the artwork sample at 35% before darkening. Preserve original artwork, legibility masks and native video pixels. Preview by tinting the Settings artwork and backdrop locally. Only saved values affect the rest of the theme.
+Sea is the original accent. Sky, lilac, rose, amber, coral, orange, lime, mint, teal, blue, violet, pink and slate are equal alternatives for the active route, settings artwork and played media. Pair each with the dark canvas and always name a swatch in the viewer’s language. Keep paper for focus, dark ink for focused content, red for live, green for skipped sponsors and neutral buffer and remaining ranges. Use the same viewer accent on all elapsed tracks, including YouTube history, video and audio, the current lyric, progress indicators, primary actions and active navigation. Mix the viewer color into ink at 24% near the Settings illustration and 9% at midpoint. Music and featured video blend the accent into the artwork sample at 35% before darkening. Preserve original artwork, legibility masks and native video pixels. Preview by tinting the Settings artwork and backdrop locally. Only saved values affect the rest of the theme.
 
 ## Collection navigation
 

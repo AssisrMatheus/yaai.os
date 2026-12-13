@@ -453,11 +453,11 @@ internal class Discussion(
         if (like == null) return
         button.isActivated = voteFocus == entry
         val tint = when {
-            button.isActivated -> R.color.on_selected
-            like -> R.color.credit
-            else -> R.color.sea_glass
+            button.isActivated -> host.getColor(R.color.on_selected)
+            like -> host.getColor(R.color.credit)
+            else -> host.viewerPrimary()
         }
-        button.imageTintList = host.getColorStateList(tint)
+        button.imageTintList = android.content.res.ColorStateList.valueOf(tint)
         button.contentDescription = host.getString(if (like) R.string.yt_like else R.string.yt_unlike)
         button.tooltipText = button.contentDescription
         button.setOnClickListener { vote(entry) }

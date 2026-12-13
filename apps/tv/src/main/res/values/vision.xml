@@ -45,10 +45,60 @@
     <dimen name="duration_size">13sp</dimen>
     <color name="live_plate">#BC173D</color>
     <color name="video_remaining">#BB777982</color>
-    <integer-array name="profile_colors">
-        <item>0xFF237067</item><item>0xFF854734</item><item>0xFF51457A</item>
-        <item>0xFF33517D</item><item>0xFF823E61</item>
-    </integer-array>
+    <color name="accent_coral">#FF937F</color>
+    <style name="PrimaryCoral">
+        <item name="viewerPrimary">@color/accent_coral</item>
+        <item name="viewerGlass">#EA362723</item>
+        <item name="viewerTool">#A8362723</item>
+    </style>
+    <color name="accent_orange">#FFAC65</color>
+    <style name="PrimaryOrange">
+        <item name="viewerPrimary">@color/accent_orange</item>
+        <item name="viewerGlass">#EA35291F</item>
+        <item name="viewerTool">#A835291F</item>
+    </style>
+    <color name="accent_lime">#C2E979</color>
+    <style name="PrimaryLime">
+        <item name="viewerPrimary">@color/accent_lime</item>
+        <item name="viewerGlass">#EA293120</item>
+        <item name="viewerTool">#A8293120</item>
+    </style>
+    <color name="accent_mint">#78ECB0</color>
+    <style name="PrimaryMint">
+        <item name="viewerPrimary">@color/accent_mint</item>
+        <item name="viewerGlass">#EA193226</item>
+        <item name="viewerTool">#A8193226</item>
+    </style>
+    <color name="accent_teal">#47CBD1</color>
+    <style name="PrimaryTeal">
+        <item name="viewerPrimary">@color/accent_teal</item>
+        <item name="viewerGlass">#EA193034</item>
+        <item name="viewerTool">#A8193034</item>
+    </style>
+    <color name="accent_blue">#799EFF</color>
+    <style name="PrimaryBlue">
+        <item name="viewerPrimary">@color/accent_blue</item>
+        <item name="viewerGlass">#EA202940</item>
+        <item name="viewerTool">#A8202940</item>
+    </style>
+    <color name="accent_violet">#AC8CFF</color>
+    <style name="PrimaryViolet">
+        <item name="viewerPrimary">@color/accent_violet</item>
+        <item name="viewerGlass">#EA2A233B</item>
+        <item name="viewerTool">#A82A233B</item>
+    </style>
+    <color name="accent_pink">#FF83D4</color>
+    <style name="PrimaryPink">
+        <item name="viewerPrimary">@color/accent_pink</item>
+        <item name="viewerGlass">#EA352337</item>
+        <item name="viewerTool">#A8352337</item>
+    </style>
+    <color name="accent_slate">#A6B6CC</color>
+    <style name="PrimarySlate">
+        <item name="viewerPrimary">@color/accent_slate</item>
+        <item name="viewerGlass">#EA252B34</item>
+        <item name="viewerTool">#A8252B34</item>
+    </style>
     <attr name="viewerPrimary" format="color"/>
     <color name="sky">#91CCFF</color>
     <color name="lilac">#C9AEFF</color>

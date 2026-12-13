@@ -55,6 +55,12 @@ YouTube has separate community choices. Home categories retains ordering, visibi
 Offer Switch profile and Connected services. Choose a service to connect, manage library shortcuts or confirm disconnection for this viewer only.
 Reach common switches in one activation within their group. Show a choice list for other values.
 
+### Edit profile
+
+Open Edit profile to see the active viewer’s avatar and name. Rename shows the current name as a placeholder in an empty field so typing replaces it even on keyboards that collapse selections. Cancelling leaves the current name unchanged. Trim and validate as in [[specs/profile-store.spec#Device storage]]. Save by profile ID without switching sessions. Offer Avatar and the same Primary color choices as Appearance. Preview the emoji on each color. Saving updates Home, Settings and the profile picker.
+
+Avatar opens a six-column grid of 24 emoji on the viewer’s primary color. Start on the saved choice and distinguish its check from the focus ring. Directions move in the grid, OK or a pointer saves and Back cancels. Return to the edited row. Use the first emoji for existing profiles without a choice.
+
 ### Subtitles
 
 Subtitles lists, in order: Show subtitles, Language, Size, Style, Text color and Position. The panel during playback
@@ -83,6 +89,8 @@ Keep underlying content out of focus and accessibility traversal.
 
 ## Covers
 
+- `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/ProfileAvatar.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/SettingsPage.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/SubtitleLook.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/SubtitleSample.kt`

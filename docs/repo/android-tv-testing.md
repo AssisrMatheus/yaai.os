@@ -25,7 +25,7 @@ For an existing emulator, check its name with `adb -s emulator-5554 emu avd name
 emulator -avd yaai_spike_tv -no-window -no-audio -no-snapshot -gpu swiftshader_indirect
 ```
 
-Run `adb devices -l` again. Set `tv` to the emulator serial shown there. Always target it explicitly, especially when a network Shield is connected. Wait for the last command to print `1` before installing. If the device stays offline, inspect the emulator terminal.
+Run `adb devices -l` again. Set `tv` to the emulator serial shown there. Always target it explicitly, especially when a network Shield is connected. Repeat the last command until it prints `1` before installing. If the device stays offline, inspect the emulator terminal.
 
 ```bash
 tv=emulator-5554
@@ -70,7 +70,7 @@ adb -s "$tv" shell am start -n os.yaai.tv/.HomeActivity
 
 ## Drive the remote and check the result
 
-Start from known focus. For a predictable path, send several key codes in one command and inspect one fresh screenshot at the destination. For example, with Home focused in the top bar, `adb -s "$tv" shell input keyevent 22 22 22 21` moves Right three times and Left once to Library. For a path that calls for Down, Right, Down, Down, use the following command.
+After launch, use the screenshot command below to locate focus if the starting state is unknown. For a predictable path, send several key codes in one command and inspect one fresh screenshot at the destination. For example, with Home focused in the top bar, `adb -s "$tv" shell input keyevent 22 22 22 21` moves Right three times and Left once to Library. For a path that calls for Down, Right, Down, Down, use the following command.
 
 ```bash
 adb -s "$tv" shell input keyevent 20 22 20 20

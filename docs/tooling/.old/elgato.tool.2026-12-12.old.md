@@ -2,7 +2,7 @@
 description: Capture a still, a clip with sound or audio alone from the connected Elgato 4K X on Linux.
 tags: [tooling, capture, old]
 superseded_by: '[[tooling/elgato.tool#Commands]]'
-commit: pending
+commit: 191ac0e
 ---
 
 # Elgato capture

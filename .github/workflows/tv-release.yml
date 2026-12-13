@@ -38,12 +38,18 @@ jobs:
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
         with:
           gradle-version: '9.4.1'
+      - if: steps.version.outputs.tag
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - if: steps.version.outputs.tag
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
       - name: Build and test both ARM targets
         if: steps.version.outputs.tag
         env:
           ORG_GRADLE_PROJECT_twitchClientId: ${{ secrets.TV_TWITCH_CLIENT_ID }}
         run: |
-          export JAVA_HOME="$JAVA_HOME_17_X64"
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
           rustup target add armv7-linux-androideabi aarch64-linux-android
           gradle -p apps/tv testDebugUnitTest assembleRelease

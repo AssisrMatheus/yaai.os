@@ -80,7 +80,7 @@ it is chosen. Confirm saves for this viewer; Back keeps the saved look.
 
 ### Projector and inputs
 
-Device settings opens Android settings. Default Home app asks Android to choose a launcher. Neither requires a viewer. Keep the stock launcher enabled because it can own projection, calibration and remote controls.
+Device settings opens Android settings. Default Home app requests the Android Home role for a result so the system knows which package is applying. Fall back to the system Home settings screen. Neither requires a viewer. Keep the stock launcher enabled because it can own projection, calibration and remote controls.
 
 On projector hardware or devices with HDMI input, offer Projector and inputs. Recheck connected HDMI passthrough inputs when opening the list and before switching. Route them to the native TV handler or, when no handler is exposed, a fullscreen Android TvView passthrough session. Never capture or decode HDMI frames in the launcher. Release the session on leaving the screen. Also expose available firmware input, projection, correction and focus tools. Warn before starting focus because it can clear a calibrated image. If Android blocks a destination, report the failure and retain Settings. Firmware can restrict individual tools to privileged apps.
 

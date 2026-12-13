@@ -81,13 +81,18 @@ internal fun Activity.openSystem(intent: Intent) {
     }
 }
 
+private const val REQUEST_HOME_ROLE = 101
+
 internal fun Activity.chooseHome() {
     val request = runCatching {
         val roles = getSystemService(RoleManager::class.java)
         if (roles != null && roles.isRoleAvailable(RoleManager.ROLE_HOME) && !roles.isRoleHeld(RoleManager.ROLE_HOME))
             roles.createRequestRoleIntent(RoleManager.ROLE_HOME) else null
     }.getOrNull()
-    openSystem(request ?: Intent(Settings.ACTION_HOME_SETTINGS))
+    // The permission controller uses the calling package supplied by startActivityForResult.
+    if (request == null || runCatching { startActivityForResult(request, REQUEST_HOME_ROLE) }.isFailure) {
+        openSystem(Intent(Settings.ACTION_HOME_SETTINGS))
+    }
 }
 
 // screen: docs/screens/tv-settings.screen.md#projector-and-inputs

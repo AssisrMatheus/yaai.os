@@ -75,3 +75,21 @@ adb -s "$tv" shell am start -S -n os.yaai.tv/.HomeActivity
 To clear the credential, run the same write with empty input. Revoke an unused token in GitHub.
 Home checks at startup and hourly. Select the download icon after Settings and follow Android’s install prompts.
 Use the same signing identity for all releases. Never share the private APK or the keystore.
+
+## Provision the HY450 Max
+
+Install the same signed universal release on the projector. Verify the selected ADB serial and Android 11 or
+later first. Keep the projector’s existing launcher enabled. The development machine stores the shared Shield
+and projector credential in `~/.config/yaai.os/tv-release.env` with mode 0600. Use it only during provisioning.
+
+```bash
+(
+  set -eu
+  tv=PROJECTOR_SERIAL
+  source "$HOME/.config/yaai.os/tv-release.env"
+  printf '%s' "${YAAI_TV_RELEASE_TOKEN:?}" | adb -s "$tv" shell content write --uri content://os.yaai.tv.token/release
+  adb -s "$tv" shell am start -S -n os.yaai.tv/.HomeActivity
+)
+```
+
+Repeat after rotation on each device. Revoking this credential stops private release checks on both devices.

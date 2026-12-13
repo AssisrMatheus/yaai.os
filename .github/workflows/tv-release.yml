@@ -52,7 +52,7 @@ jobs:
         run: |
           sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;27.2.12479018'
           rustup target add armv7-linux-androideabi aarch64-linux-android
-          gradle -p apps/tv testDebugUnitTest assembleRelease
+          gradle -p apps/tv --max-workers=1 -Dorg.gradle.jvmargs=-Xmx3g -Pkotlin.compiler.execution.strategy=in-process testDebugUnitTest assembleRelease
       - name: Sign and verify
         if: steps.version.outputs.tag
         env:

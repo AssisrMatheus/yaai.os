@@ -18,7 +18,7 @@ Enter a title once. Browse matching household media and YouTube videos as each s
 Place New search, recent searches and Clear history in the left column. Keep results on the right while choosing another query. Only explicit submission replaces them. Back from the column returns to Search.
 
 ```text
- yaai.os    Apps   YouTube   Library   [Search]   Settings   Original Home
+ Viewer   Clock   [Search]   Queue   Home   Library   Videos   Live   TV   Apps   Settings
  Search term
  [Title and sources] [Title and year] [YouTube thumbnail and title] ...
 ```

@@ -70,7 +70,7 @@ adb -s "$tv" shell am start -n os.yaai.tv/.HomeActivity
 
 ## Drive the remote and check the result
 
-After launch, use the screenshot command below to locate focus if the starting state is unknown. For a predictable path, send several key codes in one command and inspect one fresh screenshot at the destination. For example, with Home focused in the top bar, `adb -s "$tv" shell input keyevent 22 22 22 21` moves Right three times and Left once to Library. For a path that calls for Down, Right, Down, Down, use the following command.
+After launch, use the screenshot command below to locate focus if the starting state is unknown. For a predictable path, send several key codes in one command and inspect one fresh screenshot at the destination. For example, with Home focused in the top bar, `adb -s "$tv" shell input keyevent 22 22 22 21` moves Right three times and Left once to Videos. For a path that calls for Down, Right, Down, Down, use the following command.
 
 ```bash
 adb -s "$tv" shell input keyevent 20 22 20 20

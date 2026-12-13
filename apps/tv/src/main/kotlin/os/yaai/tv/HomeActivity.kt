@@ -38,12 +38,13 @@ class HomeActivity : Activity() {
     private lateinit var controls: List<Button>
     private lateinit var status: TextView
     private val tabs = 9
-    private fun tabFor(route: Int) = if (route == 0 && catalog != null) 4 else when (route) {
-        1 -> 3
-        2 -> 4
+    private fun tabFor(route: Int) = if (route == 0 && catalog != null) 3 else when (route) {
+        1 -> 4
+        2 -> 3
         3 -> 0
-        5 -> 5
-        6, 7 -> route
+        5 -> 7
+        6 -> 6
+        7 -> 5
         else -> 2
     }
     private val activeTab get() = tabFor(active)
@@ -169,7 +170,7 @@ class HomeActivity : Activity() {
         super.onCreate(state)
         System.loadLibrary("yaai_tv")
         setContentView(R.layout.home)
-        controls = listOf(R.id.find, R.id.queue, R.id.feed, R.id.youtube, R.id.library, R.id.apps, R.id.live_tv, R.id.streams, R.id.settings)
+        controls = listOf(R.id.find, R.id.queue, R.id.feed, R.id.library, R.id.youtube, R.id.streams, R.id.live_tv, R.id.apps, R.id.settings)
             .map { findViewById<Button>(it) }
         controls.forEachIndexed { index, button ->
             button.isActivated = index == activeTab
@@ -584,7 +585,7 @@ class HomeActivity : Activity() {
     }
 
     private fun send(key: Int, index: Int = -1, restored: Int = -1, animateRows: Boolean = motion) {
-        if (selected == 7 && key == KeyEvent.KEYCODE_DPAD_DOWN) {
+        if (selected == tabFor(7) && key == KeyEvent.KEYCODE_DPAD_DOWN) {
             if (active == 7) streamPage.enter() else selectStreams()
             return
         }
@@ -1013,7 +1014,7 @@ class HomeActivity : Activity() {
             cancelCategoryPreview()
             sidebar.hide()
             if (catalog != null) {
-                controls[4].isActivated = active == 2
+                controls[tabFor(2)].isActivated = active == 2
                 catalog = null
                 catalogLoading = false
                 enterResults = false

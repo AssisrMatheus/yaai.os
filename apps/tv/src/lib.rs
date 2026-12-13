@@ -133,15 +133,15 @@ impl Home {
             }
             3 => {
                 self.active = 3;
-                Command::YouTube
+                Command::Library
             }
             4 => {
                 self.active = 4;
-                Command::Library
+                Command::YouTube
             }
             5 => {
                 self.active = 5;
-                Command::Discover
+                Command::Streams
             }
             6 => {
                 self.active = 6;
@@ -149,7 +149,7 @@ impl Home {
             }
             7 => {
                 self.active = 7;
-                Command::Streams
+                Command::Discover
             }
             8 => Command::Settings,
             index => Command::Launch(Position(index.saturating_sub(TABS))),
@@ -296,11 +296,11 @@ mod tests {
             Command::Search,
             Command::Queue,
             Command::Feed,
-            Command::YouTube,
             Command::Library,
-            Command::Discover,
-            Command::LiveTv,
+            Command::YouTube,
             Command::Streams,
+            Command::LiveTv,
+            Command::Discover,
             Command::Settings,
         ] {
             assert_eq!(model.update(Input::Activate), Some(command));

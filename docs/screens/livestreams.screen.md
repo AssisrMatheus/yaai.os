@@ -17,7 +17,7 @@ Only include explicitly connected services. Keep each service usable independent
 ## View
 
 ```text
-Viewer     Clock            Search Queue Home YouTube Library Apps TV Live Settings
+Viewer     Clock            Search Queue Home Library Videos Live TV Apps Settings
 Home             Come back to
 Following        [picture] [picture] [picture]
 Categories        title     title     title

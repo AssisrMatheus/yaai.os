@@ -17,11 +17,13 @@ Show the active viewer’s circular emoji avatar beside their name at the top le
 ## View
 
 ```text
- Viewer name      Local time    Search    Queue    [Home]    YouTube    Library    Apps    TV    Live    Settings
+ Viewer name      Local time    Search    Queue    [Home]    Library    Videos    Live    TV    Apps    Settings
 
  Featured title                           [uncropped thumbnail]
  [video] [resume] [video] [resume] [video] ...
 ```
+
+Search, Queue and Settings use icons with accessible names. Left and Right follow the displayed order.
 
 ### For you
 
@@ -113,15 +115,15 @@ Left and Right move within the row. Up and Down move between rows, clamping the 
 Back unwinds nested pages first. At the root return to Home and focus its first primary action. Back again focuses the Home tab.
 
 **Activate**  
-OK on an application opens it. Settings always offers device settings, even without a selected viewer. With a viewer selected it also opens their preferences. OK on Apps refreshes the list. Choose the YouTube tab between Home and Library to open its collections.
+OK on an application opens it. Settings always offers device settings, even without a selected viewer. With a viewer selected it also opens their preferences. OK on Apps refreshes the list. Choose Videos to open YouTube collections.
 
 ## Navigation
 
 Open [[screens/livestreams.screen]] from Live beside TV.
 
-Open [[screens/live-tv.screen]] from TV between Apps and Settings. Keep the same navbar mounted as it scrolls offscreen on OK or Down. Back from guide content restores focus to TV.
+Open [[screens/live-tv.screen]] from TV between Live and Apps. Keep the same navbar mounted as it scrolls offscreen on OK or Down. Back from guide content restores focus to TV.
 
-YouTube opens [[screens/youtube-home.screen]] for the configured account and returns to the same control.
+Videos opens [[screens/youtube-home.screen]] for the configured account and returns to the same control.
 
 - Reached from: system Home or app launcher.
 - Leads to: installed apps, [[screens/tv-settings.screen]], device settings or the original system launcher.

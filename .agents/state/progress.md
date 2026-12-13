@@ -1,10 +1,11 @@
 # Progress
 
+- T-100 accepted. Shield search matches SmartTube with DeArrow enabled.
 - T-099 implemented. Projector hardware verification blocked pending ADB.
 
-G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-library-projector.md.
+G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-dearrow.md.
 
-Open 2, blocked 1, done 96. No jobs running. T-099 awaits projector ADB.
+Open 2, blocked 1, done 97. No jobs running. T-099 awaits projector ADB.
 
 - T-098 accepted. Shield checks recorded in latest handoff.
 

@@ -7,6 +7,14 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
 import org.json.JSONObject
 
+private val youtubeVideoId = Regex("[A-Za-z0-9_-]{11}")
+
+// screen: docs/screens/youtube-home.screen.md#behaviours
+internal fun youtubeMiddleFrame(id: String, enabled: Boolean, live: Boolean): String? {
+    if (!enabled || live || !youtubeVideoId.matches(id)) return null
+    return "https://i.ytimg.com/vi/$id/hq2.jpg"
+}
+
 // screen: docs/screens/youtube-home.screen.md
 internal class Community {
     private external fun job(video: Boolean, id: Long, start: Boolean)

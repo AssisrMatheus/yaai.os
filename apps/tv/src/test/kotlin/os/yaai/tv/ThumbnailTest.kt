@@ -7,6 +7,17 @@ import org.junit.Test
 
 // screen: docs/screens/tv-home.screen.md#featured-artwork
 class ThumbnailTest {
+    // screen: docs/screens/youtube-home.screen.md#behaviours
+    @Test fun onlyOptedInYoutubeRecordingsRequestMiddleFrames() {
+        val video = "Ab9_-123456"
+        assertEquals("https://i.ytimg.com/vi/$video/hq2.jpg", youtubeMiddleFrame(video, enabled = true, live = false))
+        assertEquals(null, youtubeMiddleFrame(video, enabled = false, live = false))
+        assertEquals(null, youtubeMiddleFrame(video, enabled = true, live = true))
+        for (invalid in listOf("", "Ab9_-12345", "Ab9_-1234567", "../12345678", "Ab9?x=12345")) {
+            assertEquals(null, youtubeMiddleFrame(invalid, enabled = true, live = false))
+        }
+    }
+
     @Test fun standardCardsMatchSmartTubeWithAndWithoutCollections() {
         assertEquals(200, artWidth(872, mediaColumns(5, false), 18))
         assertEquals(204, artWidth(666, mediaColumns(5, true), 18))

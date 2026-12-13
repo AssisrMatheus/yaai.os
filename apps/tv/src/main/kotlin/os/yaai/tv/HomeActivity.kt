@@ -3261,7 +3261,8 @@ class HomeActivity : Activity() {
                 if (dragging && preview?.following == true && surface?.playing == true && now > revealUntil) {
                     preview?.finish(false, silent = true)
                 }
-                if (!dragging && playbackState == "ready" && surface?.let(community::skip) == true) {
+                if (reportingProvider == "youtube" && !dragging && playbackState == "ready" &&
+                    surface?.let(community::skip) == true) {
                     notifyViewer(R.string.sponsor_skipped)
                 }
                 reportClock(false)
@@ -3783,10 +3784,17 @@ class HomeActivity : Activity() {
             button.setCompoundDrawables(null, drawable, null, null)
         }
         fun current() = !mark.cancelled && mark.ticket == request
-        if (preferences?.optBoolean("dearrow") == true) {
+        // screen: docs/screens/youtube-home.screen.md#behaviours
+        val video = button.getTag(R.id.duration_label) as? VideoOverlay
+        val middle = video?.let { youtubeMiddleFrame(id, preferences?.optBoolean("dearrow") == true, it.live) }
+        if (middle != null) {
             community.replace(id, ::current) { title, image ->
                 if (current() && ownsCard(grid, button)) {
-                    if (title != null) button.text = if (active == 3) message(R.string.youtube) + "\n" + title else title
+                    if (title != null) {
+                        button.text = if (active == 3) message(R.string.youtube) + "\n" + title else title
+                        button.contentDescription = listOfNotNull(button.text, video?.clock)
+                            .joinToString(getString(R.string.metadata_separator))
+                    }
                     if (image != null) {
                         button.setTag(R.id.community_frame, true)
                         bind(image)
@@ -3795,13 +3803,15 @@ class HomeActivity : Activity() {
                 }
             }
         }
-        val url = button.getTag(R.id.thumbnail_address) as? String ?: return
-        if (url.isEmpty()) return missingArtwork(button, mark)
+        val original = button.getTag(R.id.thumbnail_address) as? String
         artwork.execute {
-            if (!current()) return@execute
-            val bytes = thumbnail(url)
-            if (!current()) return@execute
-            val image = bytes?.let { videoBitmap(it, 640) }?.let(::framedVideo)
+            fun decode(url: String?): android.graphics.Bitmap? {
+                if (url.isNullOrEmpty() || !current()) return null
+                val bytes = thumbnail(url) ?: return null
+                if (!current()) return null
+                return videoBitmap(bytes, 640)?.let(::framedVideo)
+            }
+            val image = decode(middle) ?: decode(original)
             if (image == null) {
                 runOnUiThread { missingArtwork(button, mark) }
                 return@execute

@@ -51,7 +51,9 @@ Playback reports progress for the active video. Sign-out clears displayed accoun
 
 Select a collection to browse it. Activate Play to watch. Activate Like or Dislike to set the rating, or activate the selected rating again to clear it. Toggle Watch later to add or remove the selected video. Expand Comments to read and page through comments.
 
-Enable DeArrow to use community titles and thumbnails where available, keeping the originals as fallbacks. Enable SponsorBlock to skip reported sponsor segments during playback. Service failures leave the video playable.
+DeArrow and SponsorBlock apply only to YouTube videos. Enable DeArrow to prefer community titles and thumbnails independently. Keep the original title when there is no replacement. The accessible name follows the displayed title and retains the duration. Enable SponsorBlock to skip reported sponsor segments during YouTube playback. Service failures leave the video playable.
+
+On TV with DeArrow enabled, use the middle frame from YouTube for recording cards while awaiting a community thumbnail or when none is usable. A community frame always takes priority. If neither frame loads, keep the original artwork. Leave live artwork, other providers and cards with DeArrow disabled unchanged.
 
 On TV, enable either service per viewer in Settings. Read community titles and frames independently of the original feed. Keep original artwork until a replacement decodes. Never start a lookup before opt-in. Start the sponsor lookup alongside playback and skip only during confirmed playback of a recording. Never skip on a live timeline. Signal a skip and allow seeking back. Cancel pending work on replacement or viewer change.
 
@@ -90,6 +92,9 @@ Keep each comment one vertical step. Indent replies beside a thread line. Keep t
 Play opens [[screens/youtube-playback-controls.screen]] on the native video surface. The selection stays on its video when the viewer cancels or returns. A failed stream offers retry. A late result must never start playback.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/Community.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/ThumbnailTest.kt`
 
 - `apps/tv/src/main/res/layout/comment_row.xml`
 - `apps/tv/src/main/res/drawable/comment_focus.xml`

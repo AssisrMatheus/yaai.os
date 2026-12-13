@@ -1529,7 +1529,8 @@ class HomeActivity : Activity() {
         val initial = action.kind == 0 && start == 0
         if (active == 0) {
             val search = page ?: return
-            val extend = !initial && shelves.enabled && boundPage === search && boundVideos === search.videos
+            val extend = !initial && shelves.enabled && boundPage === search && boundVideos === search.videos &&
+                (0 until items.length()).none { homeLive?.overlaps(items.getJSONObject(it)) == true }
             if (initial) search.account(batch) else search.append(batch)
             if (extend && !libraryBusy) {
                 bindVideos(batch, true)
@@ -3465,7 +3466,7 @@ class HomeActivity : Activity() {
         val live = card.tag as? HomeLiveCard
         val playable = video || live != null || fields?.optBoolean("playable") == true
         val sources = rendered.getOrNull(if (selected < tabs) shelves.lead else selected - tabs).orEmpty()
-        val multiple = catalog == null && sources.size > 1
+        val multiple = catalog == null && (sources.size > 1 || live?.alternatives?.isNotEmpty() == true)
         val resume = fields?.optLong("resume") ?: 0L
         val primary = when {
             multiple -> message(R.string.find_source)
@@ -3675,7 +3676,11 @@ class HomeActivity : Activity() {
 
     private fun pollResults(search: SearchPage, action: String, shelf: String? = null) {
         if (search.ticket != request || !combined) return
-        searchRequest(action, search.ticket, JSONObject().put("shelf", shelf)) { result ->
+        val input = JSONObject().put("shelf", shelf)
+        if (shelf == "mixed") {
+            for (key in listOf("resume", "recent")) input.put(key, visibleCategories.any { !it.library && it.key == key })
+        }
+        searchRequest(action, search.ticket, input) { result ->
             if (search.library(result)) renderSearch(search)
             if (search.pending) status.postDelayed({ pollResults(search, "pollSearch") }, 200)
         }
@@ -3712,6 +3717,7 @@ class HomeActivity : Activity() {
 
     private var boundPage: SearchPage? = null
     private var boundVideos: JSONObject? = null
+    private var coveredVideos = emptySet<String>()
 
     // screen: docs/screens/tv-home.screen.md#for-you
     private fun liveButton(grid: GridLayout, live: HomeLiveCard) = homeButtons.getOrPut(live.identity) {
@@ -3960,7 +3966,9 @@ class HomeActivity : Activity() {
     private fun renderSearch(search: SearchPage) {
         if (catalog != null) return
         if (videoLayer != null || libraryBusy || search.ticket != request || !combined) return
-        val liveCards = homeLive?.cards.orEmpty()
+        val liveCards = homeLive?.cards(search.videos?.optJSONArray("videos")).orEmpty()
+        val covered = liveCards.filterNot { it.station }.flatMap { listOf(it.record) + it.alternatives }
+            .mapNotNull { it.opt("video") as? String }.toSet()
         if (liveCards.isNotEmpty() || search.rows.isNotEmpty() || (search.videos?.optJSONArray("videos")?.length() ?: 0) > 0 ||
             search.feedback() != R.string.find_pending) loaded()
         val previous = if (boundPage === search) controls.drop(tabs) else emptyList()
@@ -3973,7 +3981,7 @@ class HomeActivity : Activity() {
         val previousTicket = boundPage?.ticket
         val video = controls.getOrNull(selected)?.tag as? String
         val videoShelf = shelves.key(selected - tabs)
-        val liveFocus = (controls.getOrNull(selected)?.tag as? HomeLiveCard)?.identity
+        val liveFocus = controls.getOrNull(selected)?.tag as? HomeLiveCard
         val focusedAction = featureActions.focusedChild
         val grid = findViewById<GridLayout>(R.id.grid)
         controls.getOrNull(selected)?.isSelected = false
@@ -4005,7 +4013,7 @@ class HomeActivity : Activity() {
             card
         }
         search.videos?.let { result ->
-            if (boundPage === search && boundVideos === result) {
+            if (boundPage === search && boundVideos === result && covered == coveredVideos) {
                 val offset = controls.size
                 val videos = previous.filter { it.tag is String }
                 videos.forEachIndexed { index, button ->
@@ -4013,10 +4021,19 @@ class HomeActivity : Activity() {
                     if (active != 0) grid.addView(button)
                 }
                 controls = controls + videos
-            } else bindVideos(result, false)
+            } else if (covered.isEmpty()) bindVideos(result, false) else {
+                val source = result.getJSONArray("videos")
+                val visible = org.json.JSONArray()
+                for (i in 0 until source.length()) {
+                    val tile = source.getJSONObject(i)
+                    if (tile.getString("id") !in covered) visible.put(tile)
+                }
+                bindVideos(JSONObject().put("videos", visible), false)
+            }
         }
         boundPage = search
         boundVideos = search.videos
+        coveredVideos = covered
         if (active == 0) {
             if (category == null && (controls.size > tabs || liveCards.isNotEmpty())) {
                 search.rows.forEachIndexed { index, row ->
@@ -4037,11 +4054,16 @@ class HomeActivity : Activity() {
             showHomeActions(grid, R.string.find_failed)
         }
         selected = when {
-            liveFocus != null -> controls.indexOfFirst { (it.tag as? HomeLiveCard)?.identity == liveFocus }
+            liveFocus != null -> controls.indexOfFirst { button ->
+                val card = button.tag as? HomeLiveCard
+                if (liveFocus.station) card?.identity == liveFocus.identity
+                else card?.contains(liveFocus.key) == true || (button.tag is String && "youtube:" + button.tag == liveFocus.key)
+            }
                 .takeIf { it >= tabs } ?: activeTab
             old != null -> rendered.indexOfFirst { old in it }.takeIf { it >= 0 }?.plus(tabs) ?: activeTab
             video != null -> controls.indexOfFirst {
-                it.tag == video && (it.getTag(R.id.browse_shelf) as? Shelf)?.key == videoShelf
+                (it.tag == video && (it.getTag(R.id.browse_shelf) as? Shelf)?.key == videoShelf) ||
+                    (it.tag as? HomeLiveCard)?.contains("youtube:$video") == true
             }.takeIf { it >= tabs } ?: activeTab
             selected < tabs -> selected
             else -> activeTab
@@ -4133,7 +4155,14 @@ class HomeActivity : Activity() {
             return
         }
         (controls.getOrNull(index + tabs)?.tag as? HomeLiveCard)?.let { live ->
-            if (live.station) liveTv.tune(live.shelf.title, live.key) else watchStream(live.record)
+            if (live.station) liveTv.tune(live.shelf.title, live.key)
+            else if (live.alternatives.isEmpty()) watchStream(live.record)
+            else {
+                val ticket = request
+                dialog = broadcastPicker(listOf(live.record) + live.alternatives, scale, { dialog = null }) { source ->
+                    if (ticket == request) watchStream(source)
+                }
+            }
             return
         }
         val action = controls.getOrNull(index + tabs)?.tag as? HomeAction
@@ -4328,7 +4357,7 @@ class HomeActivity : Activity() {
             if (end < stations.size) grid.postOnAnimation { prepare(end) }
             else {
                 feed.stations = stations
-                homeButtons.keys.retainAll(feed.cards.mapTo(mutableSetOf()) { it.identity })
+                homeButtons.keys.retainAll(feed.cards(home.videos?.optJSONArray("videos")).mapTo(mutableSetOf()) { it.identity })
                 renderSearch(home)
             }
         }

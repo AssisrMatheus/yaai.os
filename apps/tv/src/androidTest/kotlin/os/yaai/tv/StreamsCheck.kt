@@ -90,6 +90,32 @@ internal fun Instrumentation.checkStreams(): android.app.Activity {
         card("twitch 0")
         key(KeyEvent.KEYCODE_BUTTON_B)
         card("Game 1")
+        runOnMainSync {
+            page.submit("popular", listOf(JSONObject().put("source", "twitch").put("id", "99")
+                .put("title", "YouTube  1").put("author", "Orchard").put("channel", "orchard"),
+                JSONObject().put("source", "twitch").put("id", "100").put("title", "Other live")))
+        }
+        waitFor("additional broadcast") { host.window.decorView.findViewsWithTextForStreams("Other live") }
+        key(19)
+        key(19)
+        card("youtube 1")
+        played = ""
+        key(23)
+        waitFor("source picker") { !host.hasWindowFocus() }
+        check(played.isEmpty())
+        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        waitFor("cancel picker") { host.hasWindowFocus() }
+        check(played.isEmpty())
+        key(23)
+        waitFor("source picker again") { !host.hasWindowFocus() }
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN)
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitFor("Twitch choice") { played == "YouTube  1" }
+        waitFor("return to live card") { host.hasWindowFocus() }
+        key(23)
+        waitFor("source picker for YouTube") { !host.hasWindowFocus() }
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+        waitFor("YouTube choice") { played == "youtube 1" }
     } finally {
         runOnMainSync { page.destroy() }
     }

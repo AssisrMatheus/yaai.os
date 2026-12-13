@@ -242,6 +242,8 @@ pub(super) fn poll<S: Source + Send + 'static>(
 /// Retain exactly the visible route, its ancestors and the current page's links.
 #[derive(Default)]
 pub(super) struct Browser {
+    /// Categories hidden on the current mixed Home request.
+    pub hidden: Vec<super::mixed::Group>,
     /// Each generation receives a fresh cancellation flag.
     pub cancelled: Arc<AtomicBool>,
     /// Last settled directory.
@@ -281,6 +283,7 @@ impl Browser {
             }
             self.read = Some(Read::More(previous));
         } else if path.is_empty() {
+            self.hidden.clear();
             self.read = Some(if term.is_empty() {
                 Read::Home
             } else {
@@ -354,7 +357,7 @@ impl Browser {
         self.watch_targets.clear();
         let catalog = self.read.is_some();
         let mut groups = if term.is_empty() {
-            discovery_groups(plex, jellyfin)
+            discovery_groups(plex, jellyfin, &self.hidden)
         } else {
             groups(plex, jellyfin)
         };
@@ -364,6 +367,7 @@ impl Browser {
         };
         if catalog || term.is_empty() {
             join_folders(&mut groups, plex, jellyfin, !self.parents.is_empty());
+            unique_shows(&mut groups, row);
         }
         let next = self.order_episodes(&mut groups, row);
         groups
@@ -378,7 +382,7 @@ impl Browser {
                 };
                 if catalog {
                     choices.sort_by_key(|choice| {
-                        std::cmp::Reverse(row(choice).map(|item| item.info.preference))
+                        row(choice).map(|item| (item.shelf, std::cmp::Reverse(item.info.preference)))
                     });
                 }
                 let item = choices.iter().filter_map(row).find(|item| {
@@ -457,6 +461,40 @@ impl Drop for Browser {
     }
 }
 
+/// Keep the first visible card for a verified series without comparing display titles.
+/// spec: docs/specs/tv-library.spec.md#discovery
+fn unique_shows<'a>(
+    groups: &mut Vec<Vec<super::search::Choice>>,
+    row: impl Fn(&super::search::Choice) -> Option<&'a super::Row> + Copy,
+) {
+    let mut seen = Vec::new();
+    groups.retain(|group| {
+        let ids = group
+            .iter()
+            .filter_map(row)
+            .filter(|r| r.shelf.is_some())
+            .filter_map(|r| r.info.series.as_ref().map(|(_, id)| id));
+        let duplicate = ids.clone().any(|id| seen.contains(&id));
+        // A suppressed merged folder can also identify a later suggestion on its other server.
+        seen.extend(ids);
+        !duplicate
+    });
+}
+
+/// A year suffix can disambiguate shows on one server and be absent on the other.
+/// spec: docs/specs/tv-library.spec.md#unified-library
+fn show_label(title: &str) -> (&str, Option<&str>) {
+    let title = title.trim();
+    if let Some((name, year)) = title.strip_suffix(')').and_then(|s| s.rsplit_once(" ("))
+        && year.len() == 4
+        && year.bytes().all(|b| b.is_ascii_digit())
+        && !name.trim().is_empty()
+    {
+        return (name.trim_end(), Some(year));
+    }
+    (title, None)
+}
+
 /// Join only structural folders whose context is already known. A repeated
 /// number or collection name in a source is ambiguous and stays separate.
 fn join_folders(
@@ -472,7 +510,12 @@ fn join_folders(
         {
             Some((
                 item.shelf.map_or("collection", super::mixed::Group::key),
-                item.title.trim().to_lowercase(),
+                if item.shelf.is_some() {
+                    show_label(&item.title).0
+                } else {
+                    item.title.trim()
+                }
+                .to_lowercase(),
             ))
         } else if nested {
             item.info
@@ -497,6 +540,15 @@ fn join_folders(
         .into_values()
         .filter_map(|entries| match entries.as_slice() {
             [Choice::Plex(p), Choice::Jellyfin(j)] | [Choice::Jellyfin(j), Choice::Plex(p)] => {
+                let left = plex.get(*p)?;
+                let right = jellyfin.get(*j)?;
+                if left.shelf.is_some()
+                    && let (Some(a), Some(b)) =
+                        (show_label(&left.title).1, show_label(&right.title).1)
+                    && a != b
+                {
+                    return None;
+                }
                 Some((*p, *j))
             }
             _ => None,
@@ -767,6 +819,61 @@ mod tests {
             plex[0].info.preference.0 = true;
             assert_eq!(browser.rows(5, "", &plex, &other)[3]["nextEpisode"], true);
         }
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#discovery
+    #[test]
+    fn recently_added_show_replaces_the_same_suggestion_on_both_home_views() {
+        let show = |shelf| {
+            let mut item = folder(
+                "Only Murders in the Building",
+                Target::Media(ItemKey::new("106").expect("key")),
+            );
+            item.shelf = Some(shelf);
+            item.info.series = Some((item.title.clone(), item.info.target.take().expect("series")));
+            item
+        };
+        let items = [show(Group::Recent), show(Group::ForYou)];
+        let mut browser = Browser::default();
+        for generation in [1, 2] {
+            let cards = browser.rows(generation, "", &items, &[]);
+            assert_eq!(cards.len(), 1);
+            assert_eq!(cards[0]["shelf"], "recent");
+            assert_eq!(cards[0]["choices"][0]["index"], 0);
+            assert_ne!(cards[0]["path"], "");
+            browser
+                .begin("", &json!({}), Some(generation))
+                .expect("library home");
+        }
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#unified-library
+    #[test]
+    fn optional_year_joins_only_unique_compatible_show_folders() {
+        let show = |title: &str, key| {
+            let mut item = folder(title, key);
+            item.shelf = Some(Group::Recent);
+            item.info.series = Some((item.title.clone(), item.info.target.take().expect("series")));
+            item
+        };
+        let plex = |title, id| show(title, Target::Media(ItemKey::new(id).expect("plex")));
+        let jellyfin = [show(
+            "Good Partner (2024)",
+            Target::Children("abc".parse().expect("id")),
+        )];
+        let mut browser = Browser::default();
+        let plain = plex("Good Partner", "1");
+        let other = plex("Good Partner (1999)", "2");
+        let rows = browser.rows(1, "", std::slice::from_ref(&plain), &jellyfin);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["choices"].as_array().expect("sources").len(), 2);
+        assert_eq!(
+            browser
+                .rows(2, "", std::slice::from_ref(&other), &jellyfin)
+                .len(),
+            2
+        );
+        assert_eq!(browser.rows(3, "", &[plain, other], &jellyfin).len(), 3);
     }
 
     /// A source-provided folder, never a playable identity.

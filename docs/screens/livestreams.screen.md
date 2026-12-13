@@ -73,6 +73,10 @@ Forget the selected viewer’s Twitch credentials on disconnect.
 
 ## Behaviours
 
+Show a broadcast once across Home shelves by service and broadcast ID. Prefer Come back to, then Following, Popular and Discovery. Keep focus on the same broadcast if it moves. Standalone collections remain complete.
+
+When live YouTube and Twitch titles match after folding case and whitespace, show one card and ask which source to play on activation. Label each choice with service and channel. Keep the original playback record for each. Back closes the picker without playback. Single sources open directly. Never group recordings or categories by name.
+
 Apply the viewer’s Live shelf order to Home only. Preserve the focused item when rows move.
 
 **Browse** — Select Home for shelves, Following for live subscriptions across sources,

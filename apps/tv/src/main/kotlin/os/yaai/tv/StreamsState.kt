@@ -18,6 +18,7 @@ internal data class StreamItem(
     val login: String = "",
     val feed: String = "",
     val audience: String? = null,
+    val alternatives: List<StreamItem> = emptyList(),
 )
 
 internal data class StreamRow(val shelf: StreamShelf, val cards: List<StreamItem>) {
@@ -26,15 +27,37 @@ internal data class StreamRow(val shelf: StreamShelf, val cards: List<StreamItem
 
 internal data class StreamSpot(val row: Int, val column: Int)
 
-// Keep the source and shelf in the anchor. A followed stream can also appear in history.
+// screen: docs/screens/livestreams.screen.md#behaviours
+private val titleSpacing = Regex("\\s+")
+internal fun String.broadcastTitle() = trim().lowercase().replace(titleSpacing, " ")
+
+// Match only live entries. Never collapse unrelated same-service channels by title.
+internal fun broadcastCards(items: List<StreamItem>): List<StreamItem> {
+    val distinct = items.distinctBy { it.key }
+    fun StreamItem.broadcast() = key.startsWith("youtube:") || key.startsWith("twitch:")
+    val titles = distinct.filter { it.broadcast() }.groupBy { it.title.broadcastTitle() }
+        .filter { (title, matches) ->
+            title.isNotEmpty() && matches.any { it.key.startsWith("youtube:") } &&
+                matches.any { it.key.startsWith("twitch:") }
+        }
+    return distinct.mapNotNull { item ->
+        if (!item.broadcast()) return@mapNotNull item
+        val matches = titles[item.title.broadcastTitle()] ?: return@mapNotNull item
+        if (matches.first() === item) item.copy(alternatives = matches.drop(1)) else null
+    }
+}
+
+// A late history response can move a focused broadcast onto a different shelf.
 internal fun List<StreamRow>.locate(shelf: StreamShelf, key: String): StreamSpot? {
+    var moved: StreamSpot? = null
     forEachIndexed { row, line ->
-        if (line.shelf == shelf) {
-            val column = line.cards.indexOfFirst { it.key == key }
-            if (column >= 0) return StreamSpot(row, column)
+        val column = line.cards.indexOfFirst { it.key == key || it.alternatives.any { source -> source.key == key } }
+        if (column >= 0) {
+            if (line.shelf == shelf) return StreamSpot(row, column)
+            moved = StreamSpot(row, column)
         }
     }
-    return null
+    return moved
 }
 
 internal fun List<StreamRow>.neighbor(spot: StreamSpot, vertical: Int, horizontal: Int): StreamSpot? {
@@ -102,7 +125,17 @@ internal data class StreamsState(
         return (recent + history).filterNot(hidden::contains).mapNotNull(live::get).distinctBy { it.key }
     }
 
-    fun rows(columns: Int): List<StreamRow> = buildList {
+    fun rows(columns: Int): List<StreamRow> {
+        val rows = sections(columns)
+        if (detail != null || section == StreamSection.CATEGORIES) return rows
+        val remaining = broadcastCards(rows.flatMap { it.cards }).associateBy { it.key }.toMutableMap()
+        return rows.mapNotNull { row ->
+            val cards = row.cards.mapNotNull { remaining.remove(it.key) }
+            if (cards.isEmpty()) null else row.copy(cards = cards)
+        }
+    }
+
+    private fun sections(columns: Int): List<StreamRow> = buildList {
         fun shelf(type: StreamShelf, cards: List<StreamItem>) {
             if (cards.isEmpty()) return
             if (section == StreamSection.HOME && detail == null) add(StreamRow(type, cards))

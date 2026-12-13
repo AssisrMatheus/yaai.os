@@ -64,7 +64,7 @@ class StreamsTest {
     private val c = StreamItem("twitch:3", "C", language = "pt", viewers = 4, started = "2026-11-03T00:00:00Z")
     private val d = StreamItem("youtube:1", "D")
 
-    @Test fun lateHistoryPreservesFocusInFollowingAndTheViewersOrder() {
+    @Test fun lateHistoryMovesTheFocusedBroadcastWithoutRepeatingIt() {
         val first = StreamsState().receive("youtube", listOf(d), false)
         val merged = first.receive("history", listOf(d, a), false)
             .receive("following", listOf(a, a), false)
@@ -73,11 +73,38 @@ class StreamsTest {
             .receive("discovery", listOf(d), false)
         val home = merged.rows(3)
         assertEquals(listOf(d), home.first().cards)
-        assertEquals(StreamSpot(1, 1), home.locate(StreamShelf.FOLLOWING, d.key))
+        assertEquals(StreamSpot(0, 0), home.locate(StreamShelf.FOLLOWING, d.key))
         assertEquals(listOf(a, d), merged.choose(StreamSection.FOLLOWING).rows(3).single().cards)
         assertEquals(listOf(game), merged.choose(StreamSection.CATEGORIES).rows(3).single().cards)
         assertEquals(listOf(StreamShelf.HISTORY, StreamShelf.FOLLOWING, StreamShelf.GAMES,
-            StreamShelf.POPULAR, StreamShelf.DISCOVERY), home.map { it.shelf })
+            StreamShelf.POPULAR), home.map { it.shelf })
+    }
+
+    @Test fun matchingLiveTitlesKeepEveryChannelAndOnlyOneVisibleCard() {
+        val twitch = a.copy(title = " Cup  Final ", feed = "following")
+        val youtube = d.copy(title = "cup final", feed = "discovery")
+        val other = b.copy(title = "Cup Final", feed = "popular")
+        val state = StreamsState().receive("following", listOf(twitch), false)
+            .receive("popular", listOf(twitch, other), false).receive("discovery", listOf(youtube), false)
+        val card = state.rows(4).single().cards.single()
+        assertEquals(twitch.key, card.key)
+        assertEquals(listOf(other, youtube), card.alternatives)
+        assertEquals(listOf(twitch, other), broadcastCards(listOf(twitch, other)))
+        assertEquals(2, broadcastCards(listOf(a.copy(title = ""), d.copy(title = ""))).size)
+        assertEquals(StreamSpot(0, 0), state.rows(4).locate(StreamShelf.DISCOVERY, youtube.key))
+        assertEquals(listOf(twitch, other), state.disconnect(false).rows(4).flatMap { it.cards })
+    }
+
+    @Test fun gameCategoryNeverBecomesAPlaybackSourceForMatchingBroadcasts() {
+        val chess = game.copy(title = "Chess")
+        val twitch = a.copy(title = "Chess")
+        val youtube = d.copy(title = "Chess")
+        val state = StreamsState().receive("categories", listOf(chess), false)
+            .receive("popular", listOf(twitch), false).receive("discovery", listOf(youtube), false)
+        val rows = state.rows(4)
+        assertEquals(listOf(chess), rows.first().cards)
+        assertEquals(twitch.copy(alternatives = listOf(youtube)), rows.last().cards.single())
+        assertEquals(listOf(StreamShelf.GAMES, StreamShelf.POPULAR), rows.map { it.shelf })
     }
 
     @Test fun oneFailedSourceNeverRemovesGoodResultsOrBlocksRecovery() {
@@ -126,7 +153,7 @@ class StreamsTest {
             .explore(game).receive("category:4", listOf(a), false)
         val remaining = open.disconnect(twitch = true)
         assertNull(remaining.detail)
-        assertEquals(listOf(d, d), remaining.rows(3).flatMap { it.cards })
+        assertEquals(listOf(d), remaining.rows(3).flatMap { it.cards })
         val twitchOnly = open.disconnect(twitch = false)
         assertEquals(game, twitchOnly.detail)
         assertEquals(listOf(a), twitchOnly.results)

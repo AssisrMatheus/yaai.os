@@ -3,8 +3,8 @@
 use super::{MediaKind, Row, Shelf};
 use std::collections::{HashMap, HashSet};
 
-/// Distinct presentation and reconciliation scopes on default Home.
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// Default Home shelves in deduplication priority order.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Group {
     /// Continue watching.
     Resume,

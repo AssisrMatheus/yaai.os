@@ -263,7 +263,11 @@ internal class StreamsPage(
             category(card.category)
         } else {
             board.focus(spot)
-            recordsByFeed[card.feed]?.get(card.key)?.let(play)
+            val sources = (listOf(card) + card.alternatives).mapNotNull { recordsByFeed[it.feed]?.get(it.key) }
+            if (sources.size == 1) play(sources.single())
+            else if (sources.isNotEmpty() && picker == null) {
+                picker = host.broadcastPicker(sources, scale(), { picker = null }, play)
+            }
         }
     }
 
@@ -445,4 +449,16 @@ internal fun streamRecords(section: String, rows: List<JSONObject>): Pair<List<S
             json.opt("views") as? String)
     }
     return cards to records
+}
+
+// screen: docs/screens/livestreams.screen.md#behaviours
+internal fun Activity.broadcastPicker(sources: List<JSONObject>, scale: Float, dismissed: () -> Unit,
+                                      play: (JSONObject) -> Unit): AlertDialog {
+    val names = sources.map { source ->
+        val service = getString(if (source.getString("source") == "youtube") R.string.youtube else R.string.streams_twitch)
+        listOf(service, source.optString("author")).filter { it.isNotBlank() }.joinToString(getString(R.string.metadata_separator))
+    }
+    return AlertDialog.Builder(this).setTitle(R.string.find_source)
+        .choices(names.toTypedArray()) { _, index -> play(sources[index]) }
+        .setOnDismissListener { dismissed() }.show().anchorTo(Anchor.QUEUE, scale)
 }

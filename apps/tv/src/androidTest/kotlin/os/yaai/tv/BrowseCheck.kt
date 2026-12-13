@@ -126,16 +126,20 @@ internal fun Instrumentation.checkBrowse() {
         feed.state = feed.state.copy(recent = listOf("twitch:news", "youtube:a", "youtube:ended"),
             hidden = setOf("youtube:hidden"))
         feed.receive("history", JSONObject("""{"rows":[{"source":"youtube","id":"hidden"}]}"""))
-        check(feed.cards.isEmpty())
+        check(feed.cards(null).isEmpty())
         feed.receive("youtube", JSONObject("""{"rows":[{"source":"youtube","id":"a","title":"Now"},
             {"source":"youtube","id":"hidden","title":"Dismissed"}]}"""))
         feed.receive("recent", JSONObject("""{"rows":[{"source":"twitch","channel":"news","id":"7","title":"News"}]}"""))
         feed.stations = stationCards(JSONArray("""[
             {"name":"Local","stations":[{"id":"1","title":"One"},{"id":"2","title":"Two"}]},
             {"name":"Empty","stations":[]},
-            {"name":"Sports","stations":[{"id":"1","title":"One"}]}]"""))
-        val live = feed.cards
-        check(live.map { it.key } == listOf("twitch:7", "youtube:a", "1", "2", "1"))
+            {"name":"Sports","stations":[{"id":"1","title":"One"},{"id":"3","title":"Three"}]}]"""))
+        val live = feed.cards(null)
+        val combined = feed.cards(JSONArray("""[{"id":"b","title":" NEWS ","live":true,"channel":"Local"},
+            {"id":"c","title":"News","live":false}]"""))
+        check(combined.first().alternatives.single().getString("video") == "b")
+        check(combined.first().record.getString("channel") == "news")
+        check(live.map { it.key } == listOf("twitch:7", "youtube:a", "1", "2", "3"))
         check(live.map { it.identity }.distinct().size == live.size)
         val tiles = cards(0, live.size).onEachIndexed { index, tile ->
             tile.setTag(R.id.browse_shelf, live[index].shelf)
@@ -155,8 +159,8 @@ internal fun Instrumentation.checkBrowse() {
         check(shelves.move(4, 20) == 1 && shelves.move(1, 19) == 4)
         check(shelves.key(2) == "tv:Local" && shelves.move(1, 20) == 3)
         feed.receive("recent", JSONObject("""{"rows":[]}"""))
-        check(feed.cards.first().key == "youtube:a")
+        check(feed.cards(null).first().key == "youtube:a")
         feed.receive("youtube", JSONObject())
-        check(feed.cards.all { it.station })
+        check(feed.cards(null).all { it.station })
     }
 }

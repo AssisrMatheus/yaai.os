@@ -10,9 +10,9 @@ use std::collections::HashSet;
 pub(super) struct Shelves {
     /// Provider row order remains fixed even when rows append out of order.
     rows: Vec<Row>,
-    /// Watch later may repeat a discovery video without changing its position.
+    /// Watch later keeps an independent cursor even when its first page overlaps discovery.
     later: Option<String>,
-    /// Discovery membership, excluding independently requested collections.
+    /// Video IDs already presented anywhere on this Home feed.
     displayed: HashSet<VideoId>,
 }
 
@@ -116,6 +116,7 @@ impl Account {
         let tiles: Vec<_> = page
             .videos
             .into_iter()
+            .filter(|video| self.home.displayed.insert(video.id.clone()))
             .map(|video| register(&mut self.videos, video, None))
             .collect();
         Ok(json!({"videos":tiles,"more":self.home.later.is_some()}))

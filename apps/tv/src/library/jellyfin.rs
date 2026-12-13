@@ -3000,8 +3000,19 @@ mod tests {
             .begin("", &serde_json::json!({}), None)
             .expect("home");
         let cards = catalog.rows(1, "", &[], &rows);
-        assert_ne!(cards[1]["showPath"], cards[2]["showPath"]);
-        assert_eq!(cards[3]["showPath"], "");
+        assert_eq!(cards.len(), 3);
+        assert_eq!(cards[0]["title"], "pilot");
+        assert_eq!(cards[1]["choices"][0]["index"], 2);
+        assert_eq!(cards[2]["showPath"], "");
+        catalog.hidden = vec![super::super::mixed::Group::Resume];
+        let cards = catalog.rows(2, "", &[], &rows);
+        assert_eq!(cards.len(), 3);
+        assert_ne!(cards[0]["showPath"], cards[1]["showPath"]);
+        catalog.hidden.push(super::super::mixed::Group::Recent);
+        let cards = catalog.rows(3, "", &[], &rows);
+        assert_eq!(cards.len(), 1);
+        assert_eq!(cards[0]["shelf"], "for_you");
+        assert_eq!(cards[0]["choices"][0]["index"], 4);
         assert!(matches!(send(&mut session, &mut store, &Request::Open(3)),
             Reply::Page(local, false, _) if local.len() == 1 && local[0].title == "unknown"));
     }

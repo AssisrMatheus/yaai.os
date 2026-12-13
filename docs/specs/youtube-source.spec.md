@@ -36,6 +36,8 @@ On Android, cancel superseded collection reads while awaiting headers or body by
 
 ### Collections
 
+On mixed Home share displayed video IDs across discovery and Watch later, including continuations. Preserve the first occurrence. Keep standalone Watch later independent.
+
 - Lives uses the authenticated TV `FEtopics_live` browse target from MediaServiceCore’s `BrowseApiHelper.getLiveQuery`. Use the same ordered shelves, direct video tiles, duplicate suppression and independent continuations as Home. Keep the provider’s live badges authoritative.
 
 - Home browses the authenticated TV target `default` used by SmartTube. Keep ordinary shelves in order with their supplied labels. Preserve the first playable occurrence of each exact video ID across Home pages. Ignore promotional shelves and nested actions. Flat consumers follow only the feed continuation.

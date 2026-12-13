@@ -630,6 +630,13 @@ fn discover(
     } else if action == "home" {
         let collection = home_collection(input)?;
         viewer.catalog = catalog::Browser::default();
+        if collection == Shelf::Mixed {
+            use super::mixed::Group;
+            viewer.catalog.hidden = [Group::Resume, Group::Recent]
+                .into_iter()
+                .filter(|s| input.get(s.key()).and_then(Value::as_bool) == Some(false))
+                .collect();
+        }
         viewer.query = Some((generation, String::new(), Some(collection)));
     } else if action == "find" {
         viewer.catalog = catalog::Browser::default();

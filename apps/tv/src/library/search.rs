@@ -1,7 +1,9 @@
 //! One bounded operation per provider. The serial library executor polls completions,
 //! so a slow server cannot hold the other server's results hostage.
 //! spec: docs/specs/tv-library.spec.md#search
-use super::{Reply, Request, Row, Session, Shelf, mixed::Group};
+#[cfg(any(target_os = "android", test))]
+use super::mixed::Group;
+use super::{Reply, Request, Row, Session, Shelf};
 use std::{
     path::Path,
     thread::{Builder, JoinHandle},
@@ -74,16 +76,12 @@ pub enum Choice {
 /// because even identical provider records may have distinct row positions.
 #[must_use]
 pub fn groups(plex: &[Row], jellyfin: &[Row]) -> Vec<Vec<Choice>> {
-    grouped(plex, jellyfin, None)
+    grouped(entries(plex, jellyfin).filter(|(_, row)| row.shelf.is_none()))
 }
 
-/// Filter after assigning the source indices used by actions and artwork.
-fn grouped(plex: &[Row], jellyfin: &[Row], shelf: Option<Group>) -> Vec<Vec<Choice>> {
-    let mut evidence = Vec::<Candidate>::new();
-    let mut choices = Vec::new();
-    let mut output = Vec::new();
-    let entries = plex
-        .iter()
+/// Assign provider indices before filtering hidden shelves or repeated titles.
+fn entries<'a>(plex: &'a [Row], jellyfin: &'a [Row]) -> impl Iterator<Item = (Choice, &'a Row)> {
+    plex.iter()
         .enumerate()
         .map(|(i, r)| (Choice::Plex(i), r))
         .chain(
@@ -91,11 +89,15 @@ fn grouped(plex: &[Row], jellyfin: &[Row], shelf: Option<Group>) -> Vec<Vec<Choi
                 .iter()
                 .enumerate()
                 .map(|(i, r)| (Choice::Jellyfin(i), r)),
-        );
+        )
+}
+
+/// Reconcile each distinct provider item once.
+fn grouped<'a>(entries: impl Iterator<Item = (Choice, &'a Row)>) -> Vec<Vec<Choice>> {
+    let mut evidence = Vec::<Candidate>::new();
+    let mut choices = Vec::new();
+    let mut output = Vec::new();
     for (offset, (choice, row)) in entries.enumerate() {
-        if row.shelf != shelf {
-            continue;
-        }
         if let Some(candidate) = &row.candidate {
             evidence.push(candidate.clone());
             choices.push((offset, choice));
@@ -147,19 +149,40 @@ pub fn home_groups(groups: Vec<Vec<Choice>>) -> Vec<Vec<Choice>> {
     ordered
 }
 
-/// Match identities only within the same shelf. Preserve global action indices.
+/// Reconcile distinct visible choices across mixed shelves, keeping the first occurrence.
 /// spec: docs/specs/tv-library.spec.md#discovery
 #[cfg(any(target_os = "android", test))]
-pub(super) fn discovery_groups(plex: &[Row], jellyfin: &[Row]) -> Vec<Vec<Choice>> {
-    [
-        None,
-        Some(Group::Resume),
-        Some(Group::Recent),
-        Some(Group::ForYou),
-    ]
-    .into_iter()
-    .flat_map(|shelf| home_groups(grouped(plex, jellyfin, shelf)))
-    .collect()
+pub(super) fn discovery_groups(
+    plex: &[Row],
+    jellyfin: &[Row],
+    hidden: &[Group],
+) -> Vec<Vec<Choice>> {
+    let mut seen = std::collections::HashSet::new();
+    let mut visible = entries(plex, jellyfin)
+        .filter(|(_, row)| row.shelf.is_none_or(|s| !hidden.contains(&s)))
+        .peekable();
+    if visible.peek().is_none_or(|(_, row)| row.shelf.is_none()) {
+        return home_groups(grouped(visible));
+    }
+    let mut rows = visible.collect::<Vec<_>>();
+    rows.sort_by_key(|(_, row)| row.shelf);
+    let groups = grouped(rows.into_iter().filter(|(_, row)| {
+        row.candidate
+            .as_ref()
+            .is_none_or(|item| seen.insert((item.source, &item.title)))
+    }));
+    let mut shelves = std::collections::BTreeMap::new();
+    for group in groups {
+        let shelf = group
+            .first()
+            .and_then(|choice| match *choice {
+                Choice::Plex(i) => plex.get(i),
+                Choice::Jellyfin(i) => jellyfin.get(i),
+            })
+            .and_then(|row| row.shelf);
+        shelves.entry(shelf).or_insert_with(Vec::new).push(group);
+    }
+    shelves.into_values().flat_map(home_groups).collect()
 }
 
 /// An exclusive loan. A superseding query waits only for the running operation,
@@ -410,7 +433,7 @@ mod tests {
 
     /// spec: docs/specs/tv-library.spec.md#discovery
     #[test]
-    fn mixed_shelves_match_only_within_the_group_and_keep_global_indices() {
+    fn mixed_shelves_keep_one_movie_with_both_original_source_indices() {
         let mut resume = movie(1, 2001);
         resume.shelf = Some(Group::Resume);
         let mut recent = movie(1, 2001);
@@ -420,12 +443,8 @@ mod tests {
         let mut suggestion = movie(2, 2001);
         suggestion.shelf = Some(Group::ForYou);
         assert_eq!(
-            discovery_groups(&[resume, recent], &[shared, suggestion]),
-            vec![
-                vec![Choice::Plex(0)],
-                vec![Choice::Plex(1), Choice::Jellyfin(0)],
-                vec![Choice::Jellyfin(1)]
-            ]
+            discovery_groups(&[resume, recent], &[shared, suggestion], &[]),
+            vec![vec![Choice::Plex(0), Choice::Jellyfin(0)]]
         );
     }
 

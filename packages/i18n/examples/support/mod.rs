@@ -4,6 +4,15 @@ use yaai_i18n::Message;
 
 /// One template per Android resource, also used for catalogue coverage.
 pub(crate) const TV: &[Message<'static>] = &[
+    Message::TvLiveGroups,
+    Message::TvLiveCreateGroup,
+    Message::TvLiveRenameGroup,
+    Message::TvLiveDeleteGroup,
+    Message::TvLiveGroupName,
+    Message::TvLiveGroupInvalid,
+    Message::TvLiveConfirmGroup { value: "%1$s" },
+    Message::TvLiveKeepChannels,
+    Message::TvLiveGroupEmpty,
     Message::TvLiveFrameRate { number: "%1$d" },
     Message::TvLiveRegion,
     Message::TvLiveCategory,
@@ -12,6 +21,10 @@ pub(crate) const TV: &[Message<'static>] = &[
     Message::TvLiveWorking,
     Message::TvLiveWithGuide,
     Message::TvLiveSources,
+    Message::TvLiveTimeRange {
+        value: "%1$s",
+        detail: "%2$s",
+    },
     Message::TvLiveCounts {
         value: "%1$s",
         detail: "%2$s",

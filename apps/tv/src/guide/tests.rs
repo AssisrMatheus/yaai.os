@@ -359,3 +359,142 @@ fn scroll_reveals_more_stations() {
     drive(&mut g, &["up"]);
     assert_eq!(g.view(NOW)["rows"].as_array().unwrap().len(), 3);
 }
+
+/// Open the membership picker from a station with two available versions.
+fn memberships(g: &mut Guide) {
+    drive(g, &["ok", "down", "down", "down", "down", "ok"]);
+    assert_eq!(g.view(NOW)["menu"][0]["label"], "create_group");
+}
+
+/// Reply to the current edit using only the projected native callback token.
+fn submit(g: &mut Guide, value: &str) -> String {
+    let model = g.view(NOW);
+    let token = model["groupToken"].as_str().unwrap();
+    g.update(&format!("group:{token}:{value}"), NOW)
+}
+
+/// A legacy viewer keeps favourites and can put a station in several groups.
+#[test]
+fn memberships_persist_by_station_and_follow_playback_overlays() {
+    let mut g = guide();
+    g.prefs = serde_json::from_str(r#"{"favourites":["1"]}"#).unwrap();
+    drive(&mut g, &["left"]);
+    memberships(&mut g);
+    assert_eq!(g.update("ok", NOW), "create_group");
+    assert_eq!(submit(&mut g, "  TV: News  "), "save");
+    assert_eq!(g.view(NOW)["menu"][1]["value"], "TV: News");
+    drive(&mut g, &["up"]);
+    assert_eq!(g.update("ok", NOW), "create_group");
+    for name in ["  ", "tv: news", "A\nB", &"é".repeat(41)] {
+        assert_eq!(submit(&mut g, name), "group_invalid");
+        assert_eq!(g.view(NOW)["groupName"], name);
+    }
+    assert_eq!(submit(&mut g, &"é".repeat(40)), "save");
+    drive(&mut g, &["back"]);
+    assert_eq!(g.view(NOW)["menu"][4]["focus"], true);
+    drive(&mut g, &["back", "down"]);
+    memberships(&mut g);
+    for _ in 0..2 {
+        drive(&mut g, &["down"]);
+        assert_eq!(g.update("ok", NOW), "save");
+    }
+    assert_eq!(g.view(NOW)["menu"][1]["active"], true);
+    assert_eq!(g.view(NOW)["menu"][2]["active"], true);
+    let mut restored = guide();
+    restored.prefs = serde_json::from_slice(&serde_json::to_vec(&g.prefs).unwrap()).unwrap();
+    restored.live = Arc::new(vec![station(8), station(1), station(0)]);
+    drive(
+        &mut restored,
+        &[
+            "loaded", "up", "up", "up", "ok", "down", "down", "down", "ok",
+        ],
+    );
+    assert_eq!(restored.view(NOW)["tabs"][0]["value"], "TV: News");
+    restored.playing = "1".into();
+    for layout in ["compact", "simple", "open"] {
+        drive(&mut restored, &[layout]);
+        assert_eq!(restored.view(NOW)["total"], 2);
+        assert_eq!(restored.view(NOW)["rows"][0]["favourite"], true);
+        assert_eq!(restored.view(NOW)["detail"]["name"], "Station 1");
+    }
+}
+
+/// Removing the last station returns focus to the collection selector. Editing
+/// an empty group cannot rename or remove another collection.
+#[test]
+fn empty_group_can_be_renamed_and_deleted_only_after_confirmation() {
+    let mut g = guide();
+    drive(&mut g, &["left"]);
+    memberships(&mut g);
+    for name in ["News", "Sports"] {
+        assert_eq!(g.update("ok", NOW), "create_group");
+        assert_eq!(submit(&mut g, name), "save");
+        drive(&mut g, &["up"]);
+    }
+    drive(
+        &mut g,
+        &[
+            "back", "back", "left", "ok", "down", "down", "down", "ok", "down", "left",
+        ],
+    );
+    memberships(&mut g);
+    let model = g.view(NOW);
+    let row = &model["menu"][1];
+    assert_eq!(row["active"], true);
+    let click = format!("click:{}", row["token"].as_str().unwrap());
+    assert_eq!(g.update(&click, NOW), "save");
+    assert_eq!(g.view(NOW)["total"], 0);
+    assert_eq!(g.view(NOW)["tabs"][0]["focus"], true);
+    drive(&mut g, &[&click, "ok", "down", "down"]);
+    assert_eq!(g.update("ok", NOW), "rename_group");
+    assert_eq!(submit(&mut g, "SPORTS"), "group_invalid");
+    assert_eq!(submit(&mut g, "Weather"), "save");
+    assert_eq!(g.view(NOW)["tabs"][0]["value"], "Weather");
+    drive(&mut g, &["ok", "down", "down", "down"]);
+    assert_eq!(g.update("ok", NOW), "delete_group");
+    let model = g.view(NOW);
+    let token = model["groupToken"].as_str().unwrap();
+    drive(&mut g, &["ok", "group_cancel"]);
+    assert_eq!(g.update("ok", NOW), "delete_group");
+    drive(&mut g, &[&format!("group:{token}:confirm")]);
+    assert_eq!(submit(&mut g, "no"), "");
+    assert_eq!(submit(&mut g, "confirm"), "save");
+    assert_eq!(g.view(NOW)["total"], 10);
+    drive(&mut g, &["ok"]);
+    assert_eq!(g.view(NOW)["menu"][3]["value"], "Sports");
+    assert_eq!(g.view(NOW)["menu"][3]["count"], 1);
+}
+
+/// Scrolling either group list keeps one focused row and a bounded projection.
+#[test]
+fn long_group_lists_remain_windowed_and_refresh_rejects_pending_edits() {
+    let mut g = guide();
+    drive(&mut g, &["left"]);
+    memberships(&mut g);
+    for i in 0..12 {
+        assert_eq!(g.update("ok", NOW), "create_group");
+        assert_eq!(submit(&mut g, &format!("Group {i}")), "save");
+        let model = g.view(NOW);
+        let items = model["menu"].as_array().unwrap();
+        assert!(items.len() <= 6);
+        assert_eq!(items.last().unwrap()["focus"], true);
+        for _ in 0..=i {
+            drive(&mut g, &["up"]);
+        }
+    }
+    drive(&mut g, &["back", "back", "left", "ok"]);
+    for _ in 0..14 {
+        drive(&mut g, &["down"]);
+    }
+    let model = g.view(NOW);
+    assert_eq!(model["menu"].as_array().unwrap().len(), 6);
+    assert_eq!(model["menu"][5]["value"], "Group 11");
+    drive(&mut g, &["ok", "ok", "down", "down"]);
+    assert_eq!(g.update("ok", NOW), "delete_group");
+    let model = g.view(NOW);
+    let token = model["groupToken"].as_str().unwrap();
+    g.live = Arc::new(vec![station(2), station(0)]);
+    drive(&mut g, &["loaded", &format!("group:{token}:confirm")]);
+    assert_eq!(g.view(NOW)["tabs"][0]["value"], "Group 11");
+    assert_eq!(g.view(NOW)["total"], 1);
+}

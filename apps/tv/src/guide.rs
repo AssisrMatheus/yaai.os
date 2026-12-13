@@ -16,6 +16,7 @@ use crate::iptv::{Channel, Programme, Schedule};
 
 use filters::{Filters, TABS};
 mod filters;
+mod groups;
 mod menu;
 #[cfg(test)]
 mod tests;
@@ -44,6 +45,8 @@ pub struct Prefs {
     pub pinned: Option<String>,
     /// Saved live stations.
     pub favourites: BTreeSet<String>,
+    /// Viewer-created collections in creation order.
+    groups: Vec<groups::Group>,
     /// Pending notifications.
     pub reminders: Vec<Reminder>,
 }
@@ -56,6 +59,8 @@ enum Filter {
     Live,
     /// Only saved linear streams.
     Favourites,
+    /// A viewer-created collection.
+    Group(groups::GroupIndex),
     /// Individually playable on-demand titles.
     Vod,
 }
@@ -158,6 +163,9 @@ impl Guide {
     /// command token for the host. Unknown and stale pointer targets are inert.
     #[must_use]
     pub fn update(&mut self, event: &str, now: i64) -> String {
+        if let Some(effect) = self.group_dialog(event) {
+            return effect;
+        }
         match event {
             "open" | "compact" | "simple" => {
                 self.expanded = false;
@@ -173,9 +181,12 @@ impl Guide {
                     Focus::Programme
                 };
                 let reset = self.layout != Layout::Full
-                    && (self.filter != Filter::Live || !self.query.is_empty());
+                    && (matches!(self.filter, Filter::Vod | Filter::Favourites)
+                        || !self.query.is_empty());
                 if reset {
-                    self.filter = Filter::Live;
+                    if !matches!(self.filter, Filter::Group(_)) {
+                        self.filter = Filter::Live;
+                    }
                     self.query.clear();
                 }
                 let catalogue = if self.filter == Filter::Vod {
@@ -333,8 +344,13 @@ impl Guide {
         self.rows.clear();
         self.filters.guided = 0;
         let mut pin = None;
+        let members = match self.filter {
+            Filter::Favourites => Some(&self.prefs.favourites),
+            Filter::Group(i) => self.prefs.groups.get(i.0).map(|g| &g.members),
+            Filter::Live | Filter::Vod => None,
+        };
         for (index, station) in channels.iter().enumerate() {
-            if self.filter == Filter::Favourites && !self.prefs.favourites.contains(&station.id) {
+            if members.is_some_and(|keys| !keys.contains(&station.id)) {
                 continue;
             }
             let guided = !vod
@@ -377,14 +393,12 @@ impl Guide {
 
     /// Dismiss exactly one layer. A future time can be reset in a single press.
     fn back(&mut self) -> String {
-        if let Some(menu) = self.menu.take() {
+        if let Some(mut menu) = self.menu.take() {
             self.revision = self.revision.wrapping_add(1);
-            if menu.variants {
-                self.menu = Some(menu::Menu {
-                    variants: false,
-                    index: 0,
-                    ..menu
-                });
+            if let Some(trigger) = menu.submenu.take() {
+                menu.index = trigger.origin();
+                menu.window_anchor = menu.index;
+                self.menu = Some(menu);
             }
         } else if self.layout != Layout::Full {
             return "close".into();

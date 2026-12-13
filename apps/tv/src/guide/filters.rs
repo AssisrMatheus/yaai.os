@@ -2,7 +2,10 @@
 //! sole evidence for Working. Never probe, count or filter stations during render.
 //! spec: docs/specs/live-tv.spec.md#filters
 
-use super::{BTreeSet, Channel, Filter, Focus, Guide, menu::Menu};
+use super::{BTreeSet, Channel, Filter, Focus, Guide, groups::GroupIndex, menu::Menu};
+
+/// Built-ins precede viewer-created groups.
+pub(super) const COLLECTIONS: [&str; 3] = ["live", "favourites", "vod"];
 
 /// Catalogue and guide availability are distinct from playback confirmation.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -73,14 +76,16 @@ impl Guide {
     pub(super) fn tab_label(&self, key: &'static str) -> (&'static str, &str) {
         let filters = &self.filters;
         match key {
-            "live" => (
-                match self.filter {
-                    Filter::Live => "live",
-                    Filter::Favourites => "favourites",
-                    Filter::Vod => "vod",
-                },
-                "",
-            ),
+            "live" => match self.filter {
+                Filter::Live => ("live", ""),
+                Filter::Favourites => ("favourites", ""),
+                Filter::Vod => ("vod", ""),
+                Filter::Group(i) => self
+                    .prefs
+                    .groups
+                    .get(i.0)
+                    .map_or(("live", ""), |g| ("group", g.name.as_str())),
+            },
             "region" => (key, &filters.region),
             "category" => (key, &filters.category),
             "language" => (key, &filters.language),
@@ -105,7 +110,7 @@ impl Guide {
             return "search".into();
         }
         let keys: &[&str] = match key {
-            "live" => &["live", "favourites", "vod"],
+            "live" => &COLLECTIONS,
             "availability" if self.filter != Filter::Vod => {
                 &["availability", "working", "with_guide"]
             }
@@ -113,6 +118,15 @@ impl Guide {
             _ => &[],
         };
         let mut choices: Vec<_> = keys.iter().map(|&k| (k, String::new())).collect();
+        if key == "live" {
+            choices.extend(self.prefs.groups.iter().map(|g| ("group", g.name.clone())));
+            if matches!(self.filter, Filter::Group(_)) {
+                choices.extend([
+                    ("rename_group", String::new()),
+                    ("delete_group", String::new()),
+                ]);
+            }
+        }
         if choices.is_empty() {
             choices.push((key, String::new()));
             let labels: BTreeSet<_> = self
@@ -169,6 +183,7 @@ impl Guide {
             "live" => {
                 self.filter = match *label {
                     "favourites" => Filter::Favourites,
+                    "group" => Filter::Group(GroupIndex(index.saturating_sub(COLLECTIONS.len()))),
                     "vod" => Filter::Vod,
                     _ => Filter::Live,
                 };

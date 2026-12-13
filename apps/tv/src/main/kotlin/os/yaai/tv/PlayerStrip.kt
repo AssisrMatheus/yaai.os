@@ -42,14 +42,17 @@ internal fun transportHidden(modal: Boolean, held: Boolean, dismissed: Boolean, 
     modal || !held && (dismissed || playing && expired)
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+// screen: docs/screens/live-tv.screen.md#behaviours
 internal class PlayerStrip(
     private val layer: View,
     private val activate: (Int) -> Unit,
     private val wake: () -> Unit,
-    scale: Float = 1f
+    scale: Float = 1f,
+    glass: Boolean = true
 ) {
     private val row = layer.findViewById<LinearLayout>(R.id.playerActions)
     private val bar = layer.findViewById<View>(R.id.timeline)
+    private val status = layer.findViewById<TextView>(R.id.feedback)
     private val tip = layer.findViewById<TextView>(R.id.playerTip)
     private val density = layer.resources.displayMetrics.density
     private val size = scale.coerceIn(0.9f, 1.1f)
@@ -71,13 +74,27 @@ internal class PlayerStrip(
         }
 
     init {
+        if (!glass) {
+            val strip = layer.findViewById<View>(R.id.strip)
+            val left = strip.paddingLeft
+            val top = strip.paddingTop
+            val right = strip.paddingRight
+            val bottom = strip.paddingBottom
+            strip.background = android.graphics.drawable.InsetDrawable(
+                android.graphics.drawable.ColorDrawable(layer.context.getColor(R.color.background)),
+                0, top - (18 * density).toInt(), 0, 0
+            )
+            strip.setPadding(left, top, right, bottom)
+            layer.findViewById<View>(R.id.playerTip).setBackgroundResource(R.drawable.player_label_solid)
+            layer.findViewById<View>(R.id.seekPreview).setBackgroundResource(R.drawable.player_label_solid)
+        }
         for (id in listOf(R.id.videoTitle, R.id.videoMeta, R.id.feedback, R.id.playerTip, R.id.seekTime, R.id.clock)) {
             val text = layer.findViewById<TextView>(id)
             text.setTextSize(TypedValue.COMPLEX_UNIT_PX, text.textSize * size)
         }
     }
 
-    private fun primary() = if (labels.firstOrNull() == R.string.queue_previous) 1 else 0
+    private fun primary() = if (labels.firstOrNull() == R.string.queue_previous || labels.firstOrNull() == R.string.live_rewind) 1 else 0
     private val clear = Runnable { tip.visibility = View.INVISIBLE }
     private val describe = Runnable {
         val button = buttons.getOrNull(index) ?: return@Runnable
@@ -148,6 +165,12 @@ internal class PlayerStrip(
         if (hint && labels[index] != R.string.play && labels[index] != R.string.pause) tip.postDelayed(describe, 700)
     }
 
+    fun feedback(message: Int?) {
+        val text = message?.let { layer.context.getString(it) }.orEmpty()
+        if (status.text != text) status.text = text
+        status.visibility = if (text.isEmpty()) View.INVISIBLE else View.VISIBLE
+    }
+
     fun show(actions: List<Int>) {
         val reveal = hidden
         hidden = false
@@ -204,7 +227,8 @@ internal class PlayerStrip(
                     false
                 }
             }
-            val transport = main || action == R.string.jump_live || action == R.string.queue_next || action == R.string.queue_previous
+            val transport = main || action == R.string.jump_live || action == R.string.queue_next ||
+                action == R.string.queue_previous || action == R.string.live_rewind || action == R.string.live_forward
             val bounds = LinearLayout.LayoutParams(diameter, diameter)
             if (!transport || left > 0) bounds.marginStart = gap
             row.addView(button, if (transport) left++ else row.childCount, bounds)
@@ -220,8 +244,10 @@ internal class PlayerStrip(
         R.string.play -> R.drawable.player_play
         R.string.pause -> R.drawable.player_media_pause
         R.string.retry -> R.drawable.player_refresh
-        R.string.queue_previous -> R.drawable.player_media_previous
-        R.string.queue_next -> R.drawable.player_media_next
+        R.string.queue_previous, R.string.live_rewind -> R.drawable.player_media_previous
+        R.string.queue_next, R.string.live_forward -> R.drawable.player_media_next
+        R.string.live_simple -> R.drawable.player_tv
+        R.string.live_guide -> R.drawable.player_queue
         R.string.queue -> R.drawable.player_queue
         R.string.queue_add -> R.drawable.player_playlist_4
         R.string.track_text -> R.drawable.player_subtitles
@@ -238,5 +264,16 @@ internal class PlayerStrip(
         R.string.yt_later -> R.drawable.player_bookmark_plus
         R.string.lyrics, R.string.credits -> R.drawable.player_music_note
         else -> error("Unknown transport control")
+    }
+}
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+internal fun positionPlayerCaptions(layer: View, strip: View, sheetHeight: Int? = null) {
+    val captions = layer.findViewById<View>(R.id.captions)
+    val bounds = captions.layoutParams as android.widget.FrameLayout.LayoutParams
+    val safeBottom = maxOf(bounds.topMargin, sheetHeight ?: if (strip.visibility == View.VISIBLE) strip.height else 0)
+    if (bounds.bottomMargin != safeBottom) {
+        bounds.bottomMargin = safeBottom
+        captions.layoutParams = bounds
     }
 }

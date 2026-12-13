@@ -9,6 +9,28 @@ import org.junit.Test
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 // screen: docs/screens/now-playing.screen.md#behaviours
 class PlaybackControlsTest {
+    // screen: docs/screens/live-tv.screen.md#behaviours
+    @Test fun broadcastsOfferBothGuidesAndOnlySeekableRecordingsOfferSkips() {
+        assertEquals(listOf(R.string.pause, R.string.jump_live, R.string.live_simple, R.string.live_guide),
+            tvActions(broadcast = true, failed = false, autoplay = true, seekable = true))
+        assertEquals(listOf(R.string.live_rewind, R.string.play, R.string.live_forward),
+            tvActions(broadcast = false, failed = false, autoplay = false, seekable = true))
+        assertEquals(listOf(R.string.pause), tvActions(false, false, true, false))
+        assertEquals(listOf(R.string.retry), tvActions(false, true, false, true))
+    }
+
+    // spec: docs/specs/live-tv.spec.md#playback
+    @Test fun stalledVideoRequiresContinuousPlaybackWithoutPositionChanges() {
+        val initial = playbackSample(null, true, 7000, 2000)
+        val repeated = playbackSample(initial, true, 7000, 4900)!!
+        assertFalse(repeated.stalled(4999))
+        assertTrue(repeated.stalled(5000))
+        assertFalse(playbackSample(repeated, true, 7050, 5100)!!.stalled(5100))
+        val paused = playbackSample(repeated, false, 7000, 8000)
+        assertNull(paused)
+        assertFalse(playbackSample(paused, true, 7000, 12000)!!.stalled(12000))
+    }
+
     @Test fun backDismissesOneLayerEvenWhilePaused() {
         assertEquals(OverlayLayer.TRANSPORT, backLayer(true, true))
         assertEquals(OverlayLayer.CHAT, backLayer(false, true))

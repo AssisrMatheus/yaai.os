@@ -199,9 +199,13 @@ impl Guide {
             })
             .collect();
         let dropdown = self.menu.as_ref().and_then(|m| m.dropdown.as_ref());
+        let dialog = self.menu.as_ref().and_then(|m| m.dialog.as_ref());
         let menu: Vec<_> = self.option_range().filter_map(|i| {
             let (label,value) = self.option(i)?;
-            Some(json!({"label":label,"value":value,"token":format!("{}:m:{i}",self.revision),"focus":self.menu.as_ref()?.index==i,"active":dropdown.is_some_and(|d|d.selected==Some(i))}))
+            let group = if label == "group" { self.group_status(i) } else { None };
+            let active = dropdown.is_some_and(|d| d.selected == Some(i)) || group.is_some_and(|(member, _)| member);
+            Some(json!({"label":label,"value":value,"token":format!("{}:m:{i}",self.revision),
+                "focus":self.menu.as_ref()?.index==i,"active":active,"count":group.map(|(_, count)| count)}))
         }).collect();
         let programmes = if self.layout == Layout::Simple {
             self.channel(self.row)
@@ -211,6 +215,8 @@ impl Guide {
             Vec::new()
         };
         json!({"now":now,"start":start,"end":end,"total":self.rows.len(),"query":self.query,
+            "groupName":dialog.map(|d| &d.name),"groupToken":dialog.map(|d| &d.token),
+            "groupAction":dialog.map(|d| d.action.key()),
             "guided":self.filters.guided,"dropdown":dropdown.and_then(|d| i32::try_from(d.tab).ok()).unwrap_or(-1),
             "expanded":self.expanded,"compact":self.layout==Layout::Compact,"simple":self.layout==Layout::Simple,
             "vod":self.filter==Filter::Vod,"rows":rows,"tabs":tabs,"menu":menu,

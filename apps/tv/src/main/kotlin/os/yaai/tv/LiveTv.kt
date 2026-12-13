@@ -236,6 +236,7 @@ internal class LiveTv(
         val model = reply.optJSONObject("model")
         val effect = reply.optString("effect")
         if (effect == "replaced") {
+            prompt?.dismiss()
             val reopen = playback != null && guide == null
             playback?.release()
             playback = null
@@ -265,6 +266,8 @@ internal class LiveTv(
             "setup" -> form(false)
             "initial" -> form(false, true)
             "search" -> form(true)
+            "create_group", "rename_group", "delete_group", "group_invalid" ->
+                if (model != null && guide != null) groupForm(model, effect == "group_invalid")
             "exit", "navbar" -> toNavbar()
             "close" -> closeGuide()
             "reminder" -> notifyViewer(reply.getJSONObject("reminder"))
@@ -282,7 +285,7 @@ internal class LiveTv(
                     playback = LivePlayback(host, root, viewer, ::show, {
                         if (playback?.broadcast != true) stop()
                         show("open")
-                    }, reply, ::send)
+                    }, reply, ::send, scale = scale(), motion = motion(), glass = glass())
                 }
                 if (previewing) guide?.let { playback?.dock(it, false) }
             }
@@ -302,6 +305,49 @@ internal class LiveTv(
                     .setNegativeButton(R.string.cancel, null).show()
             }
         }
+    }
+
+    private fun groupForm(model: JSONObject, invalid: Boolean) {
+        val action = model.getString("groupAction")
+        val name = model.getString("groupName")
+        val command = "group:" + model.getString("groupToken") + ":"
+        val builder = AlertDialog.Builder(host)
+            .setOnCancelListener { send("group_cancel") }
+            .setNegativeButton(R.string.cancel) { dialog, _ -> dialog.cancel() }
+        if (action == "delete_group") {
+            prompt = builder.setTitle(host.getString(R.string.live_confirm_group, name))
+                .setMessage(R.string.live_keep_channels)
+                .setPositiveButton(R.string.live_delete_group) { _, _ -> send(command + "confirm") }
+                .show().also { it.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus() }
+            return
+        }
+        val field = EditText(host).apply {
+            setHint(R.string.live_group_name)
+            setSingleLine()
+            imeOptions = EditorInfo.IME_ACTION_DONE or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            setText(name)
+            selectAll()
+            if (invalid) error = host.getString(R.string.live_group_invalid)
+        }
+        val inset = (24 * host.resources.displayMetrics.density).toInt()
+        val dialog = builder.setTitle(if (action == "create_group") R.string.live_create_group else R.string.live_rename_group)
+            .setView(FrameLayout(host).apply { setPadding(inset, inset, inset, 0); addView(field, -1, -2) })
+            .setPositiveButton(R.string.save, null).show()
+        prompt = dialog
+        val save = dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+        save.setOnClickListener {
+            val draft = field.text.toString()
+            if (listOf(R.string.live_live, R.string.live_favourites, R.string.live_vod)
+                    .any { host.getString(it).equals(draft.trim(), ignoreCase = true) }) {
+                field.error = host.getString(R.string.live_group_invalid)
+                field.requestFocus()
+            } else if (dialog.isShowing) {
+                dialog.dismiss()
+                send(command + draft)
+            }
+        }
+        field.setOnEditorActionListener { _, id, _ -> id == EditorInfo.IME_ACTION_DONE && save.performClick() }
+        field.requestFocus()
     }
 
     private fun toNavbar() {

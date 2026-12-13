@@ -43,7 +43,7 @@ Opening TV requests the guide. After the initial selection settles start one mut
 
 ## Behaviours
 
-Use dropdowns for collection, region, category, language and availability. Show the current choice and counts. Left from the station column jumps to the toolbar. Search by name or group. Select a channel heading for favourites, pin and versions. OK on a future listing offers Notify me or cancellation. OK during video reveals transport. Show pause or resume, guide and jump to live for broadcasts, seeking for on-demand playback. Down opens the compact guide.
+Use dropdowns for collection, region, category, language and availability. Show the current choice and counts. Separate TV metadata with space, use localized words between times and omit decorative dots and dashes. Expose checked membership to assistive technology. Left from the station column jumps to the toolbar. Search by name or group. Select a channel heading for favourites, pin, versions and group membership. Create named groups from a station and toggle that station in several groups. The first toolbar dropdown offers each saved group alongside Channels, Favourites and On demand. Show only its members and preserve the group when opening a guide from playback. Keep Favourites one action away. Allow renaming and deleting a group with confirmation before deletion. Removing a group preserves channels and other collections. OK on a future listing offers Notify me or cancellation. OK during video reveals the same Vision transport used for YouTube and Library. Use the shared icon strip, contextual tooltips, action focus, timeline, title and readout with TV-specific actions. Show the shared spinner and Buffering status while opening, rebuffering or stalled, including in the preview. Use the YouTube feedback slot above the timeline, never centred text. Keep compact guide rows clear of the spinner and status. Clear when video progresses, pauses, fails or ends. Do not cover the guide with fullscreen controls. Respect reduced motion. Show pause or resume, guide and jump to live for broadcasts, seeking only for seekable on-demand playback. Down opens the compact guide.
 
 Keep a compact row of format badges on the playing picture when browsing and beside the title in playback controls. Prioritise resolution, frame rate, dynamic range and audio layout. Include the audio codec when space permits. Bind badges to playback even when focus moves to another station. Preserve provider quality labels in channel names. Hide badges with fullscreen controls and omit unknown values.
 
@@ -58,6 +58,8 @@ Back closes options, compact guide or player in order. Up from the filters or Ba
 Up and Down move among stations, Left and Right between programmes and channel actions. OK selects. Pointer hover previews and click activates. Keep focus legible without scaling. Label fields and actions in the viewer’s language.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/PlayerStrip.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/StreamBadges.kt`
 

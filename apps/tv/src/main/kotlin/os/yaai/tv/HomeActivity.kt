@@ -1772,20 +1772,7 @@ class HomeActivity : Activity() {
                 text.wear(subtitleLook, height, margin)
             }
         }
-        if (!glass) {
-            val strip = layer.findViewById<View>(R.id.strip)
-            val left = strip.paddingLeft
-            val top = strip.paddingTop
-            val right = strip.paddingRight
-            val bottom = strip.paddingBottom
-            strip.background = android.graphics.drawable.InsetDrawable(
-                android.graphics.drawable.ColorDrawable(getColor(R.color.background)),
-                0, top - (18 * resources.displayMetrics.density).toInt(), 0, 0
-            )
-            strip.setPadding(left, top, right, bottom)
-            layer.findViewById<View>(R.id.playerTip).setBackgroundResource(R.drawable.player_label_solid)
-            layer.findViewById<View>(R.id.seekPreview).setBackgroundResource(R.drawable.player_label_solid)
-        }
+        playerStrip = PlayerStrip(layer, ::playbackAction, ::reveal, this.scale, glass)
         val heading = layer.findViewById<TitleHeadline>(R.id.videoTitle)
         heading.text = local?.getString("title") ?: queued?.getString("title") ?: item?.text
         val detail = local?.opt("releaseYear") as? String ?: queued?.let(::videoMetadata)
@@ -1803,7 +1790,6 @@ class HomeActivity : Activity() {
         if (local?.optBoolean("music") == true) {
             musicView = NowPlaying(layer, motion).also { it.show(local, artwork) }
         }
-        playerStrip = PlayerStrip(layer, ::playbackAction, ::reveal, this.scale)
         playbackClock = PlaybackClock(layer) { surface }
         layer.findViewById<View>(R.id.strip).addOnLayoutChangeListener { strip, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (videoLayer === layer && bottom - top != oldBottom - oldTop) positionCaptions(layer, strip)
@@ -3023,17 +3009,8 @@ class HomeActivity : Activity() {
     )
 
     private fun positionCaptions(layer: View, strip: View) {
-        val captions = layer.findViewById<View>(R.id.captions)
-        val bounds = captions.layoutParams as android.widget.FrameLayout.LayoutParams
-        val safeBottom = maxOf(bounds.topMargin, when {
-            choicesSheet?.isShowing == true -> choicesSheet?.window?.attributes?.let { it.height + it.y } ?: 0
-            strip.visibility == View.VISIBLE -> strip.height
-            else -> 0
-        })
-        if (bounds.bottomMargin != safeBottom) {
-            bounds.bottomMargin = safeBottom
-            captions.layoutParams = bounds
-        }
+        val sheet = choicesSheet?.takeIf { it.isShowing }?.window?.attributes
+        positionPlayerCaptions(layer, strip, sheet?.let { it.height + it.y })
     }
 
     private fun renderPlayback(layer: View) {
@@ -3053,14 +3030,12 @@ class HomeActivity : Activity() {
             if (!discussion.visible && choicesSheet?.isShowing != true && subtitleSheet?.isShowing != true) playerStrip?.hide()
             return
         }
-        val feedback = layer.findViewById<TextView>(R.id.feedback)
-        feedback.text = when (playbackState) {
-            "opening" -> message(R.string.preparing)
-            "failed" -> message(R.string.play_failed)
-            "buffering" -> message(R.string.buffering)
-            else -> ""
-        }
-        feedback.visibility = if (feedback.text.isEmpty()) View.INVISIBLE else View.VISIBLE
+        playerStrip?.feedback(when (playbackState) {
+            "opening" -> R.string.preparing
+            "failed" -> R.string.play_failed
+            "buffering" -> R.string.buffering
+            else -> null
+        })
         playerStrip?.show(transportActions(playbackIcons(player)).direct)
         if (playbackState == "ready" && !ratingRequested && signedIn && youtubePlaying != null) {
             ratingRequested = true

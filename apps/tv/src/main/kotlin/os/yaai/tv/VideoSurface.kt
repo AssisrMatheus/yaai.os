@@ -465,6 +465,7 @@ class VideoSurface(
     }
 
     val positionMs get() = current?.player?.currentPosition?.coerceAtLeast(0) ?: 0L
+    val seekable get() = current?.player?.isCurrentMediaItemSeekable == true && durationMs > 0
     val durationMs get() = current?.player?.duration?.coerceAtLeast(0) ?: 0L
     val bufferedMs: Long get() {
         val session = current ?: return 0L

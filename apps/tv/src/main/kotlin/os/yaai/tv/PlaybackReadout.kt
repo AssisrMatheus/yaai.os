@@ -27,7 +27,7 @@ internal fun playbackRefreshNeeded(visible: Boolean, hide: Boolean, jumpShown: B
 
 // The seek preview takes exclusive ownership of the bar until it commits or cancels.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal class PlaybackClock(private val layer: View, private val source: () -> VideoSurface?) {
+internal class PlaybackClock(private val layer: View, private val requireSeekable: Boolean = false, private val source: () -> VideoSurface?) {
     private val bar = layer.findViewById<SeekBar>(R.id.timeline)
     private val clock = layer.findViewById<TextView>(R.id.clock)
     private var last: PlaybackTime? = null
@@ -57,7 +57,7 @@ internal class PlaybackClock(private val layer: View, private val source: () -> 
         val value = playbackReadout(player.positionMs, player.durationMs, player.bufferedMs,
             live, if (live) player.liveOffsetMs else 0, live && player.behind, if (live) player.seekRangeMs else 0)
         bar.visibility = if (live && value.maximum == 0) View.INVISIBLE else View.VISIBLE
-        bar.isEnabled = value.maximum > 0
+        bar.isEnabled = value.maximum > 0 && (!requireSeekable || player.seekable)
         if (bar.max != value.maximum) bar.max = value.maximum
         if (!preview && bar.progress != value.elapsed) bar.progress = value.elapsed
         if (bar.secondaryProgress != value.buffered) bar.secondaryProgress = value.buffered

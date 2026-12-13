@@ -11,7 +11,7 @@ use xml::{
 use super::{Channel, FAILED, Programme, Schedule};
 
 /// Limit decoded listings on receivers where the player shares process memory.
-const GUIDE_BUDGET: usize = 96 * 1024 * 1024;
+const GUIDE_BUDGET: usize = if cfg!(target_os = "android") { 32 } else { 96 } * 1024 * 1024;
 /// Restrict XML nesting before an untrusted feed can grow the parser stack.
 const DEPTH_LIMIT: usize = 32;
 

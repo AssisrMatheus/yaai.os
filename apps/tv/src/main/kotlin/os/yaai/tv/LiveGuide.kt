@@ -61,7 +61,7 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
     private val time = DateFormat.getTimeFormat(context)
     private val day = SimpleDateFormat(DateFormat.getBestDateTimePattern(locale, "EEE MMM d"), locale)
     private val numbers = NumberFormat.getIntegerInstance(locale)
-    private val separator = context.getString(R.string.metadata_separator)
+    private val separator = "\u2003"
     private val density = resources.displayMetrics.density
     private var palette = VisionAccent(context)
     private val ink = context.getColor(R.color.background)
@@ -171,7 +171,7 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
     private fun dp(value: Int) = (density * value).toInt()
     private fun clock(seconds: Long) = time.format(Date(seconds * 1000))
     private fun range(start: Long, end: Long) = if (start > 0 && end > start) {
-        "${clock(start)}–${clock(end)}"
+        context.getString(R.string.live_time_range, clock(start), clock(end))
     } else ""
 
     private fun target() = (LayoutInflater.from(context)
@@ -302,7 +302,7 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
         }
         if (!compact) toolbar(model, edge, usable)
         if (rows.length() == 0) {
-            text(context.getString(if (model.optBoolean("loading")) R.string.live_loading else R.string.live_empty), 20f, mist, edge, ruler, usable, dp(56), align = Gravity.CENTER)
+            text(context.getString(emptyMessage(model)), 20f, mist, edge, ruler, usable, dp(56), align = Gravity.CENTER)
         } else {
             if (detail != null) feature(detail, edge, usable, compact, ruler, vod, now)
             val count = numbers.format(model.getInt("total"))
@@ -346,6 +346,12 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
             marker.alpha = 0.85f
         }
         finish(model, detail)
+    }
+
+    private fun emptyMessage(model: JSONObject) = when {
+        model.optBoolean("loading") -> R.string.live_loading
+        model.optJSONArray("tabs")?.optJSONObject(0)?.optString("label") == "group" -> R.string.live_group_empty
+        else -> R.string.live_empty
     }
 
     private fun finish(model: JSONObject, detail: JSONObject?) {
@@ -400,7 +406,11 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
                     compoundDrawablePadding = 0
                     symbol(if (search) R.drawable.vision_icon_search else R.drawable.vision_icon_settings)
                     setPadding((bar - dp(17)) / 2, 0, 0, 0)
-                } else text = "$label  ▾"
+                } else {
+                    val caret = "  ▾"
+                    val space = cellWidth - gap - paddingStart - paddingEnd - paint.measureText(caret)
+                    text = TextUtils.ellipsize(label, paint, space.coerceAtLeast(0f), TextUtils.TruncateAt.END).toString() + caret
+                }
                 gravity = Gravity.CENTER
                 place(left, 0, cellWidth - gap, bar)
             }
@@ -430,7 +440,7 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
         val top = box.top
         val room = box.left - dp(32)
         val station = item.optString("name").removePrefix("VIP - ")
-        val name = if (item.optString("title").isBlank()) item.optString("group") else station
+        val name = if (item.optString("title").isBlank()) item.optString("group").substringAfterLast(" · ") else station
         val identity = numbers.format(item.optInt("number")) + separator + name
         text(identity, 15f, mist, edge, top, room, dp(24))
         text(title, 26f, paper, edge, top + dp(30), room, dp(64), 2).apply {
@@ -527,6 +537,14 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
         }
     }
 
+    private val membership = object : View.AccessibilityDelegate() {
+        override fun onInitializeAccessibilityNodeInfo(host: View, info: android.view.accessibility.AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(host, info)
+            info.isCheckable = true
+            info.isChecked = host.isActivated
+        }
+    }
+
     private fun menu(items: JSONArray, detail: JSONObject?) {
         val open = items.length() > 0
         shade.visibility = if (open) VISIBLE else GONE
@@ -543,7 +561,11 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
         if (pop) panel.place(dropdownLeft.coerceAtMost(width - w), dp(56), w, h)
         else panel.place((width - w) / 2, (height - h) / 2, w, h)
         val name = detail?.optString("name").orEmpty()
-        heading.text = detail?.optString("title").orEmpty().ifBlank { name }
+        val stationMenu = when (items.getJSONObject(0).optString("label")) {
+            "group", "create_group", "watch", "variant" -> true
+            else -> false
+        }
+        heading.text = if (stationMenu) name.removePrefix("VIP - ") else detail?.optString("title").orEmpty().ifBlank { name }
         heading.textSize = 21f * scale
         heading.gravity = Gravity.CENTER_VERTICAL
         heading.place(dp(22), dp(8), w - dp(44), dp(66))
@@ -554,8 +576,11 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
                 val option = if (dropdown == 1 && item.optString("value").isNotBlank())
                     region(item.optString("value")) else if (dropdown == 3 && item.optString("value").isNotBlank())
                     language(item.optString("value")) else label(item)
-                bind(item, option, 17f)
-                if (item.optBoolean("active")) text = "✓  $option"
+                val title = if (item.optString("label") == "group")
+                    option + separator + numbers.format(item.optInt("count")) else option
+                bind(item, title, 17f)
+                accessibilityDelegate = if (item.optString("label") == "group") membership else null
+                if (item.optBoolean("active")) text = "✓  $title"
                 place(dp(12), offset + i * dp(50), w - dp(24), dp(48))
             }
         }
@@ -582,6 +607,10 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
             else -> value
         }
         val id = when (item.getString("label")) {
+            "groups" -> R.string.live_groups
+            "create_group" -> R.string.live_create_group
+            "rename_group" -> R.string.live_rename_group
+            "delete_group" -> R.string.live_delete_group
             "region" -> R.string.live_region
             "category" -> R.string.live_category
             "language" -> R.string.live_language
@@ -679,7 +708,7 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
         val w = videoWidth - inset - width / 20
         val y = videoHeight + dp(12)
         if (detail == null) {
-            text(context.getString(if (model.optBoolean("loading")) R.string.live_loading else R.string.live_empty), 20f, mist, x, y, w, dp(56))
+            text(context.getString(emptyMessage(model)), 20f, mist, x, y, w, dp(56))
             return
         }
         val start = detail.optLong("start")

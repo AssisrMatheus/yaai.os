@@ -1,7 +1,29 @@
 //! Finite programme commands and the virtualized variant submenu.
 //! screen: docs/screens/live-tv.screen.md#behaviours
 
-use super::{Filter, Focus, Guide, Layout, Reminder};
+use super::{
+    Filter, Focus, Guide, Layout, Reminder,
+    filters::COLLECTIONS,
+    groups::{Action, Dialog, GroupIndex},
+};
+
+/// A nested station command retains its trigger for Back.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Submenu {
+    /// Explicit stream selection.
+    Variants(usize),
+    /// Named group membership.
+    Groups(usize),
+}
+
+impl Submenu {
+    /// Restore focus to the action that opened this list.
+    pub(super) fn origin(self) -> usize {
+        match self {
+            Self::Variants(i) | Self::Groups(i) => i,
+        }
+    }
+}
 
 /// An options dialog keeps the original reminder target while the clock advances.
 #[derive(Default)]
@@ -12,8 +34,10 @@ pub(super) struct Menu {
     pub(super) window_anchor: usize,
     /// Toolbar choices, independent of any selected station.
     pub(super) dropdown: Option<super::filters::Dropdown>,
-    /// Switch to stream selection.
-    pub(super) variants: bool,
+    /// Nested choices for a station.
+    pub(super) submenu: Option<Submenu>,
+    /// Pending native editor or confirmation.
+    pub(super) dialog: Option<Dialog>,
     /// Only a future programme offers notification.
     pub(super) reminder: Option<Reminder>,
 }
@@ -52,6 +76,7 @@ impl Guide {
             Some(if saved { "unfavourite" } else { "favourite" }),
             Some(if pinned { "unpin" } else { "pin" }),
             channel.filter(|c| c.variants.len() > 1).map(|_| "variants"),
+            (self.focus == Focus::Station).then_some("groups"),
             Some("cancel"),
         ]
         .into_iter()
@@ -62,10 +87,14 @@ impl Guide {
     pub(super) fn option_count(&self) -> usize {
         if let Some(dropdown) = self.menu.as_ref().and_then(|m| m.dropdown.as_ref()) {
             dropdown.choices.len()
-        } else if self.menu.as_ref().is_some_and(|m| m.variants) {
-            self.channel(self.row).map_or(0, |c| c.variants.len())
         } else {
-            self.options().count()
+            match self.menu.as_ref().and_then(|m| m.submenu) {
+                Some(Submenu::Variants(_)) => {
+                    self.channel(self.row).map_or(0, |c| c.variants.len())
+                }
+                Some(Submenu::Groups(_)) => self.prefs.groups.len().saturating_add(1),
+                None => self.options().count(),
+            }
         }
     }
 
@@ -84,7 +113,13 @@ impl Guide {
         if let Some(dropdown) = &self.menu.as_ref()?.dropdown {
             let (key, value) = dropdown.choices.get(index)?;
             Some((*key, value))
-        } else if self.menu.as_ref()?.variants {
+        } else if matches!(self.menu.as_ref()?.submenu, Some(Submenu::Groups(_))) {
+            if index == 0 {
+                Some(("create_group", ""))
+            } else {
+                Some(("group", &self.prefs.groups.get(index.checked_sub(1)?)?.name))
+            }
+        } else if matches!(self.menu.as_ref()?.submenu, Some(Submenu::Variants(_))) {
             Some((
                 "variant",
                 self.channel(self.row)?.variants.get(index)?.name.as_str(),
@@ -92,6 +127,18 @@ impl Guide {
         } else {
             Some((self.options().nth(index)?, ""))
         }
+    }
+
+    /// The dropdown marks one selection. A station may belong to many groups.
+    pub(super) fn group_status(&self, index: usize) -> Option<(bool, usize)> {
+        let membership = matches!(self.menu.as_ref()?.submenu, Some(Submenu::Groups(_)));
+        let offset = if membership { 1 } else { COLLECTIONS.len() };
+        let group = self.prefs.groups.get(index.checked_sub(offset)?)?;
+        let checked = membership
+            && self
+                .channel(self.row)
+                .is_some_and(|c| group.members.contains(&c.id));
+        Some((checked, group.members.len()))
     }
 
     /// Resolve only catalogue indices at this boundary. Keep private URLs out of UI messages.
@@ -160,6 +207,12 @@ impl Guide {
             return String::new();
         };
         self.revision = self.revision.wrapping_add(1);
+        match (label, self.filter) {
+            ("create_group", _) => return self.edit_group(menu, Action::Create),
+            ("rename_group", Filter::Group(i)) => return self.edit_group(menu, Action::Rename(i)),
+            ("delete_group", Filter::Group(i)) => return self.edit_group(menu, Action::Delete(i)),
+            _ => {}
+        }
         if let Some(dropdown) = &menu.dropdown {
             return self.apply_filter(dropdown, index);
         }
@@ -167,9 +220,15 @@ impl Guide {
             return String::new();
         };
         match label {
-            "watch" | "variant" => return self.tune(if menu.variants { index } else { 0 }),
-            "variants" => {
-                menu.variants = true;
+            "watch" => return self.tune(0),
+            "variant" => return self.tune(index),
+            "group" => return self.toggle_group(menu, GroupIndex(index.saturating_sub(1))),
+            "variants" | "groups" => {
+                menu.submenu = Some(if label == "groups" {
+                    Submenu::Groups(index)
+                } else {
+                    Submenu::Variants(index)
+                });
                 menu.index = 0;
                 menu.window_anchor = 0;
                 self.menu = Some(menu);

@@ -43,4 +43,20 @@ class SponsorBandTest {
         assertFalse(band.copy(startMs = -1.0).appliesTo(6000))
         assertFalse(band.copy(endMs = Double.NaN).appliesTo(6000))
     }
+
+    @Test fun autoSeekPreservesTheControlsDeadlineUntilReadyOrUserInput() {
+        val seek = SponsorSeek()
+        assertFalse(seek.onState("ready"))
+        seek.begin()
+        assertTrue(seek.onState("buffering"))
+        assertTrue(seek.active)
+        assertTrue(seek.onState("ready"))
+        assertFalse(seek.active)
+        seek.begin()
+        assertFalse(seek.onState("failed"))
+        assertFalse(seek.active)
+        seek.begin()
+        seek.cancel()
+        assertFalse(seek.onState("ready"))
+    }
 }

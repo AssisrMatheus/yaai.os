@@ -1981,6 +1981,7 @@ class HomeActivity : Activity() {
 
     private fun playerEvent(layer: View, state: String) {
         playbackState = state
+        val quietSeek = sponsorSeek.onState(state)
         if (state == "failed" && reportingProvider == "twitch") {
             val stream = streamRetry
             if (stream != null) {
@@ -1998,7 +1999,7 @@ class HomeActivity : Activity() {
             completion.record(entry, state)
             layer.post { if (videoLayer === layer) finishQueueItem() }
         } else if (state == "ended") layer.post { finishDirect(layer) }
-        else if (dismissedTransport && state != "failed") renderPlayback(layer)
+        else if (quietSeek || dismissedTransport && state != "failed") renderPlayback(layer)
         else reveal()
     }
 
@@ -3234,9 +3235,11 @@ class HomeActivity : Activity() {
         .mapNotNull { (video.opt(it) as? String)?.takeIf(String::isNotBlank) }
         .joinToString(getString(R.string.metadata_separator))
 
+    private val sponsorSeek = SponsorSeek()
     private var dismissedTransport = false
 
     private fun reveal() {
+        sponsorSeek.cancel()
         dismissedTransport = false
         revealUntil = SystemClock.uptimeMillis() + 3000
         videoLayer?.let { renderPlayback(it) }
@@ -3265,7 +3268,9 @@ class HomeActivity : Activity() {
                 if (dragging && preview?.following == true && surface?.playing == true && now > revealUntil) {
                     preview?.finish(false, silent = true)
                 }
-                if (reportingProvider == "youtube" && !dragging && playbackState == "ready") surface?.let(community::skip)
+                if (reportingProvider == "youtube" && !dragging && playbackState == "ready") {
+                    surface?.let { community.skip(it, sponsorSeek::begin) }
+                }
                 reportClock(false)
                 val visible = layer.findViewById<View>(R.id.strip).visibility == View.VISIBLE
                 if (playbackRefreshNeeded(visible, shouldHidePlayback(), showingLiveJump, surface?.behind == true)) {
@@ -3338,7 +3343,7 @@ class HomeActivity : Activity() {
         modal = discussion.visible || choicesSheet?.isShowing == true || subtitleSheet?.isShowing == true,
         held = musicView != null || optionsDialog?.isShowing == true || dragging,
         dismissed = dismissedTransport,
-        playing = surface?.playing == true,
+        playing = sponsorSeek.active || surface?.playing == true,
         expired = SystemClock.uptimeMillis() > revealUntil
     )
 

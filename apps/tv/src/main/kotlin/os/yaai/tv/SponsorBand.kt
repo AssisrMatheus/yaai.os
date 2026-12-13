@@ -26,3 +26,20 @@ internal fun List<SponsorBand>.durationWithoutSkips(durationMs: Int): Long? {
     }
     return if (removed > 0) (durationMs - removed).coerceAtLeast(0.0).toLong() else null
 }
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+// Keep the existing controls deadline through buffering and its matching ready event.
+internal class SponsorSeek {
+    var active = false
+        private set
+
+    fun begin() { active = true }
+    fun cancel() { active = false }
+
+    fun onState(state: String): Boolean {
+        if (!active) return false
+        if (state == "buffering") return true
+        cancel()
+        return state == "ready"
+    }
+}

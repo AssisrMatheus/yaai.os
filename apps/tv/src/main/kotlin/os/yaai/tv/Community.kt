@@ -71,7 +71,7 @@ internal class Community {
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    fun skip(player: VideoSurface): Boolean {
+    fun skip(player: VideoSurface, beforeSeek: () -> Unit = {}): Boolean {
         if (recording == 0L) return false
         val duration = player.durationMs.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
         val position = player.positionMs
@@ -80,6 +80,7 @@ internal class Community {
         val destination = if (end > 0) (end * 1000).toLong().coerceAtMost(duration.toLong()) else position
         player.mutePromotion(!player.live && bands.mutedAt(destination, duration))
         if (end <= 0.0) return false
+        beforeSeek() // Media3 may report buffering synchronously.
         player.seekTo(destination)
         main.removeCallbacks(hideNotice)
         notice?.visibility = View.VISIBLE

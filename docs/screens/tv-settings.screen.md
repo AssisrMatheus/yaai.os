@@ -52,7 +52,7 @@ edited row focused. Cancelling a choice leaves the saved value intact.
 
 Open Appearance for scale, density, material, motion and primary color. Preview each color while browsing. Confirm to save for this viewer alone or go Back to discard the preview. Open Playback for speed. Open Subtitles for everything about subtitles.
 YouTube has separate community choices. Home categories retains ordering, visibility and naming.
-Use the existing viewer and library flows to change profile or access connected services.
+Offer Switch profile and Connected services. Choose a service to connect, manage library shortcuts or confirm disconnection for this viewer only.
 Reach common switches in one activation within their group. Show a choice list for other values.
 
 ### Subtitles

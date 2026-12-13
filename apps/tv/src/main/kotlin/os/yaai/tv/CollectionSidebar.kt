@@ -6,11 +6,16 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 
+// Keep these indices aligned with Account::browse. Search requires explicit activation.
+// screen: docs/screens/youtube-home.screen.md#tv-collections
+internal val youtubeSections = listOf(R.string.yt_home, R.string.yt_subscriptions, R.string.yt_later,
+    R.string.yt_history, R.string.yt_liked, R.string.yt_lives, R.string.yt_search)
+
 // screen: docs/screens/tv-home.screen.md#library
 // screen: docs/screens/tv-search.screen.md#view
 // screen: docs/screens/youtube-home.screen.md#tv-collections
 internal class CollectionSidebar(private val pane: ScrollView) {
-    private val rows = pane.findViewById<LinearLayout>(R.id.collection_rows)
+    private val rows = pane.getChildAt(0) as LinearLayout
     private var current = 0
     val available get() = rows.childCount > 0
     val visible get() = pane.visibility == View.VISIBLE

@@ -38,7 +38,7 @@ class HomeActivity : Activity() {
     private lateinit var controls: List<Button>
     private lateinit var status: TextView
     private val tabs = 7
-    private fun tabFor(route: Int) = when (route) {
+    private fun tabFor(route: Int) = if (route == 0 && catalog != null) 4 else when (route) {
         1 -> 3
         2 -> 4
         3 -> 0
@@ -46,7 +46,9 @@ class HomeActivity : Activity() {
         else -> 2
     }
     private val activeTab get() = tabFor(active)
-    private val sidebar by lazy { CollectionSidebar(findViewById(R.id.collection_pane)) }
+    private val regularSidebar by lazy { CollectionSidebar(findViewById(R.id.collection_pane)) }
+    private val mergedSidebar by lazy { CollectionSidebar(findViewById(R.id.catalog_pane)) }
+    private val sidebar get() = if (catalog == null) regularSidebar else mergedSidebar
     private var libraryArt = LibraryArt.STILL
     private val columns: Int get() {
         val density = preferences?.optInt("columns", 5) ?: 5
@@ -57,7 +59,7 @@ class HomeActivity : Activity() {
     private val waiting by lazy { findViewById<LoadingScene>(R.id.initial_load) }
 
     private fun loading(kind: LoadingScene.Layout) {
-        waiting.translationY = if (kind == LoadingScene.Layout.HOME) 0f else 46 * resources.displayMetrics.density
+        waiting.translationY = if (kind == LoadingScene.Layout.HOME || kind == LoadingScene.Layout.POSTERS) 0f else 46 * resources.displayMetrics.density
         if (active == 1) {
             val grid = findViewById<GridLayout>(R.id.grid)
             val viewport = grid.parent as View
@@ -74,7 +76,7 @@ class HomeActivity : Activity() {
                 }
             })
         }
-        waiting.show(kind, columns, scale, sidebar.width)
+        waiting.show(kind, if (kind == LoadingScene.Layout.POSTERS) LibraryArt.POSTER.columns(columns) else columns, scale, sidebar.width)
     }
 
     private fun loaded() {
@@ -89,6 +91,10 @@ class HomeActivity : Activity() {
         val grid = findViewById<GridLayout>(R.id.grid)
         val before = sidebar.width
         if (expand) sidebar.reveal() else sidebar.collapse()
+        if (catalog != null) {
+            findViewById<HomeBackdrop>(R.id.backdrop).reserve(sidebar.width)
+            if (active == 0) (findViewById<View>(R.id.feature_art).parent as View).visibility = if (expand) View.GONE else View.VISIBLE
+        }
         val grouped = shelves.enabled
         shelves.detach()
         grid.removeAllViews()
@@ -104,12 +110,15 @@ class HomeActivity : Activity() {
     }
 
     private fun enterSidebar() {
+        waitingRight = null
+        enterResults = false
         resizeCollection(true)
         cancelPress()
         if (sidebar.enter()) controls.getOrNull(selected)?.isSelected = false
     }
 
     private fun leaveSidebar(content: Boolean) {
+        cancelCategoryPreview()
         if (active == 1 && !content) cancelFeedPreview()
         val target = if (content && controls.size > tabs) selected.coerceIn(tabs, controls.lastIndex) else activeTab
         if (target >= tabs) send(-4, target)
@@ -125,7 +134,7 @@ class HomeActivity : Activity() {
         if (!sidebar.available) return false
         val key = event.keyCode
         if (!sidebar.focused) {
-            if (active == 1 && selected >= tabs && key == KeyEvent.KEYCODE_BACK) {
+            if ((active == 1 || catalog != null && catalog?.path.isNullOrEmpty()) && selected >= tabs && key == KeyEvent.KEYCODE_BACK) {
                 if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) enterSidebar()
                 return true
             }
@@ -140,7 +149,7 @@ class HomeActivity : Activity() {
             KeyEvent.KEYCODE_DPAD_DOWN -> sidebar.move(1)
             KeyEvent.KEYCODE_DPAD_RIGHT -> if (active == 3) leaveSidebar(true) else if (event.repeatCount == 0) sidebar.activate()
             KeyEvent.KEYCODE_BACK -> if (event.repeatCount == 0) {
-                if (active == 1 || active == 2 && provider.isEmpty()) returnHome() else send(key)
+                if (catalog != null || active == 1 || active == 2 && provider.isEmpty()) returnHome() else send(key)
             }
             KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (event.repeatCount == 0) sidebar.activate()
             KeyEvent.KEYCODE_DPAD_LEFT -> Unit
@@ -148,7 +157,7 @@ class HomeActivity : Activity() {
         }
         return true
     }
-    private val combined get() = active == 0 || active == 3
+    private val combined get() = catalog != null || active == 0 || active == 3
     private var selected = 2
 
     override fun attachBaseContext(base: android.content.Context) {
@@ -173,7 +182,7 @@ class HomeActivity : Activity() {
                     if (active != 0 || libraryBusy || featuredCard() == null) return@setOnClickListener
                     if (selected < tabs) send(KeyEvent.KEYCODE_DPAD_DOWN)
                     if (selected < tabs) return@setOnClickListener
-                    if (id == R.id.feature_start) send(KeyEvent.KEYCODE_DPAD_CENTER) else inspectCard()
+                    if (id == R.id.feature_start) send(KeyEvent.KEYCODE_DPAD_CENTER) else inspectCard(full = true)
                 }
             }
         }
@@ -257,6 +266,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onDestroy() {
+        cancelCategoryPreview()
         request++
         previewFeed?.let { status.removeCallbacks(it) }
         previewRevision++
@@ -406,7 +416,7 @@ class HomeActivity : Activity() {
     }
 
     // screen: docs/screens/tv-home.screen.md#queue
-    private fun inspectCard() {
+    private fun inspectCard(full: Boolean = false) {
         val card = controls.getOrNull(selected) ?: return
         if (card.id == R.id.more || card.tag is HomeAction || libraryBusy) return
         if (card.tag is String) {
@@ -429,13 +439,25 @@ class HomeActivity : Activity() {
             else notifyViewer(R.string.library_error)
             return
         }
-        val multiple = choice != null && rendered[selected - tabs].size > 1
+        val multiple = catalog == null && choice != null && rendered[selected - tabs].size > 1
         val still = when {
             active == 0 && card === featuredCard() -> heroImage
             active == 2 && card === previewCard -> findViewById<HomeBackdrop>(R.id.backdrop).currentStill
             else -> null
         }
-        dialog = titleDetails(card, fields, multiple, scale, still) { queue ->
+        val row = if (combined) catalogRow(selected - tabs) else null
+        val extras = linkedMapOf<Int, () -> Unit>()
+        if (row != null && row.optString("showPath").isNotBlank()) {
+            if (full) return openFolder(row, show = true)
+            extras[R.string.go_to_show] = { if (ticket == request) openFolder(row, show = true) }
+        }
+        if (row != null && catalog != null && (row.optBoolean("playable") || row.optString("path").isNotBlank())) extras[R.string.shuffle_play] = {
+            if (ticket == request) {
+                if (row.optString("path").isNotBlank()) openFolder(row, shuffle = 5)
+                else if (!shuffleCatalog(5)) notifyViewer(R.string.library_empty)
+            }
+        }
+        dialog = titleDetails(card, fields, multiple, scale, still, extras) { queue ->
             if (ticket != request || libraryBusy) return@titleDetails
             val index = selected - tabs
             if (choice != null && choice !in rendered.getOrNull(index).orEmpty()) return@titleDetails
@@ -500,7 +522,7 @@ class HomeActivity : Activity() {
 
     private fun returnHome() {
         returning = true
-        if (active != 0 || category != null) enterHome() else focusPrimary()
+        if (catalog != null || active != 0 || category != null) enterHome() else focusPrimary()
     }
 
     private fun focusPrimary() {
@@ -530,20 +552,32 @@ class HomeActivity : Activity() {
         settleScroll(grid.parent as android.widget.ScrollView, rowTop(card.top, margins.topMargin), animateRows && replay)
     }
 
+    private var pendingEdge: Button? = null
+    private var waitingRight: Button? = null
+
     private fun pageNear(index: Int) {
-        if (index < 0 || busy || libraryBusy || videoLayer != null) return
+        if (catalog != null) return
+        if (index < 0 || libraryBusy || videoLayer != null) return
+        if (busy) {
+            if (usesShelves) pendingEdge = controls.getOrNull(index + tabs)
+            return
+        }
         val nearBottom = if (shelves.enabled) shelves.nearBottom(index) else controls.size - tabs - index <= columns * 2
         val key = shelves.key(index)
         val row = key?.removePrefix("yt:")?.toIntOrNull()
         when {
-            key == "later" && laterAvailable && shelves.nearEnd(index) -> submit(40, 0)
-            row != null && row in rowContinuations && shelves.nearEnd(index) -> submit(36, row)
+            key == "later" && laterAvailable && shelves.nearEnd(index, columns) -> submit(40, 0)
+            row != null && row in rowContinuations && shelves.nearEnd(index, columns) -> submit(36, row)
             moreAvailable && nearBottom && active == 2 -> libraryRequest("more", index)
             moreAvailable && nearBottom && active in 0..1 -> submit(5, section)
         }
     }
 
     private fun send(key: Int, index: Int = -1, restored: Int = -1, animateRows: Boolean = motion) {
+        if (key in 19..23 || key == -1) showReturn = null
+        waitingRight = null
+        if (catalog != null && enterResults && catalogLoading && selected == activeTab &&
+            (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER)) return
         hoverTarget?.removeCallbacks(previewHover)
         hoverTarget = null
         cancelPress()
@@ -553,6 +587,14 @@ class HomeActivity : Activity() {
                 libraryBusy = false
                 reloadCollection()
             }
+            return
+        }
+        if (catalog != null && key == KeyEvent.KEYCODE_BACK) {
+            val parent = catalog?.parent
+            if (parent != null) browseCatalog(parent)
+            else if (catalog?.caller != null) restoreCaller(catalog?.caller ?: return)
+            else if (catalog?.path?.isNotEmpty() == true) returnHome()
+            else if (selected >= tabs || !sidebar.visible) enterSidebar() else returnHome()
             return
         }
         if (active == 3 && key == KeyEvent.KEYCODE_BACK) {
@@ -581,6 +623,11 @@ class HomeActivity : Activity() {
         if (key in 19..23 || key == -1) returning = false
         val destination = if (key in 19..22) shelves.move(selected - tabs, key) else null
         if (destination != null && destination >= 0) {
+            if (destination == selected - tabs && controls[selected].hasFocus()) {
+                pageNear(destination)
+                if (key == KeyEvent.KEYCODE_DPAD_RIGHT && busy && usesShelves) waitingRight = controls[selected]
+                return
+            }
             send(-4, tabs + destination, animateRows = animateRows)
             return
         }
@@ -624,7 +671,7 @@ class HomeActivity : Activity() {
             6 -> if (owner != 0L) libraryMenu() else profilePicker()
             7 -> enterSearch()
             8 -> showQueue()
-            9 -> if (active == 0 && preferences != null) homeMenu() else enterHome()
+            9 -> if (catalog == null && active == 0 && preferences != null) homeMenu() else enterHome()
             4 -> if (combined) activateSearch(selected - tabs) else if (active == 2) {
                 libraryRequest("open", selected - tabs)
             } else if (active == 1) {
@@ -804,7 +851,7 @@ class HomeActivity : Activity() {
     private lateinit var current: Action
     private var active = 0
         set(value) {
-            controls[tabFor(field)].isActivated = false
+            controls.take(tabs).forEach { it.isActivated = false }
             field = value
             controls[tabFor(value)].isActivated = true
         }
@@ -824,8 +871,9 @@ class HomeActivity : Activity() {
     private fun itemQuery() = current.choice?.let { "${current.term}|$it" } ?: current.term
     private var section = 0
     private var term = ""
-    private val sections = listOf(R.string.yt_home, R.string.yt_subscriptions, R.string.yt_later,
-        R.string.yt_history, R.string.yt_liked, R.string.yt_search)
+    private val sections = youtubeSections
+    private val usesShelves get() = (active == 0 && category == null) ||
+        (active == 1 && (section == 0 || sections[section] == R.string.yt_lives))
 
     // screen: docs/screens/youtube-home.screen.md#tv-collections
     private var previewFeed: Runnable? = null
@@ -920,18 +968,37 @@ class HomeActivity : Activity() {
     }
 
     private fun resetGrid(keepSidebar: Boolean = false) {
+        showReturn = null
+        (findViewById<View>(R.id.feature_art).parent as View).visibility = View.VISIBLE
+        findViewById<HomeBackdrop>(R.id.backdrop).reserve(0)
+        waitingRight = null
+        if (catalogLoading) {
+            val cancel = JSONObject().put("action", "cancelCatalog").put("query", page?.ticket)
+                .put("owner", owner).put("term", "").toString()
+            libraryThread.execute { library(filesDir.absolutePath, "", cancel) }
+            catalogLoading = false
+        }
         previewFeed?.let { status.removeCallbacks(it) }
         previewFeed = null
         readingFeed = false
         focusFeed = false
         loaded()
-        if (!keepSidebar) sidebar.hide()
+        if (!keepSidebar) {
+            cancelCategoryPreview()
+            sidebar.hide()
+            if (catalog != null) {
+                controls[4].isActivated = active == 2
+                catalog = null
+                catalogLoading = false
+                enterResults = false
+            }
+        }
         shelves.clear()
+        pendingEdge = null
         laterAvailable = false
         rowContinuations.clear()
         moreAvailable = false
         parentStill = null
-        servicePreview?.hide()
         libraryArt = LibraryArt.STILL
         previewCard = null
         previewRevision++
@@ -1116,17 +1183,18 @@ class HomeActivity : Activity() {
             if (action.generation != request || isDestroyed) return@runOnUiThread
             if (action.kind == 0) signedIn = result.has("videos")
             if (action.kind in listOf(0, 5, 36, 39, 40) && result.has("videos")) {
-                val batch = result.getJSONArray("videos")
-                for (i in 0 until batch.length()) {
-                    val item = batch.getJSONObject(i)
-                    if (item.optBoolean("rowMore")) rowContinuations.add(item.getInt("row"))
-                    if (action.kind in 39..40) item.put("later", true)
+                if (usesShelves) {
+                    status.postOnAnimation { presentVideos(action, result, 0) }
+                    return@runOnUiThread
                 }
-                when (action.kind) {
-                    36 -> if (!result.optBoolean("more")) rowContinuations.remove(action.index)
-                    39, 40 -> laterAvailable = result.optBoolean("more")
-                    else -> moreAvailable = result.optBoolean("more")
-                }
+                moreAvailable = result.optBoolean("more")
+            }
+            if (usesShelves && action.kind in listOf(5, 36, 39, 40)) {
+                // A failed background read must not resize the viewport or drop a later input.
+                busy = false
+                if (action.kind != 39) notifyViewer(R.string.yt_more_failed)
+                recheckEdge()
+                return@runOnUiThread
             }
             if (combined) {
                 busy = false
@@ -1134,8 +1202,6 @@ class HomeActivity : Activity() {
                     if (action.kind == 0) search.account(result)
                     else if (result.has("videos")) search.append(result)
                     renderSearch(search)
-                    if (active == 0 && category == null && action.kind == 0 && signedIn &&
-                        visibleCategories.any { it.key == "later" }) submit(39, 0)
                 }
                 return@runOnUiThread
             }
@@ -1313,6 +1379,66 @@ class HomeActivity : Activity() {
             })
     }
 
+    // screen: docs/screens/tv-home.screen.md#for-you
+    // INV-UI-006: never inflate an entire continuation in one input turn. Keep the account
+    // cursor busy until the last frame so two pages cannot interleave their action indices.
+    private fun presentVideos(action: Action, result: JSONObject, start: Int) {
+        if (action.generation != request || action.viewerId != owner || isDestroyed || !usesShelves) return
+        val videos = result.getJSONArray("videos")
+        val frame = videoFrame(start, videos.length(), if (action.kind == 0) columns else minOf(2, columns))
+        val items = org.json.JSONArray()
+        for (index in frame) {
+            val item = videos.getJSONObject(index)
+            if (item.optBoolean("rowMore")) rowContinuations.add(item.getInt("row"))
+            if (action.kind in 39..40) item.put("later", true)
+            items.put(item)
+        }
+        val batch = JSONObject().put("videos", items)
+        val initial = action.kind == 0 && start == 0
+        if (active == 0) {
+            val search = page ?: return
+            val extend = !initial && shelves.enabled && boundPage === search && boundVideos === search.videos
+            if (initial) search.account(batch) else search.append(batch)
+            if (extend && videoLayer == null && !libraryBusy) {
+                bindVideos(batch, true)
+                boundVideos = search.videos
+            } else renderSearch(search)
+        } else {
+            if (initial) {
+                readingFeed = false
+                loaded()
+            }
+            bindVideos(batch, !initial)
+        }
+        val anchor = waitingRight
+        if (anchor != null && anchor.hasFocus() && anchor === controls.getOrNull(selected) &&
+            hasWindowFocus() && videoLayer == null && !libraryBusy) {
+            val right = shelves.move(selected - tabs, KeyEvent.KEYCODE_DPAD_RIGHT)
+            if (right != null && right != selected - tabs) send(-4, tabs + right)
+        }
+        val next = start + items.length()
+        if (next < videos.length()) {
+            status.postOnAnimation { presentVideos(action, result, next) }
+            return
+        }
+        busy = false
+        when (action.kind) {
+            36 -> if (!result.optBoolean("more")) rowContinuations.remove(action.index)
+            39, 40 -> laterAvailable = result.optBoolean("more")
+            else -> moreAvailable = result.optBoolean("more")
+        }
+        if (active == 0 && action.kind == 0 && visibleCategories.any { it.key == "later" }) submit(39, 0)
+        recheckEdge()
+    }
+
+    private fun recheckEdge() {
+        if (!busy) waitingRight = null
+        val pending = pendingEdge ?: return
+        pendingEdge = null
+        if (pending.hasFocus()) pageNear(selected - tabs)
+        else if (pending.isInTouchMode) pageNear(controls.indexOf(pending) - tabs)
+    }
+
     private fun bindVideos(result: JSONObject, append: Boolean) {
         val videos = result.getJSONArray("videos")
         val grid = findViewById<GridLayout>(R.id.grid)
@@ -1333,7 +1459,7 @@ class HomeActivity : Activity() {
                     ?: message(R.string.youtube), video.optBoolean("horizontal", true))
                 else -> Shelf("videos", message(R.string.youtube), false)
             }
-            if (active == 0 && category == null || active == 1 && section == 0) button.setTag(R.id.browse_shelf, shelf)
+            if (usesShelves) button.setTag(R.id.browse_shelf, shelf)
             button.setTag(R.id.kicker, video.opt("channel") as? String)
             button.setTag(R.id.videoMeta, videoMetadata(video))
             val live = video.optBoolean("live")
@@ -1349,8 +1475,13 @@ class HomeActivity : Activity() {
             button
         }
         controls = controls + buttons
+        if (append && shelves.enabled) {
+            shelves.append(grid, buttons, scale, motion, active == 1 && sidebar.visible, ::browseViewport)
+            loadNearby()
+            return
+        }
         if (active == 1) {
-            if (section == 0 && controls.size > tabs) mountShelves()
+            if (usesShelves && controls.size > tabs) mountShelves()
             if (focusFeed) {
                 enterFeed()
             } else if (selected >= tabs && !sidebar.focused) controls[selected].requestFocus()
@@ -1359,7 +1490,7 @@ class HomeActivity : Activity() {
         status.text = when {
             controls.size == tabs -> message(R.string.yt_empty)
             term.isNotEmpty() -> term
-            active == 1 && section == 0 -> status.text
+            active == 1 && usesShelves -> status.text
             section == 0 -> ""
             else -> message(sections[section])
         }
@@ -1507,7 +1638,7 @@ class HomeActivity : Activity() {
             video != null -> append(SearchChoice("youtube", index))
             choices == null -> append(SearchChoice(provider, index))
             videoLayer != null -> choices.firstOrNull { it.provider == reportingProvider }?.let { append(it) }
-            choices.size == 1 -> append(choices.first())
+            catalog != null || choices.size == 1 -> append(choices.first())
             else -> dialog = AlertDialog.Builder(this).setTitle(R.string.queue_add)
                 .choices(choices.map { sourceName(it) }.toTypedArray()) { _, i -> append(choices[i]) }.show()
         }
@@ -2294,7 +2425,7 @@ class HomeActivity : Activity() {
                 return
             }
             -1L -> { closeVideo(); if (combined) page?.let { renderSearch(it) } }
-            -2L -> if (active == 2) { closeVideo(); libraryRequest("open", playbackIndex) }
+            -2L -> if (active == 2 && catalog == null) { closeVideo(); libraryRequest("open", playbackIndex) }
                 else if (combined) { closeVideo(); activateSearch(playbackIndex) } else playVideo(playbackIndex)
             -3L -> player?.toggle()
             -7L -> playerStrip?.restore()
@@ -3007,7 +3138,7 @@ class HomeActivity : Activity() {
         val count = findViewById<GridLayout>(R.id.grid).columnCount
         val height = resources.getDimensionPixelSize(featureHeight(count))
         if (region.layoutParams.height != height) region.layoutParams = region.layoutParams.apply { this.height = height }
-        if (deep && card != null) rail.describe(card)
+        if (deep && card != null && !shelves.enabled) rail.describe(card)
         if (deep || card == null || card.tag is HomeAction) {
             if (region.visibility == View.VISIBLE) {
                 region.visibility = View.GONE
@@ -3021,7 +3152,7 @@ class HomeActivity : Activity() {
         val video = card.tag is String
         val fields = card.getTag(R.id.detail_summary) as? JSONObject
         val playable = video || fields?.optBoolean("playable") == true
-        val multiple = (rendered.getOrNull(maxOf(0, selected - tabs))?.size ?: 0) > 1
+        val multiple = catalog == null && (rendered.getOrNull(maxOf(0, selected - tabs))?.size ?: 0) > 1
         val resume = fields?.optLong("resume") ?: 0L
         val primary = when {
             multiple -> message(R.string.find_source)
@@ -3042,6 +3173,7 @@ class HomeActivity : Activity() {
         val lines = if (count == 3) 1 else 2
         findViewById<TextView>(R.id.headline).apply { if (maxLines != lines) maxLines = lines }
         val art = findViewById<android.widget.ImageView>(R.id.feature_art)
+        (art.parent as View).visibility = if (catalog != null && sidebar.visible) View.GONE else View.VISIBLE
         val preview = resources.getDimensionPixelSize(videoHeight(count))
         if (art.layoutParams.height != preview) art.layoutParams = art.layoutParams.apply { this.height = preview }
         val sources = rendered.getOrNull(maxOf(0, selected - tabs)).orEmpty()
@@ -3239,14 +3371,14 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-home.screen.md#for-you
     // screen: docs/screens/tv-home.screen.md#getting-started-and-recovery
     private enum class HomeAction(val label: Int) {
-        RETRY(R.string.retry), YOUTUBE(R.string.youtube), PLEX(R.string.plex),
+        RETRY(R.string.retry), SERVICES(R.string.connected_services), YOUTUBE(R.string.youtube), PLEX(R.string.plex),
         JELLYFIN(R.string.jellyfin), SEARCH(R.string.find), CATEGORIES(R.string.categories)
     }
 
     private fun showHomeActions(grid: GridLayout, feedback: Int?) {
         val choices = when (feedback) {
             R.string.find_failed -> listOf(HomeAction.RETRY)
-            R.string.find_offline -> listOf(HomeAction.YOUTUBE, HomeAction.PLEX, HomeAction.JELLYFIN)
+            R.string.find_offline -> if (catalog != null) listOf(HomeAction.SERVICES) else listOf(HomeAction.YOUTUBE, HomeAction.PLEX, HomeAction.JELLYFIN)
             R.string.find_empty -> listOf(HomeAction.SEARCH, HomeAction.CATEGORIES)
             else -> return
         }
@@ -3363,7 +3495,9 @@ class HomeActivity : Activity() {
                 true
             }
         }
-        for (index in range.sortedBy { kotlin.math.abs(it / width - maxOf(0, anchor) / width) }) {
+        // Shelf indices follow arrival, not visual order. Keep the focused strip first.
+        val ordered = if (shelves.enabled) range else range.sortedBy { kotlin.math.abs(it / width - maxOf(0, anchor) / width) }
+        for (index in ordered) {
             val card = controls[index + tabs]
             if (card.tag is HomeAction || card.id == R.id.more || card.getTag(R.id.library_section) != null || card.getTag(R.id.feature_art) != null) continue
             val video = card.tag as? String
@@ -3453,6 +3587,7 @@ class HomeActivity : Activity() {
     }
 
     private fun renderSearch(search: SearchPage) {
+        if (catalog != null) return
         if (videoLayer != null || libraryBusy || search.ticket != request || !combined) return
         if (search.rows.isNotEmpty() || (search.videos?.optJSONArray("videos")?.length() ?: 0) > 0 ||
             search.feedback() != R.string.find_pending) loaded()
@@ -3481,7 +3616,7 @@ class HomeActivity : Activity() {
             }
             val card = layoutInflater.inflate(R.layout.video, grid, false) as Button
             card.maxLines = 3
-            card.setTag(R.id.detail_summary, JSONObject().put("playable", row.getBoolean("playable")))
+            card.setTag(R.id.detail_summary, JSONObject().put("playable", row.getBoolean("playable")).put("summary", row.optString("summary")))
             card.setTag(R.id.kicker, row.getString("detail"))
             val sources = rendered[i].joinToString(getString(R.string.metadata_separator)) { sourceName(it) }
             val detail = row.getString("detail").replace(" · ", getString(R.string.metadata_separator))
@@ -3535,6 +3670,15 @@ class HomeActivity : Activity() {
             selected < tabs -> selected
             else -> activeTab
         }
+        showReturn?.takeIf { it.first == search.ticket }?.let { (_, target) ->
+            val match = controls.indices.firstOrNull { index ->
+                val card = controls[index]
+                index >= tabs && card.tag !is String && card.getTag(R.id.detail_title) == target.title &&
+                    card.getTag(R.id.kicker) == target.detail && shelves.key(index - tabs) == target.shelf
+            }
+            if (match != null) selected = match
+            if (match != null || !search.pending) showReturn = null
+        }
         if (held != null && held !== controls.getOrNull(selected)) {
             if (continuesPress(previousTicket, search.ticket, old, rendered.getOrNull(selected - tabs))) {
                 held.isPressed = false
@@ -3584,6 +3728,7 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/tv-search.screen.md#behaviours
     private fun reloadCollection() {
+        catalog?.let { return browseCatalog(it, preview = sidebar.visible) }
         if (active != 3) return enterHome(category)
         val query = page?.text ?: return
         resetGrid()
@@ -3594,8 +3739,14 @@ class HomeActivity : Activity() {
     }
 
     private fun activateSearch(index: Int, fromDetails: Boolean = false) {
+        if (catalog != null && controls.getOrNull(tabs + index)?.tag !is HomeAction) {
+            if (catalogLoading || libraryBusy) return
+            if (controls.getOrNull(tabs + index)?.id == R.id.more) return browseCatalog(catalog ?: return, more = true)
+            val row = catalogRow(index) ?: return
+            if (row.optString("path").isNotBlank()) return openFolder(row)
+        }
         if (libraryBusy) return
-        if (!fromDetails && shelves.key(index) == "library:recent" &&
+        if (catalog == null && !fromDetails && shelves.key(index) == "library:recent" &&
             (controls.getOrNull(index + tabs)?.getTag(R.id.detail_summary) as? JSONObject)?.optBoolean("playable") == true) {
             inspectCard()
             return
@@ -3604,6 +3755,7 @@ class HomeActivity : Activity() {
         if (action != null) {
             when (action) {
                 HomeAction.RETRY -> reloadCollection()
+                HomeAction.SERVICES -> settings.connections(viewer, preferences)
                 HomeAction.YOUTUBE -> { setupReturn = action; openFeed() }
                 HomeAction.PLEX, HomeAction.JELLYFIN -> openLibrary(action == HomeAction.PLEX)
                 HomeAction.SEARCH -> enterSearch()
@@ -3613,7 +3765,7 @@ class HomeActivity : Activity() {
         }
         val choices = rendered.getOrNull(index)
         if (choices.isNullOrEmpty()) { playVideo(index); return }
-        if (choices.size == 1) openChoice(choices.first())
+        if (catalog != null || choices.size == 1) openChoice(choices.first())
         else dialog = AlertDialog.Builder(this).setTitle(R.string.find_source)
             .choices(choices.map { sourceName(it) }.toTypedArray()) { _, choice -> openChoice(choices[choice]) }.show()
     }
@@ -3645,7 +3797,7 @@ class HomeActivity : Activity() {
             libraryBusy = false
             provider = choice.provider
             when (kind) {
-                "page" -> { request++; page = null; bindLibrary(result) }
+                "page" -> { request++; page = null; resetGrid(); bindLibrary(result) }
                 "play" -> {
                     if (position != null) result.put("position", position).put("autoplay", autoplay).put("speed", speed)
                     playVideo(index, result.put("session", session), prior = prior)
@@ -3661,7 +3813,7 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-home.screen.md#preferences
     private var preferences: JSONObject? = null
     private val settings = ViewerSettings(this, { launch(Intent(Settings.ACTION_SETTINGS)) },
-        { profilePicker() }, { libraryMenu() }, { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
+        { profilePicker() }, { plex, forget -> openLibrary(plex, forget = forget) }, { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
         save = ::storePreferences)
 
     private fun storePreferences(next: JSONObject, done: (Boolean) -> Unit) {
@@ -3764,74 +3916,283 @@ class HomeActivity : Activity() {
 
     private var setupReturn: HomeAction? = null
 
-    private fun openLibrary(plex: Boolean, shortcut: String? = null) {
+    private fun openLibrary(plex: Boolean, shortcut: String? = null, forget: Boolean = false) {
         setupReturn = controls.getOrNull(selected)?.tag as? HomeAction
         request++
         libraryBusy = false
         focusLibrary()
         resetGrid()
         provider = if (plex) "plex" else "jellyfin"
-        libraryCategory = R.string.libraries
-        librarySidebar()
-        if (shortcut == null) libraryRequest("restore") else libraryRequest("shortcut", term = shortcut)
+        if (forget) libraryRequest("forget") else if (shortcut == null) libraryRequest("restore") else libraryRequest("shortcut", term = shortcut)
     }
 
-    private var libraryCategory = R.string.libraries
-
-    private var servicePreview: ServicePreview? = null
-
-    private fun serviceStills(source: String): List<android.graphics.Bitmap> {
-        if (active != 0 || boundPage !== page || page?.ticket != request) return emptyList()
-        return rendered.asSequence().withIndex().filter { (_, choices) ->
-            choices.any { it.provider == source }
-        }.mapNotNull { (index, _) ->
-            (controls.getOrNull(tabs + index)?.compoundDrawables?.get(1) as? TileArt)?.bitmap
-        }.take(3).toList()
-    }
+    // screen: docs/screens/tv-home.screen.md#library
+    private var catalog: CatalogLocation? = null
+    private var showReturn: Pair<Long, ShowCaller>? = null
+    private var sectionsByName = emptyList<String>()
+    private var previewCategory: Runnable? = null
+    private var enterResults = false
+    private var catalogLoading = false
 
     private fun libraryMenu() {
-        if (active == 2 && sidebar.available) {
+        if (catalog?.home == true && sidebar.available && !catalogLoading) {
             enterSidebar()
             return
         }
-        val stills = mapOf(R.string.plex to serviceStills("plex"), R.string.jellyfin to serviceStills("jellyfin"))
-        if (active != 2) {
-            request++
-            libraryBusy = false
-            resetGrid()
-            focusLibrary()
-            provider = ""
-        }
-        status.setText(R.string.library)
-        val preview = servicePreview ?: ServicePreview(findViewById<android.view.ViewStub>(R.id.service_stub).inflate())
-            .also { servicePreview = it }
-        librarySidebar { label ->
-            preview.present(label, viewer, stills[label].orEmpty(), scale, motion)
-        }
-        enterSidebar()
+        sectionsByName = emptyList()
+        browseCatalog(CatalogLocation(), preview = true)
     }
 
-    private fun librarySidebar(preview: ((Int) -> Unit)? = null) {
-        val choices = mutableListOf(R.string.plex, R.string.jellyfin, R.string.switch_profile)
-        if (active == 2 && provider.isNotEmpty()) choices.addAll(listOf(R.string.libraries, R.string.resume, R.string.recent, R.string.watched, R.string.music, R.string.search, R.string.disconnect))
-        sidebar.show(choices.map { message(it) }, choices.indexOf(libraryCategory), scale, motion,
-            preview = preview?.let { show -> { row -> show(choices[row]) } }) { index ->
-                if (libraryBusy) return@show
-                when (choices[index]) {
-                    R.string.plex, R.string.jellyfin -> openLibrary(index == 0)
-                    R.string.switch_profile -> profilePicker()
-                    R.string.libraries -> libraryRequest("root")
-                    R.string.resume -> libraryRequest("resume")
-                    R.string.recent -> libraryRequest("added")
-                    R.string.watched -> libraryRequest("watched")
-                    R.string.music -> libraryRequest("music")
-                    R.string.search -> prompt(R.string.search, R.string.search) { libraryRequest("search", term = it) }
-                    R.string.disconnect -> dialog = AlertDialog.Builder(this).setTitle(R.string.disconnect)
-                        .setNegativeButton(R.string.cancel, null)
-                        .setPositiveButton(R.string.disconnect) { _, _ -> libraryRequest("forget") }.show()
-                }
+    private fun cancelCategoryPreview() {
+        previewCategory?.let(status::removeCallbacks)
+        previewCategory = null
+    }
+
+    private fun catalogSidebar() {
+        val destination = catalog ?: return
+        val names = listOf(message(R.string.yt_home)) + sectionsByName
+        val index = sectionsByName.indexOf(destination.section) + 1
+        val focused = sidebar.focused
+        sidebar.show(names, index, scale, motion, preview = { row ->
+            cancelCategoryPreview()
+            val next = sectionsByName.getOrNull(row - 1).orEmpty()
+            if (next != catalog?.section) {
+                previewCategory = Runnable {
+                    if (!isDestroyed && catalog != null && sidebar.focused) browseCatalog(CatalogLocation(next), preview = true)
+                }.also { status.postDelayed(it, resources.getInteger(R.integer.collection_intent).toLong()) }
+            }
+        }, leave = ::cancelCategoryPreview) { row ->
+            cancelCategoryPreview()
+            val next = sectionsByName.getOrNull(row - 1).orEmpty()
+            if (next == catalog?.section && catalogLoading) {
+                enterResults = true
+                resizeCollection(false)
+                controls[activeTab].requestFocus()
+                loading(if (catalog?.home == true) LoadingScene.Layout.HOME else LoadingScene.Layout.POSTERS)
+                return@show
+            }
+            if (next != catalog?.section || catalog?.path?.isNotEmpty() == true || controls.size == tabs) {
+                browseCatalog(CatalogLocation(next))
+            } else {
+                resizeCollection(false)
+                enterResults = true
+                focusCatalog()
+            }
         }
-        findViewById<GridLayout>(R.id.grid).columnCount = columns
+        if (focused) sidebar.enter()
+    }
+
+    private fun focusCatalog() {
+        if (!enterResults || catalogLoading) return
+        enterResults = false
+        if (controls.size > tabs) leaveSidebar(true)
+        else if (catalog?.parent == null) enterSidebar()
+    }
+
+    private fun browseCatalog(destination: CatalogLocation, preview: Boolean = false, more: Boolean = false,
+                              shuffle: Int = 0) {
+        cancelCategoryPreview()
+        val prior = page?.ticket
+        val keep = catalog != null && sidebar.visible && destination.path.isEmpty() && sectionsByName.isNotEmpty()
+        val search = SearchPage(++request, destination.section, accountEnabled = false)
+        if (!more) {
+            controls.getOrNull(selected)?.isSelected = false
+            resetGrid(keepSidebar = keep)
+            catalog = destination
+            active = if (destination.home) 0 else 2
+            selected = activeTab
+            provider = ""
+            category = null
+            returning = false
+            rendered = emptyList()
+            if (!keep) catalogSidebar() else sidebar.mark(sectionsByName.indexOf(destination.section) + 1)
+            if (preview) enterSidebar() else {
+                sidebar.collapse()
+                controls[selected].requestFocus()
+            }
+            findViewById<GridLayout>(R.id.grid).columnCount = columns
+            findViewById<HomeBackdrop>(R.id.backdrop).reserve(sidebar.width)
+            loading(if (destination.home) LoadingScene.Layout.HOME else LoadingScene.Layout.POSTERS)
+            status.alpha = 0f
+        }
+        page = search
+        libraryBusy = false
+        catalogLoading = true
+        enterResults = !preview
+        if (!more) status.text = ""
+        val data = JSONObject().put("path", destination.path)
+        if (more) data.put("previous", prior).put("more", true)
+        fun read(action: String) {
+            if (isDestroyed || search.ticket != request || catalog == null) return
+            searchRequest(action, search.ticket, data) { result ->
+                search.library(result)
+                if (search.pending) {
+                    status.postDelayed({ read("pollSearch") }, 120)
+                    return@searchRequest
+                }
+                catalogLoading = false
+                loaded()
+                val names = result.optJSONArray("categories")
+                if (names != null && sectionsByName.isEmpty() && names.length() > 0) {
+                    sectionsByName = List(names.length()) { names.getString(it) }
+                    val expanded = sidebar.visible
+                    catalogSidebar()
+                    if (!expanded) sidebar.collapse()
+                }
+                if (search.rows.isEmpty()) {
+                    status.text = message(when (search.feedback()) {
+                        R.string.find_failed -> R.string.library_error
+                        R.string.find_offline -> R.string.home_connect
+                        else -> R.string.library_empty
+                    })
+                    if (!more && search.feedback() != R.string.find_empty) showHomeActions(findViewById(R.id.grid), search.feedback())
+                    if (more) reloadCollection() else focusCatalog()
+                    return@searchRequest
+                }
+                publishCatalog(destination, search, more, result.optBoolean("more"), shuffle)
+            }
+        }
+        read("catalog")
+    }
+
+    // screen: docs/screens/tv-home.screen.md#library
+    // Preserve the caller's selection while rebuilding a reconciled page in frame-sized groups.
+    private fun publishCatalog(destination: CatalogLocation, search: SearchPage, more: Boolean,
+                               hasNext: Boolean, shuffle: Int) {
+        val focus = (if (more) selected - tabs else destination.focus).coerceIn(search.rows.indices)
+        if (more) {
+            resetGrid(keepSidebar = true)
+            selected = activeTab
+        }
+        val grid = findViewById<GridLayout>(R.id.grid)
+        parentStill = destination.still
+        if (!destination.home) libraryArt = LibraryArt.collection(search.rows.map { it.optString("media") })
+        grid.columnCount = columns
+        if (libraryArt == LibraryArt.TRACK) findViewById<View>(R.id.album_sleeve).apply {
+            clipToOutline = true
+            visibility = View.VISIBLE
+        }
+        libraryHeading = destination.title
+        status.text = destination.title
+        rendered = search.rows.indices.map(search::choices)
+        val ticket = search.ticket
+        fun append(start: Int) {
+            if (isDestroyed || ticket != request || catalog !== destination) return
+            val frame = videoFrame(start, search.rows.size, columns)
+            val buttons = frame.map { index ->
+                val row = search.rows[index]
+                val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
+                val detail = row.getString("detail").replace(" · ", getString(R.string.metadata_separator))
+                val title = row.getString("title")
+                button.maxLines = 2
+                button.text = if (destination.home || detail.isBlank() || libraryArt == LibraryArt.TRACK) title else "$title\n$detail"
+                button.setTag(R.id.detail_title, title)
+                button.setTag(R.id.kicker, detail)
+                button.setTag(R.id.detail_context_labels, detail)
+                button.setTag(R.id.detail_summary, row)
+                button.setTag(R.id.library_media, row.optString("media"))
+                if (destination.home) {
+                    val key = row.optString("shelf")
+                    val label = when (key) {
+                        "resume" -> R.string.resume
+                        "recent" -> R.string.recent
+                        else -> R.string.for_you
+                    }
+                    button.text = title
+                    button.setTag(R.id.browse_shelf, Shelf("library:$key", message(label)))
+                }
+                button.setOnClickListener { send(-1, index + tabs) }
+                addCard(grid, button, attach = !destination.home)
+                button
+            }
+            controls = controls + buttons
+            if (destination.home) shelves.append(grid, buttons, scale, motion, false, ::browseViewport)
+            if (start == 0 && destination.home) feature()
+            if (start == 0 && more) controls[activeTab].isSelected = false
+            if (focus in frame) {
+                if (enterResults) {
+                    controls[selected].isSelected = false
+                    selected = tabs + focus
+                    focusCatalog()
+                } else if (!destination.home && sidebar.focused) {
+                    selected = tabs + focus
+                    presentLibraryTitle()
+                }
+            }
+            if (start <= columns * 2 || focus in frame || start - (selected - tabs) <= columns * 2) loadNearby()
+            val next = frame.last + 1
+            if (next < search.rows.size) {
+                grid.postOnAnimation { append(next) }
+            } else {
+                if (hasNext && !destination.home) {
+                    val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
+                    button.id = R.id.more
+                    button.setText(R.string.yt_more)
+                    button.setOnClickListener { send(-1, controls.lastIndex) }
+                    addCard(grid, button)
+                    controls = controls + button
+                }
+                if (shuffle > 0 && starts.resumed && !sidebar.focused && !shuffleCatalog(shuffle)) notifyViewer(R.string.library_empty)
+            }
+        }
+        append(0)
+    }
+
+    private fun catalogRow(index: Int): JSONObject? {
+        if (catalog != null) return page?.rows?.getOrNull(index)
+        val choice = rendered.getOrNull(index)?.firstOrNull() ?: return null
+        val search = page ?: return null
+        return search.rows.getOrNull(search.rows.indices.firstOrNull { choice in search.choices(it) } ?: return null)
+    }
+
+    // screen: docs/screens/tv-show.screen.md
+    private fun openFolder(row: JSONObject, show: Boolean = false, shuffle: Int = 0) {
+        val path = row.optString(if (show) "showPath" else "path")
+        if (path.isBlank()) return
+        val name = row.optString(if (show) "showTitle" else "title")
+        val position = (selected - tabs).coerceAtLeast(0)
+        val still = findViewById<HomeBackdrop>(R.id.backdrop).currentStill
+        val overview = if (show && row.optBoolean("playable")) {
+            catalog?.parent?.takeIf { it.title == name }?.summary.orEmpty()
+        } else row.optString("summary")
+        val child = catalog?.child(path, name, overview, position, show || row.optString("showPath").isNotEmpty(), still) ?: run {
+            sectionsByName = emptyList()
+            val caller = ShowCaller(if (active == 3) page?.text else null, category,
+                row.getString("title"), row.optString("detail"), shelves.key(position))
+            CatalogLocation(path = path, title = name, summary = overview, still = still, caller = caller)
+        }
+        browseCatalog(child, shuffle = shuffle)
+    }
+
+    private fun restoreCaller(caller: ShowCaller) {
+        returning = false
+        if (caller.query == null) enterHome(caller.category)
+        else {
+            resetGrid()
+            active = 3
+            selected = activeTab
+            controls[selected].requestFocus()
+            rendered = emptyList()
+            findMedia(caller.query)
+        }
+        showReturn = request to caller
+    }
+
+    private fun shuffleCatalog(depth: Int): Boolean {
+        val rows = page?.rows ?: return false
+        val playable = rows.indices.filter { rows[it].optBoolean("playable") }.randomOrNull()
+        if (playable != null) {
+            val choice = page?.choices(playable)?.firstOrNull() ?: return false
+            val index = rendered.indexOfFirst { choice in it }
+            if (index !in 0 until controls.size - tabs) return false
+            send(-4, tabs + index)
+            openChoice(choice)
+            return true
+        }
+        if (depth <= 1) return false
+        val folder = rows.filter { it.optString("path").isNotEmpty() }.randomOrNull() ?: return false
+        openFolder(folder, shuffle = depth - 1)
+        return true
     }
 
     private fun prompt(label: Int, submit: Int, accept: (String) -> Unit) {
@@ -3861,7 +4222,7 @@ class HomeActivity : Activity() {
     }
 
     private fun libraryRequest(action: String, index: Int = 0, term: String = "", profile: Long = owner) {
-        if (libraryBusy || active != 2) return
+        if (libraryBusy || active != 2 || catalog != null) return
         val playbackRequest = starts.generation
         val ticket = ++request
         libraryBusy = true
@@ -3899,6 +4260,10 @@ class HomeActivity : Activity() {
                     kind == "play" -> libraryHeading ?: providerTitle()
                     provider.isEmpty() -> message(R.string.library)
                     else -> providerTitle()
+                }
+                if (action == "forget" && kind == "connect") {
+                    enterHome()
+                    return@runOnUiThread
                 }
                 if (action == "cancel" && setupReturn != null) {
                     enterHome(category)
@@ -3976,15 +4341,6 @@ class HomeActivity : Activity() {
                             .choices(Array(names.length()) { names.getString(it) }) { _, choice -> libraryRequest("server", choice) }.show()
                     }
                     "page" -> {
-                        libraryCategory = when (action) {
-                            "resume" -> R.string.resume
-                            "added" -> R.string.recent
-                            "watched" -> R.string.watched
-                            "music" -> R.string.music
-                            "search" -> R.string.search
-                            "open", "more", "back" -> libraryCategory
-                            else -> R.string.libraries
-                        }
                         setupReturn = null
                         val previous = if (action == "more") selected - tabs else -1
                         val backdrop = when (action) {
@@ -4035,7 +4391,6 @@ class HomeActivity : Activity() {
         focusLibrary()
         resetGrid()
         parentStill = fallback
-        librarySidebar()
         sidebar.collapse()
         libraryHeading = reply.optString("heading").replace(" · ", getString(R.string.metadata_separator)).takeIf { it.isNotBlank() }
         status.text = libraryHeading ?: providerTitle()
@@ -4101,7 +4456,7 @@ class HomeActivity : Activity() {
         }
         controls = controls + buttons
         if (buttons.isEmpty()) {
-            enterSidebar()
+            controls[activeTab].requestFocus()
             emptyLibrary = true
             val empty = message(R.string.library_empty)
             status.text = libraryHeading?.let { getString(R.string.setting_summary, it, empty) } ?: empty
@@ -4116,6 +4471,7 @@ class HomeActivity : Activity() {
         controls[selected].post { if (active == 2) alignLibrary() }
     }
 
+
     private var libraryPreview: LibraryPreview? = null
     private var previewCard: Button? = null
     @Volatile private var previewRevision = 0L
@@ -4123,6 +4479,15 @@ class HomeActivity : Activity() {
     private var previewState = PreviewState.PENDING
 
     private fun describeLibraryTitle(card: Button) {
+        val folder = catalog?.takeIf { it.path.isNotEmpty() }
+        if (folder != null) {
+            val series = folder.series
+            val context = if (series != null) folder.title else (card.getTag(R.id.kicker) as? String).orEmpty().takeUnless { it == folder.title }.orEmpty()
+            val summary = folder.summary.ifBlank { (card.getTag(R.id.detail_summary) as? JSONObject)?.optString("summary").orEmpty() }
+            libraryPreview?.describe(series ?: folder.title, context, summary, scale, false)
+            if (!libraryBusy) status.text = card.getTag(R.id.detail_title) as? String ?: folder.title
+            return
+        }
         val fields = card.getTag(R.id.detail_summary) as? JSONObject
         libraryPreview?.describe(card.getTag(R.id.detail_title) as? String ?: card.text.toString(),
             card.getTag(R.id.kicker) as? String ?: "", fields?.optString("summary").orEmpty(),
@@ -4131,7 +4496,7 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/tv-home.screen.md#library
     private fun presentLibraryTitle() {
-        if (libraryArt != LibraryArt.POSTER) return
+        if (libraryArt != LibraryArt.POSTER && catalog?.path.isNullOrEmpty()) return
         val card = controls.getOrNull(selected) ?: return
         if (card === previewCard || card.id == R.id.more) return
         val preview = libraryPreview ?: LibraryPreview(findViewById<android.view.ViewStub>(R.id.library_preview).inflate(),
@@ -4149,8 +4514,10 @@ class HomeActivity : Activity() {
         fun current() = revision == previewRevision
         card.postDelayed({
             if (!current() || isDestroyed || active != 2) return@postDelayed
-            val payload = JSONObject().put("action", "artwork").put("owner", owner).put("provider", provider)
-                .put("term", "").put("index", index).toString()
+            val source = if (catalog != null) rendered.getOrNull(index)?.firstOrNull() ?: return@postDelayed else SearchChoice(provider, index)
+            val payload = JSONObject().put("action", "artwork").put("owner", owner).put("provider", source.provider)
+                .put("query", if (catalog != null) page?.ticket else null)
+                .put("term", "").put("index", source.index).toString()
             libraryThread.execute {
                 if (!current()) return@execute
                 val plan = JSONObject(library(filesDir.absolutePath, "", payload))

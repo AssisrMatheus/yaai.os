@@ -27,17 +27,25 @@ import androidx.media3.ui.SubtitleView
 class DialogueCheck : Instrumentation() {
     private var scopes = false
     private var details = false
+    private var browse = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         scopes = arguments?.getString("check") == "scopes"
         details = arguments?.getString("check") == "details"
+        browse = arguments?.getString("check") == "browse"
         start()
     }
 
     override fun onStart() {
         var stage = "load"
         try {
+            if (browse) {
+                stage = "browse"
+                checkBrowse()
+                finish(Activity.RESULT_OK, Bundle().apply { putString("browse", "passed") })
+                return
+            }
             if (scopes) {
                 stage = "scopes"
                 checkScopes()

@@ -46,8 +46,9 @@ internal class VisionGallery : Activity() {
                 navigation(false)
                 val home = example == "loading"
                 val sidebar = CollectionSidebar(findViewById(R.id.collection_pane))
-                if (!home) sidebar.show(listOf(R.string.yt_home, R.string.yt_subscriptions, R.string.yt_later,
-                    R.string.yt_history).map { specimen.getString(it) }, 2, percent / 100f, !reduced) {}
+                // screen: docs/screens/youtube-home.screen.md#tv-collections
+                if (!home) sidebar.show((youtubeSections + R.string.yt_disconnect).map { specimen.getString(it) },
+                    youtubeSections.indexOf(R.string.yt_later), percent / 100f, !reduced) {}
                 findViewById<TextView>(R.id.status).apply {
                     if (home) alpha = 0f else setText(R.string.yt_later)
                 }
@@ -157,7 +158,7 @@ internal class VisionGallery : Activity() {
         for (key in listOf("resume", "youtube", "subscriptions", "later", "recent", "watched", "music")) {
             prefs.getJSONArray("categories").put(org.json.JSONObject().put("key", key).put("visible", key != "watched"))
         }
-        stack = ViewerSettings(this, {}, {}, {}, ::finish, worker, specimen) { _, done -> done(true) }
+        stack = ViewerSettings(this, {}, {}, { _, _ -> }, ::finish, worker, specimen) { _, done -> done(true) }
         stack?.show("Nara", prefs)
     }
 
@@ -166,6 +167,11 @@ internal class VisionGallery : Activity() {
         setContentView(layoutInflater.cloneInContext(specimen).inflate(R.layout.home, findViewById(android.R.id.content), false))
         val bar = findViewById<NavigationBar>(R.id.navigation)
         bar.glass = !opaque
+        findViewById<TextView>(R.id.viewer_name).text = "Nara"
+        for (id in listOf(R.id.viewer_name, R.id.local_time)) {
+            val label = findViewById<TextView>(id)
+            label.setTextSize(TypedValue.COMPLEX_UNIT_PX, label.textSize * percent / 100f)
+        }
         findViewById<TextView>(R.id.status).setText(R.string.settings)
         for (index in 0 until bar.childCount) {
             val button = bar.getChildAt(index) as? Button ?: continue

@@ -92,15 +92,29 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
         invalidate()
     }
 
+    private var leading = 0
+
+    // screen: docs/screens/tv-home.screen.md#library
+    fun reserve(pixels: Int) {
+        if (pixels == leading) return
+        leading = pixels
+        if (width > 0) shade(width)
+        invalidate()
+    }
+
+    private fun shade(w: Int) {
+        horizontal.shader = LinearGradient(leading.toFloat(), 0f, w.toFloat(), 0f,
+            intArrayOf(ink, ink, transparent or 0xC0000000.toInt(), transparent),
+            floatArrayOf(0f, 0.26f, 0.53f, 0.76f), Shader.TileMode.CLAMP)
+    }
+
     override fun onSizeChanged(w: Int, h: Int, oldWidth: Int, oldHeight: Int) {
         if (w <= 0 || h <= 0) return
         enlarged.set(0f, 0f, w.toFloat(), h.toFloat())
         vertical.shader = LinearGradient(0f, 0f, 0f, h.toFloat(),
             intArrayOf(ink, transparent or 0xAC000000.toInt(), transparent, transparent, ink),
             floatArrayOf(0f, 0.2f, 0.4f, 0.65f, 1f), Shader.TileMode.CLAMP)
-        horizontal.shader = LinearGradient(0f, 0f, w.toFloat(), 0f,
-            intArrayOf(ink, ink, transparent or 0xC0000000.toInt(), transparent),
-            floatArrayOf(0f, 0.26f, 0.53f, 0.76f), Shader.TileMode.CLAMP)
+        shade(w)
         frameArtwork()
     }
 

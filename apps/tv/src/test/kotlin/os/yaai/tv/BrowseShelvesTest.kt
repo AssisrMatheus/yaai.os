@@ -10,6 +10,22 @@ class BrowseShelvesTest {
     private val first = Any()
     private val second = Any()
 
+    // screen: docs/screens/tv-home.screen.md#for-you
+    @Test fun videoContinuationsNeverMountMoreThanOneRowPerFrame() {
+        for (columns in 3..6) {
+            for (count in listOf(0, 1, columns, columns + 1, 150)) {
+                val indices = mutableListOf<Int>()
+                while (indices.size < count) {
+                    val frame = videoFrame(indices.size, count, columns)
+                    assertTrue(frame.count() in 1..columns)
+                    indices.addAll(frame)
+                }
+                assertEquals((0 until count).toList(), indices)
+                assertTrue(videoFrame(count, count, columns).isEmpty())
+            }
+        }
+    }
+
     @Test fun onlyTravelToAnotherRowReplaysTheSettle() {
         assertTrue(replaysSettle(RowAnchor(first, 5), RowAnchor(second, 5), previousAttached = true))
         // Left and Right stay in the row, so its leading card is unchanged.

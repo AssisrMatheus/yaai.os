@@ -43,23 +43,33 @@ internal fun shelfWindow(first: Int?, column: Int, width: Int, count: Int): IntR
 internal fun shelfOffset(current: Int, column: Int, columns: Int, pitch: Int): Int =
     current.coerceIn((column - columns + 1).coerceAtLeast(0) * pitch, column * pitch)
 
+// screen: docs/screens/tv-home.screen.md#for-you
+internal fun videoFrame(start: Int, count: Int, columns: Int) = start until minOf(count, start + columns)
+
 private fun HorizontalScrollView.pitch(columns: Int): Int {
     val line = getChildAt(0)
     return (width - line.paddingStart - line.paddingEnd) / columns
 }
 
 internal class BrowseShelves {
-    private data class Row(val shelf: Shelf, val indices: List<Int>, val view: LinearLayout, val strip: HorizontalScrollView)
+    private class Row(val shelf: Shelf, val view: LinearLayout, val strip: HorizontalScrollView, var ordinal: Int) {
+        val indices = mutableListOf<Int>()
+    }
     private val rows = mutableListOf<Row>()
+    private val tails = mutableMapOf<Shelf, Row>()
     private val positions = mutableMapOf<String, Int>()
     private val original = mutableMapOf<Button, GridLayout.LayoutParams>()
-    private val byIndex = mutableMapOf<Int, Int>()
+    private class Position(val row: Row, val column: Int)
+    private val byIndex = mutableListOf<Position>()
     val enabled get() = rows.isNotEmpty()
-    fun first(index: Int) = (byIndex[index] ?: 0) == 0
+    fun first(index: Int) = (row(index)?.ordinal ?: 0) == 0
     fun leading(index: Int) = row(index)?.indices?.firstOrNull() == index
-    private fun row(index: Int) = byIndex[index]?.let(rows::get)
-    fun nearBottom(index: Int) = (byIndex[index] ?: 0) >= rows.size - 2
-    fun nearEnd(index: Int) = row(index)?.indices?.takeLast(3)?.contains(index) == true
+    private fun row(index: Int) = byIndex.getOrNull(index)?.row
+    fun nearBottom(index: Int) = (row(index)?.ordinal ?: 0) >= rows.size - 2
+    fun nearEnd(index: Int, columns: Int): Boolean {
+        val position = byIndex.getOrNull(index) ?: return false
+        return tails[position.row.shelf] === position.row && position.row.indices.size - position.column <= columns
+    }
     fun key(index: Int) = row(index)?.shelf?.key
 
     fun visibleRow(y: Int, old: Int, height: Int): Int? {
@@ -72,7 +82,7 @@ internal class BrowseShelves {
     // A late provider can move the featured item without moving focus off its action.
     fun reveal(index: Int) {
         val target = row(index) ?: return
-        val column = target.indices.indexOf(index)
+        val column = byIndex[index].column
         positions[target.shelf.key] = column
         target.strip.post {
             if (row(index) !== target || target.strip.hasFocus()) return@post
@@ -83,9 +93,9 @@ internal class BrowseShelves {
     }
 
     fun move(index: Int, direction: Int): Int? {
-        val current = byIndex[index] ?: return null
-        val row = rows[current]
-        val column = row.indices.indexOf(index)
+        val row = row(index) ?: return null
+        val current = row.ordinal
+        val column = byIndex[index].column
         positions[row.shelf.key] = column
         if (direction == 21 || direction == 22) return row.indices.getOrNull(column + if (direction == 21) -1 else 1) ?: index
         val other = rows.getOrNull(current + if (direction == 19) -1 else 1) ?: return if (direction == 19) -1 else index
@@ -94,10 +104,10 @@ internal class BrowseShelves {
     }
 
     fun nearby(index: Int, width: Int): List<Int> {
-        val anchor = byIndex[index] ?: 0
+        val anchor = row(index)?.ordinal ?: 0
         return listOf(0, 1, -1, 2, -2).flatMap { delta ->
             val row = rows.getOrNull(anchor + delta) ?: return@flatMap emptyList()
-            val column = if (delta == 0) row.indices.indexOf(index).coerceAtLeast(0) else positions[row.shelf.key] ?: 0
+            val column = if (delta == 0) byIndex.getOrNull(index)?.column ?: 0 else positions[row.shelf.key] ?: 0
             val pitch = row.strip.pitch(width)
             val first = if (pitch > 0) row.strip.scrollX / pitch else null
             row.indices.slice(shelfWindow(first, column, width, row.indices.size))
@@ -124,6 +134,7 @@ internal class BrowseShelves {
         }
         original.clear()
         byIndex.clear()
+        tails.clear()
         rows.clear()
     }
 
@@ -135,76 +146,87 @@ internal class BrowseShelves {
     fun mount(grid: GridLayout, cards: List<Button>, scale: Float, motion: Boolean, firstHeadingOutside: Boolean, browse: (Int) -> Unit) {
         detach()
         grid.removeAllViews()
-        val context = grid.context
-        val groups = cards.indices.groupBy { cards[it].getTag(R.id.browse_shelf) as Shelf }
+        append(grid, cards, scale, motion, firstHeadingOutside, browse)
+    }
+
+    // A continuation only attaches its new cards. Their action indices follow provider arrival,
+    // even when a page extends an older shelf above a newer one.
+    fun append(grid: GridLayout, cards: List<Button>, scale: Float, motion: Boolean, firstHeadingOutside: Boolean, browse: (Int) -> Unit) {
         val root = grid.rootView.findViewById<ViewGroup>(R.id.home_content)
         val pane = root.findViewById<View>(R.id.collection_pane)
-        val overflow = groups.any { (shelf, group) -> shelf.horizontal && group.size > grid.columnCount }
-        val start = if (overflow && pane.visibility == View.GONE) root.paddingStart else 0
-        val end = if (overflow) root.paddingEnd else 0
-        if (overflow) {
+        // Reserve edge previews before the first short page grows past the viewport.
+        val start = if (pane.visibility == View.GONE && root.findViewById<View>(R.id.catalog_pane)?.isShown != true) root.paddingStart else 0
+        val end = root.paddingEnd
+        if (extended == null) {
             extended = (pane.parent as View).also { extend(it, start, end) }
         }
-        for ((shelf, group) in groups) {
-            val chunks = if (shelf.horizontal) listOf(group) else group.chunked(grid.columnCount)
-            chunks.forEachIndexed { part, indices ->
-                val container = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-                if (part == 0 && shelf.title.isNotEmpty() && !(firstHeadingOutside && rows.isEmpty())) {
-                    container.addView(shelfHeading(context, shelf.title, scale), LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                    ).apply { marginStart = start; marginEnd = end })
-                }
-                val strip = HorizontalScrollView(context).apply {
+        for (card in cards) {
+            val shelf = card.getTag(R.id.browse_shelf) as Shelf
+            val tail = tails[shelf]
+            val target = if (tail != null && (shelf.horizontal || tail.indices.size < grid.columnCount)) tail else {
+                val ordinal = tail?.let { it.ordinal + 1 } ?: rows.size
+                val heading = tail == null && shelf.title.isNotEmpty() && !(firstHeadingOutside && rows.isEmpty())
+                val container = LinearLayout(grid.context).apply { orientation = LinearLayout.VERTICAL }
+                if (heading) container.addView(shelfHeading(grid.context, shelf.title, scale), LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                ).apply { marginStart = start; marginEnd = end })
+                val strip = HorizontalScrollView(grid.context).apply {
                     isHorizontalScrollBarEnabled = false
-                    // Avoid a native focus scroll to zero while the row is still being measured.
                     isSmoothScrollingEnabled = false
                     isFocusable = false
+                    addView(LinearLayout(context).apply { setPaddingRelative(start, 0, end, 0) })
                 }
-                val line = LinearLayout(context)
-                line.setPaddingRelative(start, 0, end, 0)
-                strip.addView(line)
                 container.addView(strip)
-                indices.forEach { index ->
-                    byIndex[index] = rows.size
-                    val card = cards[index]
-                    val params = card.layoutParams as GridLayout.LayoutParams
-                    original[card] = params
-                    line.addView(card, LinearLayout.LayoutParams(params.width, params.height).apply {
-                        setMargins(params.leftMargin, params.topMargin, params.rightMargin, params.bottomMargin)
-                    })
-                }
-                grid.addView(container, GridLayout.LayoutParams().apply {
+                grid.addView(container, ordinal, GridLayout.LayoutParams().apply {
                     columnSpec = GridLayout.spec(0, grid.columnCount, GridLayout.FILL, 1f)
                     width = 0
                     height = ViewGroup.LayoutParams.WRAP_CONTENT
                 })
-                rows.add(Row(shelf, indices, container, strip))
-                if (shelf.horizontal) strip.setOnScrollChangeListener { _, x, _, old, _ ->
-                    if (!strip.isInTouchMode || strip.width == 0 || container.parent !== grid) return@setOnScrollChangeListener
-                    val pitch = strip.pitch(grid.columnCount).coerceAtLeast(1)
-                    if (x / pitch == old / pitch) return@setOnScrollChangeListener
-                    val column = (x / pitch + grid.columnCount / 2).coerceAtMost(indices.lastIndex)
-                    positions[shelf.key] = column
-                    browse(indices[column])
-                }
-                // A remounted strip can receive focus before it has a width. Restore before the first draw.
-                if (shelf.horizontal) strip.addOnLayoutChangeListener { _, _, _, _, _, oldLeft, _, oldRight, _ ->
-                    if (oldRight != oldLeft) return@addOnLayoutChangeListener
-                    strip.isSmoothScrollingEnabled = motion
-                    val column = positions[shelf.key] ?: 0
-                    if (column in 1..indices.lastIndex) {
-                        val pitch = strip.pitch(grid.columnCount)
-                        val offset = if (strip.hasFocus()) shelfOffset(0, column, grid.columnCount, pitch) else column * pitch
-                        strip.scrollTo(offset, 0)
-                    }
-                }
+                val next = Row(shelf, container, strip, ordinal)
+                rows.add(ordinal, next)
+                for (i in ordinal + 1 until rows.size) rows[i].ordinal = i
+                tails[shelf] = next
+                if (shelf.horizontal) trackStrip(grid, next, motion, browse)
+                next
+            }
+            val index = byIndex.size
+            byIndex.add(Position(target, target.indices.size))
+            target.indices.add(index)
+            val params = card.layoutParams as GridLayout.LayoutParams
+            original[card] = params
+            val line = target.strip.getChildAt(0) as LinearLayout
+            line.addView(card, LinearLayout.LayoutParams(params.width, params.height).apply {
+                setMargins(params.leftMargin, params.topMargin, params.rightMargin, params.bottomMargin)
+            })
+        }
+    }
+
+    private fun trackStrip(grid: GridLayout, row: Row, motion: Boolean, browse: (Int) -> Unit) {
+        val strip = row.strip
+        strip.setOnScrollChangeListener { _, x, _, old, _ ->
+            if (!strip.isInTouchMode || strip.width == 0 || row.view.parent !== grid) return@setOnScrollChangeListener
+            val pitch = strip.pitch(grid.columnCount).coerceAtLeast(1)
+            if (x / pitch == old / pitch) return@setOnScrollChangeListener
+            val column = (x / pitch + grid.columnCount / 2).coerceAtMost(row.indices.lastIndex)
+            positions[row.shelf.key] = column
+            browse(row.indices[column])
+        }
+        // A remounted strip can receive focus before it has a width. Restore before the first draw.
+        strip.addOnLayoutChangeListener { _, _, _, _, _, oldLeft, _, oldRight, _ ->
+            if (oldRight != oldLeft) return@addOnLayoutChangeListener
+            strip.isSmoothScrollingEnabled = motion
+            val column = positions[row.shelf.key] ?: 0
+            if (column in 1..row.indices.lastIndex) {
+                val pitch = strip.pitch(grid.columnCount)
+                val offset = if (strip.hasFocus()) shelfOffset(0, column, grid.columnCount, pitch) else column * pitch
+                strip.scrollTo(offset, 0)
             }
         }
     }
 
     fun align(grid: GridLayout, index: Int, motion: Boolean) {
         val row = row(index) ?: return
-        val column = row.indices.indexOf(index)
+        val column = byIndex[index].column
         positions[row.shelf.key] = column
         if (row.shelf.horizontal) {
             val strip = row.strip

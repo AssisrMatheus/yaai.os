@@ -71,6 +71,8 @@ The TV launcher restores the selected viewer’s grant on Home or explicit YouTu
 
 ### TV collections
 
+Offer Lives after Liked videos and before Search. Preview YouTube’s signed-in Live destination with its own shelves and paging, using the same focus and cancellation rules as Home. Mark a video live only when its tile confirms the broadcast is live.
+
 Start on the collection list. Focus or pointer hover previews the highlighted feed in place. Cancel superseded reads on movement or departure. Search and Disconnect require activation. Keep list focus and its width while loading. Reserve the final heading and card geometry. While the list is open, use the first shelf name in the heading slot. Return it to the shelf on grid entry. OK or Right enters the loaded grid once, waiting for a nonempty result before sliding the list away. Empty and failed reads keep the list available. Back from the grid or Left at the first card expands the list and restores the collection. Keep the scrolled row behind the list background from the first frame of Back and restore the focused card fully inside the content insets on re-entry. Back from the list leaves YouTube. Keep native shelf names and horizontal rails alongside vertical video rows. Fetch more as focus approaches the end. Short OK plays immediately. Hold OK for actions. Watch later saves directly and reports the result. Channel opens a page with banner, avatar, subscription action, featured video, recommendations and latest uploads first. Back restores the source.
 
 ### TV discussion
@@ -94,6 +96,9 @@ Play opens [[screens/youtube-playback-controls.screen]] on the native video surf
 - `apps/tv/src/main/res/drawable/comment_vote.xml`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/ChannelPage.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/CollectionSidebar.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
+- `apps/tv/src/debug/kotlin/os/yaai/tv/VisionGallery.kt`
 
 - `apps/tv/src/youtube.rs`
 

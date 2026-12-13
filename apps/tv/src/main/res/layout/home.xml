@@ -7,12 +7,18 @@
     android:layout_width="match_parent" android:layout_height="match_parent">
     <os.yaai.tv.NavigationBar android:paddingVertical="4dp" android:paddingStart="0dp" android:paddingEnd="4dp" android:id="@+id/navigation" android:gravity="center_vertical"
         android:layout_width="match_parent" android:layout_height="wrap_content">
-        <TextView android:id="@+id/viewer_name" android:layout_width="0dp" android:layout_weight="1"
-            android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:textSize="23sp"
-            android:maxLines="1" android:ellipsize="end" style="@style/Heading" android:textColor="@color/foreground"/>
-        <TextClock android:id="@+id/local_time" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginEnd="18dp" android:textSize="18sp" android:textColor="@color/foreground"
-            android:fontFamily="@font/allo" android:fontFeatureSettings="tnum" android:maxLines="1"/>
+        <!-- Give the pair the space before the tabs, shrinking only the name when needed. -->
+        <FrameLayout android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content"
+            android:layout_marginEnd="18dp">
+            <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:baselineAligned="true" android:gravity="top">
+                <TextView android:id="@+id/viewer_name" android:layout_width="wrap_content" android:layout_weight="1"
+                    android:layout_height="wrap_content" android:layout_marginEnd="14dp" android:textSize="23sp"
+                    android:maxLines="1" android:ellipsize="end" style="@style/Heading" android:textColor="@color/foreground"/>
+                <TextClock android:id="@+id/local_time" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:textSize="18sp" android:textColor="@color/foreground"
+                    android:fontFamily="@font/allo" android:fontFeatureSettings="tnum" android:maxLines="1"/>
+            </LinearLayout>
+        </FrameLayout>
         <Button style="@style/NavSymbol" android:id="@+id/find" android:contentDescription="@string/find" android:drawableStart="@drawable/vision_icon_search"/>
         <Button style="@style/NavSymbol" android:id="@+id/queue" android:contentDescription="@string/queue" android:drawableStart="@drawable/player_queue"/>
         <Button style="@style/Navigation" android:id="@+id/feed" android:text="@string/yt_home"/>
@@ -21,6 +27,14 @@
         <Button style="@style/Navigation" android:id="@+id/apps" android:text="@string/apps"/>
         <Button style="@style/NavSymbol" android:id="@+id/settings" android:contentDescription="@string/settings" android:drawableStart="@drawable/vision_icon_settings"/>
     </os.yaai.tv.NavigationBar>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:clipChildren="false">
+    <ScrollView android:id="@+id/catalog_pane" android:layout_width="188dp" android:layout_height="match_parent"
+        android:layout_marginEnd="18dp" android:layout_marginTop="10dp" android:scrollbars="none" android:focusable="false" android:visibility="gone">
+        <LinearLayout android:id="@+id/catalog_rows" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="wrap_content"/>
+    </ScrollView>
+    <LinearLayout android:orientation="vertical" android:layout_width="0dp" android:layout_weight="1"
+        android:clipChildren="false" android:layout_height="match_parent">
     <ViewStub android:id="@+id/library_preview" android:layout="@layout/library_preview"
         android:layout_width="match_parent" android:layout_height="128dp" android:layout_marginTop="8dp"/>
     <LinearLayout android:id="@+id/feature" android:baselineAligned="false" android:visibility="gone" android:gravity="center_vertical"
@@ -74,8 +88,6 @@
         <GridLayout android:id="@+id/grid" android:columnCount="5" android:alignmentMode="alignBounds"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingBottom="24dp"/>
     </ScrollView>
-    <ViewStub android:id="@+id/service_stub" android:layout="@layout/service_preview"
-        android:layout_width="match_parent" android:layout_height="match_parent"/>
     <LinearLayout android:id="@+id/rail_caption" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:visibility="gone" android:orientation="vertical" android:importantForAccessibility="noHideDescendants"
         android:paddingHorizontal="5dp">
@@ -87,6 +99,8 @@
             android:textColor="@color/credit" android:maxLines="1" android:ellipsize="end"/>
     </LinearLayout>
     </FrameLayout>
+    </LinearLayout>
+    </LinearLayout>
     </LinearLayout>
 </LinearLayout>
     <os.yaai.tv.LoadingScene android:id="@+id/initial_load" android:layout_width="match_parent"

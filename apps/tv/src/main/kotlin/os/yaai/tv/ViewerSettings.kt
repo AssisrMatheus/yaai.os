@@ -48,7 +48,7 @@ internal class ViewerSettings(
     private val host: Activity,
     private val device: () -> Unit,
     private val profile: () -> Unit,
-    private val services: () -> Unit,
+    private val services: (Boolean, Boolean) -> Unit,
     private val restore: () -> Unit,
     private val worker: java.util.concurrent.Executor,
     private val labelsContext: android.content.Context = host,
@@ -127,9 +127,30 @@ internal class ViewerSettings(
             when (val group = groups[index]) {
                 Group.DEVICE -> device()
                 Group.PROFILE -> { close(); profile() }
-                Group.SERVICES -> { close(); services() }
+                Group.SERVICES -> connections(viewer, prefs, index)
                 Group.CATEGORIES -> if (prefs != null) manage(viewer, prefs, index, 0)
                 else -> if (prefs != null) options(viewer, prefs, group, 0)
+            }
+        }
+    }
+
+    // screen: docs/screens/tv-settings.screen.md
+    fun connections(viewer: String, prefs: JSONObject?, focus: Int = Group.SERVICES.ordinal, selected: Int = 0) {
+        primary = ViewerColor.from(prefs)
+        scale = (prefs?.optInt("scale", 100) ?: 100) / 100f
+        val names = listOf(R.string.plex, R.string.jellyfin)
+        val rows = names.map { SettingRow(labelsContext.getString(it), icon = R.drawable.player_server, opens = true) }
+        display(labelsContext.getString(R.string.connected_services), rows, selected, { show(viewer, prefs, focus) }) { index ->
+            val actions = listOf(R.string.libraries, R.string.disconnect).map { SettingRow(labelsContext.getString(it), opens = true) }
+            display(rows[index].title, actions, 0, { connections(viewer, prefs, focus, index) }) { action ->
+                if (action == 0) {
+                    close()
+                    services(index == 0, false)
+                } else {
+                    sheet = android.app.AlertDialog.Builder(host).setTitle(rows[index].title)
+                        .setMessage(R.string.disconnect).setNegativeButton(R.string.cancel, null)
+                        .setPositiveButton(R.string.disconnect) { _, _ -> close(); services(index == 0, true) }.show()
+                }
             }
         }
     }

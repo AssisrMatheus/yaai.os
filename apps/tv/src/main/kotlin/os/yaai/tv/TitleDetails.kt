@@ -15,7 +15,7 @@ internal class TitlePage(host: Activity) : android.app.Dialog(host, R.style.visi
 
 // screen: docs/screens/tv-home.screen.md#queue
 // spec: docs/specs/tv-library.spec.md#browse
-internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: Boolean, scale: Float = 1f, still: android.graphics.Bitmap? = null, act: (Boolean) -> Unit): TitlePage {
+internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: Boolean, scale: Float = 1f, still: android.graphics.Bitmap? = null, extra: Map<Int, () -> Unit> = emptyMap(), act: (Boolean) -> Unit): TitlePage {
     val header = layoutInflater.inflate(R.layout.title_details, findViewById(android.R.id.content), false)
     val title = card.getTag(R.id.detail_title) as? String ?: card.text.lineSequence().first()
     val heading = header.findViewById<TextView>(R.id.detail_title).apply { text = title }
@@ -51,9 +51,14 @@ internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: B
             else -> getString(R.string.play)
         })
         if (playable) add(getString(R.string.queue_add))
+        extra.keys.forEach { add(getString(it)) }
     }
     for (label in listOf(heading, credits, preview)) {
         label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, label.textSize * scale)
+    }
+    fun select(index: Int) {
+        val action = extra.values.elementAtOrNull(index - (actions.size - extra.size))
+        if (action != null) action() else act(index != 0)
     }
     val panel = TitlePage(this)
     panel.setContentView(header)
@@ -61,7 +66,7 @@ internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: B
     panel.listView.adapter = ChoiceRows(this, R.layout.choice, actions.toTypedArray())
     panel.listView.setOnItemClickListener { _, _, index, _ ->
         panel.dismiss()
-        act(index != 0)
+        select(index)
     }
     panel.show()
     panel.listView.requestFocus()
@@ -76,7 +81,7 @@ internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: B
         list.setOnItemClickListener { _, _, index, _ ->
             if (index < actions.size) {
                 panel.dismiss()
-                act(index != 0)
+                select(index)
             } else {
                 val body = if (clipped) listOf(title, credits.text.toString(), summary)
                     .filter { it.isNotBlank() }.joinToString("\n\n") else summary

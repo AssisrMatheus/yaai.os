@@ -26,7 +26,7 @@ internal fun videoHeight(columns: Int) =
 // screen: docs/screens/tv-home.screen.md#states
 /** A single retained drawing, without dummy controls, image requests or a frame loop. */
 internal class LoadingScene(context: Context, attrs: AttributeSet) : View(context, attrs) {
-    enum class Layout { HOME, GRID, APPS }
+    enum class Layout { HOME, GRID, APPS, POSTERS }
     private val dp = resources.displayMetrics.density
     private val ink = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = context.getColor(R.color.surface) }
     private val radius = resources.getDimension(R.dimen.radius_art)
@@ -48,22 +48,29 @@ internal class LoadingScene(context: Context, attrs: AttributeSet) : View(contex
         val available = width - sidebar
         val pitch = available.toFloat() / columns
         val w = artWidth(available, columns, (18 * dp).toInt()).toFloat()
-        val h = w * 9 / 16
+        val h = if (layout == Layout.POSTERS) w * 1.5f else w * 9 / 16
         fun shape(x: Float, y: Float, width: Float, height: Float, opacity: Int = 255) {
             ink.alpha = opacity
             canvas.drawRoundRect(x, y, x + width, y + height, radius, radius, ink)
         }
         var y = 9 * dp
+        if (layout == Layout.POSTERS) {
+            shape(sidebar.toFloat(), y + 14 * dp, available * 0.42f, 28 * dp)
+            shape(sidebar.toFloat(), y + 55 * dp, available * 0.32f, 14 * dp, 175)
+            shape(sidebar.toFloat(), y + 84 * dp, available * 0.51f, 14 * dp, 155)
+            shape(sidebar.toFloat(), y + 141 * dp, 128 * dp, 21 * dp)
+            y += 174 * dp
+        }
         if (layout == Layout.HOME) {
             val feature = resources.getDimension(featureHeight(columns))
             val preview = resources.getDimension(videoHeight(columns))
-            shape(0f, y + feature * 0.19f, width * 0.44f, 36 * dp)
-            shape(0f, y + feature * 0.45f, width * 0.29f, 16 * dp, 175)
-            shape(0f, y + feature * 0.66f, 144 * dp, 42 * dp)
-            shape(156 * dp, y + feature * 0.66f, 110 * dp, 42 * dp, 175)
+            shape(sidebar.toFloat(), y + feature * 0.19f, available * 0.44f, 36 * dp)
+            shape(sidebar.toFloat(), y + feature * 0.45f, available * 0.29f, 16 * dp, 175)
+            shape(sidebar.toFloat(), y + feature * 0.66f, 144 * dp, 42 * dp)
+            shape(sidebar + 156 * dp, y + feature * 0.66f, 110 * dp, 42 * dp, 175)
             shape(width - preview * 16 / 9, y + (feature - preview) / 2, preview * 16 / 9, preview)
             y += feature
-            shape(0f, y + 16 * dp, 128 * dp, 21 * dp)
+            shape(sidebar.toFloat(), y + 16 * dp, 128 * dp, 21 * dp)
             y += 51 * dp
         }
         while (y < height) {

@@ -2,7 +2,7 @@
 description: Native player negotiation, text delivery, controls and hardware verification baseline.
 tags: [specs, player, old]
 superseded_by: '[[specs/player.spec#Remote transport]]'
-commit: pending
+commit: e88129d
 ---
 
 # Remote transport

@@ -2,7 +2,7 @@
 description: Browse YouTube collections and manage saved videos and ratings on the signed-in account.
 tags: [screens, youtube]
 superseded_by: '[[screens/youtube-home.screen#TV collections]]'
-commit: pending
+commit: 5552816
 ---
 
 # YouTube Home

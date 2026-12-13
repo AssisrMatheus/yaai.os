@@ -92,7 +92,22 @@ internal fun Instrumentation.checkBrowse() {
         val strip = focus.parent.parent as HorizontalScrollView
         val offset = strip.scrollX
         check(offset == 600) { "Expected the fourth visible slot to end at the focused tile, got $offset" }
-        shelves.append(grid, cards(2, 3) + cards(1, 4), 1f, false, false) {}
+        // spec: docs/specs/android-video.spec.md#device-dialogue-check
+        val videos = first.toMutableList()
+        fun neighbor(from: Int, forward: Boolean) = shelfNeighbor(from, videos.size, forward,
+            shelves::key, { videos[it].tag as? String })
+        fun steps(from: Int) = DirectSteps(previous = neighbor(from, false) != null, next = neighbor(from, true) != null)
+        videos.forEachIndexed { i, card -> card.tag = "video-$i" }
+        check(directCompletion(steps(index), false, true) == CompletionAction.WAIT)
+        val appended = cards(2, 3) + cards(1, 4)
+        appended.forEachIndexed { i, card -> card.tag = "new-$i" }
+        videos.addAll(appended)
+        shelves.append(grid, appended, 1f, false, false) {}
+        check(neighbor(index, true) == 20 && neighbor(20, false) == index)
+        check(directCompletion(steps(index), false, false) == CompletionAction.NEXT)
+        check(directCompletion(steps(videos.lastIndex), false, false) == CompletionAction.CLOSE)
+        val queued = steps(videos.lastIndex).copy(entry = 7L)
+        check(!queued.available(false) && directCompletion(queued, false, true) == CompletionAction.NEXT)
         layout()
         check(focus.hasFocus() && focus.parent.parent === strip && strip.scrollX == offset)
         check(!shelves.nearEnd(index, 4))

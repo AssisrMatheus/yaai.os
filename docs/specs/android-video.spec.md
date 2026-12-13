@@ -101,6 +101,8 @@ Write direct files through a session-owned cache writer. Check retirement before
 
 ### Device dialogue check
 
+On device, exercise playback completion against a mounted YouTube shelf. While its next page is pending, wait. After another shelf and then its own continuation arrive, skip unrelated cards and step both ways. Stop at the boundary and let an explicit queue entry take priority.
+
 The separate scopes check uses an isolated Android preferences file to verify reopening a show, film collection and YouTube choices, track reordering, explicit Off and viewer isolation. Remove its own fixture after the check.
 
 Exercise the actual extractor with two consecutive large attachment headers and no payload bytes available. Require exact byte jumps and end of input after the second jump.

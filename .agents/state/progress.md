@@ -1,8 +1,9 @@
 # Progress
 
-G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-vision-edges.md.
+G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-unified-library.md.
 
-- Open 2, blocked 0, done 63.
+- Open 2, blocked 0, done 67.
+- T-066 through T-069 accepted. Household cbcfbfb installed on Shield. Emulator stopped. Remaining frame pacing and live playback checks belong to T-003.
 - T-065 carousel edges accepted. Household ee52139 installed and verified on Shield. Emulator stopped.
 - T-061 through T-064 independently accepted. Household dc353c3 superseded. Emulator stopped. No running jobs.
 - T-056 through T-060 accepted. Household f6ebb0f superseded. T-003 retains device coverage and T-051 tracks Vision.

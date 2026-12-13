@@ -25,7 +25,8 @@ internal class QueueMenu(
         focus = null
     }
 
-    fun show(rows: JSONArray) {
+    // screen: docs/screens/youtube-home.screen.md#behaviours
+    fun show(rows: JSONArray, dearrow: Boolean) {
         sheet?.dismiss()
         val menu = AlertDialog.Builder(host).setTitle(R.string.queue)
         val items = List(rows.length()) { rows.getJSONObject(it) }
@@ -42,7 +43,7 @@ internal class QueueMenu(
             }
             val detail = listOfNotNull(host.getString(source),
                 host.getString(R.string.queue_failed).takeIf { item.getBoolean("failed") }).joinToString(host.getString(R.string.metadata_separator))
-            item.getString("title") to detail
+            item.recordingTitle(dearrow && source == R.string.youtube) to detail
         }
         val selected = items.indexOfFirst { it.getBoolean("selected") }
         val target = items.indexOfFirst { it.getLong("entry") == focus }.takeIf { it >= 0 } ?: selected
@@ -86,7 +87,7 @@ internal class QueueMenu(
                 if (index < items.lastIndex) add(R.string.queue_down)
                 add(R.string.queue_remove)
             }
-            sheet = AlertDialog.Builder(host).setTitle(item.getString("title"))
+            sheet = AlertDialog.Builder(host).setTitle(names[index].first)
                 .choices(actions.map { host.getString(it) }.toTypedArray()) { _, choice ->
                     when (actions[choice]) {
                         R.string.play -> send("play", entry, index)
@@ -97,7 +98,7 @@ internal class QueueMenu(
                             send("remove", entry, index)
                         }
                     }
-                }.setOnCancelListener { show(rows) }.show().anchorTo(Anchor.QUEUE)
+                }.setOnCancelListener { show(rows, dearrow) }.show().anchorTo(Anchor.QUEUE)
         }.show().anchorTo(Anchor.QUEUE)
         surface.listView.apply {
             post {

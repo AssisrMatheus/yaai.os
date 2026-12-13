@@ -316,6 +316,11 @@ pub(crate) const TV: &[Message<'static>] = &[
         elapsed: "%1$s",
         duration: "%2$s",
     },
+    Message::TvTimeWithSkips {
+        elapsed: "%1$s",
+        duration: "%2$s",
+        adjusted: "%3$s",
+    },
     Message::TvTrackAudio,
     Message::TvTrackAuto,
     Message::TvTrackFailed,

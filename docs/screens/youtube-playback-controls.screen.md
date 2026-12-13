@@ -77,6 +77,8 @@ Anchor playback option lists above the trailing controls. Contain focus in the l
 
 For opted-in YouTube recordings, mark every valid SponsorBlock skip interval before and after it plays. Preserve the time scale during scrubbing. Clear markers on replacement, unknown duration, live playback or disabled lookups. The playhead remains visible above the bands.
 
+On TV with SponsorBlock enabled, automatically skip only paid promotions and unpaid or self-promotions. Honor mute-only reports for those categories by silencing just the recording during the interval, including on replay. Leave other categories and full-video labels alone. After an automatic skip, show a subdued notice below the heading for four seconds without a sound or advance warning. Show the duration without skips in parentheses beside the original duration. Count overlaps once, exclude mutes and keep seeking on the original timeline. No submission or editing controls.
+
 Show Live for a broadcast and the offset when behind the live edge. Label audio with the language, provider label and readable codec or channel name when known. Distinguish otherwise identical tracks by number. Show one Jump to live action immediately beside Play or Pause when behind. Hide recording speed, elapsed time and the fixed-duration seek bar on live timelines. Offer Auto and the available video qualities for adaptive playback. On recordings show elapsed time and duration together only once duration is known.
 
 When a library video has multiple direct files, list them first in Quality with their technical differences and checked selection. Switch at the current position, retaining pause, speed and compatible tracks. Recover once to the prior version on startup failure. Show conversion controls for the default file only. From a default-file conversion, return to Original before choosing a different file. When an alternate needs compatible audio, indicate AAC on that selection and keep the other versions reachable.
@@ -102,6 +104,11 @@ When a library item has no loaded collection or search siblings, look up other e
 On TV open a bottom sheet in place of the strip. Show Queue first. Below it show More from this channel for YouTube, or Related titles for a library. Left and Right browse each row. Down moves to the second row and Up from the first available row restores the control. Give each row its own noninteractive artwork and text placeholders while waiting. Announce the pending row by name. Keep the first row usable while the second loads. Never move existing focus on a late reply. Keep the control position for dismissal. Label the next item once and omit repeated queue labels. Offer the active viewer’s [[screens/tv-queue.screen]] occurrences in order, starting focus on the next available item. Exclude the playing occurrence and failed entries. Include available playable siblings from the open library collection or explicit library search results. For signed-in YouTube request the current video’s channel uploads. Only match the current channel when using local videos. Never treat every search match as a channel sibling. Show the source or context, title and available artwork. Never fill gaps from a general feed. Keep queue management on its icon. Allow Back while loading and distinguish an empty selection from a failed read. Directions browse, OK or a click plays the chosen item, and Back restores the previous control without changing playback.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/SponsorBand.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/Community.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/VideoSurface.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/SponsorBandTest.kt`
 
 - `apps/tv/src/androidTest/kotlin/os/yaai/tv/BrowseCheck.kt`
 

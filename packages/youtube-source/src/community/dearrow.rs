@@ -104,6 +104,20 @@ pub fn branding(
     watch_url: &str,
     cancelled: &std::sync::atomic::AtomicBool,
 ) -> Result<Branding, CommunityError> {
+    let mut brand = tv_branding(watch_url, cancelled)?;
+    brand.title = brand.title.and_then(|text| clean_title(&text));
+    Ok(brand)
+}
+
+/// Retain capitalization markers until the TV sentence formatter runs.
+///
+/// # Errors
+/// Returns the same errors as [`branding`].
+/// spec: docs/specs/youtube-source.spec.md#community-services
+pub fn tv_branding(
+    watch_url: &str,
+    cancelled: &std::sync::atomic::AtomicBool,
+) -> Result<Branding, CommunityError> {
     let video_id = super::video_id(watch_url).ok_or(CommunityError::InvalidSelection)?;
     let url = url::Url::parse(BRANDING_URL)
         .and_then(|base| base.join(&super::hash_prefix(video_id)))
@@ -172,7 +186,7 @@ fn select(body: &[u8], video_id: &str) -> Result<Branding, CommunityError> {
         .titles
         .into_iter()
         .find(|title| !title.original && (title.locked || title.votes >= 0))
-        .and_then(|title| clean_title(&title.text));
+        .and_then(|title| clean_title(&title.text).map(|_| title.text));
     let thumbnail = entry
         .thumbnails
         .into_iter()
@@ -246,7 +260,7 @@ mod tests {
         assert_eq!(
             select(body, "Ab9_-123456").unwrap(),
             Branding {
-                title: Some("How iOS ships updates".to_owned()),
+                title: Some("  How >iOS   ships\n updates ".to_owned()),
                 thumbnail: Some(CommunityThumbnail {
                     video_id: "Ab9_-123456".to_owned(),
                     timestamp: 42.5,

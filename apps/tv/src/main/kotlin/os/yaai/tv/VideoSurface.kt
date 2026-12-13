@@ -489,6 +489,19 @@ class VideoSurface(
     internal val inferredRate get() = current?.cadence?.rate ?: 0
 
     fun mutePreview(value: Boolean) { current?.player?.volume = if (value) 0f else 1f }
+
+    // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+    fun mutePromotion(muted: Boolean) {
+        val session = current ?: return
+        val saved = session.beforePromotion
+        if (muted && saved == null) {
+            session.beforePromotion = session.player.volume
+            session.player.volume = 0f
+        } else if (!muted && saved != null) {
+            session.player.volume = saved
+            session.beforePromotion = null
+        }
+    }
     val autoplay get() = current?.player?.playWhenReady == true
     val playing get() = current?.player?.isPlaying == true
 
@@ -704,6 +717,7 @@ class VideoSurface(
 
     // spec: docs/specs/android-video.spec.md#lifetime-and-playback
     private inner class Session(var startPosition: Long, val broadcast: Boolean) : Player.Listener {
+        var beforePromotion: Float? = null
         private val trace = if (DEVELOPMENT && context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
             PlaybackTrace(android.os.SystemClock.elapsedRealtime()) else null
         val player = ExoPlayer.Builder(context)

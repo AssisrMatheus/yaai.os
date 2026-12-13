@@ -30,9 +30,11 @@ class DialogueCheck : Instrumentation() {
     private var browse = false
     private var streams = false
     private var channelEmotes = false
+    private var promotions: Bundle? = null
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        promotions = arguments?.takeIf { it.getString("check") == "promotions" }
         scopes = arguments?.getString("check") == "scopes"
         details = arguments?.getString("check") == "details"
         browse = arguments?.getString("check") == "browse"
@@ -44,6 +46,11 @@ class DialogueCheck : Instrumentation() {
     override fun onStart() {
         var stage = "load"
         try {
+            promotions?.let {
+                stage = "promotions"
+                finish(Activity.RESULT_OK, checkPromotions(it))
+                return
+            }
             if (streams) {
                 stage = "streams"
                 val host = checkStreams()

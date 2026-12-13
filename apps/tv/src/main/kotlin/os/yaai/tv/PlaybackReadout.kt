@@ -2,7 +2,6 @@ package os.yaai.tv
 
 import android.text.format.DateUtils
 import android.view.View
-import android.widget.SeekBar
 import android.widget.TextView
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
@@ -28,9 +27,10 @@ internal fun playbackRefreshNeeded(visible: Boolean, hide: Boolean, jumpShown: B
 // The seek preview takes exclusive ownership of the bar until it commits or cancels.
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 internal class PlaybackClock(private val layer: View, private val requireSeekable: Boolean = false, private val source: () -> VideoSurface?) {
-    private val bar = layer.findViewById<SeekBar>(R.id.timeline)
+    private val bar = layer.findViewById<PlaybackTimeline>(R.id.timeline)
     private val clock = layer.findViewById<TextView>(R.id.clock)
     private var last: PlaybackTime? = null
+    private var lastBands = emptyList<SponsorBand>()
     private var previewing = false
     private val sample = Runnable { refresh(previewing) }
 
@@ -61,12 +61,17 @@ internal class PlaybackClock(private val layer: View, private val requireSeekabl
         if (bar.max != value.maximum) bar.max = value.maximum
         if (!preview && bar.progress != value.elapsed) bar.progress = value.elapsed
         if (bar.secondaryProgress != value.buffered) bar.secondaryProgress = value.buffered
-        if (last != value.time || bar.stateDescription == null && value.maximum > 0) {
+        if (last != value.time || lastBands !== bar.bands || bar.stateDescription == null && value.maximum > 0) {
             last = value.time
+            lastBands = bar.bands
+            val adjusted = if (live) null else lastBands.durationWithoutSkips(value.maximum)
             clock.text = when {
                 value.time.behind -> layer.resources.getString(R.string.live_offset, DateUtils.formatElapsedTime(value.time.position))
                 value.time.live -> layer.resources.getString(R.string.live)
                 value.maximum == 0 -> ""
+                adjusted != null -> layer.resources.getString(R.string.time_with_skips,
+                    DateUtils.formatElapsedTime(value.time.position), DateUtils.formatElapsedTime(value.time.duration),
+                    DateUtils.formatElapsedTime(adjusted / 1000))
                 else -> layer.resources.getString(R.string.time_pair, DateUtils.formatElapsedTime(value.time.position),
                     DateUtils.formatElapsedTime(value.time.duration))
             }

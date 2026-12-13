@@ -1447,7 +1447,7 @@ class HomeActivity : Activity() {
     private fun channelMenu(index: Int, state: JSONObject) {
         val origin = if (index >= 0) controls.getOrNull(index + tabs)?.text
             else videoLayer?.findViewById<TextView>(R.id.videoTitle)?.text
-        val page = ChannelPage(this, scale, motion, { url, publish ->
+        val page = ChannelPage(this, scale, motion, dearrow, { url, publish ->
             artwork.execute {
                 val bitmap = thumbnail(url)?.let { videoBitmap(it, 800) }
                 if (bitmap != null) runOnUiThread { publish(bitmap) }
@@ -1576,6 +1576,8 @@ class HomeActivity : Activity() {
         else if (pending.isInTouchMode) pageNear(controls.indexOf(pending) - tabs)
     }
 
+    private val dearrow get() = preferences?.optBoolean("dearrow") == true
+
     private fun bindVideos(result: JSONObject, append: Boolean) {
         val videos = result.getJSONArray("videos")
         val grid = findViewById<GridLayout>(R.id.grid)
@@ -1584,10 +1586,12 @@ class HomeActivity : Activity() {
         val buttons = List(videos.length()) { index ->
             val video = videos.getJSONObject(index)
             val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
+            val live = video.optBoolean("live")
+            val title = video.recordingTitle(dearrow)
             button.text = if (active == 3) {
                 button.maxLines = 3
-                message(R.string.youtube) + "\n" + video.getString("title")
-            } else video.getString("title")
+                message(R.string.youtube) + "\n" + title
+            } else title
             button.tag = video.getString("id")
             val row = video.optInt("row", -1)
             val shelf = when {
@@ -1599,7 +1603,6 @@ class HomeActivity : Activity() {
             if (usesShelves) button.setTag(R.id.browse_shelf, shelf)
             button.setTag(R.id.kicker, video.opt("channel") as? String)
             button.setTag(R.id.videoMeta, videoMetadata(video))
-            val live = video.optBoolean("live")
             val clock = videoClock(video)
             val progress = if (live) 0 else video.optInt("watchedPercent").takeIf { it in 1..100 } ?: 0
             button.setTag(R.id.duration_label, VideoOverlay(clock, live, progress))
@@ -1831,7 +1834,7 @@ class HomeActivity : Activity() {
                             videoLayer?.let(::renderPlayback)
                         }
                         if (occurrence == 0L) videoLayer?.let(::loadSteps)
-                        queueMenu.show(rows)
+                        queueMenu.show(rows, dearrow)
                     }
                     "play" -> playVideo(-1, local = result)
                     "queued" -> playVideo(-1, queued = result)
@@ -2046,7 +2049,7 @@ class HomeActivity : Activity() {
         }
         playerStrip = PlayerStrip(layer, ::playbackAction, ::reveal, this.scale, glass)
         val heading = layer.findViewById<TitleHeadline>(R.id.videoTitle)
-        heading.text = local?.getString("title") ?: queued?.getString("title") ?: item?.text
+        heading.text = local?.getString("title") ?: queued?.recordingTitle(youtube && dearrow) ?: item?.text
         val detail = local?.opt("releaseYear") as? String ?: when {
             twitch != null -> twitchAudience(twitch)
             queued?.optString("source") == "youtube" -> youtubeAudience(queued)
@@ -2077,9 +2080,7 @@ class HomeActivity : Activity() {
         }
         layer.setOnClickListener { control(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
         reveal()
-        if (youtube && preferences?.optBoolean("sponsorblock") == true) community.start(id) { bands ->
-            if (videoLayer === layer) layer.findViewById<PlaybackTimeline>(R.id.timeline).bands = bands
-        }
+        if (youtube && preferences?.optBoolean("sponsorblock") == true) community.start(id, layer)
         layer.post(tick)
         // A fresh plan retains the original operation, including the history request and queue occurrence.
         fun resolve(replacement: Long?, play: Boolean, broadcast: JSONObject? = null): Unit = resolver.execute {
@@ -2780,6 +2781,7 @@ class HomeActivity : Activity() {
 
     private fun showPlaybackChoices() {
         val layer = videoLayer ?: return
+        val formatTitles = dearrow
         val profile = owner
         val playing = occurrence
         val collection = controls
@@ -2880,7 +2882,7 @@ class HomeActivity : Activity() {
                         .filter { it.getString("video") != video }.distinctBy { it.getString("video") }
                     val videos = uploads.map { item ->
                             val clock = videoClock(item)
-                            PlaybackChoice(item.getString("title"), listOfNotNull(item.opt("channel") as? String, clock)
+                            PlaybackChoice(item.recordingTitle(formatTitles), listOfNotNull(item.opt("channel") as? String, clock)
                                 .joinToString(getString(R.string.metadata_separator)), video = item.getString("video"),
                                 thumbnail = item.opt("image") as? String)
                         }
@@ -2895,7 +2897,8 @@ class HomeActivity : Activity() {
                 else JSONObject(library(filesDir.absolutePath, "", payload.toString())).optJSONArray("rows")
             val picks = if (rows == null) emptyList() else List(rows.length()) { index ->
                 val item = rows.getJSONObject(index)
-                QueuePick(item.getLong("entry"), item.getString("title"), item.optString("provider"), item.getBoolean("failed"))
+                val source = item.optString("provider")
+                QueuePick(item.getLong("entry"), item.recordingTitle(formatTitles && source == "youtube"), source, item.getBoolean("failed"))
             }
             val queue = upcoming(picks, playing)
             runOnUiThread {
@@ -3262,10 +3265,7 @@ class HomeActivity : Activity() {
                 if (dragging && preview?.following == true && surface?.playing == true && now > revealUntil) {
                     preview?.finish(false, silent = true)
                 }
-                if (reportingProvider == "youtube" && !dragging && playbackState == "ready" &&
-                    surface?.let(community::skip) == true) {
-                    notifyViewer(R.string.sponsor_skipped)
-                }
+                if (reportingProvider == "youtube" && !dragging && playbackState == "ready") surface?.let(community::skip)
                 reportClock(false)
                 val visible = layer.findViewById<View>(R.id.strip).visibility == View.VISIBLE
                 if (playbackRefreshNeeded(visible, shouldHidePlayback(), showingLiveJump, surface?.behind == true)) {
@@ -3792,7 +3792,7 @@ class HomeActivity : Activity() {
         fun current() = !mark.cancelled && mark.ticket == request
         // screen: docs/screens/youtube-home.screen.md#behaviours
         val video = button.getTag(R.id.duration_label) as? VideoOverlay
-        val middle = video?.let { youtubeMiddleFrame(id, preferences?.optBoolean("dearrow") == true, it.live) }
+        val middle = video?.let { youtubeMiddleFrame(id, dearrow, it.live) }
         if (middle != null) {
             community.replace(id, ::current) { title, image ->
                 if (current() && ownsCard(grid, button)) {

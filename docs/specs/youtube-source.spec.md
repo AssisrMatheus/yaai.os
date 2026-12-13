@@ -125,16 +125,18 @@ On explicit request resolve the selected video's live chat continuation from TV 
 
 ### Community services
 
-- Desktop and Android workers use the same optional DeArrow branding and SponsorBlock segment lookups for [[screens/youtube-home.screen]]. Only canonical eleven-character video IDs qualify. Send four lowercase hexadecimal digits of the SHA-256 digest for lookups and select the matching entry locally. Only the selected thumbnail request carries the ID and frame time.
+- Desktop and Android workers use optional DeArrow branding and SponsorBlock segment lookups for [[screens/youtube-home.screen]]. Only canonical eleven-character video IDs qualify. Send four lowercase hexadecimal digits of the SHA-256 digest for lookups and select the matching entry locally. Only the selected thumbnail request carries the ID and frame time.
 - Allow credential-free HTTPS GETs to `sponsor.ajay.app` and `dearrow-thumb.ajay.app` only. Verify host and certificate, refuse redirects, user information and explicit ports, and stop on cancellation or after five seconds. Limit JSON to 1 MiB and images to 2 MiB. Keep the original artwork and title or continue without skips on failure.
-- Use the first non-original locked or non-negatively rated submission for each replacement. Strip `>`, collapse whitespace and reject remaining control characters or empty titles. Accept only finite non-negative thumbnail times.
-- Keep up to 64 sponsor skips of at least one second in start order. Once per playback session, seek to a segment’s end on confirmed position inside it with more than half a second remaining. Ignore duration differences over two seconds when both durations are known.
+- Use the first non-original locked or non-negatively rated submission for each replacement. Keep `>` until the TV formatter has protected the indicated words. Otherwise strip `>`, collapse whitespace and reject remaining control characters or empty titles. Accept only finite non-negative thumbnail times.
+- Keep up to 64 intervals of at least one second in start order. On TV accept only `sponsor` and `selfpromo` with `skip` or `mute` actions. Treat an omitted action as a skip. Keep desktop limited to sponsor skips. Only skips enter the seek list. Once per playback session, seek to a segment’s end on confirmed position inside it with more than half a second remaining. Ignore duration differences over two seconds when both durations are known.
 
 ### Product boundary
 
 - The signed-in YouTube Home feed is an explicitly configured source. Exclude unrelated suggestions outside it, related videos, advertising, inferred preferences or stream resolution.
 
 ## Covers
+
+- `apps/tv/src/youtube/community.rs`
 
 - `packages/youtube-source/`
 - `apps/tv/src/youtube.rs`

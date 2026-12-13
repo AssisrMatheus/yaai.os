@@ -17,7 +17,7 @@ import org.json.JSONObject
 
 // screen: docs/screens/youtube-home.screen.md#tv-collections
 internal class ChannelPage(
-    private val host: Activity, private val scale: Float, private val motion: Boolean,
+    private val host: Activity, private val scale: Float, private val motion: Boolean, private val dearrow: Boolean,
     private val load: (String, (Bitmap) -> Unit) -> Unit,
     private val request: (Int) -> Boolean, private val play: (JSONObject, List<JSONObject>) -> Unit
 ) : Dialog(host, R.style.vision) {
@@ -109,7 +109,7 @@ internal class ChannelPage(
             }
             stack.addView(hero)
             tile(hero, item, 316)
-            hero.addView(label(item.getString("title"), 23).apply {
+            hero.addView(label(item.recordingTitle(dearrow), 23).apply {
                 maxLines = 3
                 setPadding(dp(18), 0, dp(12), 0)
             }, LinearLayout.LayoutParams(0, -2, 1f))
@@ -151,7 +151,7 @@ internal class ChannelPage(
         val card = layoutInflater.inflate(R.layout.video, line, false) as Button
         val width = dp(size)
         val height = width * 9 / 16
-        val title = item.getString("title")
+        val title = item.recordingTitle(dearrow)
         card.contentDescription = title
         card.setBackgroundResource(R.drawable.portrait_focus)
         card.setTextColor(context.getColor(R.color.foreground))

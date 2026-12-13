@@ -296,6 +296,7 @@
   "switch-profile": "Trocar de perfil",
   "time-left": "Faltam {value}",
   "time-pair": "{elapsed} / {duration}",
+  "time-with-skips": "{elapsed} / {duration} ({adjusted})",
   "track-audio": "Áudio",
   "track-auto": "Automático",
   "track-failed": "Esta faixa não está mais disponível.",

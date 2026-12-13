@@ -17,6 +17,24 @@ const DURATION_TOLERANCE: f64 = 2.0;
 /// Upper bound on segments kept for one video.
 const SEGMENT_LIMIT: usize = 64;
 
+/// The desktop adapter supports seeks only. TV can also silence the recording.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Policy {
+    /// Paid promotions with skip actions.
+    Desktop,
+    /// Paid and unpaid promotions, with their submitted action.
+    Tv,
+}
+
+/// A validated action. Only skips may be passed to the seek controller.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SegmentAction {
+    /// Seek to the end once.
+    Skip,
+    /// Temporarily silence the recording without changing position.
+    Mute,
+}
+
 /// One sponsor span in seconds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Segment {
@@ -64,56 +82,93 @@ pub fn segments(
     video_id: &str,
     abort: &(dyn Fn() -> bool + Sync),
 ) -> Result<Vec<Segment>, CommunityError> {
+    Ok(fetch(video_id, abort, Policy::Desktop)?
+        .into_iter()
+        .map(|(span, _)| span)
+        .collect())
+}
+
+/// Fetch the TV viewer's paid and unpaid promotion intervals.
+///
+/// # Errors
+/// Returns the same selection, cancellation and service errors as [`segments`].
+/// spec: docs/specs/youtube-source.spec.md#community-services
+pub fn tv_segments(
+    video_id: &str,
+    abort: &(dyn Fn() -> bool + Sync),
+) -> Result<Vec<(Segment, SegmentAction)>, CommunityError> {
+    fetch(video_id, abort, Policy::Tv)
+}
+
+/// Limit the server response and independently enforce the same policy locally.
+fn fetch(
+    video_id: &str,
+    abort: &(dyn Fn() -> bool + Sync),
+    policy: Policy,
+) -> Result<Vec<(Segment, SegmentAction)>, CommunityError> {
     if !super::valid_id(video_id) {
         return Err(CommunityError::InvalidSelection);
     }
     let mut url = url::Url::parse(SEGMENTS_URL)
         .and_then(|base| base.join(&super::hash_prefix(video_id)))
         .map_err(|_| CommunityError::Unavailable)?;
+    let (categories, actions) = match policy {
+        Policy::Desktop => (r#"["sponsor"]"#, r#"["skip"]"#),
+        Policy::Tv => (r#"["sponsor","selfpromo"]"#, r#"["skip","mute"]"#),
+    };
     let _ = url
         .query_pairs_mut()
-        .append_pair("categories", r#"["sponsor"]"#)
-        .append_pair("actionTypes", r#"["skip"]"#);
+        .append_pair("categories", categories)
+        .append_pair("actionTypes", actions);
     let response = http::get(&url, SEGMENTS_LIMIT, abort)?;
     match response.status {
         404 => Ok(Vec::new()),
-        _ if response.is_success() => parse(&response.body, video_id),
+        _ if response.is_success() => parse(&response.body, video_id, policy),
         _ => Err(CommunityError::Unavailable),
     }
 }
 
-/// Keep the selected video's valid sponsor skips, ordered by start.
-fn parse(body: &[u8], video_id: &str) -> Result<Vec<Segment>, CommunityError> {
+/// Keep the selected video's valid actions, ordered by start.
+fn parse(
+    body: &[u8],
+    video_id: &str,
+    policy: Policy,
+) -> Result<Vec<(Segment, SegmentAction)>, CommunityError> {
     let videos: Vec<Video> =
         serde_json::from_slice(body).map_err(|_| CommunityError::Unavailable)?;
-    let mut kept: Vec<Segment> = videos
+    let mut kept: Vec<_> = videos
         .into_iter()
         .filter(|video| video.video_id == video_id)
         .flat_map(|video| video.segments)
         .filter(|reported| {
             reported.category == "sponsor"
-                && reported
-                    .action_type
-                    .as_deref()
-                    .is_none_or(|action| action == "skip")
+                || (policy == Policy::Tv && reported.category == "selfpromo")
         })
         .filter_map(|reported| {
+            let action = match reported.action_type.as_deref() {
+                None | Some("skip") => SegmentAction::Skip,
+                Some("mute") if policy == Policy::Tv => SegmentAction::Mute,
+                _ => return None,
+            };
             let [start, end] = reported.segment;
             let valid = start.is_finite()
                 && end.is_finite()
                 && start >= 0.0
                 && end - start >= MINIMUM_SEGMENT;
-            valid.then_some(Segment {
-                start,
-                end,
-                video_duration: reported
-                    .video_duration
-                    .filter(|duration| duration.is_finite() && *duration > 0.0),
-            })
+            valid.then_some((
+                Segment {
+                    start,
+                    end,
+                    video_duration: reported
+                        .video_duration
+                        .filter(|duration| duration.is_finite() && *duration > 0.0),
+                },
+                action,
+            ))
         })
         .take(SEGMENT_LIMIT)
         .collect();
-    kept.sort_by(|left, right| left.start.total_cmp(&right.start));
+    kept.sort_by(|(left, _), (right, _)| left.start.total_cmp(&right.start));
     Ok(kept)
 }
 
@@ -148,6 +203,43 @@ impl Skipper {
 mod tests {
     //! Segment parsing and skip decisions, offline.
     use super::*;
+
+    /// Desktop fixtures exercise the original seek-only contract.
+    fn parse(body: &[u8], id: &str) -> Result<Vec<Segment>, CommunityError> {
+        Ok(super::parse(body, id, Policy::Desktop)?
+            .into_iter()
+            .map(|(s, _)| s)
+            .collect())
+    }
+
+    /// Never convert a mute, label or unrelated category into a seek.
+    #[test]
+    fn tv_keeps_only_paid_and_unpaid_skip_and_mute_actions() {
+        let body = br#"[{"videoID":"Ab9_-123456","segments":[
+            {"segment":[6,8],"category":"selfpromo","actionType":"mute"},
+            {"segment":[0,60],"category":"sponsor","actionType":"full"},
+            {"segment":[2,4],"category":"selfpromo","actionType":"skip"},
+            {"segment":[4,6],"category":"sponsor","actionType":"mute"},
+            {"segment":[0,2],"category":"sponsor","actionType":"skip"},
+            {"segment":[8,10],"category":"interaction","actionType":"skip"},
+            {"segment":[10,12],"category":"intro","actionType":"mute"}
+        ]}]"#;
+        let spans = super::parse(body, "Ab9_-123456", Policy::Tv).unwrap();
+        let actions: Vec<_> = spans
+            .iter()
+            .map(|(span, action)| (span.start, *action))
+            .collect();
+        assert_eq!(
+            actions,
+            [
+                (0.0, SegmentAction::Skip),
+                (2.0, SegmentAction::Skip),
+                (4.0, SegmentAction::Mute),
+                (6.0, SegmentAction::Mute)
+            ]
+        );
+        assert_eq!(parse(body, "Ab9_-123456").unwrap().len(), 1);
+    }
 
     /// Reject malformed IDs before evaluating the cancellation token or opening a connection.
     #[test]

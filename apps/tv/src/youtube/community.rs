@@ -78,7 +78,8 @@ extern "system" fn Java_os_yaai_tv_Community_sponsors<'local>(
     unowned
         .with_env(|env| {
             let spans = flag(&VIDEO, id).and_then(|cancelled| {
-                community::segments(&video.to_string(), &|| cancelled.load(Ordering::Relaxed)).ok()
+                community::tv_segments(&video.to_string(), &|| cancelled.load(Ordering::Relaxed))
+                    .ok()
             });
             let Some(spans) = spans else {
                 return JString::from_str(env, "[]");
@@ -86,12 +87,26 @@ extern "system" fn Java_os_yaai_tv_Community_sponsors<'local>(
             // Snapshot the bounded intervals once before the skipper consumes them.
             let ranges: Vec<_> = spans
                 .iter()
-                .map(|span| (span.start, span.end, span.video_duration))
+                .map(|(span, action)| {
+                    (
+                        span.start,
+                        span.end,
+                        span.video_duration,
+                        *action == community::SegmentAction::Mute,
+                    )
+                })
+                .collect();
+            let skips = spans
+                .into_iter()
+                .filter_map(|(span, action)| match action {
+                    community::SegmentAction::Skip => Some(span),
+                    community::SegmentAction::Mute => None,
+                })
                 .collect();
             if let Ok(mut guard) = VIDEO.lock()
                 && let Some(job) = guard.as_mut().filter(|job| job.id == id)
             {
-                job.skips = Some(Skipper::new(spans));
+                job.skips = Some(Skipper::new(skips));
             }
             JString::from_str(env, serde_json::json!(ranges).to_string())
         })
@@ -137,7 +152,7 @@ extern "system" fn Java_os_yaai_tv_Community_branding<'local>(
         .with_env(|env| {
             let result = flag(&GRID, id).and_then(|cancelled| {
                 let url = format!("https://www.youtube.com/watch?v={video}");
-                let brand = community::branding(&url, &cancelled).ok()?;
+                let brand = community::tv_branding(&url, &cancelled).ok()?;
                 let frame = brand.thumbnail.and_then(|t| t.address());
                 Some(serde_json::json!({"title":brand.title,"frame":frame}).to_string())
             });

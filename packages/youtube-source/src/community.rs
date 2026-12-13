@@ -7,9 +7,9 @@ mod dearrow;
 mod http;
 mod sponsorblock;
 
-pub use dearrow::{Branding, CommunityThumbnail, branding, thumbnail};
+pub use dearrow::{Branding, CommunityThumbnail, branding, thumbnail, tv_branding};
 pub use http::CommunityError;
-pub use sponsorblock::{Segment, Skipper, segments};
+pub use sponsorblock::{Segment, SegmentAction, Skipper, segments, tv_segments};
 
 /// Length of a canonical video identifier in ASCII bytes.
 const VIDEO_ID_LENGTH: usize = 11;

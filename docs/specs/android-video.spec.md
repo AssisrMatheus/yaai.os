@@ -101,6 +101,8 @@ Write direct files through a session-owned cache writer. Check retirement before
 
 ### Device dialogue check
 
+The opt-in promotions check uses the public SponsorBlock lookup for a supplied video ID and a local silent recording of the matching duration. Verify seeks at the supplied paid and self-promotion positions, notice expiry, adjusted time and replay. Do not open a YouTube account or send watch reports.
+
 On device, exercise playback completion against a mounted YouTube shelf. While its next page is pending, wait. After another shelf and then its own continuation arrive, skip unrelated cards and step both ways. Stop at the boundary and let an explicit queue entry take priority.
 
 The separate scopes check uses an isolated Android preferences file to verify reopening a show, film collection and YouTube choices, track reordering, explicit Off and viewer isolation. Remove its own fixture after the check.
@@ -131,6 +133,7 @@ Use an instrumentation-only ASS sample with adjacent four-second lines, an overl
 - `apps/tv/src/test/kotlin/os/yaai/tv/PreviewFramesTest.kt`
 
 - `apps/tv/src/androidTest/kotlin/os/yaai/tv/DialogueCheck.kt`
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/PromotionsCheck.kt`
 - `apps/tv/src/androidTest/kotlin/os/yaai/tv/ScopesCheck.kt`
 
 - `apps/tv/src/styled.rs`

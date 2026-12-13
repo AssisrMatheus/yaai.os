@@ -37,6 +37,15 @@ internal fun shelfWindow(first: Int, column: Int, width: Int, count: Int): IntRa
     return (start - 1).coerceAtLeast(0) until minOf(count, start + width + 2)
 }
 
+// The edge previews are outside the full columns, even after the sidebar changes the pitch.
+internal fun shelfOffset(current: Int, column: Int, columns: Int, pitch: Int): Int =
+    current.coerceIn((column - columns + 1).coerceAtLeast(0) * pitch, column * pitch)
+
+private fun HorizontalScrollView.pitch(columns: Int): Int {
+    val line = getChildAt(0)
+    return (width - line.paddingStart - line.paddingEnd) / columns
+}
+
 internal class BrowseShelves {
     private data class Row(val shelf: Shelf, val indices: List<Int>, val view: LinearLayout, val strip: HorizontalScrollView)
     private val rows = mutableListOf<Row>()
@@ -87,8 +96,7 @@ internal class BrowseShelves {
         return listOf(0, 1, -1, 2, -2).flatMap { delta ->
             val row = rows.getOrNull(anchor + delta) ?: return@flatMap emptyList()
             val column = if (delta == 0) row.indices.indexOf(index).coerceAtLeast(0) else positions[row.shelf.key] ?: 0
-            val line = row.strip.getChildAt(0) as LinearLayout
-            val pitch = (row.strip.width - line.paddingEnd) / width
+            val pitch = row.strip.pitch(width)
             val first = if (pitch > 0) row.strip.scrollX / pitch else column
             row.indices.slice(shelfWindow(first, column, width, row.indices.size))
         }
@@ -97,15 +105,16 @@ internal class BrowseShelves {
     private var extended: View? = null
 
     // screen: docs/screens/tv-home.screen.md#library
-    // Only the shelf viewport uses the trailing safe inset. Card pitch stays on the content grid.
-    private fun extend(view: View, inset: Int) {
+    // Keep the clipping frame beside the sidebar from the first frame of its return.
+    private fun extend(view: View, start: Int, end: Int) {
         val params = view.layoutParams as ViewGroup.MarginLayoutParams
-        params.marginEnd = -inset
+        params.marginStart = -start
+        params.marginEnd = -end
         view.layoutParams = params
     }
 
     fun detach() {
-        extended?.let { extend(it, 0) }
+        extended?.let { extend(it, 0, 0) }
         extended = null
         original.forEach { (card, params) ->
             (card.parent as? ViewGroup)?.removeView(card)
@@ -127,25 +136,30 @@ internal class BrowseShelves {
         val context = grid.context
         val groups = cards.indices.groupBy { cards[it].getTag(R.id.browse_shelf) as Shelf }
         val root = grid.rootView.findViewById<ViewGroup>(R.id.home_content)
-        val inset = root.paddingEnd
-        if (groups.any { (shelf, group) -> shelf.horizontal && group.size > grid.columnCount }) {
-            extended = root.findViewById<View>(R.id.collection_pane).parent as View
-            extend(requireNotNull(extended), inset)
+        val pane = root.findViewById<View>(R.id.collection_pane)
+        val overflow = groups.any { (shelf, group) -> shelf.horizontal && group.size > grid.columnCount }
+        val start = if (overflow && pane.visibility == View.GONE) root.paddingStart else 0
+        val end = if (overflow) root.paddingEnd else 0
+        if (overflow) {
+            extended = (pane.parent as View).also { extend(it, start, end) }
         }
         for ((shelf, group) in groups) {
             val chunks = if (shelf.horizontal) listOf(group) else group.chunked(grid.columnCount)
             chunks.forEachIndexed { part, indices ->
                 val container = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
                 if (part == 0 && shelf.title.isNotEmpty() && !(firstHeadingOutside && rows.isEmpty())) {
-                    container.addView(shelfHeading(context, shelf.title, scale))
+                    container.addView(shelfHeading(context, shelf.title, scale), LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                    ).apply { marginStart = start; marginEnd = end })
                 }
                 val strip = HorizontalScrollView(context).apply {
                     isHorizontalScrollBarEnabled = false
-                    isSmoothScrollingEnabled = motion
+                    // Avoid a native focus scroll to zero while the row is still being measured.
+                    isSmoothScrollingEnabled = false
                     isFocusable = false
                 }
                 val line = LinearLayout(context)
-                if (shelf.horizontal && indices.size > grid.columnCount) line.setPaddingRelative(0, 0, inset, 0)
+                line.setPaddingRelative(start, 0, end, 0)
                 strip.addView(line)
                 container.addView(strip)
                 indices.forEach { index ->
@@ -165,15 +179,22 @@ internal class BrowseShelves {
                 rows.add(Row(shelf, indices, container, strip))
                 if (shelf.horizontal) strip.setOnScrollChangeListener { _, x, _, old, _ ->
                     if (!strip.isInTouchMode || strip.width == 0 || container.parent !== grid) return@setOnScrollChangeListener
-                    val pitch = ((strip.width - line.paddingEnd) / grid.columnCount).coerceAtLeast(1)
+                    val pitch = strip.pitch(grid.columnCount).coerceAtLeast(1)
                     if (x / pitch == old / pitch) return@setOnScrollChangeListener
                     val column = (x / pitch + grid.columnCount / 2).coerceAtMost(indices.lastIndex)
                     positions[shelf.key] = column
                     browse(indices[column])
                 }
-                val remembered = positions[shelf.key] ?: 0
-                if (remembered > 0) strip.post {
-                    if (!strip.hasFocus()) strip.scrollTo(line.getChildAt(remembered)?.left ?: 0, 0)
+                // A remounted strip can receive focus before it has a width. Restore before the first draw.
+                if (shelf.horizontal) strip.addOnLayoutChangeListener { _, _, _, _, _, oldLeft, _, oldRight, _ ->
+                    if (oldRight != oldLeft) return@addOnLayoutChangeListener
+                    strip.isSmoothScrollingEnabled = motion
+                    val column = positions[shelf.key] ?: 0
+                    if (column in 1..indices.lastIndex) {
+                        val pitch = strip.pitch(grid.columnCount)
+                        val offset = if (strip.hasFocus()) shelfOffset(0, column, grid.columnCount, pitch) else column * pitch
+                        strip.scrollTo(offset, 0)
+                    }
                 }
             }
         }
@@ -185,13 +206,8 @@ internal class BrowseShelves {
         positions[row.shelf.key] = column
         if (row.shelf.horizontal) {
             val strip = row.strip
-            val line = strip.getChildAt(0) as LinearLayout
-            val card = line.getChildAt(column)
-            if (card.isLaidOut) {
-                val margin = (card.layoutParams as LinearLayout.LayoutParams).marginEnd
-                val right = card.right + margin + line.paddingEnd - strip.width
-                val left = card.left - margin
-                val target = strip.scrollX.coerceIn(right.coerceAtMost(left), left)
+            if (strip.isLaidOut) {
+                val target = shelfOffset(strip.scrollX, column, grid.columnCount, strip.pitch(grid.columnCount))
                 if (motion) strip.smoothScrollTo(target, 0) else strip.scrollTo(target, 0)
             }
         }

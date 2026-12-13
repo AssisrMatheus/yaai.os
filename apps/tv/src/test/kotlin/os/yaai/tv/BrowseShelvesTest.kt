@@ -32,6 +32,14 @@ class BrowseShelvesTest {
 
     private fun IntRange.containsAllCards(cards: IntRange) = cards.all { it in this }
 
+    @Test fun onlyFullColumnsCountWhenCrossingEitherPreview() {
+        assertEquals(0, shelfOffset(0, 3, 4, 300))
+        assertEquals(300, shelfOffset(0, 4, 4, 300))
+        assertEquals(300, shelfOffset(600, 1, 4, 300))
+        assertEquals(0, shelfOffset(300, 0, 4, 300))
+        assertEquals(520, shelfOffset(0, 4, 3, 260))
+    }
+
     @Test fun focusedRowMeetsTheViewportTop() {
         // No allowance for the preceding row's title and year.
         assertEquals(492, rowTop(500, 8))

@@ -31,3 +31,5 @@ Append dated questions, options, recommendations and answers.
 2026-12-13 Codex attempt 1. Update governing docs, implement and verify in TV and associated packages.
 
 Independent PASS. Group editor opens from both menus. Rust 110 passed, one ignored. Clippy, unit tests, browse instrumentation and doc links clean. Shield check pending.
+
+Debug cleanup pass 20688616 KiB, retained below threshold.

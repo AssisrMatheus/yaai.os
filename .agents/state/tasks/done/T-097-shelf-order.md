@@ -32,3 +32,5 @@ Append dated questions, options, recommendations and answers.
 2026-12-13 Codex attempt 2. Fixed first-row navigation, source and art anchor, Library return, Live removal and bounded dynamic keys after validation.
 
 Independent attempt 2 PASS. 133 Rust tests passed, one ignored. Gradle tests, debug build and emulator browse instrumentation passed. Verified move on emulator. IDs compacted for dynamic labels. Workspace lint has unrelated skill errors.
+
+Debug cleanup pass 20635276 KiB, retained below threshold.

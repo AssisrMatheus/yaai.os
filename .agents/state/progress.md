@@ -2,15 +2,17 @@
 
 - T-099 implemented. Projector hardware verification blocked pending ADB.
 
-G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-home-shelves.md.
+G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-library-projector.md.
 
-- T-098 accepted. Shield integration pending under T-003.
+Open 2, blocked 1, done 96. No jobs running. T-099 awaits projector ADB.
 
-- T-097 accepted. Shield integration pending under T-003.
+- T-098 accepted. Shield checks recorded in latest handoff.
 
-- T-096 accepted. Shield integration pending under T-003.
+- T-097 accepted. Shield checks recorded in latest handoff.
 
-- T-095 accepted. Shield integration pending under T-003.
+- T-096 accepted. Shield checks recorded in latest handoff.
+
+- T-095 accepted. Shield checks recorded in latest handoff.
 
 - T-094 accepted at 05d70e7. Shield updated and verified. Emulator stopped. Open 2, blocked 0, done 92.
 - T-093 accepted at 512a53d. Open 2, blocked 0, done 91. Emulator stopped. Shield verified on 512a53d.

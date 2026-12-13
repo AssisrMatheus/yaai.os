@@ -215,7 +215,7 @@ internal class StreamsRows(
             title.text = item.title
             val source = host.getString(if (item.key.startsWith("youtube:")) R.string.youtube else R.string.streams_twitch)
             credit.visibility = if (portrait) View.GONE else View.VISIBLE
-            credit.text = listOf(item.author, source, item.game).filter { it.isNotEmpty() }.joinToString(" · ")
+            credit.text = listOf(item.author, source, item.game).filter { it.isNotEmpty() }.joinToString("\u2003")
             badge.visibility = if (portrait) View.GONE else View.VISIBLE
             badge.text = item.viewers?.let { numbers.format(it) + " " + host.getString(R.string.streams_viewers) }
                 ?: host.getString(R.string.live)

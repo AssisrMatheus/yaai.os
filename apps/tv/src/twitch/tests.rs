@@ -177,6 +177,10 @@ fn transport_rejects_invalid_responses_and_reports_polling_states() {
         ),
         (r#"{"error":"slow_down"}"#, Error::SlowDown),
         (
+            r#"{"status":400,"message":"missing client secret"}"#,
+            Error::ClientSecretRequired,
+        ),
+        (
             r#"{"message":"Invalid refresh token"}"#,
             Error::Unauthorized,
         ),

@@ -90,6 +90,12 @@ internal fun iptvTarget(origin: HttpUrl, target: HttpUrl): Boolean =
 private fun HttpUrl.secure() = isHttps && username.isEmpty() && password.isEmpty() && fragment == null
 private fun HttpUrl.googleVideo() = port == 443 && host.endsWith(".googlevideo.com")
 
+// spec: docs/specs/twitch.spec.md#playback
+internal fun twitchTarget(origin: HttpUrl, target: HttpUrl) =
+    origin.secure() && origin.host == "usher.ttvnw.net" && origin.port == 443 &&
+        origin.encodedPath.startsWith("/api/channel/hls/") && target.secure() &&
+        target.port == 443 && target.host.endsWith(".ttvnw.net")
+
 /** Check both the initial request and every redirected or manifest-supplied target. */
 internal fun permitted(origin: HttpUrl, target: HttpUrl, authenticated: Boolean = false): Boolean =
     origin.secure() && target.secure() &&
@@ -103,13 +109,18 @@ internal fun permitted(origin: HttpUrl, target: HttpUrl, authenticated: Boolean 
 internal fun ignoredRange(range: String?, status: Int): Boolean =
     status in 200..299 && status != 206 && range != null && !range.startsWith("bytes=0-")
 
-private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String, String>, agent: String?, iptv: Boolean = false): DataSource.Factory {
+private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String, String>, agent: String?, iptv: Boolean = false, twitch: Boolean = false): DataSource.Factory {
     // Redirects are resolved before the next connection, even before its DNS lookup.
     val restricted = client.newBuilder().followRedirects(false).addInterceptor { chain ->
         val original = chain.request()
         var target = original.url
         for (hop in 0..MAX_REDIRECTS) {
-            if (if (iptv) !iptvTarget(origin, target) else !permitted(origin, target, headers.isNotEmpty())) throw IOException("Unapproved media origin")
+            val allowed = when {
+                iptv -> iptvTarget(origin, target)
+                twitch -> headers.isEmpty() && twitchTarget(origin, target)
+                else -> permitted(origin, target, headers.isNotEmpty())
+            }
+            if (!allowed) throw IOException("Unapproved media origin")
             val request = original.newBuilder().url(target)
             if (target.host == origin.host && target.port == origin.port) {
                 for ((name, value) in headers) request.header(name, value)
@@ -817,7 +828,7 @@ class VideoSurface(
         fun start(inputs: List<HttpUrl>, headers: Map<String, String>, storage: PlaybackCache?, agent: String?) {
             cache = storage
             val upstream = if (DEVELOPMENT && specimenSource != null) specimenSource
-                else transport(client, inputs.first(), headers, agent, provider == "iptv" && headers.isEmpty())
+                else transport(client, inputs.first(), headers, agent, provider == "iptv" && headers.isEmpty(), provider == "twitch")
             if (headers.isNotEmpty()) {
                 val bounded = client.newBuilder().dispatcher(textCalls).readTimeout(35, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
                 val text = transport(bounded, inputs.first(), headers, null)
@@ -863,7 +874,7 @@ class VideoSurface(
                     val uri = inputs.first()
                     previewSource = { PreviewFrames(cached, Uri.parse(uri.toString()), library?.preview, trace) }
                 }
-                if (broadcast && provider != "iptv") HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists()).createMediaSource(it.item)
+                if (broadcast && provider != "iptv") HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists(provider == "twitch")).createMediaSource(it.item)
                 else if (library != null) DefaultMediaSourceFactory(
                     if (headers.isEmpty()) data else DataSource.Factory { LibraryWindow(data.createDataSource()) }, library
                 )

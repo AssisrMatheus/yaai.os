@@ -12,6 +12,7 @@ use reqwest::{
 use serde::{Deserialize, Serialize, de::value::StrDeserializer};
 use serde_json::{Value, json};
 
+mod playback;
 #[cfg(test)]
 mod tests;
 
@@ -55,6 +56,8 @@ enum Error {
     Unauthorized,
     /// Invalid operation, identifier or configuration.
     Invalid,
+    /// Registered as a confidential client instead of a public TV device.
+    ClientSecretRequired,
     /// Failed read or malformed server response.
     Unavailable,
 }
@@ -71,6 +74,8 @@ enum Operation {
     Refresh,
     /// Verify the access token.
     Validate,
+    /// Resolve a selected live channel for native playback.
+    Playback,
     /// Read current broadcasts of followed channels.
     Following,
     /// Check selected channels for current broadcasts.
@@ -140,6 +145,7 @@ fn execute(
             let grant = client.post(format!("{AUTH}/token")).form(&fields);
             credentials(&fetch(grant)?)
         }
+        Operation::Playback => playback::resolve(client, client_id, token, argument, fetch),
         Operation::Validate => identity(&fetch(validate())?, client_id),
         Operation::Following => {
             let viewer = identity(&fetch(validate())?, client_id)?;
@@ -213,6 +219,7 @@ fn decode(status: StatusCode, bytes: &[u8]) -> Result<Value, Error> {
             match field(&body, "message").or_else(|| field(&body, "error")) {
                 Some("authorization_pending") => Error::AuthorizationPending,
                 Some("slow_down") => Error::SlowDown,
+                Some("missing client secret") => Error::ClientSecretRequired,
                 Some(
                     "Invalid refresh token"
                     | "invalid_grant"
@@ -232,7 +239,7 @@ fn opaque(value: &str) -> bool {
     !value.is_empty() && value.len() <= MAX_FIELD && value.bytes().all(|c| c.is_ascii_graphic())
 }
 
-/// A Twitch login is also used as the chat room and external channel path.
+/// A Twitch login is also used as the chat room and playback channel path.
 fn login(value: &str) -> bool {
     const MAX_LOGIN: usize = 25;
     !value.is_empty()

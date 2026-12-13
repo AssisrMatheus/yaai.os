@@ -12,6 +12,24 @@ import org.junit.Test
 /** Offline checks of the decisions used by the Android player host. */
 @androidx.media3.common.util.UnstableApi
 class VideoSurfaceTest {
+    // spec: docs/specs/twitch.spec.md#playback
+    @Test fun twitchDeliveryStaysOnSecureProviderHosts() {
+        val master = "https://usher.ttvnw.net/api/channel/hls/sample.m3u8".toHttpUrl()
+        val media = "https://video-edge.ttvnw.net/segment.ts".toHttpUrl()
+        assertTrue(twitchTarget(master, master))
+        assertTrue(twitchTarget(master, media))
+        assertFalse(permitted(master, media))
+        for (host in listOf("other.example", "ttvnw.net.example", "fake-ttvnw.net", "edge.ttvnw.net:8443", "user@edge.ttvnw.net")) {
+            assertFalse(twitchTarget(master, "https://$host/segment.ts".toHttpUrl()))
+        }
+        assertFalse(twitchTarget(master, "http://edge.ttvnw.net/x".toHttpUrl()))
+        assertFalse(twitchTarget(media, master))
+        assertTrue(twitchAd("#EXT-X-DATERANGE:ID=stitched-ad"))
+        assertTrue(twitchAd("#EXTINF:2.0,stitched-ad"))
+        assertTrue(twitchAd("#EXT-X-TWITCH-AD-SIGNAL:1"))
+        assertFalse(twitchAd("#EXTINF:2.0,live"))
+    }
+
     // spec: docs/specs/android-video.spec.md#transport
     @Test fun refreshOnlyOneRefusedPublicRecordingBeforeReady() {
         val start = RecordingStartup(true)

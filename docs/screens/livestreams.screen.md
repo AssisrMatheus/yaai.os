@@ -27,14 +27,14 @@ Categories        title     title     title
 
 Follow [[architecture/vision]]. Keep the navigation in place, reserve artwork before fetch,
 and use paper focus without changing card dimensions. Group title, author and source with
-the picture. Game covers are portrait. Load visible and nearby art only.
+the picture. Separate credit fields with spacing. Preserve creator titles without adding bullets or dashes. Crop padded YouTube preview frames to fill 16:9. Game covers are portrait. Load visible and nearby art only.
 
 ## Data
 
 Use current YouTube subscriptions and Live collections, Twitch followed and popular
 broadcasts and game directory covers. On Home prefer games played by followed channels. In a game, put followed broadcasts first for Recommended for you, then preserve source order.
 Come back to intersects recent playback with still-live results, newest first, per viewer.
-A successful Twitch handoff supplies a return target, never a confirmed watch or progress report. Keep up to 50 recent source identities per viewer on this device. Recheck Twitch channels against the live directory and YouTube videos against current feeds. Forget the affected entries on disconnect.
+Record a return target only when playback reaches ready. Keep up to 50 recent source identities per viewer on this device. Recheck Twitch channels against the live directory and YouTube videos against current feeds. Forget the affected entries on disconnect.
 Never include scheduled streams, recordings or promoted rows.
 
 ## States
@@ -80,8 +80,8 @@ or Categories for the game directory. Refresh retries the sources.
 Choose Recommended for you, viewers high to low, viewers low to high or recently started.
 Keep filters local to the selected category.
 
-**Watch** — Open a YouTube broadcast in [[screens/youtube-playback-controls.screen]].
-Offer Twitch chat using the same discussion panel and an explicit external Twitch launch.
+**Watch** — Open a YouTube or authorized Twitch broadcast in [[screens/youtube-playback-controls.screen]].
+Offer Twitch chat using the same discussion panel. If Twitch video is unavailable, explain why and offer chat. Never launch another application.
 Require an authorised ad-free source for native playback under [[adr/0021-service-stream-references.adr]].
 
 **Return** — Back closes the current choice, leaves game detail or restores the sidebar

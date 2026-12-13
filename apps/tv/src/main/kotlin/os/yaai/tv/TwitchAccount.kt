@@ -14,6 +14,9 @@ internal fun nextPollSeconds(error: String, interval: Long): Long? = when (error
     else -> null
 }
 
+// spec: docs/specs/twitch.spec.md#device-authorization
+internal enum class TwitchStatus { CONNECTED, DISCONNECTED, UNAVAILABLE, PUBLIC_CLIENT_REQUIRED }
+
 /** The serial worker owns grants. Directory workers only borrow a short-lived access token. */
 internal class TwitchAccount(private val directory: () -> String, private val client: String) {
     private external fun fetch(operation: String, argument: String, client: String, token: String): String
@@ -53,35 +56,38 @@ internal class TwitchAccount(private val directory: () -> String, private val cl
         }
     }
 
-    // Null means a transient failure. A missing or revoked grant is disconnected.
-    private fun authorize(): Boolean? {
-        if (!configured) return false
-        pending[profile]?.let { if (!install(it)) return null }
+    // spec: docs/specs/twitch.spec.md#device-authorization
+    private fun authorize(): TwitchStatus {
+        if (!configured) return TwitchStatus.DISCONNECTED
+        pending[profile]?.let { if (!install(it)) return TwitchStatus.UNAVAILABLE }
         if (access.isNotEmpty() && SystemClock.elapsedRealtime() < renewAt) return validate()
-        val refresh = store("load") ?: return null
-        if (refresh.isEmpty()) return false
+        val refresh = store("load") ?: return TwitchStatus.UNAVAILABLE
+        if (refresh.isEmpty()) return TwitchStatus.DISCONNECTED
         val result = command("refresh", token = refresh)
-        if (result.optString("error") == "unauthorized") {
-            access = ""
-            return if (store("forget") != null) false else null
+        when (result.optString("error")) {
+            "client_secret_required" -> return TwitchStatus.PUBLIC_CLIENT_REQUIRED
+            "unauthorized" -> {
+                access = ""
+                return if (store("forget") != null) TwitchStatus.DISCONNECTED else TwitchStatus.UNAVAILABLE
+            }
         }
-        if (!result.has("access_token") || !install(result)) return null
+        if (!result.has("access_token") || !install(result)) return TwitchStatus.UNAVAILABLE
         return validate()
     }
 
-    private fun validate(): Boolean? {
+    private fun validate(): TwitchStatus {
         val now = SystemClock.elapsedRealtime()
-        if (now < validateAt) return true
+        if (now < validateAt) return TwitchStatus.CONNECTED
         val reply = command("validate", token = access)
         if (!reply.has("user_id")) {
             if (reply.optString("error") == "unauthorized") renewAt = 0
-            return null
+            return TwitchStatus.UNAVAILABLE
         }
         validateAt = now + TimeUnit.HOURS.toMillis(1)
-        return true
+        return TwitchStatus.CONNECTED
     }
 
-    fun restore(viewer: Long, done: (Boolean?) -> Unit) {
+    fun restore(viewer: Long, done: (TwitchStatus) -> Unit) {
         val ticket = ++generation
         worker.execute {
             if (ticket != generation) return@execute
@@ -143,7 +149,7 @@ internal class TwitchAccount(private val directory: () -> String, private val cl
         fun request(retry: Boolean) {
             worker.execute {
                 if (ticket != generation) return@execute
-                if (authorize() != true) {
+                if (authorize() != TwitchStatus.CONNECTED) {
                     publish(JSONObject().put("error", "unavailable"))
                     return@execute
                 }

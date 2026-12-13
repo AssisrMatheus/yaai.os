@@ -1751,6 +1751,18 @@ class HomeActivity : Activity() {
 
     private fun playerEvent(layer: View, state: String) {
         playbackState = state
+        if (state == "failed" && reportingProvider == "twitch") {
+            val stream = streamRetry
+            if (stream != null) {
+                layer.post {
+                    if (videoLayer === layer && playbackState == "failed") {
+                        closeVideo()
+                        twitchUnavailable(stream, retry = true)
+                    }
+                }
+                return
+            }
+        }
         val entry = occurrence
         if (entry != 0L && (state == "ended" || state == "failed")) {
             completion.record(entry, state)
@@ -1767,16 +1779,18 @@ class HomeActivity : Activity() {
         if (!starts.resumed) return
         closeVideo()
         val item = if (index >= 0) controls.getOrNull(index + tabs) else null
-        val id = queued?.getString("video") ?: (item?.tag as? String) ?: if (local != null) "" else return
+        val twitch = queued?.takeIf { it.optString("source") == "twitch" }
+        val youtube = local == null && twitch == null
+        val id = twitch?.getString("channel") ?: queued?.getString("video") ?: (item?.tag as? String) ?: if (local != null) "" else return
         occurrence = (queued ?: local)?.optLong("entry") ?: 0L
         hasPrevious = (queued ?: local)?.optBoolean("previous") == true
         hasNext = (queued ?: local)?.optBoolean("next") == true
-        reportingProvider = local?.optString("provider", provider) ?: "youtube"
-        val scope = playbackScope(owner, local == null, local?.optString("playbackScope"))
+        reportingProvider = local?.optString("provider", provider) ?: if (twitch != null) "twitch" else "youtube"
+        val scope = playbackScope(owner, youtube, local?.optString("playbackScope"))
         val ticket = ++playbackGeneration
-        val resume = if (local == null && signedIn) CompletableFuture<Long>() else null
+        val resume = if (youtube && signedIn) CompletableFuture<Long>() else null
         if (local != null) timeline = local.getString("session")
-        else if (signedIn) {
+        else if (youtube && signedIn) {
             startAccount()
             youtubePlaying = id
             val session = java.util.UUID.randomUUID().toString()
@@ -1803,7 +1817,7 @@ class HomeActivity : Activity() {
         playerStrip = PlayerStrip(layer, ::playbackAction, ::reveal, this.scale, glass)
         val heading = layer.findViewById<TitleHeadline>(R.id.videoTitle)
         heading.text = local?.getString("title") ?: queued?.getString("title") ?: item?.text
-        val detail = local?.opt("releaseYear") as? String ?: queued?.let(::videoMetadata)
+        val detail = local?.opt("releaseYear") as? String ?: twitch?.getString("author") ?: queued?.let(::videoMetadata)
             ?: item?.getTag(R.id.videoMeta) as? String
         layer.findViewById<TextView>(R.id.videoMeta).apply {
             this.text = detail
@@ -1822,25 +1836,25 @@ class HomeActivity : Activity() {
         layer.findViewById<View>(R.id.strip).addOnLayoutChangeListener { strip, _, top, _, bottom, _, oldTop, _, oldBottom ->
             if (videoLayer === layer && bottom - top != oldBottom - oldTop) positionCaptions(layer, strip)
         }
-        preview = SeekPreview(layer, { surface }, resolver, if (local != null) null else { target, known -> previewFrame(id, target, known) }, musicView == null) { value, silent ->
+        preview = SeekPreview(layer, { surface }, resolver, if (!youtube) null else { target, known -> previewFrame(id, target, known) }, musicView == null) { value, silent ->
             dragging = value
             playerStrip?.focusBar(value)
             if (!silent) reveal()
         }
         layer.setOnClickListener { control(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE) }
         reveal()
-        if (local == null && preferences?.optBoolean("sponsorblock") == true) community.start(id) { bands ->
+        if (youtube && preferences?.optBoolean("sponsorblock") == true) community.start(id) { bands ->
             if (videoLayer === layer) layer.findViewById<PlaybackTimeline>(R.id.timeline).bands = bands
         }
         layer.post(tick)
         // A fresh plan retains the original operation, including the history request and queue occurrence.
-        fun resolve(replacement: Long?, play: Boolean): Unit = resolver.execute {
+        fun resolve(replacement: Long?, play: Boolean, broadcast: JSONObject? = null): Unit = resolver.execute {
             if (ticket != playbackGeneration) return@execute
             val remembered = scope?.let {
                 PlaybackPreferences(it, getSharedPreferences("playback_choices", MODE_PRIVATE))
             }
             val result = try {
-                local ?: JSONObject(streams(id))
+                if (twitch == null) local ?: JSONObject(streams(id)) else broadcast?.takeIf { it.has("video") }
             } catch (_: org.json.JSONException) {
                 null
             }
@@ -1885,7 +1899,7 @@ class HomeActivity : Activity() {
                         if (renditions?.handle(state) == true) return@VideoSurface
                         playerEvent(layer, state)
                         if (defaultsPending && state == "ready") {
-                            if (local == null && surface?.live == true) rememberStream("youtube:$id")
+                            if (local == null && surface?.live == true) rememberStream("$reportingProvider:$id")
                             if (qualityPending) {
                                 qualityPending = false
                                 if (delivery?.restoreQuality() == true) return@VideoSurface
@@ -1916,12 +1930,15 @@ class HomeActivity : Activity() {
                         local.optJSONArray("files") ?: org.json.JSONArray(), prior?.file, local.optJSONArray("versions"))
                 }
                 player.open(result.getString("video"), if (result.isNull("audio")) null else result.getString("audio"),
-                    headers, startPosition, if (local == null) result.getString("agent") else null, result.optBoolean("live"))
+                    headers, startPosition, if (youtube) result.getString("agent") else null, result.optBoolean("live"))
                 if (!play) player.toggle()
                 if (local != null && local.has("speed")) player.speed(local.getInt("speed") / 100f)
             }
         }
-        resolve(null, local?.optBoolean("autoplay", true) ?: true)
+        if (twitch == null) resolve(null, local?.optBoolean("autoplay", true) ?: true)
+        else twitchAccount.read("playback", id) { plan ->
+            if (ticket == playbackGeneration) resolve(null, true, plan)
+        }
     }
 
     // spec: docs/specs/tv-library.spec.md#jellyfin-video-compatibility
@@ -2679,6 +2696,7 @@ class HomeActivity : Activity() {
         if (occurrence != 0L && hasNext) add(R.string.queue_next)
         if (musicView != null) add(if (musicView?.reading == true) R.string.credits else R.string.lyrics)
         if (occurrence == 0L && combined && (rendered.getOrNull(playbackIndex)?.size ?: 0) > 1) add(R.string.find_source)
+        if (reportingProvider == "twitch") add(R.string.chat)
         if (youtubePlaying != null && signedIn) {
             add(if (rating == 2) R.string.yt_unlike else R.string.yt_like)
             add(if (rating == 4) R.string.yt_undislike else R.string.yt_dislike)
@@ -2723,7 +2741,19 @@ class HomeActivity : Activity() {
             }
             R.string.jump_live -> { player.jumpLive(); return }
             R.string.comments, R.string.chat -> {
-                youtubePlaying?.let {
+                if (reportingProvider == "twitch") {
+                    val stream = streamRetry ?: return
+                    playerStrip?.yielded = true
+                    discussion.openTwitch(stream.getString("channel"), stream.getString("broadcasterId"),
+                        videoLayer, glass, scale, motion) {
+                        if (surface === player) {
+                            reveal()
+                            playerStrip?.restore()
+                        }
+                    }
+                    playerStrip?.dismiss()
+                    videoLayer?.let(::renderPlayback)
+                } else youtubePlaying?.let {
                     playerStrip?.yielded = title == R.string.chat
                     discussion.open(it, videoLayer, title == R.string.chat, glass, scale, motion) {
                         if (surface === player) {
@@ -3964,7 +3994,7 @@ class HomeActivity : Activity() {
         actions.offer(Action(41, 0, ticket, viewerId = owner))
         twitchAccount.restore(owner) { connected ->
             if (active != 7 || ticket != request) return@restore
-            twitchConnected = connected == true
+            twitchConnected = connected == TwitchStatus.CONNECTED
             streamPage.sources(twitchConnected, signedIn)
             if (twitchConnected) {
                 streamPending += 3
@@ -3977,7 +4007,8 @@ class HomeActivity : Activity() {
                         }
                     }
                 }
-            } else if (connected == null) streamPage.submit("following", emptyList(), true)
+            } else if (connected == TwitchStatus.UNAVAILABLE) streamPage.submit("following", emptyList(), true)
+            else if (connected == TwitchStatus.PUBLIC_CLIENT_REQUIRED) notifyViewer(R.string.streams_public_client)
             streamsSettled()
         }
     }
@@ -4104,23 +4135,20 @@ class HomeActivity : Activity() {
     }
 
     private fun watchStream(item: JSONObject) {
-        if (item.optString("source") == "youtube") {
-            playVideo(-1, queued = item)
-            return
-        }
-        val channel = item.getString("channel")
-        dialog = AlertDialog.Builder(this).setTitle(item.getString("author"))
-            .choices(arrayOf(message(R.string.streams_open), message(R.string.chat))) { _, choice ->
-                if (choice == 1) {
-                    discussion.openTwitch(channel, item.getString("broadcasterId"), glass = glass,
-                        scale = scale, motion = motion, dismissed = streamPage::restore)
-                } else {
-                    val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.twitch.tv/$channel"))
-                        .setPackage("tv.twitch.android.app")
-                    if (runCatching { startActivity(intent) }.isFailure) notifyViewer(R.string.unavailable)
-                    else rememberStream("twitch:$channel")
-                }
-            }.show().anchorTo(Anchor.QUEUE, scale)
+        if (item.optString("source") == "twitch" && !resources.getBoolean(R.bool.twitch_playback)) {
+            twitchUnavailable(item, retry = false)
+        } else playVideo(-1, queued = item)
+    }
+
+    private fun twitchUnavailable(item: JSONObject, retry: Boolean) {
+        val prompt = AlertDialog.Builder(this).setTitle(item.getString("author"))
+            .setMessage(if (retry) R.string.play_failed else R.string.streams_video_unavailable)
+            .setPositiveButton(R.string.chat) { _, _ ->
+                discussion.openTwitch(item.getString("channel"), item.getString("broadcasterId"),
+                    glass = glass, scale = scale, motion = motion, dismissed = streamPage::restore)
+            }.setNegativeButton(R.string.cancel, null)
+        if (retry) prompt.setNeutralButton(R.string.retry) { _, _ -> watchStream(item) }
+        dialog = prompt.show().anchorTo(Anchor.QUEUE, scale)
     }
 
     private var choosingForHome = false

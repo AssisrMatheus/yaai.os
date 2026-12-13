@@ -31,6 +31,12 @@ internal fun streamArtwork(address: String): Boolean {
 }
 
 // screen: docs/screens/livestreams.screen.md
+/** Only YouTube wraps widescreen previews in padded 4:3 containers. */
+internal fun streamBitmap(host: String, bytes: ByteArray): Bitmap? =
+    if (host == "static-cdn.jtvnw.net") cardBitmap(bytes, 640)
+    else videoBitmap(bytes, 640)?.let(::framedVideo)
+
+// screen: docs/screens/livestreams.screen.md
 /** One page owns the bitmap budget. Recycled and offscreen views release their requests. */
 internal class StreamsArt(private val motion: () -> Boolean) {
     private val main = Handler(Looper.getMainLooper())
@@ -118,7 +124,7 @@ internal class StreamsArt(private val motion: () -> Boolean) {
                 if (!response.isSuccessful || body.contentType()?.type != "image") return null
                 val source = body.source()
                 if (source.request(2L * 1024 * 1024 + 1) || load.cancelled) return null
-                cardBitmap(source.readByteArray(), 640)
+                streamBitmap(response.request.url.host, source.readByteArray())
             }
         } catch (_: IOException) {
             null

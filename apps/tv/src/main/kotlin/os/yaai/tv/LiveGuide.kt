@@ -156,8 +156,8 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
         addView(info)
         addView(compactShade)
         addView(body)
-        body.addView(marker)
         body.addView(grid)
+        body.addView(marker)
         body.addView(artwork)
         body.addView(remaining)
         body.addView(elapsed)
@@ -341,7 +341,8 @@ internal class LiveGuide(context: Context, private val send: (String) -> Unit) :
         }
         marker.visibility = if (!vod && rows.length() > 0 && now in start until end) VISIBLE else GONE
         if (marker.visibility == VISIBLE) {
-            marker.place(x(now), top - gap, dp(2), rows.length() * pitch)
+            val stroke = dp(2).coerceAtLeast(1)
+            marker.place(x(now) - stroke / 2, top - gap, stroke, rows.length() * pitch)
             marker.alpha = 0.85f
         }
         finish(model, detail)

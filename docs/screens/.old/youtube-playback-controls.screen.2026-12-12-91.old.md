@@ -2,7 +2,7 @@
 description: Control the current YouTube video from a strip over the picture.
 tags: [screens, youtube, old]
 superseded_by: '[[screens/youtube-playback-controls.screen#Android TV]]'
-commit: pending
+commit: 93e5d31
 ---
 
 # YouTube playback controls

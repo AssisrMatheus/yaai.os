@@ -2,7 +2,7 @@
 description: YouTube account adapter using Google device authorization, the YouTube Data API and the account's authorized TV endpoints.
 tags: [specs, sources, old]
 superseded_by: '[[specs/youtube-source.spec#Live chat]]'
-commit: pending
+commit: 93e5d31
 ---
 
 # YouTube source

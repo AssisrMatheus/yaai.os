@@ -2,7 +2,7 @@
 description: Read a selected Twitch channel in the shared live chat panel.
 tags: [tv, twitch, chat, old]
 superseded_by: '[[specs/twitch-chat.spec#Emotes]]'
-commit: pending
+commit: 93e5d31
 ---
 
 # Twitch chat

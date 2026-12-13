@@ -123,6 +123,7 @@ internal class Discussion(
     private var textScale = 1f
     private val authors = intArrayOf(R.color.sky, R.color.lilac, R.color.rose, R.color.amber, R.color.sea_glass)
     private var emotes: ChatEmotes? = null
+    private var twitch: TwitchChat? = null
     private var rows = emptyList<DiscussionEntry>()
     private lateinit var list: ListView
     private lateinit var status: TextView
@@ -130,6 +131,8 @@ internal class Discussion(
 
     fun close() {
         ticket++
+        twitch?.close()
+        twitch = null
         if (::list.isInitialized) {
             list.removeCallbacks(poll)
             list.setOnScrollListener(null)
@@ -210,7 +213,19 @@ internal class Discussion(
 
     fun open(id: String, layer: View? = null, chat: Boolean = false, glass: Boolean = true,
              scale: Float = 1f, motion: Boolean = true, dismissed: () -> Unit = {}) {
+        present(id, layer, chat, glass, scale, motion, null, dismissed)
+    }
+
+    // spec: docs/specs/twitch-chat.spec.md#reader
+    fun openTwitch(login: String, broadcasterId: String, layer: View? = null, glass: Boolean = true,
+                   scale: Float = 1f, motion: Boolean = true, dismissed: () -> Unit = {}) {
+        present("twitch:$login", layer, true, glass, scale, motion, TwitchChat(login, broadcasterId), dismissed)
+    }
+
+    private fun present(id: String, layer: View?, chat: Boolean, glass: Boolean, scale: Float,
+                        motion: Boolean, room: TwitchChat?, dismissed: () -> Unit) {
         close()
+        twitch = room
         video = id
         live = chat
         overlay = false
@@ -243,7 +258,7 @@ internal class Discussion(
         list = panel.findViewById(R.id.discussionList)
         val adapter = Messages()
         list.adapter = adapter
-        if (live || layer != null) {
+        if (layer != null) {
             if (!live) {
                 val header = placement.parent as ViewGroup
                 header.removeView(placement)
@@ -273,7 +288,7 @@ internal class Discussion(
         if (live) {
             list.isStackFromBottom = true
             list.setOnKeyListener { _, key, event ->
-                if (key != KeyEvent.KEYCODE_DPAD_LEFT && key != KeyEvent.KEYCODE_DPAD_RIGHT) false
+                if (layer == null || key != KeyEvent.KEYCODE_DPAD_LEFT && key != KeyEvent.KEYCODE_DPAD_RIGHT) false
                 else {
                     if (event.action == KeyEvent.ACTION_DOWN) placement.requestFocus()
                     true
@@ -410,7 +425,7 @@ internal class Discussion(
         place()
         dialog.show()
         activity()
-        if (live) placement.requestFocusFromTouch()
+        if (live) list.requestFocusFromTouch()
         request(if (live) 37 else 20, 0)
     }
 
@@ -422,7 +437,21 @@ internal class Discussion(
     private fun request(action: Int, index: Int) {
         pending = action to index
         if (action != 37 || index == 0) show(R.string.comments_loading)
-        send(action, index, ++ticket, video)
+        val room = twitch
+        if (room == null) {
+            send(action, index, ++ticket, video)
+            return
+        }
+        val batch = room.page()
+        if (batch.optBoolean("error")) {
+            room.close()
+            twitch = null
+        } else if (index == 1 && batch.optJSONArray("rows")?.length() == 0) {
+            pending = null
+            list.postDelayed(poll, batch.getLong("delay"))
+            return
+        }
+        receive(++ticket, action, batch)
     }
 
     private fun prefetch(start: Int, end: Int) {
@@ -532,7 +561,7 @@ internal class Discussion(
         page.more = result.optBoolean("more") && (live || page.rows.size > offset)
         if (emotes == null && page.rows.isNotEmpty() && (live || page.rows.any { it.has("runs") })) {
             val adapter = list.adapter as Messages
-            emotes = ChatEmotes(betterTtv = live) {
+            emotes = ChatEmotes(betterTtv = live, broadcasterId = twitch?.broadcasterId) {
                 if (live) list.transcriptMode = AbsListView.TRANSCRIPT_MODE_DISABLED
                 adapter.notifyDataSetChanged()
             }
@@ -551,6 +580,7 @@ internal class Discussion(
             val latest = if (touch) follow else target == page.rows.lastIndex
             list.transcriptMode = if (latest) AbsListView.TRANSCRIPT_MODE_ALWAYS_SCROLL else AbsListView.TRANSCRIPT_MODE_DISABLED
             project(DiscussionEntry(false, target))
+            if (offset == 0 && sheet != null && !list.isInTouchMode) list.requestFocus()
             if (touch && !follow) list.setSelectionFromTop(target, topOffset)
             if (latest && offset > 0 && animateChat && arrivals in 1..2) animateArrival(list, arrivals)
         } else {

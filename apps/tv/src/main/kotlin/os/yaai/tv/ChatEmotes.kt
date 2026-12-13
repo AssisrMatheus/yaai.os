@@ -22,12 +22,35 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONException
+import org.json.JSONObject
+
+// spec: docs/specs/twitch-chat.spec.md#emotes
+private val twitchImage = Regex("https://static-cdn[.]jtvnw[.]net/emoticons/v2/[a-zA-Z0-9_-]{1,80}/static/dark/2[.]0")
+private val bttvId = Regex("[a-f0-9]{24}")
+
+internal fun channelCatalogue(id: String?): String? =
+    if (id != null && Regex("[1-9][0-9]{0,19}").matches(id)) "https://api.betterttv.net/3/cached/users/twitch/$id"
+    else null
+
+internal fun betterTtvCode(code: String, id: String) =
+    code.length in 1..64 && code.none { it.isWhitespace() } && bttvId.matches(id)
+
+private fun catalogue(rows: JSONArray?): Map<String, String> = buildMap {
+    if (rows == null) return@buildMap
+    for (index in 0 until rows.length().coerceAtMost(512)) {
+        val item = rows.optJSONObject(index) ?: continue
+        val id = item.opt("id") as? String ?: continue
+        val code = item.opt("code") as? String ?: continue
+        if (betterTtvCode(code, id)) put(code, id)
+    }
+}
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 private val standardEmoji = Regex("https://www[.]youtube[.]com/s/gaming/emoji/[A-Fa-f0-9]+/emoji_u[A-Fa-f0-9]+(?:_[A-Fa-f0-9]+)*[.]png")
 
-internal fun allowedChatImage(url: String, liveEmoji: Boolean = false): Boolean {
+internal fun allowedChatImage(url: String, liveEmoji: Boolean = false, twitch: Boolean = false): Boolean {
     if (url.length !in 1..2048) return false
+    if (twitch) return liveEmoji && twitchImage.matches(url)
     if (liveEmoji && standardEmoji.matches(url)) return true
     val address = try { URI(url) } catch (_: URISyntaxException) { return false }
     return address.scheme == "https" && address.rawAuthority in setOf("yt3.ggpht.com", "yt3.googleusercontent.com") &&
@@ -42,7 +65,7 @@ internal fun emoteBounds(width: Int, height: Int, target: Int): Pair<Int, Int> {
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 /** Only visible rows request images. No chat, account headers or cookies go to either CDN. */
-internal class ChatEmotes(betterTtv: Boolean, private val changed: () -> Unit) {
+internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, private val changed: () -> Unit) {
     private class NativeRange
     private val client = OkHttpClient.Builder().followRedirects(false)
         .callTimeout(5, TimeUnit.SECONDS).build()
@@ -50,6 +73,8 @@ internal class ChatEmotes(betterTtv: Boolean, private val changed: () -> Unit) {
     private val main = Handler(Looper.getMainLooper())
     private var closed = false
     private var codes = emptyMap<String, String>()
+    private val twitch = broadcasterId != null
+    private var channelCodes = emptyMap<String, String>()
     private val pending = mutableSetOf<String>()
     private val retryAfter = LruCache<String, Long>(256)
     // One panel owns up to 8 MiB of successful frames, keyed by the exact public asset URL.
@@ -60,25 +85,28 @@ internal class ChatEmotes(betterTtv: Boolean, private val changed: () -> Unit) {
     private val words = Regex("\\S{1,64}(?=\\s|$)")
 
     init {
-        if (betterTtv) worker.execute {
-            val data = read("https://api.betterttv.net/3/cached/emotes/global", 256 * 1024) ?: return@execute
-            val rows = try {
-                JSONArray(data.toString(Charsets.UTF_8))
+        if (betterTtv) {
+            loadCatalogue("https://api.betterttv.net/3/cached/emotes/global", false)
+            channelCatalogue(broadcasterId)?.let { loadCatalogue(it, true) }
+        }
+    }
+
+    // spec: docs/specs/twitch-chat.spec.md#emotes
+    private fun loadCatalogue(url: String, channel: Boolean) {
+        worker.execute {
+            val data = read(url, 256 * 1024)?.toString(Charsets.UTF_8) ?: return@execute
+            val entries = try {
+                if (!channel) catalogue(JSONArray(data))
+                else {
+                    val root = JSONObject(data)
+                    catalogue(root.optJSONArray("sharedEmotes")) + catalogue(root.optJSONArray("channelEmotes"))
+                }
             } catch (_: JSONException) {
                 return@execute
             }
-            val idPattern = Regex("[a-f0-9]{24}")
-            val entries = buildMap {
-                for (index in 0 until rows.length().coerceAtMost(256)) {
-                    val item = rows.optJSONObject(index) ?: continue
-                    val id = item.optString("id")
-                    val code = item.optString("code")
-                    if (idPattern.matches(id) && code.length in 1..64) put(code, id)
-                }
-            }
             main.post {
                 if (!closed) {
-                    codes = entries
+                    if (channel) channelCodes = entries else codes = entries
                     changed()
                 }
             }
@@ -137,13 +165,13 @@ internal class ChatEmotes(betterTtv: Boolean, private val changed: () -> Unit) {
                liveEmoji: Boolean) {
         if (closed || start < 0 || end <= start || end > label.length || height <= 0) return
         label.setSpan(NativeRange(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (allowedChatImage(url, liveEmoji)) inlineImage(label, start, end, url, resources, height)
+        if (allowedChatImage(url, liveEmoji, twitch)) inlineImage(label, start, end, url, resources, height)
     }
 
     fun style(label: SpannableStringBuilder, start: Int, resources: Resources, height: Int) {
-        if (codes.isEmpty()) return
+        if (codes.isEmpty() && channelCodes.isEmpty()) return
         for (match in words.findAll(label, start)) {
-            val id = codes[match.value] ?: continue
+            val id = channelCodes[match.value] ?: codes[match.value] ?: continue
             val from = match.range.first
             if (from > start && !label[from - 1].isWhitespace()) continue
             val end = match.range.last + 1

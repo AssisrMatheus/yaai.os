@@ -54,3 +54,4 @@ Use the contracts indexed below.
 | Android video surface | [[specs/android-video.spec]] |
 | Paired TV grant exchange | [[specs/television-oauth.spec]] |
 | Live TV | [[specs/live-tv.spec]] |
+| Twitch discussion | [[specs/twitch-chat.spec]] |

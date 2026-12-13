@@ -2,7 +2,7 @@
 description: Previous community artwork fallback on TV.
 tags: [screens, youtube]
 superseded_by: '[[screens/youtube-home.screen#Behaviours]]'
-commit: pending
+commit: 3beaead
 ---
 
 # YouTube Home

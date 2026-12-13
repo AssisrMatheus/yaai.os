@@ -16,7 +16,7 @@ pub use chat::{LiveChatMessage, LiveChatPage};
 mod comments;
 mod feeds;
 mod home;
-pub use home::{HomePage, HomeRow};
+pub use home::{HomePage, HomeRow, ShelfFeed};
 
 pub use actions::{ChannelPage, PlaylistOption, VideoChannel};
 pub use comments::{Comment, CommentId, CommentPage, Comments};

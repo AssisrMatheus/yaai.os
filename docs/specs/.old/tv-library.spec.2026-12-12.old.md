@@ -2,7 +2,7 @@
 description: Connect profile-owned media servers to TV browsing and native playback.
 tags: [specs, sources, tv, old]
 superseded_by: '[[specs/tv-library.spec#Discovery]]'
-commit: pending
+commit: c1e10aa
 ---
 
 ### Discovery

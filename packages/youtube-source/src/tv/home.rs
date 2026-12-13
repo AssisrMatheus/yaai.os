@@ -1,4 +1,4 @@
-//! Signed Home shelves and independent continuation scopes.
+//! Signed Home and Lives shelves with independent continuation scopes.
 //! spec: docs/specs/youtube-source.spec.md#collections
 
 use super::{
@@ -9,7 +9,27 @@ use crate::YouTubeClient;
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
-/// A vertical page of the configured Home source.
+/// Signed TV destinations with independently paged shelves.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShelfFeed {
+    /// The viewer's Home recommendations.
+    Home,
+    /// The provider's Live destination.
+    Lives,
+}
+
+impl ShelfFeed {
+    /// A continuation already identifies its destination.
+    fn payload(self, cursor: Option<&str>) -> Value {
+        match (self, cursor) {
+            (_, Some(key)) => json!({"continuation": key}),
+            (Self::Home, None) => Collection::Home.browse(),
+            (Self::Lives, None) => json!({"browseId": "FEtopics_live"}),
+        }
+    }
+}
+
+/// A vertical page of the configured TV source.
 pub struct HomePage {
     /// Ordered shelves that contain playable videos.
     pub rows: Vec<HomeRow>,
@@ -33,16 +53,13 @@ impl YouTubeClient {
     /// Read one vertical page without losing its group boundaries.
     /// # Errors
     /// Returns signed request failures.
-    pub fn home_rows(
+    pub fn shelf_rows(
         &self,
         token: &AccessToken,
+        feed: ShelfFeed,
         cursor: Option<&str>,
     ) -> Result<HomePage, SourceError> {
-        let payload = cursor.map_or_else(
-            || Collection::Home.browse(),
-            |key| json!({"continuation":key}),
-        );
-        innertube(token, "browse", payload).map(|response| parse(&response))
+        innertube(token, "browse", feed.payload(cursor)).map(|response| parse(&response))
     }
 
     /// Read one additional horizontal page, never a new vertical feed.
@@ -191,7 +208,21 @@ impl std::fmt::Debug for HomeRow {
 
 #[cfg(test)]
 mod tests {
-    use super::{continuation, json, parse};
+    use super::{ShelfFeed, continuation, json, parse};
+
+    /// Lives has a separate first request and never reissues it on paging.
+    #[test]
+    fn lives_browses_the_live_destination_then_only_its_cursor() {
+        assert_eq!(ShelfFeed::Home.payload(None), json!({"browseId":"default"}));
+        assert_eq!(
+            ShelfFeed::Lives.payload(None),
+            json!({"browseId":"FEtopics_live"})
+        );
+        assert_eq!(
+            ShelfFeed::Lives.payload(Some("next")),
+            json!({"continuation":"next"})
+        );
+    }
 
     /// A trailing continuation belongs to this list. Nested actions never do.
     #[test]

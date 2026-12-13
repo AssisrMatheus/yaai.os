@@ -16,8 +16,8 @@ use jni::{
 use serde_json::{Value, json};
 use yaai_services::queue::ProfileId;
 use yaai_youtube_source::{
-    AccessToken, Collection, PlaybackNonce, PlaybackSession, Rating, SourceError, Video, VideoId,
-    YouTubeClient,
+    AccessToken, Collection, PlaybackNonce, PlaybackSession, Rating, ShelfFeed, SourceError, Video,
+    VideoId, YouTubeClient,
 };
 
 /// Signed-in source and the exact video order shown on this surface.
@@ -81,7 +81,7 @@ impl Account {
             None
         };
         let page = match index {
-            0 => return self.home_feed(append),
+            0 => return self.shelf_feed(ShelfFeed::Home, append),
             1 => self.client.subscriptions(&self.token, cursor),
             2 => self
                 .client
@@ -90,7 +90,8 @@ impl Account {
                 .client
                 .collection(&self.token, Collection::History, cursor),
             4 => self.client.liked_videos(&self.token, cursor),
-            5 if term.trim().chars().count() <= 256 => {
+            5 => return self.shelf_feed(ShelfFeed::Lives, append),
+            6 if term.trim().chars().count() <= 256 => {
                 self.client.search(&self.token, term, cursor)
             }
             _ => return Err(SourceError::InvalidQuery),

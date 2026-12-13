@@ -1,7 +1,7 @@
 //! Preserve the account's action indices while inserting videos into earlier shelves.
 //! spec: docs/specs/youtube-source.spec.md#collections
 
-use super::{Account, Collection, SourceError, Video, VideoId};
+use super::{Account, Collection, ShelfFeed, SourceError, Video, VideoId};
 use serde_json::{Value, json};
 use std::collections::HashSet;
 
@@ -38,10 +38,14 @@ fn register(videos: &mut Vec<Video>, video: Video, row: Option<(usize, &Row)>) -
 }
 
 impl Account {
-    /// Keep top-level Home continuation isolated from individual shelf continuations.
-    pub(super) fn home_feed(&mut self, append: bool) -> Result<Value, SourceError> {
+    /// Keep each vertical continuation isolated from individual shelf continuations.
+    pub(super) fn shelf_feed(
+        &mut self,
+        feed: ShelfFeed,
+        append: bool,
+    ) -> Result<Value, SourceError> {
         let cursor = append.then_some(self.next.as_deref()).flatten();
-        let page = self.client.home_rows(&self.token, cursor)?;
+        let page = self.client.shelf_rows(&self.token, feed, cursor)?;
         self.next = page
             .next_page_token
             .filter(|key| Some(key.as_str()) != cursor);

@@ -36,6 +36,8 @@ On Android, cancel superseded collection reads while awaiting headers or body by
 
 ### Collections
 
+- Lives uses the authenticated TV `FEtopics_live` browse target from MediaServiceCore’s `BrowseApiHelper.getLiveQuery`. Use the same ordered shelves, direct video tiles, duplicate suppression and independent continuations as Home. Keep the provider’s live badges authoritative.
+
 - Home browses the authenticated TV target `default` used by SmartTube. Keep ordinary shelves in order with their supplied labels. Preserve the first playable occurrence of each exact video ID across Home pages. Ignore promotional shelves and nested actions. Flat consumers follow only the feed continuation.
 - On TV keep separate continuations for the vertical feed, each horizontal list (action 36 by row) and the viewer's Watch later context row (39 starts it, 40 continues it). Load as focus approaches the end. Return stable account indices even when a row grows in the middle. Never send the cursors to the UI. Reset them on feed replacement. Watch later membership is independent of Home discovery.
 - History browses `FEhistory`, Watch later browses `FEmy_youtube` with the Watch later parameter and Trending browses `FEtrending` with its explore parameter. Load a page only on request. If the first Trending page is empty or its browse target is missing, show the Data API mostPopular chart. Treat HTTP 400 on the initial Trending browse as a rejected browse target and use the same chart fallback. Keep chart continuations on the Data API.

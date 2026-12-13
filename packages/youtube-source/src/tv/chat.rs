@@ -129,6 +129,31 @@ struct ChatRun {
 
 /// Restrict artwork to public `YouTube` image hosts.
 pub(super) fn image(icon: &Value) -> Option<String> {
+    artwork(icon, false)
+}
+
+/// Only the static emoji directory is public on the watch host.
+fn standard_emoji(url: &str) -> bool {
+    let Some((version, name)) = url
+        .strip_prefix("https://www.youtube.com/s/gaming/emoji/")
+        .and_then(|path| path.split_once('/'))
+    else {
+        return false;
+    };
+    !version.is_empty()
+        && version.bytes().all(|byte| byte.is_ascii_hexdigit())
+        && name
+            .strip_prefix("emoji_u")
+            .and_then(|name| name.strip_suffix(".png"))
+            .is_some_and(|codes| {
+                codes.split('_').all(|code| {
+                    !code.is_empty() && code.bytes().all(|byte| byte.is_ascii_hexdigit())
+                })
+            })
+}
+
+/// Only live emoji may reference the standard emoji PNG collection.
+fn artwork(icon: &Value, live_emoji: bool) -> Option<String> {
     icon.get("thumbnails")
         .or_else(|| icon.get("sources"))?
         .as_array()?
@@ -138,9 +163,34 @@ pub(super) fn image(icon: &Value) -> Option<String> {
             let url = item.get("url")?.as_str()?;
             (url.len() <= 2048
                 && (url.starts_with("https://yt3.ggpht.com/")
-                    || url.starts_with("https://yt3.googleusercontent.com/")))
+                    || url.starts_with("https://yt3.googleusercontent.com/")
+                    || (live_emoji && standard_emoji(url))))
             .then(|| url.to_owned())
         })
+}
+
+/// Prefer Unicode to shortcodes and readable labels to opaque channel IDs.
+pub(super) fn emoji_label(emoji: &Value) -> Option<&str> {
+    let id = emoji
+        .get("emojiId")
+        .and_then(Value::as_str)
+        .filter(|s| !s.trim().is_empty());
+    id.filter(|text| !text.is_ascii())
+        .or_else(|| {
+            emoji
+                .get("shortcuts")?
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_str)
+                .find(|s| !s.trim().is_empty())
+        })
+        .or_else(|| {
+            emoji
+                .pointer("/image/accessibility/accessibilityData/label")?
+                .as_str()
+                .filter(|s| !s.trim().is_empty())
+        })
+        .or(id)
 }
 
 /// Ignore advertisements and other non-message actions.
@@ -172,15 +222,10 @@ fn message(action: &Value) -> Option<LiveChatMessage> {
     let mut runs = Vec::new();
     let mut remaining = 500;
     for run in row.pointer("/message/runs")?.as_array()?.iter().take(64) {
-        let Some(value) = run
-            .get("text")
-            .or_else(|| {
-                run.pointer("/emoji/emojiId")
-                    .filter(|id| id.as_str().is_some_and(|s| !s.is_ascii()))
-            })
-            .or_else(|| run.pointer("/emoji/shortcuts/0"))
-            .or_else(|| run.pointer("/emoji/emojiId"))
-            .and_then(Value::as_str)
+        let emoji = run.get("emoji");
+        let Some(value) = emoji
+            .and_then(emoji_label)
+            .or_else(|| run.get("text")?.as_str())
         else {
             continue;
         };
@@ -188,7 +233,7 @@ fn message(action: &Value) -> Option<LiveChatMessage> {
         remaining = remaining.saturating_sub(text.chars().count());
         runs.push(ChatRun {
             text,
-            image: run.pointer("/emoji/image").and_then(image),
+            image: emoji.and_then(|item| artwork(item.get("image")?, true)),
         });
         if remaining == 0 {
             break;
@@ -301,6 +346,42 @@ mod tests {
         let parsed = page(&result).expect("chat");
         assert_eq!(parsed.cursor.as_deref(), Some("second"));
         assert_eq!(parsed.delay_ms, 2600);
+    }
+
+    #[test]
+    fn preserves_live_emoji_alongside_plain_emote_codes() {
+        let heart = "https://www.youtube.com/s/gaming/emoji/828cb648/emoji_u2764.png";
+        let action = json!({"addChatItemAction":{"item":{"liveChatTextMessageRenderer":{
+            "id":"1","authorName":{"simpleText":"A"},
+            "message":{"runs":[
+                {"emoji":{"emojiId":"❤","shortcuts":[":heart:"],"image":{"thumbnails":[{"url":heart}]}}},
+                {"text":" OMEGALUL "},
+                {"emoji":{"emojiId":"👩🏾‍💻"}},
+                {"emoji":{"emojiId":"channel/id","shortcuts":["",":hi:"],"image":{"sources":[{"url":"https://yt3.ggpht.com/hi"}]}}}
+            ]}
+        }}}});
+        let item = super::message(&action).expect("mixed message");
+        assert_eq!(
+            json!(item.runs),
+            json!([
+                {"text":"❤","image":heart},{"text":" OMEGALUL "},{"text":"👩🏾‍💻"},
+                {"text":":hi:","image":"https://yt3.ggpht.com/hi"}
+            ])
+        );
+        assert!(super::image(&json!({"thumbnails":[{"url":heart}]})).is_none());
+    }
+
+    #[test]
+    fn emoji_only_chat_keeps_accessible_text_without_unsafe_artwork() {
+        let action = json!({"addChatItemAction":{"item":{"liveChatTextMessageRenderer":{
+            "id":"2","authorName":{"simpleText":"A"},
+            "message":{"runs":[{"emoji":{"image":{
+                "accessibility":{"accessibilityData":{"label":"wave"}},
+                "thumbnails":[{"url":"https://www.youtube.com/s/gaming/emoji/../emoji_u270b.png"}]
+            }}}]}
+        }}}});
+        let item = super::message(&action).expect("emoji only");
+        assert_eq!(json!(item.runs), json!([{"text":"wave"}]));
     }
 
     #[test]

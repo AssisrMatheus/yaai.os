@@ -79,6 +79,8 @@ Open Comments from the video action menu or recording controls. On playback rese
 
 Use the live chat text size, row spacing and stable author colors for comments and replies. Keep publication time secondary and preserve line breaks, Unicode emoji and YouTube custom emoji with readable text fallbacks. Load only supplied YouTube images using the chat image policy in [[screens/youtube-playback-controls.screen#Android TV]]. Do not request a third-party catalogue for comments.
 
+During playback put the chat placement control at the top right of Comments. Open beside the video. Up from the first message reaches the button. OK toggles overlay and side placement without closing replies or restarting playback. Down returns to the list. Use the same delayed tooltip and accessibility labels as chat. Omit placement when no video is open.
+
 Keep each comment one vertical step. Indent replies beside a thread line. Keep the selected author's color legible inside a dark focus outline. Show Replies or Hide replies on the parent. When a vote is available, place its labeled thumb action at the trailing edge. Right focuses the thumb, OK activates it, and Left returns to the message. Up and Down move directly between messages. Touching a thumb acts only on its own comment.
 
 ### TV playback

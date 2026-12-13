@@ -24,8 +24,11 @@ import org.json.JSONArray
 import org.json.JSONException
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
-internal fun allowedChatImage(url: String): Boolean {
+private val standardEmoji = Regex("https://www[.]youtube[.]com/s/gaming/emoji/[A-Fa-f0-9]+/emoji_u[A-Fa-f0-9]+(?:_[A-Fa-f0-9]+)*[.]png")
+
+internal fun allowedChatImage(url: String, liveEmoji: Boolean = false): Boolean {
     if (url.length !in 1..2048) return false
+    if (liveEmoji && standardEmoji.matches(url)) return true
     val address = try { URI(url) } catch (_: URISyntaxException) { return false }
     return address.scheme == "https" && address.rawAuthority in setOf("yt3.ggpht.com", "yt3.googleusercontent.com") &&
         !address.rawPath.isNullOrBlank() && address.rawFragment == null
@@ -130,10 +133,11 @@ internal class ChatEmotes(betterTtv: Boolean, private val changed: () -> Unit) {
         label.setSpan(ImageSpan(glyph, DynamicDrawableSpan.ALIGN_CENTER), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
-    fun native(label: SpannableStringBuilder, start: Int, end: Int, url: String, resources: Resources, height: Int) {
+    fun native(label: SpannableStringBuilder, start: Int, end: Int, url: String, resources: Resources, height: Int,
+               liveEmoji: Boolean) {
         if (closed || start < 0 || end <= start || end > label.length || height <= 0) return
         label.setSpan(NativeRange(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (allowedChatImage(url)) inlineImage(label, start, end, url, resources, height)
+        if (allowedChatImage(url, liveEmoji)) inlineImage(label, start, end, url, resources, height)
     }
 
     fun style(label: SpannableStringBuilder, start: Int, resources: Resources, height: Int) {

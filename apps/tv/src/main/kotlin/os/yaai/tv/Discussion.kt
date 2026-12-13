@@ -153,8 +153,13 @@ internal class Discussion(
         list = panel.findViewById(R.id.discussionList)
         val adapter = Messages()
         list.adapter = adapter
-        if (live) {
-            list.isStackFromBottom = true
+        if (live || layer != null) {
+            if (!live) {
+                val header = placement.parent as ViewGroup
+                header.removeView(placement)
+                header.addView(placement)
+                (tip.layoutParams as android.widget.FrameLayout.LayoutParams).gravity = Gravity.END
+            }
             placement.visibility = View.VISIBLE
             if (!glass) tip.setBackgroundResource(R.drawable.player_label_solid)
             placement.setOnFocusChangeListener { view, focused ->
@@ -174,6 +179,9 @@ internal class Discussion(
                     else if (readingPosition in rows.indices) list.setSelection(readingPosition)
                 }
             }
+        }
+        if (live) {
+            list.isStackFromBottom = true
             list.setOnKeyListener { _, key, event ->
                 if (key != KeyEvent.KEYCODE_DPAD_LEFT && key != KeyEvent.KEYCODE_DPAD_RIGHT) false
                 else {
@@ -182,6 +190,8 @@ internal class Discussion(
                 }
             }
         } else {
+            // Keep remote focus on the message. Right explicitly selects its touchable vote.
+            list.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             list.setOnKeyListener { _, key, event ->
                 if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER ||
                     key == KeyEvent.KEYCODE_NUMPAD_ENTER || key == KeyEvent.KEYCODE_BUTTON_A) {
@@ -207,7 +217,8 @@ internal class Discussion(
                     }
                     KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                         focusVote(null)
-                        false
+                        key == KeyEvent.KEYCODE_DPAD_UP && list.selectedItemPosition == 0 &&
+                            !list.canScrollVertically(-1) && placement.isShown && placement.requestFocus()
                     }
                     else -> false
                 }
@@ -268,7 +279,10 @@ internal class Discussion(
         dialog.setOnKeyListener { _, key, event ->
             if (key != KeyEvent.KEYCODE_BACK) false else {
                 if (event.action == KeyEvent.ACTION_UP) {
-                    if (expanded >= 0) collapse() else close()
+                    if (expanded >= 0) {
+                        list.requestFocusFromTouch()
+                        collapse()
+                    } else close()
                 }
                 true
             }
@@ -281,7 +295,7 @@ internal class Discussion(
             setWindowAnimations(0)
         }
         fun place() {
-            val over = live && overlay
+            val over = overlay
             panel.setBackgroundColor(if (over && glass) host.getColor(R.color.track_shadow)
                 else host.getColor(R.color.background))
             placement.contentDescription = host.getString(if (over) R.string.chat_side else R.string.chat_overlay)
@@ -504,7 +518,8 @@ internal class Discussion(
                     val from = value.length
                     value.append(run.getString("text"))
                     (run.opt("image") as? String)?.let { url ->
-                        emotes?.native(value, from, value.length, url, label.resources, (label.textSize * size).toInt())
+                        emotes?.native(value, from, value.length, url, label.resources,
+                            (label.textSize * size).toInt(), liveEmoji = live && key == "runs")
                     }
                     if (key == "badges") value.append(" ")
                 }

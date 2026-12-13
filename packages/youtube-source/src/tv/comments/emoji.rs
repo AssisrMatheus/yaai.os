@@ -1,8 +1,8 @@
 //! Keep the full accessible text even if inline artwork cannot load.
 //! spec: docs/specs/youtube-source.spec.md#comments
 
-use super::{Value, non_blank_str, plain_or_rich_text};
-use crate::tv::chat::image;
+use super::{Value, plain_or_rich_text};
+use crate::tv::chat::{emoji_label, image};
 
 /// Limit artwork independently of comment length.
 const MAX_IMAGES: usize = 64;
@@ -42,19 +42,6 @@ fn finish(mut runs: Vec<Run>, suffix: &str) -> Vec<Run> {
     runs
 }
 
-/// Preserve literal Unicode and use the provider's shortcut for opaque custom ids.
-fn label(emoji: &Value) -> Option<&str> {
-    let id = emoji.get("emojiId").and_then(non_blank_str);
-    id.filter(|text| !text.is_ascii())
-        .or_else(|| emoji.pointer("/shortcuts/0").and_then(non_blank_str))
-        .or_else(|| {
-            emoji
-                .pointer("/image/accessibility/accessibilityData/label")
-                .and_then(non_blank_str)
-        })
-        .or(id)
-}
-
 /// Decode a classic renderer or the content of a modern comment entity.
 pub(super) fn body(content: &Value) -> Option<(String, Vec<Run>)> {
     let Some(parts) = content
@@ -74,7 +61,7 @@ pub(super) fn body(content: &Value) -> Option<(String, Vec<Run>)> {
         if let Some(text) = part.get("text").and_then(Value::as_str) {
             body.push_str(text);
         } else if let Some(emoji) = part.get("emoji")
-            && let Some(text) = label(emoji)
+            && let Some(text) = emoji_label(emoji)
         {
             let start = body.len();
             body.push_str(text);

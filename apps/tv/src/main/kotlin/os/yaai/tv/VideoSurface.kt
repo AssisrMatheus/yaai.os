@@ -471,6 +471,11 @@ class VideoSurface(
         if (session.complete && durationMs > 0) return durationMs
         return session.bufferedEnd()
     }
+    // spec: docs/specs/live-tv.spec.md#playback
+    internal val videoFormat get() = current?.player?.videoFormat
+    internal val audioFormat get() = current?.player?.audioFormat
+    internal val inferredRate get() = current?.cadence?.rate ?: 0
+
     fun mutePreview(value: Boolean) { current?.player?.volume = if (value) 0f else 1f }
     val autoplay get() = current?.player?.playWhenReady == true
     val playing get() = current?.player?.isPlaying == true
@@ -700,6 +705,7 @@ class VideoSurface(
             .setAudioAttributes(AudioAttributes.DEFAULT, true)
             .setHandleAudioBecomingNoisy(true)
             .build()
+        val cadence = if (provider == "iptv") StreamCadence() else null
         private val client = OkHttpClient()
         private val frame = surface.parent as? View
         private val resize = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
@@ -793,6 +799,11 @@ class VideoSurface(
             player.setVideoSurfaceView(surface)
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+            cadence?.let { samples ->
+                player.setVideoFrameMetadataListener { timeUs, _, format, _ ->
+                    samples.observe(timeUs, format.frameRate)
+                }
+            }
             player.addListener(this)
             player.playWhenReady = true
         }

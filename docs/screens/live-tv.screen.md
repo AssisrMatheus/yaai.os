@@ -45,6 +45,8 @@ Opening TV requests the guide. After the initial selection settles start one mut
 
 Use dropdowns for collection, region, category, language and availability. Show the current choice and counts. Left from the station column jumps to the toolbar. Search by name or group. Select a channel heading for favourites, pin and versions. OK on a future listing offers Notify me or cancellation. OK during video reveals transport. Show pause or resume, guide and jump to live for broadcasts, seeking for on-demand playback. Down opens the compact guide.
 
+Keep a compact row of format badges on the playing picture when browsing and beside the title in playback controls. Prioritise resolution, frame rate, dynamic range and audio layout. Include the audio codec when space permits. Bind badges to playback even when focus moves to another station. Preserve provider quality labels in channel names. Hide badges with fullscreen controls and omit unknown values.
+
 Left during playback opens a simplified switcher. Move vertically among stations, Right into a vertical schedule, Left to stations. Keep the playing picture above focused details on the right. Back returns to playback.
 
 ## Navigation
@@ -56,6 +58,8 @@ Back closes options, compact guide or player in order. Up from the filters or Ba
 Up and Down move among stations, Left and Right between programmes and channel actions. OK selects. Pointer hover previews and click activates. Keep focus legible without scaling. Label fields and actions in the viewer’s language.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/StreamBadges.kt`
 
 - `apps/tv/src/guide/menu.rs`
 - `apps/tv/src/guide/view.rs`

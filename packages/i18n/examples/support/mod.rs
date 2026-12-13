@@ -4,6 +4,7 @@ use yaai_i18n::Message;
 
 /// One template per Android resource, also used for catalogue coverage.
 pub(crate) const TV: &[Message<'static>] = &[
+    Message::TvLiveFrameRate { number: "%1$d" },
     Message::TvLiveRegion,
     Message::TvLiveCategory,
     Message::TvLiveLanguage,

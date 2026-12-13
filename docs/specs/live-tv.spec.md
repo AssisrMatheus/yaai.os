@@ -22,7 +22,7 @@ See [[screens/live-tv.screen]]. Project bounded visible rows and a time window, 
 
 ### Playback
 
-Use one native video surface. A continuous transport stream has no second recording download, even if the extractor reports a static timeline. Down opens a compact guide above uninterrupted playback. Show programme time and progress, channel choices and return to live. Avoid seeking on linear streams. Retry failures without losing the guide.
+Use one native video surface. A continuous transport stream has no second recording download, even if the extractor reports a static timeline. Down opens a compact guide above uninterrupted playback. Show programme time and progress, channel choices and return to live. Avoid seeking on linear streams. Retry failures without losing the guide. Read format badges from the active decoded tracks. Round fractional frame rates to their common display rate. When frame rate is missing, require sustained regular video presentation timestamps before showing a rate. Never use the display refresh rate or HDMI audio output to infer the source format.
 
 ### Filters
 

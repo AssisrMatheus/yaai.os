@@ -62,6 +62,8 @@ internal class LivePlayback(
         max = 1000
         progressTintList = android.content.res.ColorStateList.valueOf(host.viewerPrimary())
     }
+    private val pictureBadges = StreamBadges(host)
+    private val transportBadges = StreamBadges(host)
     private val actions = LinearLayout(host)
     private var current: JSONObject? = null
     private var failed = false
@@ -80,7 +82,15 @@ internal class LivePlayback(
         layer.addView(panel, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply {
             setMargins(dp(48), 0, dp(48), dp(28))
         })
-        panel.addView(title)
+        frame.addView(pictureBadges, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.END).apply {
+            setMargins(dp(10), dp(10), dp(10), 0)
+        })
+        pictureBadges.visibility = if (overlay) View.VISIBLE else View.GONE
+        panel.addView(LinearLayout(host).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            addView(title, LinearLayout.LayoutParams(0, -2, 1f))
+            addView(transportBadges)
+        }, -1, -2)
         panel.addView(info)
         panel.addView(rail, -1, dp(16))
         panel.addView(actions)
@@ -150,6 +160,7 @@ internal class LivePlayback(
     fun dock(view: LiveGuide, blocked: Boolean) {
         overlay = true
         docked = true
+        pictureBadges.visibility = View.VISIBLE
         scroll(view)
         panel.visibility = View.GONE
         // Keep the decoder attached behind the guide even while a dropdown is open.
@@ -192,6 +203,8 @@ internal class LivePlayback(
         layer.clipToOutline = false
         layer.layoutParams = FrameLayout.LayoutParams(-1, -1)
         overlay = mode.isNotEmpty()
+        pictureBadges.visibility = if (overlay) View.VISIBLE else View.GONE
+        progress()
         val simple = mode == "simple"
         frame.layoutParams = FrameLayout.LayoutParams(
             if (simple) root.width * 42 / 100 else -1,
@@ -207,7 +220,13 @@ internal class LivePlayback(
     }
 
     fun progress() {
-        if (overlay || panel.visibility != View.VISIBLE || failed) return
+        if (overlay) {
+            pictureBadges.update(player)
+            return
+        }
+        if (panel.visibility != View.VISIBLE) return
+        transportBadges.update(player)
+        if (failed) return
         val item = current
         val start = item?.optLong("start")?.times(1000) ?: 0L
         val end = item?.optLong("end")?.times(1000) ?: 0L

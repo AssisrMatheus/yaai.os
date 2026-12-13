@@ -1,4 +1,5 @@
 {
+  "live-frame-rate": "{number} qps",
   "live-region": "Todas as regiões",
   "live-category": "Todos os grupos",
   "live-language": "Todos os idiomas",

@@ -933,7 +933,7 @@ impl<T: Transport> Browser<T> {
                 self.stop_encoding();
                 self.active = Some(key);
                 self.video = !stream.music;
-                return Ok(Reply::Play(stream));
+                return Ok(Reply::Play(Box::new(stream)));
             }
             Entry::Media(item) => Folder::Children(item.key.clone()),
         };
@@ -1046,7 +1046,7 @@ impl<T: Transport> Browser<T> {
         self.stop_encoding();
         self.video = !stream.music;
         self.active = Some(item.key);
-        Reply::Play(stream)
+        Reply::Play(Box::new(stream))
     }
 }
 
@@ -1082,13 +1082,13 @@ fn video_stream<T: Transport>(
     let mut output = stream(client, item, first)?;
     output
         .versions
-        .push(Version::from_stream(&output, label, None));
+        .push(Version::from_stream(&output, height, label, None));
     for (height, direct) in plans {
         let label = describe(height, &direct);
         let other = stream(client, item, direct)?;
         output
             .versions
-            .push(Version::from_stream(&other, label, None));
+            .push(Version::from_stream(&other, height, label, None));
     }
     Ok(output)
 }
@@ -1103,6 +1103,11 @@ fn stream<T: Transport>(
     let position = u64::try_from(direct.resume.unwrap_or_default().as_millis())
         .map_err(|_| PlexError::Malformed("resume position"))?;
     Ok(Stream {
+        playback_group: match (&item.playback_group, item.kind) {
+            (Some(key), ItemKind::Episode) => format!("show:{}", key.as_str()),
+            (Some(key), ItemKind::Movie) => format!("collection:{}", key.as_str()),
+            _ => format!("item:{}", item.key.as_str()),
+        },
         versions: Vec::new(),
         title: item.title.clone(),
         release_year: item.year,

@@ -133,19 +133,35 @@ fn files(tracks: &[super::TextFile]) -> Vec<Value> {
 
 /// Bind plans once for both queue and discovery opens.
 /// spec: docs/specs/tv-library.spec.md#direct-versions
-fn play(viewer: &mut Viewer, mut stream: super::Stream) -> Value {
+/// spec: docs/specs/tv-library.spec.md#playback-identity
+fn play(viewer: &mut Viewer, store: &mut ProfileStore, mut stream: Box<super::Stream>) -> Value {
+    let scope = viewer.timeline.as_ref().and_then(|(provider, _)| {
+        let origin = match provider.as_str() {
+            "plex" => Origin::Plex,
+            "jellyfin" => Origin::Jellyfin,
+            _ => return None,
+        };
+        let source = origin.source(store, viewer.id)?;
+        Some(super::lineup::playback_scope(
+            source,
+            &stream.playback_group,
+        ))
+    });
     viewer.siblings = None;
     viewer.versions = std::mem::take(&mut stream.versions);
     viewer.selected_version = 0;
     viewer.converted = false;
     let mut value = encode(Reply::Play(stream));
+    if let (Some(scope), Some(fields)) = (scope, value.as_object_mut()) {
+        drop(fields.insert("playbackScope".into(), json!(scope)));
+    }
     if !viewer.versions.is_empty()
         && let Some(fields) = value.as_object_mut()
     {
         let labels = viewer
             .versions
             .iter()
-            .map(|v| &v.detail)
+            .map(|v| json!({"height":v.height, "detail":v.detail}))
             .collect::<Vec<_>>();
         drop(fields.insert("versions".into(), json!(labels)));
     }
@@ -257,7 +273,7 @@ impl Worker {
             return delivery(viewer, input, action == "retire");
         }
         if action == "siblings" {
-            return siblings(viewer, input);
+            return siblings(viewer, &mut self.store, input);
         }
         if action == "timeline" {
             return report(viewer, input);
@@ -282,7 +298,7 @@ impl Worker {
                 .get("session")
                 .and_then(Value::as_str)
                 .map(|id| (provider.to_owned(), id.to_owned()));
-            return Some(play(viewer, stream));
+            return Some(play(viewer, &mut self.store, stream));
         }
         Some(encode_collection(viewer, &mut self.store, provider, reply))
     }
@@ -290,7 +306,7 @@ impl Worker {
 
 /// Resolve only a position returned for this exact playing session.
 /// spec: docs/specs/tv-library.spec.md#queue
-fn siblings(viewer: &mut Viewer, input: &Value) -> Option<Value> {
+fn siblings(viewer: &mut Viewer, store: &mut ProfileStore, input: &Value) -> Option<Value> {
     let (provider, session) = viewer.timeline.as_ref()?;
     if input.get("session")? != session {
         return None;
@@ -342,7 +358,7 @@ fn siblings(viewer: &mut Viewer, input: &Value) -> Option<Value> {
     let source = provider.clone();
     viewer.timeline = Some((source.clone(), next.to_owned()));
     viewer.lyrics = None;
-    let mut response = play(viewer, stream);
+    let mut response = play(viewer, store, stream);
     let fields = response.as_object_mut()?;
     drop(fields.insert("session".into(), json!(next)));
     drop(fields.insert("provider".into(), json!(source)));

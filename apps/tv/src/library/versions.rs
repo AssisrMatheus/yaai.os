@@ -5,6 +5,8 @@ use yaai_jellyfin_source::timeline::Timeline;
 
 /// No credentials: the selected file uses the same session's transport header.
 pub struct Version {
+    /// Known video height in pixels, independent of the presentation label.
+    pub height: Option<u32>,
     /// Short technical details only, without filenames or server addresses.
     pub detail: String,
     /// Approved same-origin direct stream.
@@ -28,10 +30,12 @@ impl Version {
     #[must_use]
     pub fn from_stream(
         stream: &Stream,
+        height: Option<u32>,
         detail: String,
         reporting: Option<Box<(ActiveMedia, Timeline)>>,
     ) -> Self {
         Self {
+            height,
             detail,
             url: stream.url.clone(),
             expects_audio: stream.expects_audio,

@@ -240,14 +240,14 @@ fn library_page_stops_on_empty_page_and_rejects_offset_mismatch() {
 #[test]
 fn discovery_preserves_raw_paging_and_item_identity_across_library_filters() {
     let rows = r#"{"MediaContainer":{"offset":5,"totalSize":20,"Metadata":[
-        {"ratingKey":"11","title":"Pilot","type":"episode","viewCount":2,
+        {"ratingKey":"11","title":"Pilot","type":"episode","viewCount":2,"grandparentRatingKey":"12",
          "Guid":[{"id":"tvdb://123"}],"grandparentGuid":"imdb://tt9999999"},
         {"ratingKey":"12","title":"Series","type":"show","viewCount":2},
         {"ratingKey":"../13","title":"Broken","type":"movie","viewCount":1},
         {"ratingKey":"14","title":"Song","type":"track","viewCount":1,
          "Guid":[{"id":"tvdb://123"}],"thumb":"/library/metadata/14/thumb"},
         null,
-        {"ratingKey":"15","title":"Film","type":"movie","viewCount":0}
+        {"ratingKey":"15","title":"Film","type":"movie","viewCount":0,"Collection":[{"id":35}]}
     ]}}"#;
     let fake = FakeTransport::default()
         .reply(200, &identity_reply("abc123"))
@@ -268,6 +268,8 @@ fn discovery_preserves_raw_paging_and_item_identity_across_library_filters() {
         panic!("expected only the episode and movie")
     };
     assert_eq!(episode.key, key("11"));
+    assert_eq!(episode.playback_group, Some(key("12")));
+    assert_eq!(movie.playback_group, Some(key("35")));
     assert_eq!(episode.tvdb.as_deref(), Some("123"));
     assert_eq!(episode.imdb, None);
     assert_eq!(movie.key, key("15"));

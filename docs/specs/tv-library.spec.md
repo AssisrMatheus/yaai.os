@@ -61,6 +61,10 @@ For a visible queue thumbnail, request `queue` with verb `artwork`, active owner
 
 Use the connected server's existing artwork for that key when available. Otherwise request the same server's `/library/metadata/{key}/thumb` and fall back to its same-key art for a validated Plex rating key or `Items/{id}/Images/Primary` under the Jellyfin server prefix for a validated item ID. Only the image loader receives the temporary authenticated plan. For public YouTube video IDs return the validated `https://i.ytimg.com/vi/{id}/hqdefault.jpg` address without credentials. Network reads belong on the artwork worker. Missing, borrowed or changed sessions leave the label usable without a thumbnail.
 
+### Playback identity
+
+For direct, queued and sibling playback derive an opaque fingerprint from the viewer's current source binding and the validated show ID across seasons or a single unambiguous film collection ID. Keep shows, collections and individual titles in separate namespaces. Fall back to the item's own ID when a group is unavailable. Never group by title, season, path or browse position.
+
 ### Timeline
 
 Send Plex or Jellyfin the observed media clock only after playback starts. Use one new session ID per open, report playing every ten seconds plus pause, resume and stop, and reject a changed owner, different provider or stale session. Never infer watched time from read-ahead. Keep network writes off the video and input threads.

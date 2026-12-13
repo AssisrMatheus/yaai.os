@@ -107,7 +107,7 @@ fn resolve(
     }
     viewer.timeline = Some((origin.name().to_owned(), session.to_owned()));
     viewer.lyrics = None;
-    let mut response = play(viewer, stream);
+    let mut response = play(viewer, store, stream);
     let fields = response.as_object_mut()?;
     let _ = fields.insert("provider".into(), json!(origin.name()));
     let _ = fields.insert("session".into(), json!(session));

@@ -36,6 +36,14 @@ For YouTube recordings, keep approved alternative video and audio pairs on the s
 
 For public live TV playback, validate master variants with the native HLS parser before selection. Require an audio and video master, reject encrypted or advertising playlists, and constrain nested network requests as above. Start at the native live edge. Refresh the moving window without background downloading. Allow seeking only inside a seekable live window, from its first available segment to its native default live position. Recheck the bounds on commit. Jump to live restores the native default and resumes playback. Allow a supported resolution override and returning to automatic selection.
 
+### Remembered playback choices
+
+Keep explicit audio, subtitle (including Off), quality and playback speed choices in private device storage per viewer. YouTube recordings and live streams share one scope. Library videos use [[specs/tv-library.spec#Playback identity]]. Apply choices only when available. A missing or ambiguous choice leaves the normal default in effect without erasing the preference. Match tracks by language and role, using a label to disambiguate, never by position. Match recording audio by its unique source name, video by resolution, library files by unique technical characteristics and delivery by mode. Commit asynchronous choices after success only. Keep an in-progress source switch's current selections.
+
+For alternate library files prefer an exact technical match, then a sole matching pixel height when other characteristics change. Never infer height from translated labels or filenames.
+
+Viewer settings supply defaults. Subtitle styling, size and placement remain viewer-wide across all sources. Subtitle timing correction belongs only to the current playback. Persist no playback URLs, credentials, native track groups, transport sessions or raw provider IDs.
+
 ### Matroska attachments
 
 For progressive library playback only, coalesce small extractor reads in a 64 KiB window inside the approved data source. Discard unread bytes on every open and close. Forward large reads directly when the window is empty. The cache, preview decoder and downloader keep their own read limits.
@@ -90,11 +98,19 @@ Write direct files through a session-owned cache writer. Check retirement before
 
 ### Device dialogue check
 
+The separate scopes check uses an isolated Android preferences file to verify reopening a show, film collection and YouTube choices, track reordering, explicit Off and viewer isolation. Remove its own fixture after the check.
+
 Exercise the actual extractor with two consecutive large attachment headers and no payload bytes available. Require exact byte jumps and end of input after the second jump.
 
 Use an instrumentation-only ASS sample with adjacent four-second lines, an overlapping one-second phrase, duplicate drawing commands and mixed drawing and speech. Check the actual native parser and cue serialization before presenting text. Also pass styled separate dialogue through the streaming reader and native WebVTT decoder. Assert the exact foreground color, emphasis and escaped text. Exercise standalone ASS through the same subtitle cursor as external files, including seeks into and out of overlaps and the final clear. Verify half-second highlights through overlap and after simulated forward and backward seeks. Keep all fixtures and test controls outside the app APK.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackPreferences.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/PlaybackPreferencesTest.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/SourceTracks.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/RecordingCaptions.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/SubtitlePreferences.kt`
 - `apps/tv/src/test/kotlin/os/yaai/tv/SubtitlePreferencesTest.kt`
@@ -110,6 +126,7 @@ Use an instrumentation-only ASS sample with adjacent four-second lines, an overl
 - `apps/tv/src/test/kotlin/os/yaai/tv/PreviewFramesTest.kt`
 
 - `apps/tv/src/androidTest/kotlin/os/yaai/tv/DialogueCheck.kt`
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/ScopesCheck.kt`
 
 - `apps/tv/src/styled.rs`
 - `apps/tv/src/main/kotlin/os/yaai/tv/StyledDialogue.kt`

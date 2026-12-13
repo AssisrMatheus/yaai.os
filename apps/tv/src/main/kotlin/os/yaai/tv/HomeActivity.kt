@@ -1594,6 +1594,9 @@ class HomeActivity : Activity() {
         else reveal()
     }
 
+    // spec: docs/specs/android-video.spec.md#remembered-playback-choices
+    private var playbackPreferences: PlaybackPreferences? = null
+
     private fun playVideo(index: Int, local: JSONObject? = null, queued: JSONObject? = null, prior: SourceTracks? = null) {
         if (!starts.resumed) return
         closeVideo()
@@ -1603,6 +1606,7 @@ class HomeActivity : Activity() {
         hasPrevious = (queued ?: local)?.optBoolean("previous") == true
         hasNext = (queued ?: local)?.optBoolean("next") == true
         reportingProvider = local?.optString("provider", provider) ?: "youtube"
+        val scope = playbackScope(owner, local == null, local?.optString("playbackScope"))
         val ticket = ++playbackGeneration
         val resume = if (local == null && signedIn) CompletableFuture<Long>() else null
         if (local != null) timeline = local.getString("session")
@@ -1679,6 +1683,9 @@ class HomeActivity : Activity() {
         // A fresh plan retains the original operation, including the history request and queue occurrence.
         fun resolve(replacement: Long?, play: Boolean): Unit = resolver.execute {
             if (ticket != playbackGeneration) return@execute
+            val remembered = scope?.let {
+                PlaybackPreferences(it, getSharedPreferences("playback_choices", MODE_PRIVATE))
+            }
             val result = try {
                 local ?: JSONObject(streams(id))
             } catch (_: org.json.JSONException) {
@@ -1701,7 +1708,9 @@ class HomeActivity : Activity() {
                     playerEvent(layer, "failed")
                     return@runOnUiThread
                 }
+                playbackPreferences = remembered.takeIf { musicView == null }
                 var defaultsPending = musicView == null
+                var qualityPending = prior == null
                 val startPosition = result.optLong("position")
                 val refresh: ((Boolean) -> Unit)? = if (local != null || replacement != null || result.optBoolean("live")) null
                 else refreshPlan@{ autoplay ->
@@ -1720,11 +1729,16 @@ class HomeActivity : Activity() {
                     val state = if (event == "unsupported") "failed" else event
                     if (ticket == playbackGeneration) {
                         if (delivery?.handle(event) == true) return@VideoSurface
+                        if (renditions?.handle(state) == true) return@VideoSurface
+                        playerEvent(layer, state)
                         if (defaultsPending && state == "ready") {
+                            if (qualityPending) {
+                                qualityPending = false
+                                if (delivery?.restoreQuality() == true) return@VideoSurface
+                            }
                             defaultsPending = false
                             if (prior == null) applyPlaybackDefaults() else surface?.let { prior.restore(it) }
                         }
-                        if (renditions?.handle(state) != true) playerEvent(layer, state)
                     }
                 }
                 surface = player
@@ -1766,11 +1780,25 @@ class HomeActivity : Activity() {
         private var position: Long, private var autoplay: Boolean, private var speed: Int,
         private var files: org.json.JSONArray, priorFile: TrackIdentity?, descriptions: org.json.JSONArray?
     ) {
-        val versions = DirectVersions(List(descriptions?.length() ?: 0) { index ->
+        private val details = List(descriptions?.length() ?: 0) {
+            val row = descriptions?.optJSONObject(it)
+            FileQuality(row?.optString("detail").orEmpty(), row?.optInt("height")?.takeIf { value -> value > 0 })
+        }
+        val versions = DirectVersions(details.mapIndexed { index, (detail) ->
             val name = getString(R.string.file_version, index + 1)
-            val detail = descriptions?.optString(index).orEmpty()
             if (detail.isBlank()) name else getString(R.string.setting_summary, name, detail)
         })
+        private var commitQuality: (() -> Unit)? = null
+
+        // spec: docs/specs/android-video.spec.md#remembered-playback-choices
+        fun restoreQuality(): Boolean {
+            val saved = playbackPreferences ?: return false
+            val file = saved.file(details)
+            val requested = saved.mode()
+            if (file != null) selectFile(file, remember = false)
+            else if (requested != null && requested in modes) select(requested, remember = false)
+            return !ready
+        }
         var mode = VideoDelivery.ORIGINAL
             private set
         var ready = false
@@ -1859,8 +1887,15 @@ class HomeActivity : Activity() {
             it != VideoDelivery.REPACK || remux.available(if (mode == VideoDelivery.ORIGINAL) player.remuxSupported() else null)
         }
 
-        fun selectFile(index: Int) {
-            if (!ready || !versions.canChoose(mode) || !versions.begin(index)) return
+        fun selectFile(index: Int, remember: Boolean = true) {
+            if (!ready || !versions.canChoose(mode) || index !in details.indices) return
+            val save = { playbackPreferences?.saveFile(details[index]); Unit }
+            if (versions.selected == index) {
+                if (remember) save()
+                return
+            }
+            if (!versions.begin(index)) return
+            commitQuality = save.takeIf { remember }
             position = player.positionMs
             autoplay = player.autoplay
             speed = player.ratePercent
@@ -1871,14 +1906,22 @@ class HomeActivity : Activity() {
             change(VideoDelivery.ORIGINAL)
         }
 
-        fun select(next: VideoDelivery) {
-            if (!ready || next == mode || versions.selected != 0) return
+        fun select(next: VideoDelivery, remember: Boolean = true) {
+            if (!ready || versions.selected != 0) return
+            val save = { playbackPreferences?.saveMode(next); Unit }
+            if (next == mode) {
+                if (remember) save()
+                return
+            }
+            commitQuality = save.takeIf { remember }
             position = player.positionMs
             autoplay = player.autoplay
             speed = player.ratePercent
             if (mode == VideoDelivery.ORIGINAL) {
                 tracks = SourceTracks(player)
-                audio = player.audioSelection()
+                val candidates = if (remember) emptyList() else player.choices(C.TRACK_TYPE_AUDIO)
+                val preferred = playbackPreferences?.audio(candidates.map { it.identity() })
+                audio = player.audioSelection(preferred?.let { candidates[it] })
                 remux.observe(player.remuxSupported())
             }
             rememberText()
@@ -1925,6 +1968,8 @@ class HomeActivity : Activity() {
                 ready = true
                 if (mode == VideoDelivery.ORIGINAL) tracks?.restore(player, includeText = versions.pending != null)
                 versions.commit()
+                commitQuality?.invoke()
+                commitQuality = null
                 restoreText()
             }
             if (event != "failed" && event != "unsupported") return false
@@ -1934,6 +1979,7 @@ class HomeActivity : Activity() {
         }
 
         private fun change(next: VideoDelivery, rollback: Boolean = false) {
+            if (rollback) commitQuality = null
             val layer = videoLayer ?: return
             val session = timeline ?: return
             ready = false
@@ -1991,11 +2037,28 @@ class HomeActivity : Activity() {
         val audioIndex get() = selection.audio
         private var pending: RecordingSelection? = null
         private var restore: (() -> Unit)? = null
+        private var commitSelection: (() -> Unit)? = null
 
-        fun select(height: Int = selection.height, audio: Int = selection.audio) {
+        fun chooseAudio(index: Int) = select(audio = index) {
+            playbackPreferences?.saveRecordingAudio(names[index])
+        }
+
+        fun chooseHeight(height: Int) = select(height = height) { playbackPreferences?.height = height }
+
+        fun restoreChoices(saved: PlaybackPreferences) {
+            select(saved.height?.takeIf { it in heights } ?: selection.height,
+                saved.recordingAudio(names) ?: selection.audio)
+        }
+
+        private fun select(height: Int = selection.height, audio: Int = selection.audio, commit: (() -> Unit)? = null) {
             val target = RecordingSelection(height, audio)
-            if (pending != null || playbackState != "ready" || target == selection || !target.valid(heights, names.size)) return
+            if (pending != null || playbackState != "ready" || !target.valid(heights, names.size)) return
+            if (target == selection) {
+                commit?.invoke()
+                return
+            }
             pending = target
+            commitSelection = commit
             notifyViewer(if (audio != audioIndex) R.string.audio_loading else R.string.quality_loading)
             resolver.execute {
                 val next = rendition(video, target.height, target.audio)
@@ -2003,6 +2066,7 @@ class HomeActivity : Activity() {
                     if (renditions !== this || pending != target) return@runOnUiThread
                     if (next.isEmpty() || playbackState != "ready") {
                         pending = null
+                        commitSelection = null
                         notifyViewer(R.string.track_failed)
                         return@runOnUiThread
                     }
@@ -2037,9 +2101,12 @@ class HomeActivity : Activity() {
             restore = null
             val target = pending
             pending = null
+            val commit = commitSelection
+            commitSelection = null
             if (state == "ready" && target != null && player.hasSelected(C.TRACK_TYPE_VIDEO) &&
                 player.hasSelected(C.TRACK_TYPE_AUDIO)) {
                 selection = target
+                commit?.invoke()
                 return false
             }
             player.suspendSource()
@@ -2049,12 +2116,39 @@ class HomeActivity : Activity() {
         }
     }
 
+    private fun videoChoices(player: VideoSurface) = player.choices(C.TRACK_TYPE_VIDEO)
+        .sortedWith(compareByDescending<VideoSurface.Choice> { it.format.frameRate }
+            .thenByDescending { it.format.bitrate }).distinctBy { it.format.height }.sortedByDescending { it.format.height }
+
+    // spec: docs/specs/android-video.spec.md#remembered-playback-choices
     private fun applyPlaybackDefaults() {
         val prefs = preferences ?: return
         val player = surface ?: return
-        if (!player.live && prefs.getInt("speed") != 100) player.speed(prefs.getInt("speed") / 100f)
-        if (!prefs.getBoolean("captions")) return
+        val saved = playbackPreferences
+        val speed = saved?.speed ?: prefs.getInt("speed")
+        if (!player.live && speed != 100) player.speed(speed / 100f)
         val captions = recordingCaptions
+        if (saved != null) {
+            val recording = renditions
+            if (recording != null) recording.restoreChoices(saved)
+            else if (delivery == null) saved.height?.let { height ->
+                videoChoices(player).find { it.format.height == height }?.let { player.choose(C.TRACK_TYPE_VIDEO, it) }
+            }
+            if (recording == null || recording.names.size <= 1) {
+                val audio = player.choices(C.TRACK_TYPE_AUDIO)
+                saved.audio(audio.map { it.identity() })?.let { player.choose(C.TRACK_TYPE_AUDIO, audio[it]) }
+            }
+            if (saved.captionsOff) return
+            val native = if (captions != null && delivery?.mode != VideoDelivery.ORIGINAL) emptyList()
+                else player.choices(C.TRACK_TYPE_TEXT)
+            val selected = saved.text(native.map { it.identity() } + captions?.identities.orEmpty())
+            if (selected != null) {
+                if (selected < native.size) player.choose(C.TRACK_TYPE_TEXT, native[selected])
+                else captions?.choose(selected - native.size + 1)
+                return
+            }
+        }
+        if (!prefs.getBoolean("captions")) return
         val language = prefs.getString("subtitle_language")
         val device = applicationContext.resources.configuration.locales[0]
         if (captions != null && delivery?.mode != VideoDelivery.ORIGINAL) captions.chooseDefault(language, device)
@@ -2067,6 +2161,7 @@ class HomeActivity : Activity() {
     }
 
     private fun closeVideo() {
+        playbackPreferences = null
         completion.clear()
         checking = null
         val layer = videoLayer ?: return
@@ -2512,7 +2607,7 @@ class HomeActivity : Activity() {
         if (title == R.string.track_audio && recording != null && recording.names.size > 1) {
             optionSheet(picker.checkedChoices(recording.names.toTypedArray(), recording.audioIndex) { menu, index ->
                 menu.dismiss()
-                if (recording === renditions) recording.select(audio = index)
+                if (recording === renditions) recording.chooseAudio(index)
             })
         } else if (title == R.string.quality && libraryVideo != null) {
             val versions = libraryVideo.versions
@@ -2535,23 +2630,25 @@ class HomeActivity : Activity() {
             val labels = recording.heights.map { getString(R.string.resolution, it) }
             optionSheet(picker.checkedChoices(labels.toTypedArray(), recording.index) { dialog, index ->
                 dialog.dismiss()
-                if (recording === renditions) recording.select(recording.heights[index])
+                if (recording === renditions) recording.chooseHeight(recording.heights[index])
             })
         } else if (title == R.string.quality) {
-            val tracks = player.choices(C.TRACK_TYPE_VIDEO)
-                .sortedWith(compareByDescending<VideoSurface.Choice> { it.format.frameRate }
-                    .thenByDescending { it.format.bitrate }).distinctBy { it.format.height }.sortedByDescending { it.format.height }
+            val tracks = videoChoices(player)
             val labels = listOf(message(R.string.track_auto)) + tracks.map { getString(R.string.resolution, it.format.height) }
             val selected = tracks.indexOfFirst { it.override == player.manualVideo } + 1
             optionSheet(picker.checkedChoices(labels.toTypedArray(), selected) { dialog, index ->
-                if (surface === player && !player.choose(C.TRACK_TYPE_VIDEO, tracks.getOrNull(index - 1))) {
-                    notifyViewer(R.string.track_failed)
+                if (surface === player) {
+                    val choice = tracks.getOrNull(index - 1)
+                    if (player.choose(C.TRACK_TYPE_VIDEO, choice)) playbackPreferences?.height = choice?.format?.height
+                    else notifyViewer(R.string.track_failed)
                 }
                 dialog.dismiss()
             })
         } else if (title == R.string.track_text && captions != null && libraryVideo?.mode != VideoDelivery.ORIGINAL) {
             optionSheet(picker.checkedChoices(captions.labels.toTypedArray(), captions.selected) { d, index ->
-                if (surface === player && recordingCaptions === captions) captions.choose(index)
+                if (surface === player && recordingCaptions === captions) {
+                    captions.choose(index) { playbackPreferences?.saveText(it) }
+                }
                 d.dismiss()
             })
         } else if (title == R.string.find_source) {
@@ -2577,8 +2674,9 @@ class HomeActivity : Activity() {
                     val change = ++rateChange
                     player.speed(rates[index] / 100f)
                     videoLayer?.postDelayed({
-                        if (change == rateChange && surface === player && playbackState == "ready" &&
-                            player.ratePercent != rates[index]) {
+                        if (change != rateChange || surface !== player) return@postDelayed
+                        if (player.ratePercent == rates[index]) playbackPreferences?.speed = rates[index]
+                        else if (playbackState == "ready") {
                             fixedRate = player.ratePercent == 100
                             videoLayer?.let(::renderPlayback)
                             android.widget.Toast.makeText(this, R.string.rate_failed, android.widget.Toast.LENGTH_LONG).show()
@@ -2624,13 +2722,17 @@ class HomeActivity : Activity() {
                 val choice = tracks.getOrNull(index - offset)
                 val accepted = when {
                     surface !== player || (text && recordingCaptions !== captions) -> false
-                    text && index > tracks.size && captions != null -> { captions.choose(index - tracks.size); true }
+                    text && index > tracks.size && captions != null -> {
+                        captions.choose(index - tracks.size) { playbackPreferences?.saveText(it) }
+                        true
+                    }
                     text && libraryVideo != null -> libraryVideo.chooseNative(choice)
                     else -> player.choose(type, choice)
                 }
                 if (!accepted) {
                     android.widget.Toast.makeText(this, R.string.track_failed, android.widget.Toast.LENGTH_SHORT).show()
-                }
+                } else if (text && index <= tracks.size) playbackPreferences?.saveText(choice?.identity())
+                else if (!text && choice != null) playbackPreferences?.saveAudio(choice.identity())
                 d.dismiss()
             })
         }

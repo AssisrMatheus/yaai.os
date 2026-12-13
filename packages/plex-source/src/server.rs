@@ -121,6 +121,8 @@ pub struct Item {
     pub parent_title: Option<String>,
     /// Show or artist title.
     pub grandparent_title: Option<String>,
+    /// Series key for an episode or unique collection tag ID for a movie.
+    pub playback_group: Option<ItemKey>,
     /// Episode, season or track number.
     pub index: Option<u32>,
     /// Inclusive final episode number when supplied.
@@ -759,7 +761,6 @@ impl<T: Transport> PlexServerClient<T> {
     /// A domain item, or `None` when the row lacks a valid key or title.
     fn item(&self, row: Metadata) -> Option<Item> {
         let key = ItemKey::parse(&row.rating_key)?;
-        let title = nonblank(Some(row.title))?;
         let kind = match row.kind.as_str() {
             "movie" => ItemKind::Movie,
             "show" => ItemKind::Show,
@@ -770,6 +771,8 @@ impl<T: Transport> PlexServerClient<T> {
             "track" => ItemKind::Track,
             _ => ItemKind::Other,
         };
+        let playback_group = playback_group(kind, &key, &row);
+        let title = nonblank(Some(row.title))?;
         let edition = row
             .edition_title
             .as_ref()
@@ -797,6 +800,7 @@ impl<T: Transport> PlexServerClient<T> {
             .filter(|_| matches!(kind, ItemKind::Movie | ItemKind::Show))
             .and_then(|images| self.title_logo(&key, images));
         Some(Item {
+            playback_group,
             playback_parent: match kind {
                 ItemKind::Episode | ItemKind::Track => row
                     .parent_rating_key
@@ -889,6 +893,31 @@ impl<T: Transport> PlexServerClient<T> {
     /// Sends `request` and unwraps its `MediaContainer`.
     fn container(&self, request: &Request) -> Result<Container, PlexError> {
         wire::send_json::<_, Envelope>(&self.transport, request).map(|e| e.container)
+    }
+}
+
+/// A second tag makes the movie grouping ambiguous.
+/// spec: docs/specs/plex-source.spec.md#library-pages
+fn playback_group(kind: ItemKind, key: &ItemKey, row: &Metadata) -> Option<ItemKey> {
+    match kind {
+        ItemKind::Episode => ItemKey::parse(row.grandparent_rating_key.as_ref()?.as_str()?)
+            .filter(|parent| parent != key),
+        ItemKind::Movie => {
+            let [tag] = row.collections.as_ref()?.as_array()?.as_slice() else {
+                return None;
+            };
+            let id = tag.get("id")?;
+            let number = id
+                .as_u64()
+                .or_else(|| ItemKey::parse(id.as_str()?)?.as_str().parse().ok())?;
+            (number > 0).then(|| ItemKey(number.to_string()))
+        }
+        ItemKind::Show
+        | ItemKind::Season
+        | ItemKind::Artist
+        | ItemKind::Album
+        | ItemKind::Track
+        | ItemKind::Other => None,
     }
 }
 

@@ -5,19 +5,20 @@ import java.util.Locale
 import java.util.MissingResourceException
 
 // screen: docs/screens/tv-search.screen.md#behaviours
-internal data class TrackIdentity(val language: String?, val role: Int, val label: String?, val forced: Boolean = false) {
+internal data class TrackIdentity(val language: String?, val role: Int, val label: String?, val forced: Boolean = false,
+    val automatic: Boolean = false) {
     fun match(options: List<TrackIdentity>): Int? {
         if (language.isNullOrBlank() || language == "und") return null
         val matches = options.indices.filter { index ->
             val other = options[index]
-            language.equals(other.language, ignoreCase = true) && role == other.role && forced == other.forced
+            language.equals(other.language, ignoreCase = true) && role == other.role && forced == other.forced && automatic == other.automatic
         }
         return matches.singleOrNull() ?: matches.singleOrNull { !label.isNullOrBlank() && label == options[it].label }
     }
 }
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-private fun VideoSurface.Choice.identity() = TrackIdentity(format.language, format.roleFlags, format.label,
+internal fun VideoSurface.Choice.identity() = TrackIdentity(format.language, format.roleFlags, format.label,
     format.selectionFlags and C.SELECTION_FLAG_FORCED != 0)
 
 /** A source switch never retains Media3 groups, streams or their credentials. */

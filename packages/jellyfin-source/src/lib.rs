@@ -371,6 +371,35 @@ mod tests {
         ));
     }
 
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    #[test]
+    fn film_groups_require_one_box_set_or_a_franchise_identifier() {
+        let client = session(|request| {
+            let query = request.url().query().unwrap();
+            assert!(query.contains("UserId=user"));
+            match request.url().path() {
+                "/jellyfin/Items" => success(&json!({"TotalRecordCount":1,"Items":[{
+                    "Type":"Movie","Id":"film","Name":"Part II","ProviderIds":{"TmdbCollection":"782"}
+                }]})),
+                "/jellyfin/Items/film/Collections" => success(&json!({"TotalRecordCount":1,
+                    "Items":[{"Type":"BoxSet","Id":"box"}]})),
+                "/jellyfin/Items/other/Collections" => success(&json!({"TotalRecordCount":2,
+                    "Items":[{"Type":"BoxSet","Id":"box"},{"Type":"BoxSet","Id":"another"}]})),
+                path => panic!("unexpected path: {path}"),
+            }
+        });
+        let id = "film".parse().unwrap();
+        assert_eq!(client.queued(&id).unwrap().tmdb_collection, Some(782));
+        assert_eq!(
+            client.movie_collection(&id).unwrap(),
+            Some("box".parse().unwrap())
+        );
+        assert_eq!(
+            client.movie_collection(&"other".parse().unwrap()).unwrap(),
+            None
+        );
+    }
+
     /// Successful JSON response.
     fn success(value: &Value) -> (StatusCode, Vec<u8>) {
         (StatusCode::OK, serde_json::to_vec(value).unwrap())
@@ -642,6 +671,8 @@ mod tests {
             kind,
             overview: None,
             series: None,
+            series_id: None,
+            tmdb_collection: None,
             album: None,
             artists: Vec::new(),
             year: None,
@@ -939,6 +970,11 @@ mod tests {
         assert_eq!(items[0].imdb.as_deref(), Some("tt0123456"));
         assert_eq!(items[0].tmdb.as_deref(), Some("007"));
         assert_eq!(items[0].tvdb.as_deref(), Some("88"));
+        assert_eq!(items[0].tmdb_collection, None);
+        assert_eq!(
+            items[1].series_id.as_ref().map(AsRef::as_ref),
+            Some("series1")
+        );
 
         for item in &items[1..] {
             assert_eq!((&item.imdb, &item.tmdb, &item.tvdb), (&None, &None, &None));

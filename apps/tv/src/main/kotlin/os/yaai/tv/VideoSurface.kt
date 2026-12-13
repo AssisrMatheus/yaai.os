@@ -614,9 +614,13 @@ class VideoSurface(
                  val override: TrackSelectionOverride)
 
     /** Preserve source order including unsupported tracks. Never reuse a renderer group index. */
-    internal fun audioSelection(): Pair<Int, Int>? {
+    // spec: docs/specs/android-video.spec.md#remembered-playback-choices
+    internal fun audioSelection(preferred: Choice? = null): Pair<Int, Int>? {
         val groups = current?.player?.currentTracks?.groups?.filter { it.type == C.TRACK_TYPE_AUDIO } ?: return null
-        val selected = groups.flatMap { group -> List(group.length) { group.isTrackSelected(it) } }
+        val selected = groups.flatMap { group -> List(group.length) { index ->
+            if (preferred == null) group.isTrackSelected(index)
+            else preferred.override.mediaTrackGroup == group.mediaTrackGroup && index in preferred.override.trackIndices
+        } }
         return selected.indices.singleOrNull { selected[it] }?.let { it to selected.size }
     }
 

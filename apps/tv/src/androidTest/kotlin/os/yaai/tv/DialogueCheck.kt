@@ -25,10 +25,12 @@ import androidx.media3.ui.SubtitleView
 // spec: docs/specs/android-video.spec.md#device-dialogue-check
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class DialogueCheck : Instrumentation() {
+    private var scopes = false
     private var details = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        scopes = arguments?.getString("check") == "scopes"
         details = arguments?.getString("check") == "details"
         start()
     }
@@ -36,6 +38,12 @@ class DialogueCheck : Instrumentation() {
     override fun onStart() {
         var stage = "load"
         try {
+            if (scopes) {
+                stage = "scopes"
+                checkScopes()
+                finish(Activity.RESULT_OK, Bundle().apply { putString("scopes", "passed") })
+                return
+            }
             if (details) {
                 stage = "details"
                 checkDetails()

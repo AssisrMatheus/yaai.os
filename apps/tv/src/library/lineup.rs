@@ -82,6 +82,17 @@ impl Origin {
     }
 }
 
+/// Bind a group to the same viewer and machine as its queue entry.
+/// spec: docs/specs/tv-library.spec.md#playback-identity
+#[must_use]
+pub fn playback_scope(source: SourceId, group: &str) -> String {
+    let mut hash = Sha256::new();
+    hash.update(b"yaai.os/playback/v1");
+    hash.update(source.0.to_be_bytes());
+    hash.update(group.as_bytes());
+    format!("{:x}", hash.finalize())
+}
+
 /// Versioned and length-delimited to keep source IDs portable between platforms.
 fn binding(owner: ProfileId, tag: u64, parts: &[&str]) -> SourceId {
     let mut hash = Sha256::new();
@@ -102,6 +113,25 @@ fn binding(owner: ProfileId, tag: u64, parts: &[&str]) -> SourceId {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// spec: docs/specs/tv-library.spec.md#playback-identity
+    #[test]
+    fn group_fingerprints_isolate_namespace_viewer_and_server() {
+        let source = binding(ProfileId(1), 1, &["first"]);
+        let scope = playback_scope(source, "show:32");
+        assert_eq!(scope, playback_scope(source, "show:32"));
+        assert_ne!(scope, playback_scope(source, "collection:32"));
+        assert_ne!(scope, playback_scope(source, "item:32"));
+        assert_ne!(
+            scope,
+            playback_scope(binding(ProfileId(2), 1, &["first"]), "show:32")
+        );
+        assert_ne!(
+            scope,
+            playback_scope(binding(ProfileId(1), 1, &["second"]), "show:32")
+        );
+    }
+
     /// spec: docs/specs/tv-library.spec.md#queue
     #[test]
     fn provider_and_account_boundaries_survive_restart() {

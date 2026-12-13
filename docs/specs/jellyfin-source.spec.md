@@ -23,6 +23,8 @@ The adapter reads the configured household server on a blocking worker. The comp
 
 ### Library pages
 
+- Retain an episode's valid `SeriesId`. For movies prefer a numeric `TmdbCollection` provider ID, then use the authenticated `Items/{id}/Collections` read to identify a single visible BoxSet. Missing support, ambiguity and failed reads leave the movie ungrouped. See [[specs/tv-library.spec#Playback identity]].
+
 Keep the validated parent key for episodes and tracks only. Playback may read the first page of that season or album on demand, without mutating the browse stack. Missing or malformed parent identity yields no suggestions. Never substitute title matching.
 
 For queued playback reload the single item through the authenticated recursive Items query with its exact Ids filter. Reject missing, mismatched, ambiguous or paged replies before resolving playback.

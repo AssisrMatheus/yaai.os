@@ -256,6 +256,8 @@ pub struct TextFile {
 
 /// Passed directly to the media transport. Never format or persist.
 pub struct Stream {
+    /// Namespaced provider identity, fingerprinted before crossing the bridge.
+    pub playback_group: String,
     /// Direct file choices for this title only. Empty for a single file.
     pub versions: Vec<versions::Version>,
     /// Media name for the overlay.
@@ -329,7 +331,7 @@ pub enum Reply {
     /// Full current collection, next page availability and focus index.
     Page(Vec<Row>, bool, usize),
     /// Open a direct source.
-    Play(Stream),
+    Play(Box<Stream>),
     /// Return to main navigation.
     Exit,
     /// Retry the last operation.

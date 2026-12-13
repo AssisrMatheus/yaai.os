@@ -92,6 +92,10 @@ pub struct Item {
     pub overview: Option<String>,
     /// Series name for episodes.
     pub series: Option<String>,
+    /// Stable series identity across season boundaries.
+    pub series_id: Option<ItemId>,
+    /// Movie franchise identified by the metadata provider.
+    pub tmdb_collection: Option<u64>,
     /// Name of the containing album.
     pub album: Option<String>,
     /// Performers in credit order.
@@ -349,6 +353,8 @@ struct ExternalIds {
     imdb: IdSlot,
     /// `TMDb` ID.
     tmdb: IdSlot,
+    /// A movie group identifier, never evidence that two titles match.
+    collection: IdSlot,
     /// TVDB ID.
     tvdb: IdSlot,
 }
@@ -382,6 +388,8 @@ impl<'de> Deserialize<'de> for RawProviderIds {
                         &mut ids.imdb
                     } else if key.eq_ignore_ascii_case("tmdb") {
                         &mut ids.tmdb
+                    } else if key.eq_ignore_ascii_case("tmdbcollection") {
+                        &mut ids.collection
                     } else if key.eq_ignore_ascii_case("tvdb") {
                         &mut ids.tvdb
                     } else {
@@ -584,6 +592,8 @@ struct RawItem {
     overview: Option<String>,
     /// Optional series title.
     series: Option<String>,
+    /// Provider series identity, separate from the season.
+    series_id: FieldState<String>,
     /// Optional album title.
     album: Option<String>,
     /// Optional parent album identifier for audio artwork fallback.
@@ -643,6 +653,9 @@ impl RawItem {
                 .record(optional_u64(&map.next_value::<Value>()?)),
             "Overview" => self.overview = label(&map.next_value::<Value>()?),
             "SeriesName" => self.series = label(&map.next_value::<Value>()?),
+            "SeriesId" => self
+                .series_id
+                .record(optional_string(&map.next_value::<Value>()?)),
             "Album" => self.album = label(&map.next_value::<Value>()?),
             "AlbumId" => {
                 self.album_id
@@ -838,6 +851,16 @@ fn item(server: &Server, row: RawRow) -> Option<Item> {
     item_with_filter(server, row, RowFilter::All)
 }
 
+/// Keep movie grouping metadata separate from the exact title's `TMDb` identifier.
+/// spec: docs/specs/jellyfin-source.spec.md#library-pages
+fn movie_franchise(kind: Kind, collection: IdSlot) -> Option<u64> {
+    let value = collection.into_option()?;
+    if kind != Kind::Movie || !value.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    value.parse().ok().filter(|number| *number > 0)
+}
+
 /// Convert a record and apply a collection filter without changing cursor counts.
 /// spec: docs/specs/jellyfin-source.spec.md#library-pages
 /// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
@@ -915,6 +938,12 @@ fn item_with_filter(server: &Server, row: RawRow, filter: RowFilter) -> Option<I
         ExternalIds::default()
     };
     Some(Item {
+        series_id: row
+            .series_id
+            .value()
+            .and_then(|value| value.parse().ok())
+            .filter(|parent| kind == Kind::Episode && *parent != id),
+        tmdb_collection: movie_franchise(kind, ids.collection),
         playback_parent,
         id,
         title,
@@ -998,6 +1027,32 @@ impl Jellyfin {
             .pop()
             .filter(|item| item.id == *id)
             .ok_or(Error::InvalidResponse)
+    }
+
+    /// Resolve only a single visible movie box set.
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    /// # Errors
+    /// Returns request or response errors, including unsupported server versions.
+    pub fn movie_collection(&self, id: &ItemId) -> Result<Option<ItemId>, Error> {
+        let mut url = self
+            .server
+            .endpoint(&format!("Items/{}/Collections", id.as_ref()))?;
+        let _ = url.query_pairs_mut().append_pair("Limit", "2");
+        let records: Records = self.read(url)?;
+        let [RawRow::Object(row)] = records.items.as_slice() else {
+            return Ok(None);
+        };
+        if records.total_record_count != 1
+            || records.start_index != 0
+            || row.raw_type.as_value().map(String::as_str) != Some("BoxSet")
+        {
+            return Ok(None);
+        }
+        Ok(row
+            .id
+            .as_value()
+            .and_then(|value| value.parse().ok())
+            .filter(|group| group != id))
     }
 
     /// Load the newest playable items.

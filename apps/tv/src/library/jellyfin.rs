@@ -117,6 +117,10 @@ trait ClientApi {
     ) -> Result<Batch<Self::Cursor>, SourceError>;
     /// Resolve a direct static playback plan for a playable item.
     fn playback(&self, item: &Item) -> Result<Vec<(Option<u32>, Direct)>, SourceError>;
+    /// Older servers may have no membership endpoint.
+    fn movie_collection(&self, _id: &ItemId) -> Option<ItemId> {
+        None
+    }
     /// Report one observed state for the active timeline.
     fn report(
         &self,
@@ -233,6 +237,10 @@ impl ClientApi for SourceClient {
 
     fn playback(&self, item: &Item) -> Result<Vec<(Option<u32>, Direct)>, SourceError> {
         SourceClient::play_versions(self, item)
+    }
+
+    fn movie_collection(&self, id: &ItemId) -> Option<ItemId> {
+        SourceClient::movie_collection(self, id).ok().flatten()
     }
 
     fn report(
@@ -891,7 +899,7 @@ impl<B: Backend> Core<B> {
                                 browse.original = Some(Box::new(timeline.clone()));
                                 browse.timeline = Some(timeline);
                                 view.focus = index;
-                                return Reply::Play(stream);
+                                return Reply::Play(Box::new(stream));
                             }
                             Err(error) => error,
                         }
@@ -1021,9 +1029,6 @@ fn prepare(
     use super::versions::{Version, detail};
     let mut plans = client.playback(item)?.into_iter();
     let (height, direct) = plans.next().ok_or(SourceError::Unavailable)?;
-    if plans.len() == 0 || item.kind == Kind::Audio {
-        return Ok(prepare_file(client, item, direct));
-    }
     let describe = |height, direct: &Direct| {
         detail(
             height,
@@ -1034,8 +1039,18 @@ fn prepare(
     };
     let label = describe(height, &direct);
     let (mut stream, active, timeline) = prepare_file(client, item, direct);
+    if item.kind == Kind::Movie
+        && item.tmdb_collection.is_none()
+        && let Some(group) = client.movie_collection(&item.id)
+    {
+        stream.playback_group = format!("collection:{}", group.as_ref());
+    }
+    if plans.len() == 0 || item.kind == Kind::Audio {
+        return Ok((stream, active, timeline));
+    }
     stream.versions.push(Version::from_stream(
         &stream,
+        height,
         label,
         Some(Box::new((active.clone(), timeline.clone()))),
     ));
@@ -1044,6 +1059,7 @@ fn prepare(
         let (other, media, clock) = prepare_file(client, item, plan);
         stream.versions.push(Version::from_stream(
             &other,
+            height,
             label,
             Some(Box::new((media, clock))),
         ));
@@ -1061,6 +1077,11 @@ fn prepare_file(
     let music = item.kind == Kind::Audio;
     let timeline = Timeline::new(item.id.clone(), direct.source);
     let stream = Stream {
+        playback_group: match (&item.series_id, item.tmdb_collection) {
+            (Some(id), _) => format!("show:{}", id.as_ref()),
+            (_, Some(id)) => format!("tmdb-collection:{id}"),
+            _ => format!("item:{}", item.id.as_ref()),
+        },
         versions: Vec::new(),
         title: item.title.clone(),
         release_year: item.year,
@@ -1367,7 +1388,7 @@ impl Jellyfin {
         connection.browse.active = Some(Box::new(active));
         connection.browse.original = Some(Box::new(timeline.clone()));
         connection.browse.timeline = Some(timeline);
-        Reply::Play(stream)
+        Reply::Play(Box::new(stream))
     }
 
     /// Read only the current music selection, independently of stream startup.
@@ -1915,6 +1936,8 @@ mod tests {
             kind,
             overview: None,
             series: None,
+            series_id: None,
+            tmdb_collection: None,
             album: None,
             artists: Vec::new(),
             year: None,

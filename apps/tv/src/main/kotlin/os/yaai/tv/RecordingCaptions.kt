@@ -34,6 +34,13 @@ internal class RecordingCaptions(
         val row = tracks.getJSONObject(i)
         SubtitleLanguage(row.getString("language"), row.getBoolean("automatic"))
     }
+    // spec: docs/specs/android-video.spec.md#remembered-playback-choices
+    val identities = List(tracks.length()) { i ->
+        val row = tracks.getJSONObject(i)
+        val identity = fileIdentity(row.optString("language"), row.optString("name"),
+            row.optBoolean("forced"), row.optBoolean("hearingImpaired"))
+        identity.copy(automatic = row.optBoolean("automatic"))
+    }
 
     fun chooseDefault(language: String, device: java.util.Locale) {
         preferredSubtitle(languages, language, device)?.let { choose(it + 1) }
@@ -53,7 +60,7 @@ internal class RecordingCaptions(
         notice = null
     }
 
-    fun choose(index: Int) {
+    fun choose(index: Int, committed: ((TrackIdentity?) -> Unit)? = null) {
         finishLoading()
         val ticket = ++generation
         cancel()
@@ -61,6 +68,7 @@ internal class RecordingCaptions(
             current = null
             selected = 0
             view.setCues(emptyList())
+            committed?.invoke(null)
             return
         }
         view.postDelayed(loading, 450L)
@@ -85,6 +93,7 @@ internal class RecordingCaptions(
                     onLoaded()
                     selected = index
                     current = CaptionCursor(result)
+                    committed?.invoke(identities[index - 1])
                 }
             }
         }

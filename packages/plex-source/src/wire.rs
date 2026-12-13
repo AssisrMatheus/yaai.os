@@ -206,6 +206,11 @@ pub(crate) struct Metadata {
     /// Show or artist title.
     #[serde(default)]
     pub(crate) grandparent_title: Option<String>,
+    /// Series identifier on an episode.
+    pub(crate) grandparent_rating_key: Option<Value>,
+    /// Collection tags supplied in movie metadata.
+    #[serde(rename = "Collection")]
+    pub(crate) collections: Option<Value>,
     /// Episode, season or track number.
     #[serde(default)]
     pub(crate) index: Option<u32>,

@@ -23,6 +23,10 @@ The adapter reads the configured household server on a blocking worker. The comp
 
 ### Library pages
 
+- Keep positive picture height from a listing's optional `Height` when supplied. An absent, conflicting or malformed height is unknown.
+
+- Treat a BoxSet as a browsable folder. To discover collections independently of user view labels, read a paged recursive `Items` query with `IncludeItemTypes=BoxSet`. Browse its members as immediate children.
+
 - Retain an episode's valid `SeriesId`. For movies prefer a numeric `TmdbCollection` provider ID, then use the authenticated `Items/{id}/Collections` read to identify a single visible BoxSet. Missing support, ambiguity and failed reads leave the movie ungrouped. See [[specs/tv-library.spec#Playback identity]].
 
 Keep the validated parent key for episodes and tracks only. Playback may read the first page of that season or album on demand, without mutating the browse stack. Missing or malformed parent identity yields no suggestions. Never substitute title matching.

@@ -198,8 +198,10 @@ impl<S: Session + Send + 'static> Slot<S> {
         {
             if let Ok((session, reply)) = job.join() {
                 self.session = Some(session);
-                self.result = Some((generation, reply));
-            } else {
+                if self.result.is_none() {
+                    self.result = Some((generation, reply));
+                }
+            } else if self.result.is_none() {
                 self.result = Some((generation, Reply::Failed));
             }
         }
@@ -270,38 +272,99 @@ impl<S: Session + Send + 'static> Slot<S> {
         collection: Option<Shelf>,
         directory: &Path,
     ) {
+        let query = term.to_owned();
+        self.start(generation, directory, None, move |session, store, _| {
+            let request = collection.map_or(Request::Search(&query), Request::Collection);
+            session.request(store, request)
+        });
+    }
+
+    /// Lend a provider only when it has finished its previous read. Never run a
+    /// superseded operation that was waiting for a loan.
+    /// spec: docs/specs/tv-library.spec.md#unified-library
+    pub(super) fn start(
+        &mut self,
+        generation: u64,
+        directory: &Path,
+        previous: Option<u64>,
+        read: impl FnOnce(&mut S, &mut ProfileStore, Option<Reply>) -> Reply + Send + 'static,
+    ) {
         self.collect();
         if self.page(generation).is_some() || self.job.is_some() {
             return;
         }
-        self.result = None;
+        // Only a continuation may retain the exact page whose cursor it uses.
+        // The loan owns it while actions for that generation are unavailable.
+        let prior = self.result.take().and_then(|(token, reply)| {
+            (previous == Some(token) && matches!(reply, Reply::Page(_, true, _))).then_some(reply)
+        });
+        if previous.is_some() && prior.is_none() {
+            self.result = Some((generation, Reply::Failed));
+            return;
+        }
         let Some(mut session) = self.session.take() else {
             self.result = Some((generation, Reply::Failed));
             return;
         };
         let path = directory.to_owned();
-        let query = term.to_owned();
         let task = Builder::new().spawn(move || {
             let result = ProfileStore::open(&path).map_or(Reply::Storage, |mut store| {
-                if !session.connected() {
+                let root = if session.connected() {
+                    None
+                } else if previous.is_some() {
+                    // A continuation is bound to the original authenticated cursor.
+                    return Reply::Connect;
+                } else {
                     let reply = session.request(&mut store, Request::Restore);
                     if !matches!(reply, Reply::Page(..)) {
                         return reply;
                     }
-                }
-                let request = collection.map_or(Request::Search(&query), Request::Collection);
-                let reply = session.request(&mut store, request);
+                    Some(reply)
+                };
+                let reply = read(&mut session, &mut store, root);
                 if matches!(reply, Reply::Page(..)) {
                     session.retain_current();
                 }
                 reply
             });
+            let result = if session.connected() && matches!(result, Reply::Failed | Reply::Storage)
+            {
+                prior.unwrap_or(result)
+            } else {
+                result
+            };
             (session, result)
         });
         match task {
             Ok(handle) => self.job = Some((generation, handle)),
             Err(_) => self.result = Some((generation, Reply::Failed)),
         }
+    }
+
+    /// Inspect visible metadata only after returning the whole session.
+    #[cfg(target_os = "android")]
+    pub(super) fn available(&self) -> Option<&S> {
+        self.session.as_ref()
+    }
+
+    /// A server with no matching root has no work. An older read can finish
+    /// without holding this category open or replacing the empty branch.
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn absent(&mut self, generation: u64) {
+        self.result = Some((generation, Reply::Page(Vec::new(), false, 0)));
+    }
+
+    /// Keep the prior source indices when only the other server has more items.
+    /// spec: docs/specs/tv-library.spec.md#unified-library
+    #[cfg(any(target_os = "android", test))]
+    pub(super) fn advance(&mut self, previous: u64, generation: u64) -> bool {
+        let Some((token, result)) = self.result.as_mut() else {
+            return false;
+        };
+        if *token == previous && !matches!(result, Reply::Page(_, true, _)) {
+            *token = generation;
+        }
+        *token == generation
     }
 }
 
@@ -323,6 +386,7 @@ mod tests {
     /// Matching keys may be identical across two servers.
     fn movie(source: u64, year: u16) -> Row {
         Row {
+            info: super::super::catalog::Info::default(),
             shelf: None,
             section: None,
             title: "Film".into(),
@@ -363,6 +427,36 @@ mod tests {
                 vec![Choice::Jellyfin(1)]
             ]
         );
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#unified-library
+    #[test]
+    fn library_prefers_a_valid_resume_then_picture_height_without_losing_offsets() {
+        use super::super::catalog::{Browser, preference};
+        use std::time::Duration;
+        let mut browser = Browser::default();
+        browser
+            .begin("", &serde_json::json!({}), None)
+            .expect("home");
+        let mut plex = movie(1, 2020);
+        let mut jellyfin = movie(2, 2020);
+        let length = Some(Duration::from_secs(90));
+        plex.info.preference = preference(length, length, Some(720));
+        jellyfin.info.preference = preference(None, length, Some(1080));
+        let rows = browser.rows(
+            7,
+            "",
+            std::slice::from_ref(&plex),
+            std::slice::from_ref(&jellyfin),
+        );
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            rows[0]["choices"],
+            serde_json::json!([{"provider":"jellyfin","index":0},{"provider":"plex","index":0}])
+        );
+        plex.info.preference = preference(Some(Duration::from_secs(5)), length, Some(720));
+        let rows = browser.rows(8, "", &[plex], &[jellyfin]);
+        assert_eq!(rows[0]["choices"][0]["provider"], "plex");
     }
 
     /// screen: docs/screens/tv-search.screen.md
@@ -488,6 +582,30 @@ mod tests {
         assert!(slot.page(4).is_none());
         assert!(slot.selection(4, 0).is_none());
         assert!(slot.browse().is_some());
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#unified-library
+    #[test]
+    fn a_late_read_never_replaces_a_newer_category_with_no_matching_branch() {
+        let session = super::super::jellyfin::Jellyfin::new(ProfileId(1), "test".into());
+        let (release, wait) = std::sync::mpsc::channel();
+        let job = std::thread::spawn(move || {
+            wait.recv().expect("released");
+            (session, Reply::Page(vec![movie(2, 2001)], false, 0))
+        });
+        let mut slot = Slot {
+            job: Some((5, job)),
+            session: None,
+            result: None,
+        };
+        slot.absent(6);
+        assert!(matches!(slot.page(6), Some(Reply::Page(rows, false, _)) if rows.is_empty()));
+        release.send(()).expect("release");
+        while slot.busy() {
+            std::thread::yield_now();
+        }
+        assert!(slot.page(5).is_none());
+        assert!(matches!(slot.page(6), Some(Reply::Page(rows, false, _)) if rows.is_empty()));
     }
 
     /// spec: docs/specs/tv-library.spec.md#search

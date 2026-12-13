@@ -1,7 +1,8 @@
 //! The Android library executor owns one connection and drops all providers on a profile change.
 //! spec: docs/specs/tv-library.spec.md#sessions
 mod queue;
-use super::search::{Choice, Slot, groups};
+use super::catalog::{self, Source};
+use super::search::Slot;
 use super::{Reply, Request, Session, Shelf, jellyfin::Jellyfin, plex::Plex};
 use super::{lineup::Origin, shortcuts};
 use jni::{
@@ -41,6 +42,8 @@ struct Viewer {
     converted: bool,
     /// Current profile, verified against each host request.
     id: ProfileId,
+    /// Drop before joining the workers to cancel outstanding discovery.
+    catalog: catalog::Browser,
     /// Authenticated server or an in-flight pairing.
     plex: Slot<Plex>,
     /// Independent Jellyfin session.
@@ -197,6 +200,7 @@ impl Worker {
             plex: Slot::new(Plex::new(owner, device.clone())),
             jellyfin: Slot::new(Jellyfin::new(owner, device)),
             query: None,
+            catalog: catalog::Browser::default(),
             timeline: None,
             siblings: None,
             lyrics: None,
@@ -243,26 +247,23 @@ impl Worker {
                 }
                 return Some(json!({"kind":"recent","terms":self.store.searches(owner).ok()?}));
             }
-            "home" | "find" | "pollSearch" => {
-                let generation = input.get("query")?.as_u64()?;
-                if action == "home" {
-                    let collection = home_collection(input)?;
-                    viewer.query = Some((generation, String::new(), Some(collection)));
-                } else if action == "find" {
+            "cancelCatalog" => {
+                if viewer.catalog.read.is_some()
+                    && viewer.query.as_ref()?.0 == input.get("query")?.as_u64()?
+                {
+                    viewer
+                        .catalog
+                        .cancelled
+                        .store(true, std::sync::atomic::Ordering::Relaxed);
+                    viewer.query = None;
+                }
+                return Some(json!({"kind":"cancelled"}));
+            }
+            "home" | "find" | "catalog" | "pollSearch" => {
+                if action == "find" {
                     self.store.remember_search(owner, term).ok()?;
-                    viewer.query = Some((generation, term.to_owned(), None));
                 }
-                let (current, text, collection) = viewer.query.as_ref()?;
-                if *current != generation {
-                    return None;
-                }
-                viewer
-                    .plex
-                    .poll(generation, text, *collection, &self.directory);
-                viewer
-                    .jellyfin
-                    .poll(generation, text, *collection, &self.directory);
-                return Some(results(viewer, generation, text));
+                return discover(viewer, &self.directory, input, action, term);
             }
             _ => {}
         }
@@ -291,6 +292,13 @@ impl Worker {
         }
         let request = command(action, term, index)?;
         let provider = input.get("provider")?.as_str()?;
+        if matches!(
+            request,
+            Request::Forget | Request::Pair(_) | Request::Server(_)
+        ) {
+            viewer.catalog = catalog::Browser::default();
+            viewer.query = None;
+        }
         let reply = navigate(viewer, &mut self.store, provider, query, index, request)?;
         if let Reply::Play(stream) = reply {
             viewer.lyrics = None;
@@ -458,24 +466,92 @@ fn artwork(viewer: &mut Viewer, provider: &str, index: usize, query: Option<u64>
     if query.is_some() && viewer.query.as_ref().map(|q| q.0) != query {
         return None;
     }
+    let primary = query.is_none()
+        || matches!(
+            viewer.catalog.read,
+            Some(catalog::Read::Folder(_) | catalog::Read::More(_))
+        );
     match provider {
         "plex" => match query {
             Some(token) => viewer.plex.selection(token, index),
             None => viewer.plex.transport(),
         }?
-        .artwork(index, query.is_none()),
+        .artwork(index, primary),
         "jellyfin" => match query {
             Some(token) => viewer.jellyfin.selection(token, index),
             None => viewer.jellyfin.transport(),
         }?
-        .artwork(index, query.is_none()),
+        .artwork(index, primary),
         _ => None,
     }
 }
 
+/// Start a generation or poll an existing one without waiting on a server.
+/// spec: docs/specs/tv-library.spec.md#unified-library
+fn discover(
+    viewer: &mut Viewer,
+    directory: &Path,
+    input: &Value,
+    action: &str,
+    term: &str,
+) -> Option<Value> {
+    let generation = input.get("query")?.as_u64()?;
+    if action == "catalog" {
+        if input.get("more").and_then(Value::as_bool) == Some(true) {
+            let previous = input.get("previous")?.as_u64()?;
+            let pages = [viewer.plex.page(previous)?, viewer.jellyfin.page(previous)?];
+            if !pages
+                .iter()
+                .any(|page| matches!(page, Reply::Page(_, true, _)))
+            {
+                return None;
+            }
+        }
+        viewer
+            .catalog
+            .begin(term, input, viewer.query.as_ref().map(|query| query.0))?;
+        viewer.query = Some((generation, String::new(), None));
+    } else if action == "home" {
+        let collection = home_collection(input)?;
+        viewer.catalog = catalog::Browser::default();
+        viewer.query = Some((generation, String::new(), Some(collection)));
+    } else if action == "find" {
+        viewer.catalog = catalog::Browser::default();
+        viewer.query = Some((generation, term.to_owned(), None));
+    }
+    let (current, text, collection) = viewer.query.as_ref()?;
+    if *current != generation {
+        return None;
+    }
+    if let Some(read) = &viewer.catalog.read {
+        catalog::poll(
+            &mut viewer.plex,
+            generation,
+            directory,
+            read,
+            &viewer.catalog.cancelled,
+            |route| &route.plex,
+        );
+        catalog::poll(
+            &mut viewer.jellyfin,
+            generation,
+            directory,
+            read,
+            &viewer.catalog.cancelled,
+            |route| &route.jellyfin,
+        );
+    } else {
+        viewer.plex.poll(generation, text, *collection, directory);
+        viewer
+            .jellyfin
+            .poll(generation, text, *collection, directory);
+    }
+    Some(results(viewer, generation))
+}
+
 /// Reconcile only completed pages of this query. No server handles leave Rust.
 /// spec: docs/specs/tv-library.spec.md#search
-fn results(viewer: &Viewer, generation: u64, term: &str) -> Value {
+fn results(viewer: &mut Viewer, generation: u64) -> Value {
     let replies = [
         viewer.plex.page(generation),
         viewer.jellyfin.page(generation),
@@ -484,43 +560,44 @@ fn results(viewer: &Viewer, generation: u64, term: &str) -> Value {
         Some(Reply::Page(rows, _, _)) => rows.as_slice(),
         _ => &[],
     });
-    let ordered = if term.is_empty() {
-        super::search::discovery_groups(plex, jellyfin)
+    if matches!(viewer.catalog.read, Some(catalog::Read::Home))
+        && replies.iter().all(Option::is_some)
+    {
+        viewer.catalog.categories = catalog::categories(
+            viewer
+                .plex
+                .available()
+                .filter(|s| s.connected())
+                .map_or(&[], Source::roots),
+            viewer
+                .jellyfin
+                .available()
+                .filter(|s| s.connected())
+                .map_or(&[], Source::roots),
+        );
+    }
+    let names: Vec<_> = viewer
+        .catalog
+        .categories
+        .iter()
+        .map(|entry| entry.0.clone())
+        .collect();
+    let term = viewer.query.as_ref().map_or("", |query| query.1.as_str());
+    let rows = if viewer.catalog.read.is_some() && replies.iter().any(Option::is_none) {
+        Vec::new()
     } else {
-        groups(plex, jellyfin)
+        viewer.catalog.rows(generation, term, plex, jellyfin)
     };
-    let rows = ordered.into_iter()
-        .filter_map(|choices| {
-            let row = choices
-                .iter()
-                .filter_map(|choice| match choice {
-                    Choice::Plex(i) => plex.get(*i),
-                    Choice::Jellyfin(i) => jellyfin.get(*i),
-                })
-                .find(|row| {
-                    if term.is_empty() {
-                        row.playable || row.shelf == Some(super::mixed::Group::Recent)
-                    } else {
-                        super::search::relevant(row, term)
-                    }
-                })?;
-            let sources = choices
-                .iter()
-                .map(|choice| match choice {
-                    Choice::Plex(index) => json!({"provider":"plex","index":index}),
-                    Choice::Jellyfin(index) => json!({"provider":"jellyfin","index":index}),
-                })
-                .collect::<Vec<_>>();
-            Some(json!({"title":row.title,"detail":row.detail,"playable":row.playable,"choices":sources,"shelf":row.shelf.map(super::mixed::Group::key)}))
-        })
-        .collect::<Vec<_>>();
+    let more = replies
+        .iter()
+        .any(|reply| matches!(reply, Some(Reply::Page(_, true, _))));
     let states = replies.map(|reply| match reply {
         None => "pending",
         Some(Reply::Page(..)) => "ready",
         Some(Reply::Connect | Reply::Servers(_)) => "offline",
         Some(_) => "failed",
     });
-    json!({"kind":"results","rows":rows,"states":states})
+    json!({"kind":"results","rows":rows,"states":states,"categories":names,"more":more})
 }
 
 /// Render the current cue and its neighbors only for this session.

@@ -23,6 +23,8 @@ use yaai_profile_store::{
 };
 use yaai_services::queue::ProfileId;
 
+#[cfg(any(target_os = "android", test))]
+use super::catalog::{self, Info, Target};
 use super::{Reply, Request, Row, Session, Shelf, Stream};
 
 /// Observed player state accepted by [`Jellyfin::report`].
@@ -83,6 +85,14 @@ struct Batch<K> {
 
 /// Authenticated Jellyfin operations required by the worker session.
 trait ClientApi {
+    /// A client without a collections endpoint cannot supply a cursor.
+    #[cfg(any(target_os = "android", test))]
+    fn collections(
+        &self,
+        _cursor: Option<Self::Cursor>,
+    ) -> Result<Batch<Self::Cursor>, SourceError> {
+        Err(SourceError::InvalidInput)
+    }
     /// Opaque pagination cursor type for this backend.
     type Cursor: Copy;
 
@@ -170,6 +180,17 @@ trait Backend {
 struct Live;
 
 impl ClientApi for SourceClient {
+    #[cfg(any(target_os = "android", test))]
+    fn collections(
+        &self,
+        cursor: Option<Self::Cursor>,
+    ) -> Result<Batch<Self::Cursor>, SourceError> {
+        let page = SourceClient::collections(self, cursor)?;
+        Ok(Batch {
+            items: page.items,
+            next: page.next,
+        })
+    }
     type Cursor = Cursor;
 
     fn user_id(&self) -> &str {
@@ -301,6 +322,9 @@ impl Backend for Live {
 
 /// Collection source used so `More` appends the matching next page only.
 enum Query {
+    /// User-created groups.
+    #[cfg(any(target_os = "android", test))]
+    Collections,
     /// Default Home first pages with provider-local series folders.
     Mixed(super::mixed::Mixed<Item>),
     /// Configured libraries (`UserViews`, single unpaged list).
@@ -347,10 +371,21 @@ impl<K> View<K> {
 
     /// Load a shelf or the bounded discovery pages in one authenticated session.
     /// spec: docs/specs/tv-library.spec.md#discovery
-    fn discover(client: &impl ClientApi<Cursor = K>, shelf: Shelf) -> Result<Self, SourceError> {
+    fn discover(
+        client: &impl ClientApi<Cursor = K>,
+        shelf: Shelf,
+        cancelled: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<Self, SourceError> {
         let (query, items, next) = if shelf == Shelf::Mixed {
             let (items, mixed) = super::mixed::load(
-                |kind| client.collection(kind, None).map(|batch| batch.items),
+                |kind| {
+                    if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Relaxed))
+                    {
+                        Ok(Vec::new())
+                    } else {
+                        client.collection(kind, None).map(|batch| batch.items)
+                    }
+                },
                 |error| matches!(error, SourceError::Unauthorized),
                 |item| item.id.as_ref(),
                 |item| {
@@ -358,6 +393,7 @@ impl<K> View<K> {
                         .as_deref()
                         .filter(|title| item.kind == Kind::Episode && !title.trim().is_empty())
                 },
+                |item| item.series_id.as_ref().map(AsRef::as_ref),
             )?;
             (Query::Mixed(mixed), items, None)
         } else {
@@ -554,7 +590,8 @@ impl<B: Backend> Core<B> {
             Request::Forget => self.forget(store),
             Request::Server(_) => self.unsupported_server_choice(),
             Request::Root => self.load_root(store),
-            Request::Collection(collection) => self.load_shelf(store, collection),
+            Request::Collection(collection) => self.load_shelf(store, collection, None),
+            Request::CatalogHome(flag) => self.load_shelf(store, Shelf::Mixed, Some(flag)),
             Request::Search(term) => self.load_search(store, term),
             Request::Open(index) => self.open(store, index),
             Request::More => self.more(store),
@@ -768,13 +805,18 @@ impl<B: Backend> Core<B> {
 
     /// Load the requested collection and reset navigation history on success.
     /// spec: docs/specs/tv-library.spec.md#browse
-    fn load_shelf(&mut self, store: &mut ProfileStore, collection: Shelf) -> Reply {
+    fn load_shelf(
+        &mut self,
+        store: &mut ProfileStore,
+        collection: Shelf,
+        cancelled: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Reply {
         let error = match &mut self.state {
             State::Disconnected => return Reply::Connect,
             State::Unsaved(_) => return Reply::Storage,
             State::Pairing(_) => return Reply::Failed,
             State::Connected(Connected { client, browse }) => {
-                match View::discover(client, collection) {
+                match View::discover(client, collection, cancelled) {
                     Ok(view) => {
                         let reply = view.reply();
                         browse.history.clear();
@@ -927,6 +969,8 @@ impl<B: Backend> Core<B> {
                 };
                 let fetched = match &view.query {
                     Query::Root | Query::Mixed(_) => return view.reply(),
+                    #[cfg(any(target_os = "android", test))]
+                    Query::Collections => client.collections(Some(cursor)),
                     Query::Collection(collection) => client.collection(*collection, Some(cursor)),
                     Query::Search(term) => client.search(term, Some(cursor)),
                     Query::Children(parent) => client.children(parent, Some(cursor)),
@@ -1131,6 +1175,9 @@ fn prepare_file(
 /// Worker-owned Jellyfin session for one profile.
 /// spec: docs/specs/tv-library.spec.md
 pub struct Jellyfin {
+    /// Verified user views belonging to this viewer.
+    #[cfg(any(target_os = "android", test))]
+    roots: Vec<(String, Target)>,
     /// Profile-bound session state machine using the live Jellyfin adapter.
     core: Core<Live>,
 }
@@ -1450,6 +1497,50 @@ impl Jellyfin {
     }
 }
 
+/// spec: docs/specs/tv-library.spec.md#unified-library
+#[cfg(any(target_os = "android", test))]
+impl catalog::Source for Jellyfin {
+    fn roots(&self) -> &[(String, Target)] {
+        &self.roots
+    }
+
+    fn refresh(&mut self, rows: Vec<Row>) {
+        let collections = matches!(&self.core.state, State::Connected(connection)
+            if connection.client.collections(None).is_ok_and(|page| !page.items.is_empty()));
+        self.roots = catalog::roots(rows, collections);
+    }
+
+    fn folder(&mut self, store: &mut ProfileStore, target: Target) -> Reply {
+        let State::Connected(Connected { client, browse }) = &mut self.core.state else {
+            return Reply::Connect;
+        };
+        let (query, result) = match target {
+            Target::Children(key) => {
+                let page = client.children(&key, None);
+                (Query::Children(key), page)
+            }
+            Target::Collections => (Query::Collections, client.collections(None)),
+            Target::Section(_) | Target::Media(_) | Target::Members(_) => return Reply::Failed,
+        };
+        match result {
+            Ok(page) => {
+                let view = View {
+                    heading: None,
+                    query,
+                    items: page.items,
+                    next: page.next,
+                    focus: 0,
+                };
+                let reply = view.reply();
+                browse.current = Some(view);
+                browse.history.clear();
+                reply
+            }
+            Err(error) => self.core.handle_error(store, error),
+        }
+    }
+}
+
 impl Session for Jellyfin {
     fn library_key(&self, index: usize) -> Option<&str> {
         let State::Connected(connected) = &self.core.state else {
@@ -1466,6 +1557,13 @@ impl Session for Jellyfin {
     /// Execute a bounded action for the profile assigned at construction.
     /// spec: docs/specs/tv-library.spec.md
     fn request(&mut self, store: &mut ProfileStore, request: Request<'_>) -> Reply {
+        #[cfg(any(target_os = "android", test))]
+        if matches!(
+            request,
+            Request::Forget | Request::Restore | Request::Pair(_)
+        ) {
+            self.roots.clear();
+        }
         if matches!(
             request,
             Request::Forget | Request::Restore | Request::Pair(_) | Request::Open(_)
@@ -1480,6 +1578,8 @@ impl Session for Jellyfin {
     /// spec: docs/specs/tv-library.spec.md#sessions
     fn new(owner: ProfileId, device: String) -> Self {
         Self {
+            #[cfg(any(target_os = "android", test))]
+            roots: Vec::new(),
             core: Core::new(owner, device, Live),
         }
     }
@@ -1536,6 +1636,23 @@ fn candidate(item: &Item) -> Option<yaai_services::identity::Candidate> {
 /// spec: docs/specs/tv-library.spec.md#browse
 fn row(item: &Item) -> Row {
     Row {
+        #[cfg(any(target_os = "android", test))]
+        info: Info {
+            collection: item.collection,
+            target: (!is_playable(item.kind)).then(|| Target::Children(item.id.clone())),
+            series: if item.kind == Kind::Series {
+                Some((item.title.clone(), Target::Children(item.id.clone())))
+            } else if item.kind == Kind::Episode {
+                item.series
+                    .clone()
+                    .zip(item.series_id.clone().map(Target::Children))
+            } else {
+                None
+            },
+            season: item.index.filter(|_| item.kind == Kind::Season),
+            preference: catalog::preference(item.position, item.duration, item.height),
+            summary: catalog::synopsis(item.overview.as_deref()),
+        },
         shelf: None,
         section: None,
         candidate: candidate(item),
@@ -1931,6 +2048,8 @@ mod tests {
     fn item(id: &str, title: &str, kind: Kind) -> Item {
         Item {
             playback_parent: None,
+            collection: false,
+            height: None,
             id: id.parse().expect("valid item id"),
             title: title.to_owned(),
             kind,
@@ -2747,6 +2866,55 @@ mod tests {
         assert!(
             matches!(send(&mut session, &mut store, &Request::Open(3)), Reply::Play(stream) if stream.title == "three")
         );
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#discovery
+    #[test]
+    fn same_named_recent_shows_never_share_a_series_handle_or_history() {
+        let (_dir, mut store, mut session, harness) = connected_session(
+            "remake",
+            "device",
+            "token",
+            vec![item("view", "TV", Kind::Folder)],
+        );
+        let episode = |id: &str, series: Option<&str>| {
+            let mut row = item(id, id, Kind::Episode);
+            row.series = Some("Delta".into());
+            row.series_id = series.map(|value| value.parse().expect("series"));
+            row
+        };
+        for items in [
+            vec![episode("pilot", Some("first"))],
+            vec![
+                episode("next", Some("first")),
+                episode("remake", Some("second")),
+                episode("unknown", None),
+            ],
+            Vec::new(),
+        ] {
+            harness
+                .resume
+                .borrow_mut()
+                .push_back(Ok(Batch { items, next: None }));
+        }
+        let Reply::Page(rows, false, 0) =
+            send(&mut session, &mut store, &Request::Collection(Shelf::Mixed))
+        else {
+            panic!("mixed page")
+        };
+        assert_eq!(
+            rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(),
+            ["pilot", "Delta", "Delta", "Delta", "next"]
+        );
+        let mut catalog = catalog::Browser::default();
+        catalog
+            .begin("", &serde_json::json!({}), None)
+            .expect("home");
+        let cards = catalog.rows(1, "", &[], &rows);
+        assert_ne!(cards[1]["showPath"], cards[2]["showPath"]);
+        assert_eq!(cards[3]["showPath"], "");
+        assert!(matches!(send(&mut session, &mut store, &Request::Open(3)),
+            Reply::Page(local, false, _) if local.len() == 1 && local[0].title == "unknown"));
     }
 
     /// spec: docs/specs/tv-library.spec.md#discovery

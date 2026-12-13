@@ -3,6 +3,9 @@
 use yaai_profile_store::ProfileStore;
 use yaai_services::queue::ProfileId;
 
+#[cfg(any(target_os = "android", test))]
+mod catalog;
+
 /// Jellyfin server session.
 pub mod jellyfin;
 /// Profile-bound queue references.
@@ -88,6 +91,8 @@ pub enum Request<'a> {
     Root,
     /// Read a discovery collection.
     Collection(Shelf),
+    /// Cancellable mixed discovery for a Library preview.
+    CatalogHome(&'a std::sync::atomic::AtomicBool),
     /// Search across this source.
     Search(&'a str),
     /// Descend into a collection or resolve a playable row.
@@ -158,13 +163,7 @@ fn description(
     position: Option<std::time::Duration>,
     playable: bool,
 ) -> serde_json::Value {
-    const LIMIT: usize = 2048;
-    let text = summary
-        .unwrap_or_default()
-        .chars()
-        .take(LIMIT)
-        .map(|ch| if ch.is_control() { ' ' } else { ch })
-        .collect::<String>();
+    let text = catalog::synopsis(summary);
     let seconds = duration.unwrap_or_default().as_secs();
     let resume = position.unwrap_or_default().as_secs();
     serde_json::json!({"summary":text.trim(),"seconds":seconds,"playable":playable,
@@ -220,6 +219,9 @@ pub enum MediaKind {
 
 /// Renderable row without network capabilities.
 pub struct Row {
+    /// Private metadata for the viewer-scoped catalog.
+    #[cfg(any(target_os = "android", test))]
+    info: catalog::Info,
     /// Default Home group only. Absent on regular collections and search.
     shelf: Option<mixed::Group>,
     /// Private matching evidence, never serialized to a display row.

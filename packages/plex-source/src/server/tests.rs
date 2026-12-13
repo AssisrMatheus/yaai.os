@@ -235,6 +235,38 @@ fn library_page_stops_on_empty_page_and_rejects_offset_mismatch() {
     ));
 }
 
+/// spec: docs/specs/plex-source.spec.md#library-pages
+#[test]
+fn collections_use_the_collection_rating_key_and_keep_member_resolution() {
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(
+            200,
+            r#"{"MediaContainer":{"totalSize":2,"Metadata":[
+            {"ratingKey":"9","type":"collection","title":"Saga"},
+            {"ratingKey":"10","type":"movie","title":"Unrelated"}
+        ]}}"#,
+        )
+        .reply(
+            200,
+            r#"{"MediaContainer":{"totalSize":1,"Metadata":[
+            {"ratingKey":"11","type":"movie","title":"Film","Media":[{"height":1080}]}
+        ]}}"#,
+        );
+    let client = connected(&fake);
+    let groups = client.collections(0).expect("collection listing");
+    assert_eq!(groups.items.len(), 1);
+    let members = client
+        .collection_members(&groups.items[0].key, 0)
+        .expect("members");
+    assert_eq!(members.items[0].height, Some(1080));
+    assert_eq!(fake.request(1).url.query(), Some("type=18&includeGuids=1"));
+    assert_eq!(
+        fake.request(2).url.path(),
+        "/library/collections/9/children"
+    );
+}
+
 /// Mixed rows exercise each filter even if the server ignores it.
 // spec: docs/specs/plex-source.spec.md#recent-watched-and-music
 #[test]

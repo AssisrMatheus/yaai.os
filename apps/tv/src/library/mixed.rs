@@ -73,6 +73,7 @@ pub(super) fn load<T: Clone, E>(
     denied: impl Fn(&E) -> bool,
     key: impl Fn(&T) -> &str,
     show: impl Fn(&T) -> Option<&str>,
+    series_id: impl Fn(&T) -> Option<&str>,
 ) -> Result<(Vec<T>, Mixed<T>), E> {
     let resume = match fetch(Shelf::Resume) {
         Err(error) if denied(&error) => return Err(error),
@@ -94,11 +95,14 @@ pub(super) fn load<T: Clone, E>(
     };
     let history = items.iter().chain(&watched);
     let known: HashSet<_> = history.clone().map(&key).collect();
-    let shows: HashSet<_> = history.filter_map(&show).collect();
+    let shows: HashSet<_> = history
+        .filter_map(|item| Some((show(item)?, series_id(item))))
+        .collect();
     let suggestions: Vec<_> = recent
         .iter()
         .filter(|item| {
-            show(item).is_some_and(|name| shows.contains(name)) && !known.contains(key(item))
+            show(item).is_some_and(|name| shows.contains(&(name, series_id(item))))
+                && !known.contains(key(item))
         })
         .cloned()
         .collect();
@@ -110,7 +114,10 @@ pub(super) fn load<T: Clone, E>(
     let mut positions = HashMap::new();
     for item in recent {
         if let Some(title) = show(&item) {
-            let index = *positions.entry(title.to_owned()).or_insert(items.len());
+            // A remake can have the same name. Unidentified episodes stay in
+            // their own local folder and never borrow another series' handle.
+            let group = (title.to_owned(), series_id(&item).map(str::to_owned));
+            let index = *positions.entry(group).or_insert(items.len());
             let folder = mixed.folders.entry(index).or_insert_with(|| Series {
                 title: title.to_owned(),
                 episodes: Vec::new(),

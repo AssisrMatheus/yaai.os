@@ -400,6 +400,30 @@ mod tests {
         );
     }
 
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    #[test]
+    fn collection_listing_and_children_keep_the_user_scope_and_picture_height() {
+        let client = session(|request| {
+            let query = request.url().query().unwrap();
+            assert!(query.contains("UserId=user"));
+            if query.contains("IncludeItemTypes=BoxSet") {
+                assert!(query.contains("Recursive=true"));
+                success(
+                    &json!({"TotalRecordCount":1,"Items":[{"Type":"BoxSet","Id":"box","Name":"Saga"}]}),
+                )
+            } else {
+                assert!(query.contains("ParentId=box"));
+                success(
+                    &json!({"TotalRecordCount":1,"Items":[{"Type":"Movie","Id":"movie","Name":"Film","Height":2160}]}),
+                )
+            }
+        });
+        let groups = client.collections(None).unwrap();
+        assert_eq!(groups.items[0].kind, Kind::Folder);
+        let members = client.children(&groups.items[0].id, None).unwrap();
+        assert_eq!(members.items[0].height, Some(2160));
+    }
+
     /// Successful JSON response.
     fn success(value: &Value) -> (StatusCode, Vec<u8>) {
         (StatusCode::OK, serde_json::to_vec(value).unwrap())
@@ -665,6 +689,8 @@ mod tests {
     /// Minimal catalogue item for playback resolution.
     fn playable(id: &str, kind: Kind) -> catalogue::Item {
         catalogue::Item {
+            collection: false,
+            height: None,
             playback_parent: None,
             id: id.parse().unwrap(),
             title: "Title".into(),

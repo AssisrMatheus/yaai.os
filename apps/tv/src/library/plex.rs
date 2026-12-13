@@ -2,6 +2,8 @@
 //! A failed fetch leaves the current collection and its next offset available for retry.
 //! spec: docs/specs/tv-library.spec.md
 
+#[cfg(any(target_os = "android", test))]
+use super::catalog::{self, Info, Target};
 use super::{Reply, Request, Row, Session, Shelf, Stream};
 use yaai_plex_source::{
     AccountToken, ClientIdentity, DirectPlay, HttpTransport, Item, ItemKey, ItemKind, Library,
@@ -20,6 +22,9 @@ const SEARCH_LIMIT: u32 = 50;
 /// A worker-bound Plex session. Its diagnostics never expose account or player data.
 // spec: docs/specs/tv-library.spec.md#sessions
 pub struct Plex {
+    /// Verified section handles belonging to the current viewer.
+    #[cfg(any(target_os = "android", test))]
+    roots: Vec<(String, Target)>,
     /// Immutable owner, also needed to forget an account if initialization fails.
     owner: ProfileId,
     /// The identity or TLS client may fail to initialize.
@@ -243,6 +248,49 @@ impl<T: Transport + Clone> Worker<T> {
     }
 }
 
+/// spec: docs/specs/tv-library.spec.md#unified-library
+#[cfg(any(target_os = "android", test))]
+impl catalog::Source for Plex {
+    fn roots(&self) -> &[(String, Target)] {
+        &self.roots
+    }
+
+    fn refresh(&mut self, rows: Vec<Row>) {
+        let collections = self
+            .worker
+            .as_ref()
+            .ok()
+            .and_then(Worker::browser)
+            .is_some_and(|browser| {
+                browser
+                    .client
+                    .collections(0)
+                    .is_ok_and(|page| !page.items.is_empty())
+            });
+        self.roots = catalog::roots(rows, collections);
+    }
+
+    fn folder(&mut self, _store: &mut ProfileStore, target: Target) -> Reply {
+        let Some(browser) = self.worker.as_mut().ok().and_then(Worker::browser_mut) else {
+            return Reply::Connect;
+        };
+        let folder = match target {
+            Target::Section(key) => Folder::Section(key),
+            Target::Media(key) => Folder::Children(key),
+            Target::Members(key) => Folder::Members(key),
+            Target::Collections => Folder::Collections,
+            Target::Children(_) => return Reply::Failed,
+        };
+        let Ok(page) = folder.fetch(&browser.client, 0) else {
+            return Reply::Failed;
+        };
+        let mut view = Collection::items(page.items);
+        view.next = page.next_offset.map(|offset| (folder, offset));
+        browser.pages = vec![view];
+        browser.current()
+    }
+}
+
 impl Session for Plex {
     fn library_key(&self, index: usize) -> Option<&str> {
         let browser = self.worker.as_ref().ok()?.browser()?;
@@ -271,10 +319,22 @@ impl Session for Plex {
         let worker = HttpTransport::new()
             .map_err(PlexError::from)
             .and_then(|transport| Worker::new(&device, transport));
-        Self { owner, worker }
+        Self {
+            #[cfg(any(target_os = "android", test))]
+            roots: Vec::new(),
+            owner,
+            worker,
+        }
     }
 
     fn request(&mut self, store: &mut ProfileStore, request: Request<'_>) -> Reply {
+        #[cfg(any(target_os = "android", test))]
+        if matches!(
+            request,
+            Request::Forget | Request::Restore | Request::Pair(_) | Request::Server(_)
+        ) {
+            self.roots.clear();
+        }
         match &mut self.worker {
             Ok(worker) => worker.request(store, self.owner, &request),
             Err(_) if matches!(request, Request::Forget) => forget(store, self.owner),
@@ -392,6 +452,7 @@ impl<T: Transport + Clone> Worker<T> {
             | Request::Root
             | Request::Search(_)
             | Request::Collection(_)
+            | Request::CatalogHome(_)
             | Request::More
             | Request::Open(_) => {
                 let State::Ready(browser) = &mut self.state else {
@@ -401,7 +462,12 @@ impl<T: Transport + Clone> Worker<T> {
                         Reply::Failed
                     };
                 };
-                browser.browse(request).unwrap_or(Reply::Failed)
+                match browser.browse(request) {
+                    Err(PlexError::Unauthorized) if matches!(request, Request::More) => {
+                        Reply::Connect
+                    }
+                    result => result.unwrap_or(Reply::Failed),
+                }
             }
         }
     }
@@ -574,6 +640,11 @@ enum Entry {
 
 /// Only these collections have a continuation.
 enum Folder {
+    /// All collections on this server.
+    #[cfg(any(target_os = "android", test))]
+    Collections,
+    /// One collection's paged members.
+    Members(ItemKey),
     /// Paged discovery, independent of the current section.
     Discovery(Shelf),
     /// All titles in one section.
@@ -590,6 +661,9 @@ impl Folder {
         offset: u32,
     ) -> Result<Page, PlexError> {
         match self {
+            #[cfg(any(target_os = "android", test))]
+            Self::Collections => client.collections(offset),
+            Self::Members(key) => client.collection_members(key, offset),
             Self::Discovery(Shelf::Recent) => client.recent(offset),
             Self::Discovery(Shelf::Music) => client.music(offset),
             Self::Discovery(Shelf::Watched) => client.watched(offset),
@@ -708,6 +782,11 @@ impl From<&Entry> for Row {
     fn from(entry: &Entry) -> Self {
         match entry {
             Entry::Section(section) => Self {
+                #[cfg(any(target_os = "android", test))]
+                info: Info {
+                    target: Some(Target::Section(section.key.clone())),
+                    ..Info::default()
+                },
                 shelf: None,
                 candidate: None,
                 section: Some(match section.kind {
@@ -722,6 +801,29 @@ impl From<&Entry> for Row {
                 kind: super::MediaKind::Other,
             },
             Entry::Media(item) => Self {
+                #[cfg(any(target_os = "android", test))]
+                info: Info {
+                    collection: item.collection,
+                    target: (!playable(item.kind)).then(|| {
+                        if item.collection {
+                            Target::Members(item.key.clone())
+                        } else {
+                            Target::Media(item.key.clone())
+                        }
+                    }),
+                    series: if item.kind == ItemKind::Show {
+                        Some((item.title.clone(), Target::Media(item.key.clone())))
+                    } else if item.kind == ItemKind::Episode {
+                        item.grandparent_title
+                            .clone()
+                            .zip(item.playback_group.clone().map(Target::Media))
+                    } else {
+                        None
+                    },
+                    season: item.index.filter(|_| item.kind == ItemKind::Season),
+                    preference: catalog::preference(item.resume, item.duration, item.height),
+                    summary: catalog::synopsis(item.summary.as_deref()),
+                },
                 shelf: None,
                 section: None,
                 candidate: candidate(item),
@@ -829,9 +931,12 @@ impl<T: Transport> Browser<T> {
             Request::Collection(Shelf::Resume) => self
                 .pages
                 .push(Collection::items(self.client.continue_watching()?)),
-            Request::Collection(Shelf::Mixed) => {
+            Request::Collection(Shelf::Mixed) | Request::CatalogHome(_) => {
                 let (items, mixed) = super::mixed::load(
                     |shelf| match shelf {
+                        _ if matches!(request, Request::CatalogHome(flag) if flag.load(std::sync::atomic::Ordering::Relaxed)) => {
+                            Ok(Vec::new())
+                        }
                         Shelf::Resume => self.client.continue_watching().map(|rows| {
                             rows.into_iter()
                                 .filter(|item| playable(item.kind))
@@ -850,6 +955,7 @@ impl<T: Transport> Browser<T> {
                             item.kind == ItemKind::Episode && !title.trim().is_empty()
                         })
                     },
+                    |item| item.playback_group.as_ref().map(ItemKey::as_str),
                 )?;
                 let mut view = Collection::items(items);
                 view.mixed = Some(mixed);
@@ -935,6 +1041,7 @@ impl<T: Transport> Browser<T> {
                 self.video = !stream.music;
                 return Ok(Reply::Play(Box::new(stream)));
             }
+            Entry::Media(item) if item.collection => Folder::Members(item.key.clone()),
             Entry::Media(item) => Folder::Children(item.key.clone()),
         };
         let result = folder.fetch(&self.client, 0)?;

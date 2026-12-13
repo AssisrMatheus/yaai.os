@@ -27,6 +27,10 @@ The adapter reads the household's Plex account and one chosen Plex Media Server 
 
 ### Library pages
 
+- Keep positive picture height from the first listed media version when supplied. An absent or malformed height is unknown.
+
+- Discover collections through `/library/all?type=18`. Browse their members through `/library/collections/{key}/children` using the same verified server, numeric rating keys, paging and metadata checks as other folders.
+
 - Retain an episode's valid `grandparentRatingKey` and a movie's sole numeric `Collection` tag ID for [[specs/tv-library.spec#Playback identity]]. Ignore ambiguous or malformed grouping metadata.
 
 Keep the validated parent key for episodes and tracks only. Playback may read the first page of that season or album on demand, without mutating the browse stack. Missing or malformed parent identity yields no suggestions. Never substitute title matching.

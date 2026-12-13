@@ -85,10 +85,28 @@ pub enum ItemKind {
     Other,
 }
 
+/// Preserve new server kinds as generic navigable entries.
+fn item_kind(raw: &str) -> ItemKind {
+    match raw {
+        "movie" => ItemKind::Movie,
+        "show" => ItemKind::Show,
+        "season" => ItemKind::Season,
+        "episode" => ItemKind::Episode,
+        "artist" => ItemKind::Artist,
+        "album" => ItemKind::Album,
+        "track" => ItemKind::Track,
+        _ => ItemKind::Other,
+    }
+}
+
 /// One catalogue row in provider order.
 // spec: docs/specs/plex-source.spec.md#library-pages
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
+    /// Picture height of the first listed version, when supplied.
+    pub height: Option<u32>,
+    /// A collection uses its own children endpoint.
+    pub collection: bool,
     /// Season or album that owns this episode or track.
     pub playback_parent: Option<ItemKey>,
     /// Rating key.
@@ -433,6 +451,29 @@ impl<T: Transport> PlexServerClient<T> {
         )
     }
 
+    /// List the current viewer's collections across libraries.
+    ///
+    /// # Errors
+    /// Returns [`PlexError`] on request failure or an invalid page.
+    // spec: docs/specs/plex-source.spec.md#library-pages
+    pub fn collections(&self, offset: u32) -> Result<Page, PlexError> {
+        let mut page = self.page("/library/all?type=18", offset)?;
+        page.items.retain(|item| item.collection);
+        Ok(page)
+    }
+
+    /// Browse one verified collection on this server.
+    ///
+    /// # Errors
+    /// Returns [`PlexError`] on request failure or an invalid page.
+    // spec: docs/specs/plex-source.spec.md#library-pages
+    pub fn collection_members(&self, key: &ItemKey, offset: u32) -> Result<Page, PlexError> {
+        self.page(
+            &format!("/library/collections/{}/children", key.as_str()),
+            offset,
+        )
+    }
+
     /// Movies and episodes across libraries, newest additions first.
     ///
     /// # Errors
@@ -761,16 +802,7 @@ impl<T: Transport> PlexServerClient<T> {
     /// A domain item, or `None` when the row lacks a valid key or title.
     fn item(&self, row: Metadata) -> Option<Item> {
         let key = ItemKey::parse(&row.rating_key)?;
-        let kind = match row.kind.as_str() {
-            "movie" => ItemKind::Movie,
-            "show" => ItemKind::Show,
-            "season" => ItemKind::Season,
-            "episode" => ItemKind::Episode,
-            "artist" => ItemKind::Artist,
-            "album" => ItemKind::Album,
-            "track" => ItemKind::Track,
-            _ => ItemKind::Other,
-        };
+        let kind = item_kind(&row.kind);
         let playback_group = playback_group(kind, &key, &row);
         let title = nonblank(Some(row.title))?;
         let edition = row
@@ -800,6 +832,14 @@ impl<T: Transport> PlexServerClient<T> {
             .filter(|_| matches!(kind, ItemKind::Movie | ItemKind::Show))
             .and_then(|images| self.title_logo(&key, images));
         Some(Item {
+            height: row
+                .media
+                .first()
+                .and_then(|media| media.height.as_ref())
+                .and_then(serde_json::Value::as_u64)
+                .and_then(|value| u32::try_from(value).ok())
+                .filter(|height| *height > 0),
+            collection: row.kind == "collection",
             playback_group,
             playback_parent: match kind {
                 ItemKind::Episode | ItemKind::Track => row

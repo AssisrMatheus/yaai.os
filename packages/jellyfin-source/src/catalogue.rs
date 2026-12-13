@@ -52,7 +52,7 @@ pub struct Page {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
 pub enum Kind {
     /// Library or directory.
-    #[serde(alias = "CollectionFolder", alias = "UserView")]
+    #[serde(alias = "CollectionFolder", alias = "UserView", alias = "BoxSet")]
     Folder,
     /// Television show.
     Series,
@@ -80,6 +80,10 @@ pub enum Kind {
 /// spec: docs/specs/jellyfin-source.spec.md#library-pages
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
+    /// Identifies a `BoxSet` independently of its localized display name.
+    pub collection: bool,
+    /// Picture height from this listing, when supplied.
+    pub height: Option<u32>,
     /// Season or album that owns this episode or track.
     pub playback_parent: Option<ItemId>,
     /// Provider identity.
@@ -574,6 +578,8 @@ impl<'de> Deserialize<'de> for RawUserData {
 /// spec: docs/specs/jellyfin-source.spec.md#library-pages
 #[derive(Default)]
 struct RawItem {
+    /// A malformed or repeated conflicting dimension is unknown.
+    height: FieldState<u32>,
     /// Item identifier; conflicting repeats drop the row.
     id: FieldState<String>,
     /// Trimmed display name.
@@ -636,6 +642,9 @@ impl RawItem {
         map: &mut A,
     ) -> Result<(), A::Error> {
         match key {
+            "Height" => self
+                .height
+                .record(optional_u32(&map.next_value::<Value>()?)),
             "Id" => self.id.record(optional_string(&map.next_value::<Value>()?)),
             "Name" => self.name = label(&map.next_value::<Value>()?),
             "Type" => self
@@ -861,6 +870,18 @@ fn movie_franchise(kind: Kind, collection: IdSlot) -> Option<u64> {
     value.parse().ok().filter(|number| *number > 0)
 }
 
+/// Preserve the server's folder flag for a previously unseen item type.
+fn item_kind(raw: &FieldState<String>, folder: bool) -> Kind {
+    let kind = raw.as_value().map_or(Kind::Other, |value| {
+        Kind::deserialize(value::StrDeserializer::<value::Error>::new(value)).unwrap_or(Kind::Other)
+    });
+    if kind == Kind::Other && folder {
+        Kind::Folder
+    } else {
+        kind
+    }
+}
+
 /// Convert a record and apply a collection filter without changing cursor counts.
 /// spec: docs/specs/jellyfin-source.spec.md#library-pages
 /// spec: docs/specs/jellyfin-source.spec.md#discovery-collections
@@ -877,14 +898,7 @@ fn item_with_filter(server: &Server, row: RawRow, filter: RowFilter) -> Option<I
     }
     let id: ItemId = row.id.value()?.parse().ok()?;
     let title = row.name?;
-    let parsed_kind = raw_type.as_value().map_or(Kind::Other, |raw| {
-        Kind::deserialize(value::StrDeserializer::<value::Error>::new(raw)).unwrap_or(Kind::Other)
-    });
-    let kind = if parsed_kind == Kind::Other && row.is_folder {
-        Kind::Folder
-    } else {
-        parsed_kind
-    };
+    let kind = item_kind(&raw_type, row.is_folder);
     if !filter.keeps(kind, &row.location, &row.is_placeholder, &row.played) {
         return None;
     }
@@ -938,6 +952,8 @@ fn item_with_filter(server: &Server, row: RawRow, filter: RowFilter) -> Option<I
         ExternalIds::default()
     };
     Some(Item {
+        collection: raw_type.as_value().map(String::as_str) == Some("BoxSet"),
+        height: row.height.value().filter(|n| *n > 0),
         series_id: row
             .series_id
             .value()
@@ -993,6 +1009,20 @@ impl Jellyfin {
             &[("ParentId", parent.as_ref()), ("Recursive", "false")],
             cursor,
         )
+    }
+
+    /// Read the user's collections across visible libraries.
+    /// spec: docs/specs/jellyfin-source.spec.md#library-pages
+    /// # Errors
+    /// Returns request or response errors.
+    pub fn collections(&self, cursor: Option<Cursor>) -> Result<Page, Error> {
+        let mut page = self.page(
+            "Items",
+            &[("IncludeItemTypes", "BoxSet"), ("Recursive", "true")],
+            cursor,
+        )?;
+        page.items.retain(|item| item.collection);
+        Ok(page)
     }
 
     /// Search all libraries for a nonblank term.

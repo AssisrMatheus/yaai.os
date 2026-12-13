@@ -566,8 +566,8 @@ internal class Discussion(
             if (!live || page.rows.none { it.optString("id") == row.optString("id") }) page.rows.add(row)
         }
         page.more = result.optBoolean("more") && (live || page.rows.size > offset)
-        if (emotes == null && page.rows.isNotEmpty() && (live || page.rows.any { it.has("runs") })) {
-            emotes = readerImages(list.adapter as Messages)
+        if (emotes == null && (live || page.rows.any { it.has("runs") })) {
+            emotes = readerImages(list.adapter as Messages, youtubeChannel = result.optString("channel"))
         }
         if (live) {
             val arrivals = page.rows.size - offset
@@ -621,8 +621,9 @@ internal class Discussion(
         }
     }
 
-    private fun readerImages(adapter: Messages, broadcasterId: String? = null) =
-        ChatEmotes(betterTtv = live, broadcasterId = broadcasterId) {
+    private fun readerImages(adapter: Messages, broadcasterId: String? = null, youtubeChannel: String? = null) =
+        ChatEmotes(betterTtv = live, broadcasterId = broadcasterId,
+            youtubeChannel = youtubeChannel, motion = live && animateChat && android.animation.ValueAnimator.areAnimatorsEnabled()) {
             if (live) list.transcriptMode = AbsListView.TRANSCRIPT_MODE_DISABLED
             adapter.notifyDataSetChanged()
         }
@@ -706,6 +707,7 @@ internal class Discussion(
                 value.setSpan(ForegroundColorSpan(host.getColor(R.color.sky)), from, value.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             label.text = value
+            if (live) emotes?.bind(label)
             return view
         }
     }

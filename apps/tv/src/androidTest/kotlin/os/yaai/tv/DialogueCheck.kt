@@ -46,12 +46,15 @@ class DialogueCheck : Instrumentation() {
         try {
             if (streams) {
                 stage = "streams"
-                checkStreams()
+                val host = checkStreams()
                 if (channelEmotes) {
                     stage = "channelEmotes"
-                    checkChannelEmotes()
+                    checkChannelEmotes(host)
                 }
-                finish(Activity.RESULT_OK, Bundle().apply { putString("streams", "passed") })
+                finish(Activity.RESULT_OK, Bundle().apply {
+                    putString("streams", "passed")
+                    if (channelEmotes) putString("channelEmotes", "passed")
+                })
                 return
             }
             if (browse) {

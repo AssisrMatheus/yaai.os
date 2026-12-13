@@ -233,37 +233,7 @@ impl<F: FnMut(&str, Value) -> Result<Value, SourceError>> Actions<F> {
     /// Read primary watch results only. Autoplay, pivots and engagement panels have their own owners.
     fn channel(&mut self, video: &VideoId) -> Result<VideoChannel, SourceError> {
         let response = self.request("next", json!({"videoId":video.as_str()}))?;
-        if response
-            .pointer("/currentVideoEndpoint/watchEndpoint/videoId")
-            .and_then(Value::as_str)
-            != Some(video.as_str())
-        {
-            return Err(SourceError::InvalidResponse);
-        }
-        let items = array(
-            &response,
-            "/contents/singleColumnWatchNextResults/results/results/contents",
-        )?
-        .iter()
-        .filter_map(|item| item.pointer("/itemSectionRenderer/contents")?.as_array())
-        .flatten();
-        let metadata = unique(
-            items
-                .clone()
-                .filter_map(|item| item.get("videoMetadataRenderer")),
-        )?;
-        if metadata
-            .get("videoId")
-            .is_some_and(|id| id != video.as_str())
-        {
-            return Err(SourceError::InvalidResponse);
-        }
-        let owner = unique(
-            metadata
-                .pointer("/owner/videoOwnerRenderer")
-                .into_iter()
-                .chain(items.filter_map(|item| item.get("videoOwnerRenderer"))),
-        )?;
+        let (metadata, owner) = primary_owner(&response, video)?;
         let (id, subscribed) = subscription(owner)?;
         Ok(VideoChannel {
             id,
@@ -309,6 +279,64 @@ impl<F: FnMut(&str, Value) -> Result<Value, SourceError>> Actions<F> {
         }
         Ok(updated)
     }
+}
+
+/// Resolve only the selected video’s primary metadata and channel, excluding suggestions.
+fn primary_owner<'a>(
+    response: &'a Value,
+    video: &VideoId,
+) -> Result<(&'a Value, &'a Value), SourceError> {
+    if response
+        .pointer("/currentVideoEndpoint/watchEndpoint/videoId")
+        .and_then(Value::as_str)
+        != Some(video.as_str())
+    {
+        return Err(SourceError::InvalidResponse);
+    }
+    let items = array(
+        response,
+        "/contents/singleColumnWatchNextResults/results/results/contents",
+    )?
+    .iter()
+    .filter_map(|item| item.pointer("/itemSectionRenderer/contents")?.as_array())
+    .flatten();
+    let metadata = unique(
+        items
+            .clone()
+            .filter_map(|item| item.get("videoMetadataRenderer")),
+    )?;
+    if metadata
+        .get("videoId")
+        .is_some_and(|id| id != video.as_str())
+    {
+        return Err(SourceError::InvalidResponse);
+    }
+    let owner = unique(
+        metadata
+            .pointer("/owner/videoOwnerRenderer")
+            .into_iter()
+            .chain(items.filter_map(|item| item.get("videoOwnerRenderer"))),
+    )?;
+    Ok((metadata, owner))
+}
+
+/// Chat discovery is read-only and may have no subscription control.
+pub(super) fn chat_owner(response: &Value, video: &VideoId) -> Option<String> {
+    let (_, owner) = primary_owner(response, video).ok()?;
+    let browse = owner.pointer("/navigationEndpoint/browseEndpoint/browseId");
+    let button = owner.pointer("/subscribeButton/subscribeButtonRenderer/channelId");
+    let channel = owner.get("channelId");
+    let id = browse.or(button).or(channel)?.as_str()?;
+    (id.len() == 24
+        && id.starts_with("UC")
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        && [browse, button, channel]
+            .into_iter()
+            .flatten()
+            .all(|value| value == id))
+    .then(|| id.to_owned())
 }
 
 /// Require a list at a known location.
@@ -443,6 +471,22 @@ mod tests {
                 }}]}}
             ]}},"pivot":{"videoOwnerRenderer":{"subscribeButton":{"subscribeButtonRenderer":{"channelId":OTHER,"subscribed":true}}}}}}
         })
+    }
+
+    /// Chat must never use the channel of a suggested video.
+    #[test]
+    fn chat_owner_requires_matching_primary_video() {
+        let video = VideoId::try_from("video").expect("video");
+        let response = next(CHANNEL, true);
+        assert_eq!(
+            super::chat_owner(&response, &video).as_deref(),
+            Some(CHANNEL)
+        );
+        assert_eq!(super::chat_owner(&next("../bad", true), &video), None);
+        assert_eq!(
+            super::chat_owner(&response, &VideoId::try_from("other").expect("video")),
+            None
+        );
     }
 
     /// Direct TV upload with a watch target and optional display metadata.

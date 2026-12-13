@@ -12,7 +12,7 @@ import org.json.JSONObject
 
 // screen: docs/screens/livestreams.screen.md
 /** Deliberately deliver history after the first focused stream. No account or network required. */
-internal fun Instrumentation.checkStreams() {
+internal fun Instrumentation.checkStreams(): android.app.Activity {
     checkStreamArtwork()
     checkTwitchPlaylists()
     val host = startActivitySync(Intent(targetContext, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -85,6 +85,7 @@ internal fun Instrumentation.checkStreams() {
     } finally {
         runOnMainSync { page.destroy() }
     }
+    return host
 }
 
 private fun checkStreamArtwork() {
@@ -140,26 +141,66 @@ private fun checkTwitchPlaylists() {
 
 // spec: docs/specs/twitch-chat.spec.md#emotes
 /** Opt in with -e channelEmotes true. The public channel catalogue can change independently. */
-internal fun Instrumentation.checkChannelEmotes() {
+internal fun Instrumentation.checkChannelEmotes(host: android.app.Activity) {
+    try {
+        checkEmoteFrames(host, null, "SourPls YoinkTime", setOf("SourPls", "YoinkTime"), "UCrPseYLGpNygVi34QpGNqpA")
+        checkEmoteFrames(host, "22484632", "forsenCoomer doctorDance", setOf("doctorDance"))
+        checkEmoteFrames(host, "40934651", "om catJAM jah LO", setOf("om", "catJAM", "jah"))
+        checkEmoteFrames(host, "40934651", "om catJAM jah LO", emptySet())
+    } finally {
+        runOnMainSync { host.finish() }
+    }
+}
+
+private fun Instrumentation.checkEmoteFrames(host: android.app.Activity, id: String?, codes: String,
+                                              moving: Set<String>, youtube: String? = null) {
     val rendered = java.util.concurrent.CountDownLatch(1)
     lateinit var images: ChatEmotes
+    lateinit var label: TextView
+    val icons = mutableMapOf<String, android.graphics.drawable.Drawable>()
     runOnMainSync {
-        images = ChatEmotes(true, "22484632") {
-            val text = android.text.SpannableStringBuilder("forsenCoomer doctorDance")
+        label = TextView(host)
+        host.addContentView(label, android.view.ViewGroup.LayoutParams(800, 100))
+        images = ChatEmotes(true, id, motion = moving.isNotEmpty(), youtubeChannel = youtube) {
+            val text = android.text.SpannableStringBuilder("$codes catJam")
             images.style(text, 0, targetContext.resources, 24)
-            val icons = text.getSpans(0, text.length, android.text.style.ImageSpan::class.java)
-            if (icons.size == 2 && icons.all { span ->
-                    val image = Bitmap.createBitmap(128, 48, Bitmap.Config.ARGB_8888)
-                    span.drawable.draw(android.graphics.Canvas(image))
-                    val pixels = IntArray(image.width * image.height)
-                    image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
-                    pixels.any { Color.alpha(it) != 0 }
-                }) rendered.countDown()
+            label.text = text
+            images.bind(label)
+            for (span in text.getSpans(0, text.length, android.text.style.ImageSpan::class.java)) {
+                icons[text.toString().substring(text.getSpanStart(span), text.getSpanEnd(span))] = span.drawable
+            }
+            if (icons.keys.containsAll(codes.split(' '))) rendered.countDown()
+        }
+    }
+    fun sample() = mutableMapOf<String, Bitmap>().also { frames ->
+        runOnMainSync {
+            icons.forEach { (name, icon) ->
+                val image = Bitmap.createBitmap(128, 48, Bitmap.Config.ARGB_8888)
+                icon.draw(android.graphics.Canvas(image))
+                frames[name] = image
+            }
         }
     }
     try {
-        check(rendered.await(15, java.util.concurrent.TimeUnit.SECONDS))
+        check(rendered.await(20, java.util.concurrent.TimeUnit.SECONDS)) { "Loaded ${sample().keys} for $codes" }
+        val first = sample()
+        check(first.keys == codes.split(' ').toSet())
+        val changed = mutableSetOf<String>()
+        repeat(14) {
+            SystemClock.sleep(93)
+            for ((name, image) in sample()) {
+                if (!image.sameAs(first[name])) changed.add(name)
+                val pixels = IntArray(image.width * image.height)
+                image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+                check(pixels.any { Color.alpha(it) != 0 }) { "Blank $name" }
+            }
+        }
+        check(changed.containsAll(moving) && (moving.isNotEmpty() || changed.isEmpty())) { "Animated $changed for $codes" }
     } finally {
-        runOnMainSync { images.close() }
+        runOnMainSync {
+            images.close()
+            (label.parent as android.view.ViewGroup).removeView(label)
+        }
     }
+    check(icons.values.filterIsInstance<android.graphics.drawable.AnimatedImageDrawable>().none { it.isRunning })
 }

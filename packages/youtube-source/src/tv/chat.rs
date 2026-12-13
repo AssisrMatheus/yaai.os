@@ -11,6 +11,8 @@ use serde_json::{Value, json};
 
 /// A snapshot of recent public chat messages in provider order.
 pub struct LiveChatPage {
+    /// Public owner of the selected broadcast, supplied on discovery only.
+    pub channel: Option<String>,
     /// Message identity, author and plain text, including emoji fallbacks.
     pub rows: Vec<LiveChatMessage>,
     /// The next opaque poll capability. Absent when the chat has ended.
@@ -270,6 +272,7 @@ fn page(result: &Value) -> Result<LiveChatPage, SourceError> {
         &["timedContinuationData", "invalidationContinuationData"],
     );
     Ok(LiveChatPage {
+        channel: None,
         rows,
         cursor: next.map(|(cursor, _)| cursor.to_owned()),
         delay_ms: next
@@ -293,20 +296,25 @@ impl YouTubeClient {
         cursor: Option<&str>,
     ) -> Result<LiveChatPage, SourceError> {
         let next;
+        let mut channel = None;
         let continuation = if let Some(cursor) = cursor {
             cursor
         } else {
             next = ChatRequest::Discover(video).send(token)?;
             let Some(initial) = initial_cursor(&next) else {
                 return Ok(LiveChatPage {
+                    channel: None,
                     rows: Vec::new(),
                     cursor: None,
                     delay_ms: 0,
                 });
             };
+            channel = super::actions::chat_owner(&next, video);
             initial
         };
-        page(&ChatRequest::Poll(continuation).send(token)?)
+        let mut result = page(&ChatRequest::Poll(continuation).send(token)?)?;
+        result.channel = channel;
+        Ok(result)
     }
 }
 

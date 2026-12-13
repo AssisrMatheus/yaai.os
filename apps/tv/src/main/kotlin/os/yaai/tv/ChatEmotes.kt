@@ -1,7 +1,6 @@
 package os.yaai.tv
 
 import android.content.res.Resources
-import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.ColorDrawable
@@ -44,16 +43,21 @@ internal fun channelCatalogue(id: String?): String? =
     if (id != null && Regex("[1-9][0-9]{0,19}").matches(id)) "https://api.betterttv.net/3/cached/users/twitch/$id"
     else null
 
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+internal fun youtubeCatalogue(id: String?): String? =
+    if (id != null && Regex("UC[A-Za-z0-9_-]{22}").matches(id)) "https://api.betterttv.net/3/cached/users/youtube/$id"
+    else null
+
 internal fun betterTtvCode(code: String, id: String) =
     code.length in 1..64 && code.none { it.isWhitespace() } && bttvId.matches(id)
 
 // spec: docs/specs/twitch-chat.spec.md#emotes
 /** Match only the message body. Keep offsets in UTF-16 for Android spans. */
-internal inline fun betterTtvMatches(
-    label: CharSequence, start: Int, channel: Map<String, String>, global: Map<String, String>,
-    match: (Int, Int, String) -> Unit
+internal inline fun <T : Any> betterTtvMatches(
+    label: CharSequence, start: Int, channel: Map<String, T>, global: Map<String, T>, seven: Map<String, T> = emptyMap(),
+    match: (Int, Int, T) -> Unit
 ) {
-    if (channel.isEmpty() && global.isEmpty()) return
+    if (channel.isEmpty() && global.isEmpty() && seven.isEmpty()) return
     // Copy the characters once. Slicing a SpannableStringBuilder also copies span metadata.
     val text = label.toString()
     var offset = start
@@ -66,7 +70,7 @@ internal inline fun betterTtvMatches(
         while (offset < text.length && !text[offset].isWhitespace()) offset++
         if (offset - from > 64) continue
         val word = text.substring(from, offset)
-        val id = channel[word] ?: global[word] ?: continue
+        val id = channel[word] ?: seven[word] ?: global[word] ?: continue
         match(from, offset, id)
     }
 }
@@ -82,13 +86,27 @@ internal fun betterTtvImage(id: String, height: Int): String {
     return "https://cdn.betterttv.net/emote/$id/${tier}x.png"
 }
 
-private fun catalogue(rows: JSONArray?): Map<String, String> = buildMap {
+internal data class ChatEmote(val id: String, val animated: Boolean, val seven: Boolean = false) {
+    fun still(height: Int): String = when {
+        !seven -> betterTtvImage(id, height)
+        animated -> "https://cdn.7tv.app/emote/$id/2x_static.webp"
+        else -> "https://cdn.7tv.app/emote/$id/2x.webp"
+    }
+
+    fun motion(tier: Int): String? = when {
+        !animated -> null
+        seven -> "https://cdn.7tv.app/emote/$id/${tier}x.webp"
+        else -> "https://cdn.betterttv.net/emote/$id/${tier}x.gif"
+    }
+}
+
+private fun catalogue(rows: JSONArray?): Map<String, ChatEmote> = buildMap {
     if (rows == null) return@buildMap
     for (index in 0 until rows.length().coerceAtMost(512)) {
         val item = rows.optJSONObject(index) ?: continue
         val id = item.opt("id") as? String ?: continue
         val code = item.opt("code") as? String ?: continue
-        if (betterTtvCode(code, id)) put(code, id)
+        if (betterTtvCode(code, id)) put(code, ChatEmote(id, item.optBoolean("animated") || item.optString("imageType") == "gif"))
     }
 }
 
@@ -112,29 +130,50 @@ internal fun emoteBounds(width: Int, height: Int, target: Int): Pair<Int, Int> {
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 /** Only visible rows request images. No chat, account headers or cookies go to either CDN. */
-internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, private val changed: () -> Unit) {
+internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, motion: Boolean = false,
+                          youtubeChannel: String? = null,
+                          private val changed: () -> Unit) {
     private class NativeRange
     private val client = OkHttpClient.Builder().followRedirects(false)
         .callTimeout(5, TimeUnit.SECONDS).build()
-    private val worker = Executors.newFixedThreadPool(2)
+    private val worker = Executors.newFixedThreadPool(if (broadcasterId == null) 2 else 3)
     private val main = Handler(Looper.getMainLooper())
     private var closed = false
-    private var codes = emptyMap<String, String>()
+    private var codes = emptyMap<String, ChatEmote>()
     private val twitch = broadcasterId != null
     private var badges: Map<String, TwitchBadge>? = null
-    private var channelCodes = emptyMap<String, String>()
+    private var channelCodes = emptyMap<String, ChatEmote>()
+    private var sevenCodes = emptyMap<String, ChatEmote>()
+    private val animations = if (motion) ChatMotion() else null
     private val pending = mutableSetOf<String>()
     private val retryAfter = LruCache<String, Long>(256)
     // One panel owns up to 8 MiB of successful frames, keyed by the exact public asset URL.
-    private val images = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
+    private val images = object : LruCache<String, ChatImage>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: ChatImage) = value.bytes
+        // A crowded viewport may itself exceed the budget. Avoid a fetch on every rebind.
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: ChatImage, newValue: ChatImage?) {
+            if (evicted && !closed) retryAfter.put(key, SystemClock.elapsedRealtime() + 30_000L)
+        }
     }
     private val refresh = Runnable { if (!closed) changed() }
 
     init {
         if (betterTtv) {
             loadCatalogue("https://api.betterttv.net/3/cached/emotes/global", false)
-            channelCatalogue(broadcasterId)?.let { loadCatalogue(it, true) }
+            if (!twitch) youtubeCatalogue(youtubeChannel)?.let { loadCatalogue(it, true) }
+            channelCatalogue(broadcasterId)?.let {
+                loadCatalogue(it, true)
+                worker.execute {
+                    val data = read("https://7tv.io/v3/users/twitch/$broadcasterId", 4 * 1024 * 1024) ?: return@execute
+                    val entries = sevenCatalogue(data)
+                    main.post {
+                        if (!closed && entries.isNotEmpty()) {
+                            sevenCodes = entries
+                            changed()
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -171,7 +210,7 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, pri
         null
     }
 
-    private fun decode(url: String): Bitmap? {
+    private fun decode(url: String): ChatImage? {
         val data = read(url, 512 * 1024) ?: return null
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
@@ -180,14 +219,33 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, pri
         while (maxOf(bounds.outWidth, bounds.outHeight) / bounds.inSampleSize.coerceAtLeast(1) > 128) {
             bounds.inSampleSize = bounds.inSampleSize.coerceAtLeast(1) * 2
         }
-        return BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
+        return BitmapFactory.decodeByteArray(data, 0, data.size, bounds)?.let {
+            ChatImage(BitmapDrawable(Resources.getSystem(), it), it.allocationByteCount)
+        }
     }
 
-    private fun load(url: String) {
+    private fun animated(url: String, code: ChatEmote?, height: Int): ChatImage? {
+        if (animations == null) return null
+        if (code == null && twitchImage.matches(url)) {
+            return read(url.replace("/static/", "/default/"), 512 * 1024)?.let(::decodeChatMotion)
+        }
+        if (code?.animated != true) return null
+        for (tier in (if (height <= 28) 1 else 2) downTo 1) {
+            val data = read(code.motion(tier) ?: break, 512 * 1024) ?: continue
+            decodeChatMotion(data)?.let { return it }
+        }
+        return null
+    }
+
+    fun bind(label: android.widget.TextView) {
+        animations?.bind(label)
+    }
+
+    private fun load(url: String, code: ChatEmote? = null, height: Int = 0) {
         if (closed || pending.size >= 12 || (retryAfter.get(url) ?: 0L) > SystemClock.elapsedRealtime() ||
             !pending.add(url)) return
         worker.execute {
-            val frame = decode(url)
+            val frame = animated(url, code, height) ?: decode(url)
             main.post {
                 if (!closed) {
                     pending.remove(url)
@@ -200,10 +258,10 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, pri
     }
 
     private fun inlineImage(label: SpannableStringBuilder, start: Int, end: Int, url: String,
-                            resources: Resources, height: Int) {
-        val image = images.get(url) ?: return load(url)
-        val glyph = BitmapDrawable(resources, image)
-        val (w, h) = emoteBounds(image.width, image.height, height)
+                            resources: Resources, height: Int, code: ChatEmote? = null) {
+        val image = images.get(url)?.drawable ?: return load(url, code, height)
+        val glyph = if (image is BitmapDrawable) BitmapDrawable(resources, image.bitmap) else image
+        val (w, h) = emoteBounds(glyph.intrinsicWidth, glyph.intrinsicHeight, height)
         glyph.setBounds(0, 0, w, h)
         label.setSpan(ImageSpan(glyph, DynamicDrawableSpan.ALIGN_CENTER), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
@@ -237,7 +295,7 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, pri
             val key = keys.optString(index)
             val badge = badges?.get(key)
             if (badge == null && badges != null) continue
-            val frame = badge?.let { images.get(it.image) }
+            val frame = badge?.let { (images.get(it.image)?.drawable as? BitmapDrawable)?.bitmap }
             if (badge != null && frame == null) {
                 if ((retryAfter.get(badge.image) ?: 0L) > SystemClock.elapsedRealtime()) continue
                 load(badge.image)
@@ -263,9 +321,9 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, pri
 
     fun style(label: SpannableStringBuilder, start: Int, resources: Resources, height: Int) {
         val target = (height * 1.75f).roundToInt()
-        betterTtvMatches(label, start, channelCodes, codes) { from, end, id ->
+        betterTtvMatches(label, start, channelCodes, codes, sevenCodes) { from, end, code ->
             if (label.getSpans(from, end, NativeRange::class.java).isEmpty()) {
-                inlineImage(label, from, end, betterTtvImage(id, target), resources, target)
+                inlineImage(label, from, end, code.still(target), resources, target, code)
             }
         }
     }
@@ -280,6 +338,7 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, pri
             client.closePlayback()
         }
         main.removeCallbacks(refresh)
+        animations?.close()
         images.evictAll()
     }
 }

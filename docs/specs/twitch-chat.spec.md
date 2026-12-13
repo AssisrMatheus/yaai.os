@@ -20,9 +20,9 @@ Connect anonymously to Twitch's secure IRC WebSocket only on opening chat. Accep
 
 ### Emotes
 
-Use Twitch native emote ranges first, then exact BetterTTV channel, shared and global words in that order. Send only a validated numeric broadcaster ID for the channel catalogue. Build asset URLs from validated IDs on fixed HTTPS origins. Fetch the two catalogues independently. Keep the existing per-panel image budget, static decoding, visible row loading and text fallback. Do not transmit message text or viewer identity to image providers.
+Use Twitch native ranges first, then registered BetterTTV channel and shared names, 7TV channel names and BetterTTV global names. Match only complete case-sensitive words in message text. For 7TV use the active set’s outer name, never create spelling variants. Send only the validated numeric broadcaster ID to the channel catalogues. Read the 7TV response on a worker with a 4 MiB limit and retain at most 2,048 entries. Ignore provider-supplied URLs. Build artwork addresses from validated IDs on fixed HTTPS origins. Never transmit messages, account grants or viewer identities to image providers.
 
-Match only complete, case-sensitive words in message text. On the BetterTTV CDN request a static PNG sized for the inline slot, including for animated originals. Keep the 512 KiB per-image limit. Whole GIFs can exceed that limit even when their static frame fits.
+Load visible artwork only. Play animated originals inline using Android animated drawables. Share a decoder for repeated uses and invalidate just attached labels. Stop it when the last label detaches or the panel closes. Respect reduced motion and fall back to a still frame if animation fails. Keep the 512 KiB per-image read limit, prefer smaller animation renditions and account for compressed animation data and frame buffers in the 8 MiB panel cache. Preserve the original text when no image is available.
 
 ### Badges
 
@@ -32,6 +32,8 @@ Reserve square slots at the chat text scale. Use each badge title for accessibil
 
 ## Covers
 
+- `apps/tv/src/main/kotlin/os/yaai/tv/ChatMotion.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/SevenTv.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/Discussion.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/ChatEmotes.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/TwitchChat.kt`

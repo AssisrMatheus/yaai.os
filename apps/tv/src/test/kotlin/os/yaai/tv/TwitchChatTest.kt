@@ -115,4 +115,28 @@ class TwitchChatTest {
             assertEquals(base + "${tier}x.png", betterTtvImage("5824e0d754d3afb61d47f6b3", height))
         }
     }
+
+    // spec: docs/specs/twitch-chat.spec.md#emotes
+    @Test fun youtubeSetsRequirePublicChannelIds() {
+        val channel = "UCabcdefghijklmnopqrstuv"
+        assertEquals("https://api.betterttv.net/3/cached/users/youtube/$channel", youtubeCatalogue(channel))
+        assertNull(youtubeCatalogue("123"))
+        assertNull(youtubeCatalogue("UCabcdefghijklmnopqrstu/"))
+        assertNull(youtubeCatalogue(null))
+    }
+
+    @Test fun onlyRegisteredNamesMatchAndChannelSetsOverrideGlobals() {
+        val code = requireNotNull(sevenEmote("catJAM", "01JAWQT6TSGWJFMHPNRWZ475YB", true))
+        assertNull(sevenEmote("cat JAM", code.id, true))
+        assertNull(sevenEmote("catJAM", "../" + code.id, true))
+        assertEquals("https://cdn.7tv.app/emote/${code.id}/2x.webp", code.motion(2))
+        assertEquals("https://cdn.7tv.app/emote/${code.id}/2x_static.webp", code.still(42))
+        assertNull(code.copy(animated = false).motion(1))
+        val hits = mutableListOf<String>()
+        betterTtvMatches("om OM catJam catJAM jah LO lo LO!", 0, mapOf("jah" to "local"),
+            mapOf("om" to "global"), listOf("om", "catJAM", "jah", "LO").associateWith { it }) { _, _, id ->
+            hits.add(id)
+        }
+        assertEquals(listOf("om", "catJAM", "local", "LO"), hits)
+    }
 }

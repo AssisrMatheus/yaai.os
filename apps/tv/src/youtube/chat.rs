@@ -24,6 +24,8 @@ impl Account {
         };
         let page = self.client.live_chat(&self.token, &video, cursor)?;
         self.chat = page.cursor.map(|cursor| (video, cursor));
-        Ok(json!({"rows":page.rows,"more":self.chat.is_some(),"delay":page.delay_ms}))
+        Ok(
+            json!({"channel":page.channel,"rows":page.rows,"more":self.chat.is_some(),"delay":page.delay_ms}),
+        )
     }
 }

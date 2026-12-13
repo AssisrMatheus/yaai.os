@@ -100,7 +100,7 @@ Preserve Unicode and custom emoji even in emoji-only messages. Prefer a Unicode 
 
 Identify the TV watch screen and its app capabilities when requesting the conversation bar. Use the same full-animation TV watch context for discovery and polling, matching MediaServiceCore’s WatchNextService suggestions and LiveChatApiParams. Read the first usable reload continuation from that bar and the first usable timed or invalidation continuation from each chat page. Ignore blank and unrelated entries.
 
-On explicit request resolve the selected video's live chat continuation from TV watch next. Read the live chat endpoint with the supplied continuation only. Return bounded text, author, message identity and provider polling interval. Preserve native emoji runs and author badge descriptions with their optional public YouTube images. Keep text fallbacks for accessibility. Keep the opaque continuation on the account, bound to this video. End when the continuation disappears. Never log chat or continuations.
+On explicit request resolve the selected video's live chat continuation from TV watch next. Read the live chat endpoint with the supplied continuation only. Return bounded text, author, message identity and provider polling interval. On discovery also return the public channel ID when the primary watch owner matches this broadcast. Ignore suggested owners. Missing owner metadata must never block chat. Preserve native emoji runs and author badge descriptions with their optional public YouTube images. Keep text fallbacks for accessibility. Keep the opaque continuation on the account, bound to this video. End when the continuation disappears. Never log chat or continuations.
 
 ### Playback history
 

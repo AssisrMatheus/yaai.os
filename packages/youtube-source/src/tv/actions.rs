@@ -105,6 +105,18 @@ impl YouTubeClient {
         signed(token).set_playlist(option, saved)
     }
 
+    /// Return the current broadcast's channel name and audience label.
+    ///
+    /// # Errors
+    /// Fails on request errors, mismatched videos or missing live metadata.
+    pub fn live_audience(
+        &self,
+        token: &AccessToken,
+        video: &VideoId,
+    ) -> Result<(String, String), SourceError> {
+        signed(token).live_audience(video)
+    }
+
     /// Identify the active video's channel and read its subscription state.
     ///
     /// # Errors
@@ -228,6 +240,20 @@ impl<F: FnMut(&str, Value) -> Result<Value, SourceError>> Actions<F> {
             });
         }
         Ok(updated)
+    }
+
+    /// An ended broadcast can return a recording's lifetime views at the same address.
+    fn live_audience(&mut self, video: &VideoId) -> Result<(String, String), SourceError> {
+        let response = self.request("next", json!({"videoId":video.as_str()}))?;
+        let (metadata, owner) = primary_owner(&response, video)?;
+        let count = metadata
+            .pointer("/viewCount/videoViewCountRenderer")
+            .filter(|renderer| renderer.get("isLive").and_then(Value::as_bool) == Some(true))
+            .and_then(|renderer| renderer.get("viewCount"))
+            .and_then(super::audience_label)
+            .ok_or(SourceError::InvalidResponse)?;
+        let channel = text(owner.get("title")).ok_or(SourceError::InvalidResponse)?;
+        Ok((channel, count))
     }
 
     /// Read primary watch results only. Autoplay, pivots and engagement panels have their own owners.
@@ -710,6 +736,30 @@ mod tests {
                 Err(SourceError::InvalidResponse)
             );
         }
+    }
+
+    /// A read-only live refresh needs no subscription button and cannot report lifetime views.
+    #[test]
+    fn audience_requires_current_live_metadata() {
+        let video = valid(VideoId::try_from("video"));
+        let mut response = next(CHANNEL, true);
+        assert!(
+            read("next", response.clone())
+                .live_audience(&video)
+                .is_err()
+        );
+        let metadata = &mut response["contents"]["singleColumnWatchNextResults"]["results"]["results"]
+            ["contents"][0]["itemSectionRenderer"]["contents"][0]["videoMetadataRenderer"];
+        metadata["owner"]["videoOwnerRenderer"]["subscribeButton"] = Value::Null;
+        metadata["viewCount"]["videoViewCountRenderer"] = json!({
+            "isLive":true, "viewCount":{"runs":[{"text":"1,152"},{"text":" watching now"}]}
+        });
+        assert_eq!(
+            valid(read("next", response.clone()).live_audience(&video)),
+            ("Author".to_owned(), "1,152 watching now".to_owned())
+        );
+        response["currentVideoEndpoint"]["watchEndpoint"]["videoId"] = json!("other");
+        assert!(read("next", response).live_audience(&video).is_err());
     }
 
     /// Read the exact owner, ignore suggestions and verify both directions of subscription changes.

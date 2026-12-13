@@ -77,6 +77,7 @@ Apply the viewer’s Live shelf order to Home only. Preserve the focused item wh
 
 **Browse** — Select Home for shelves, Following for live subscriptions across sources,
 or Categories for the game directory. Refresh retries the sources.
+On Live, Home and Videos, put the current audience in the same rounded red badge at the bottom trailing corner of broadcast thumbnails. Use Live when no count is available. Keep category covers unbadged.
 
 **Remove from Come back to**
 
@@ -90,7 +91,7 @@ Keep filters local to the selected category.
 Offer Twitch chat using the same discussion panel. If Twitch video is unavailable, explain why and offer chat. Never launch another application.
 Play the signed public Twitch stream as delivered, including provider-inserted breaks. A provider refusal offers Retry and Chat.
 
-Below the playing title show the channel and current audience with spacing. Use the feed value during startup and refresh from the same broadcast every 30 seconds during playback. Use provider wording for YouTube and locale-formatted numbers for Twitch. Keep the last known count through transient failures. Ignore late replies and stop polling when leaving the player.
+For every broadcast, including those opened from Videos, below the playing title show the channel and current audience with spacing. Use the feed value during startup and refresh from the same broadcast every 30 seconds during playback. Use provider wording for YouTube and locale-formatted numbers for Twitch. Keep the last known count through transient failures. Ignore late replies and stop polling when leaving the player.
 
 **Return** — Back closes the current choice, leaves game detail or restores the sidebar
 and navigation. A failed connection leaves the other source available.

@@ -424,6 +424,12 @@ internal class StreamsPage(
     }
 }
 
+// screen: docs/screens/livestreams.screen.md#behaviours
+internal fun youtubeAudience(video: JSONObject): String = audienceLine(
+    video.opt("author") as? String ?: video.opt("channel") as? String ?: "",
+    video.opt("views") as? String,
+)
+
 // screen: docs/screens/livestreams.screen.md#data
 internal fun streamRecords(section: String, rows: List<JSONObject>): Pair<List<StreamItem>, Map<String, JSONObject>> {
     val records = mutableMapOf<String, JSONObject>()
@@ -435,7 +441,8 @@ internal fun streamRecords(section: String, rows: List<JSONObject>): Pair<List<S
         StreamItem(key, json.optString("title"), json.opt("image") as? String ?: "",
             json.optString("author"), json.optString("language"),
             json.optLong("viewers", -1).takeIf { it >= 0 }, json.optString("started"),
-            json.optString("game"), id.takeIf { game }, json.optString("channel"), section)
+            json.optString("game"), id.takeIf { game }, json.optString("channel"), section,
+            json.opt("views") as? String)
     }
     return cards to records
 }

@@ -17,6 +17,11 @@ internal fun Instrumentation.checkStreams(): android.app.Activity {
     checkTwitchPlaylists()
     val host = startActivitySync(Intent(targetContext, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     waitForIdleSync()
+    val video = JSONObject().put("channel", "Orchard").put("live", true).put("views", "31 watching")
+    val stream = JSONObject().put("author", "Orchard").put("source", "youtube").put("views", "31 watching")
+    check(youtubeAudience(video) == "Orchard\u200331 watching")
+    check(youtubeAudience(stream) == youtubeAudience(video))
+    check(LiveBadge(host).label(null) == host.getString(R.string.live))
     checkNativeYoutubeFrames(host, true)
     checkNativeYoutubeFrames(host, false)
     lateinit var page: StreamsPage
@@ -42,7 +47,7 @@ internal fun Instrumentation.checkStreams(): android.app.Activity {
     fun channels(source: String) = List(12) { index ->
         JSONObject().put("title", "$source $index").put("source", source).put("id", index.toString())
             .put("author", "Channel $index").put("language", if (index % 2 == 0) "fr" else "en")
-            .put("viewers", 500 + index)
+            .apply { if (source == "youtube") put("views", "$index watching") else put("viewers", 500 + index) }
     }
     runOnMainSync {
         page = StreamsPage(host, { 1.1f }, { false }, {}, {}, {}, { game ->
@@ -71,6 +76,7 @@ internal fun Instrumentation.checkStreams(): android.app.Activity {
         check(played == "twitch 1")
         key(19)
         card("youtube 1")
+        waitFor("YouTube audience") { host.currentFocus?.contentDescription?.endsWith("1 watching") == true }
         key(KeyEvent.KEYCODE_BUTTON_A)
         check(played == "youtube 1")
         key(20)

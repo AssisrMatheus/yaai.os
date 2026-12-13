@@ -17,6 +17,7 @@ internal data class StreamItem(
     val category: String? = null,
     val login: String = "",
     val feed: String = "",
+    val audience: String? = null,
 )
 
 internal data class StreamRow(val shelf: StreamShelf, val cards: List<StreamItem>) {

@@ -1,6 +1,7 @@
 package os.yaai.tv
 
 import android.content.Context
+import android.graphics.drawable.GradientDrawable
 import android.icu.text.CompactDecimalFormat
 import android.text.TextUtils
 import android.view.Gravity
@@ -17,6 +18,17 @@ import androidx.recyclerview.widget.RecyclerView
 
 // screen: docs/screens/livestreams.screen.md
 internal fun Context.streamPx(size: Int) = (size * resources.displayMetrics.density).toInt()
+
+// screen: docs/screens/livestreams.screen.md#behaviours
+internal class LiveBadge(private val host: Context) {
+    private val numbers = CompactDecimalFormat.getInstance(host.resources.configuration.locales[0],
+        CompactDecimalFormat.CompactStyle.SHORT)
+
+    fun label(audience: String?, viewers: Long? = null): String =
+        audience?.takeIf(String::isNotBlank)
+            ?: viewers?.takeIf { it >= 0 }?.let { numbers.format(it) + " " + host.getString(R.string.streams_viewers) }
+            ?: host.getString(R.string.live)
+}
 
 internal fun Context.streamLabel(size: Float, heading: Boolean = false) = TextView(this).apply {
     setTextAppearance(R.style.Heading)
@@ -45,8 +57,7 @@ internal class StreamsRows(
         isFocusable = false
         adapter = this@StreamsRows
     }
-    private val numbers = CompactDecimalFormat.getInstance(host.resources.configuration.locales[0],
-        CompactDecimalFormat.CompactStyle.SHORT)
+    private val liveBadge = LiveBadge(host)
     var rows = emptyList<StreamRow>()
         private set
     private var shelves = false
@@ -175,12 +186,15 @@ internal class StreamsRows(
             art.slot(image)
             frame.addView(image, -1, -1)
             badge.setTextColor(host.getColor(R.color.foreground))
-            badge.setBackgroundColor(host.getColor(R.color.duration_ink))
-            badge.setPadding(inset, 0, inset, 0)
+            badge.background = GradientDrawable().apply {
+                setColor(host.getColor(R.color.live_plate))
+                cornerRadius = inset.toFloat()
+            }
+            badge.setPadding(host.streamPx(5), 0, host.streamPx(5), 0)
             badge.fontFeatureSettings = "tnum"
-            frame.addView(badge, FrameLayout.LayoutParams(-2, -2, Gravity.START or Gravity.BOTTOM).apply {
-                marginStart = host.streamPx(6)
-                bottomMargin = host.streamPx(6)
+            frame.addView(badge, FrameLayout.LayoutParams(-2, -2, Gravity.END or Gravity.BOTTOM).apply {
+                marginEnd = host.streamPx(5)
+                bottomMargin = host.streamPx(5)
             })
             body.addView(frame)
             title.setTextColor(host.getColor(R.color.foreground))
@@ -223,8 +237,7 @@ internal class StreamsRows(
             credit.visibility = if (portrait) View.GONE else View.VISIBLE
             credit.text = listOf(item.author, source, item.game).filter { it.isNotEmpty() }.joinToString("\u2003")
             badge.visibility = if (portrait) View.GONE else View.VISIBLE
-            badge.text = item.viewers?.let { numbers.format(it) + " " + host.getString(R.string.streams_viewers) }
-                ?: host.getString(R.string.live)
+            badge.text = liveBadge.label(item.audience, item.viewers)
             body.contentDescription = if (portrait) item.title else listOf(title.text, credit.text, badge.text).joinToString(", ")
         }
     }

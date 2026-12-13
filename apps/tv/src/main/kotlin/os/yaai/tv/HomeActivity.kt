@@ -1234,7 +1234,7 @@ class HomeActivity : Activity() {
                 if (action.generation == playbackGeneration && action.term == youtubePlaying) {
                     val count = result.opt("views") as? String
                     if (!count.isNullOrBlank()) videoLayer?.findViewById<TextView>(R.id.videoMeta)?.apply {
-                        text = audienceLine(result.optString("author"), count)
+                        text = youtubeAudience(result)
                         visibility = View.VISIBLE
                     }
                     videoLayer?.postDelayed(audienceCheck, AUDIENCE_INTERVAL_MS)
@@ -1599,7 +1599,7 @@ class HomeActivity : Activity() {
             button.setTag(R.id.kicker, video.opt("channel") as? String)
             button.setTag(R.id.videoMeta, videoMetadata(video))
             val live = video.optBoolean("live")
-            val clock = if (live) message(R.string.live) else video.opt("duration") as? String
+            val clock = videoClock(video)
             val progress = if (live) 0 else video.optInt("watchedPercent").takeIf { it in 1..100 } ?: 0
             button.setTag(R.id.duration_label, VideoOverlay(clock, live, progress))
             button.contentDescription = listOfNotNull(button.text, clock).joinToString(getString(R.string.metadata_separator))
@@ -2048,7 +2048,7 @@ class HomeActivity : Activity() {
         heading.text = local?.getString("title") ?: queued?.getString("title") ?: item?.text
         val detail = local?.opt("releaseYear") as? String ?: when {
             twitch != null -> twitchAudience(twitch)
-            queued?.optString("source") == "youtube" -> audienceLine(queued.optString("author"), queued.optString("views"))
+            queued?.optString("source") == "youtube" -> youtubeAudience(queued)
             else -> queued?.let(::videoMetadata)
         }
             ?: item?.getTag(R.id.videoMeta) as? String
@@ -2878,7 +2878,7 @@ class HomeActivity : Activity() {
                     uploads = List(rows?.length() ?: 0) { rows!!.getJSONObject(it) }
                         .filter { it.getString("video") != video }.distinctBy { it.getString("video") }
                     val videos = uploads.map { item ->
-                            val clock = if (item.optBoolean("live")) message(R.string.live) else item.opt("duration") as? String
+                            val clock = videoClock(item)
                             PlaybackChoice(item.getString("title"), listOfNotNull(item.opt("channel") as? String, clock)
                                 .joinToString(getString(R.string.metadata_separator)), video = item.getString("video"),
                                 thumbnail = item.opt("image") as? String)
@@ -3218,7 +3218,15 @@ class HomeActivity : Activity() {
         optionsDialog?.let(panel::attach)
     }
 
-    private fun videoMetadata(video: JSONObject) = listOf("views", "published")
+    // screen: docs/screens/livestreams.screen.md#behaviours
+    private val liveBadge by lazy { LiveBadge(this) }
+
+    private fun videoClock(video: JSONObject) = if (video.optBoolean("live"))
+        liveBadge.label(video.opt("views") as? String) else video.opt("duration") as? String
+
+    private fun videoMetadata(video: JSONObject) = if (video.optBoolean("live"))
+        youtubeAudience(video)
+    else listOf("views", "published")
         .mapNotNull { (video.opt(it) as? String)?.takeIf(String::isNotBlank) }
         .joinToString(getString(R.string.metadata_separator))
 
@@ -3846,7 +3854,8 @@ class HomeActivity : Activity() {
                 fun show(image: android.graphics.Bitmap?) {
                     if (image == null || mark.cancelled || request != ticket || !ownsCard(grid, card)) return
                     val size = thumbnailWidth(grid)
-                    val tile = TileArt(resources, image, viewerPrimary(), duration = message(R.string.live), live = true)
+                    val label = liveBadge.label(live.record.opt("views") as? String, live.record.optLong("viewers", -1))
+                    val tile = TileArt(resources, image, viewerPrimary(), duration = label, live = true)
                     tile.setBounds(0, 0, size, libraryArt.height(size))
                     card.setCompoundDrawables(null, tile, null, null)
                     if (card === featuredCard()) feature()

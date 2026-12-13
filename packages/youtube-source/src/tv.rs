@@ -601,10 +601,17 @@ fn tile_video(renderer: &Value) -> Option<Video> {
             .and_then(|percent| u8::try_from(percent).ok())
             .filter(|percent| *percent <= 100);
     }
-    if let Some((channel, views, published)) = tile_lines(metadata) {
-        video.channel = channel;
-        video.views = Some(views);
-        video.published = published;
+    if let Some((byline, details)) = tile_lines(metadata) {
+        if video.live {
+            video.channel = tile_label(byline);
+            if let [audience] = details {
+                video.views = line_text(audience).and_then(audience_label);
+            }
+        } else if let Some((views, published)) = recording_labels(details) {
+            video.channel = tile_label(byline);
+            video.views = Some(views);
+            video.published = published;
+        }
     }
     Some(video)
 }
@@ -640,9 +647,9 @@ fn tile_label(value: &Value) -> Option<String> {
     Some(label.to_owned())
 }
 
-/// Require a count in its own accessible slot before assigning meaning to generic lines.
+/// Isolate the channel and the detail slots shared by recordings and broadcasts.
 // spec: docs/specs/youtube-source.spec.md#accepted-couplings
-fn tile_lines(metadata: &Value) -> Option<(Option<String>, String, Option<String>)> {
+fn tile_lines(metadata: &Value) -> Option<(&Value, &[Value])> {
     let [owner, details] = metadata.get("lines")?.as_array()?.as_slice() else {
         return None;
     };
@@ -658,6 +665,12 @@ fn tile_lines(metadata: &Value) -> Option<(Option<String>, String, Option<String
     {
         items = rest;
     }
+    Some((line_text(byline)?, items))
+}
+
+/// Require an accessible view count before assigning recording metadata.
+// spec: docs/specs/youtube-source.spec.md#accepted-couplings
+fn recording_labels(items: &[Value]) -> Option<(String, Option<String>)> {
     let (count, rest) = items.split_first()?;
     let count = line_text(count)?;
     if count
@@ -679,7 +692,7 @@ fn tile_lines(metadata: &Value) -> Option<(Option<String>, String, Option<String
         }
         _ => return None,
     };
-    Some((tile_label(line_text(byline)?), views, published))
+    Some((views, published))
 }
 
 /// A badge cannot double as a display label.
@@ -690,6 +703,12 @@ fn line_text(item: &Value) -> Option<&Value> {
         return None;
     }
     renderer.get("text")
+}
+
+/// Preserve localised counts split across runs on confirmed broadcasts.
+// spec: docs/specs/youtube-source.spec.md#accepted-couplings
+fn audience_label(value: &Value) -> Option<String> {
+    tile_label(value).filter(|label| label.contains(char::is_numeric))
 }
 
 /// Exclude audience counters in runs and nonnumeric status messages.
@@ -1090,8 +1109,41 @@ mod tests {
             panic!("one live fixture")
         };
         assert!(video.live);
+        assert_eq!(video.views, None);
         assert_eq!(video.watched_percent, None);
         assert_eq!(video.duration, None);
+    }
+
+    /// Only confirmed live tiles accept the provider's split audience label.
+    // spec: docs/specs/youtube-source.spec.md#accepted-couplings
+    #[test]
+    fn live_audience_preserves_runs_and_rejects_unsafe_labels() {
+        let mut tile = fixture(include_str!("../tests/fixtures/tile.json"));
+        let renderer = &mut tile["tileRenderer"];
+        renderer["header"]["tileHeaderRenderer"]["thumbnailOverlays"][1]["thumbnailOverlayTimeStatusRenderer"]
+            ["style"] = json!("LIVE");
+        for (label, expected) in [
+            (
+                json!({"runs":[{"text":"31"},{"text":" watching"}]}),
+                Some("31 watching"),
+            ),
+            (
+                json!({"simpleText":"1,2 k spectateurs"}),
+                Some("1,2 k spectateurs"),
+            ),
+            (json!({"runs":[{"text":"31\nwatching"}]}), None),
+            (json!({"simpleText":"Live"}), None),
+        ] {
+            tile["tileRenderer"]["metadata"]["tileMetadataRenderer"]["lines"][1]["lineRenderer"]
+                ["items"] = json!([{"lineItemRenderer":{"text":label}}]);
+            let page = collection_page(&tile);
+            let [video] = page.videos.as_slice() else {
+                panic!("one live tile")
+            };
+            assert_eq!(video.channel.as_deref(), Some("Les pêches 🍑"));
+            assert_eq!(video.views.as_deref(), expected);
+            assert_eq!(video.published, None);
+        }
     }
 
     /// Unknown layouts must not shift a badge or audience count into a display field.
@@ -1099,7 +1151,6 @@ mod tests {
     #[test]
     fn keeps_video_without_ambiguous_or_unsafe_tile_labels() {
         for (style, clock) in [
-            ("LIVE", "1:23"),
             ("DEFAULT", "1:60"),
             ("DEFAULT", "LIVE"),
             ("DEFAULT", "1:7:12"),

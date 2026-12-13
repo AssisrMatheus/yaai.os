@@ -4,6 +4,7 @@ import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -28,12 +29,58 @@ import org.json.JSONObject
 private val twitchImage = Regex("https://static-cdn[.]jtvnw[.]net/emoticons/v2/[a-zA-Z0-9_-]{1,80}/static/dark/2[.]0")
 private val bttvId = Regex("[a-f0-9]{24}")
 
+// spec: docs/specs/twitch-chat.spec.md#badges
+private val twitchBadgeImage = Regex(
+    "https://static-cdn[.]jtvnw[.]net/badges/v1/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}/[123]"
+)
+
+internal data class TwitchBadge(val title: String, val image: String)
+
+internal fun twitchBadge(key: String, title: String, image: String): TwitchBadge? =
+    if (twitchBadgeKey.matches(key) && title.length in 1..128 && title.isNotBlank() &&
+        twitchBadgeImage.matches(image)) TwitchBadge(title, image) else null
+
 internal fun channelCatalogue(id: String?): String? =
     if (id != null && Regex("[1-9][0-9]{0,19}").matches(id)) "https://api.betterttv.net/3/cached/users/twitch/$id"
     else null
 
 internal fun betterTtvCode(code: String, id: String) =
     code.length in 1..64 && code.none { it.isWhitespace() } && bttvId.matches(id)
+
+// spec: docs/specs/twitch-chat.spec.md#emotes
+/** Match only the message body. Keep offsets in UTF-16 for Android spans. */
+internal inline fun betterTtvMatches(
+    label: CharSequence, start: Int, channel: Map<String, String>, global: Map<String, String>,
+    match: (Int, Int, String) -> Unit
+) {
+    if (channel.isEmpty() && global.isEmpty()) return
+    // Copy the characters once. Slicing a SpannableStringBuilder also copies span metadata.
+    val text = label.toString()
+    var offset = start
+    while (offset < text.length) {
+        if (text[offset].isWhitespace()) {
+            offset++
+            continue
+        }
+        val from = offset
+        while (offset < text.length && !text[offset].isWhitespace()) offset++
+        if (offset - from > 64) continue
+        val word = text.substring(from, offset)
+        val id = channel[word] ?: global[word] ?: continue
+        match(from, offset, id)
+    }
+}
+
+// spec: docs/specs/twitch-chat.spec.md#emotes
+/** The extensionless URL can return a whole animation larger than our bounded image read. */
+internal fun betterTtvImage(id: String, height: Int): String {
+    val tier = when {
+        height <= 28 -> 1
+        height <= 56 -> 2
+        else -> 3
+    }
+    return "https://cdn.betterttv.net/emote/$id/${tier}x.png"
+}
 
 private fun catalogue(rows: JSONArray?): Map<String, String> = buildMap {
     if (rows == null) return@buildMap
@@ -74,6 +121,7 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, pri
     private var closed = false
     private var codes = emptyMap<String, String>()
     private val twitch = broadcasterId != null
+    private var badges: Map<String, TwitchBadge>? = null
     private var channelCodes = emptyMap<String, String>()
     private val pending = mutableSetOf<String>()
     private val retryAfter = LruCache<String, Long>(256)
@@ -82,7 +130,6 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, pri
         override fun sizeOf(key: String, value: Bitmap) = value.allocationByteCount
     }
     private val refresh = Runnable { if (!closed) changed() }
-    private val words = Regex("\\S{1,64}(?=\\s|$)")
 
     init {
         if (betterTtv) {
@@ -161,6 +208,52 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, pri
         label.setSpan(ImageSpan(glyph, DynamicDrawableSpan.ALIGN_CENTER), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 
+    // spec: docs/specs/twitch-chat.spec.md#badges
+    fun acceptBadges(result: JSONObject) {
+        if (closed || !twitch) return
+        worker.execute {
+            val rows = result.optJSONArray("rows")
+            val entries = buildMap {
+                if (rows != null) for (index in 0 until rows.length()) {
+                    val item = rows.optJSONObject(index) ?: continue
+                    val key = item.optString("set") + "/" + item.optString("version")
+                    val badge = twitchBadge(key, item.optString("title"), item.optString("image")) ?: continue
+                    put(key, badge)
+                }
+            }
+            main.post {
+                if (!closed) {
+                    badges = entries
+                    changed()
+                }
+            }
+        }
+    }
+
+    // spec: docs/specs/twitch-chat.spec.md#badges
+    fun appendBadges(label: SpannableStringBuilder, keys: JSONArray, resources: Resources, size: Int) {
+        if (closed || !twitch || size <= 0) return
+        for (index in 0 until keys.length()) {
+            val key = keys.optString(index)
+            val badge = badges?.get(key)
+            if (badge == null && badges != null) continue
+            val frame = badge?.let { images.get(it.image) }
+            if (badge != null && frame == null) {
+                if ((retryAfter.get(badge.image) ?: 0L) > SystemClock.elapsedRealtime()) continue
+                load(badge.image)
+            }
+            val icon = if (frame == null) ColorDrawable(android.graphics.Color.TRANSPARENT)
+                else BitmapDrawable(resources, frame)
+            icon.setBounds(0, 0, size, size)
+            val span = ImageSpan(icon, DynamicDrawableSpan.ALIGN_CENTER)
+            span.contentDescription = badge?.title ?: key.substringBefore('/')
+            val from = label.length
+            label.append('\uFFFC')
+            label.setSpan(span, from, label.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            label.append(' ')
+        }
+    }
+
     fun native(label: SpannableStringBuilder, start: Int, end: Int, url: String, resources: Resources, height: Int,
                liveEmoji: Boolean) {
         if (closed || start < 0 || end <= start || end > label.length || height <= 0) return
@@ -169,15 +262,11 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, pri
     }
 
     fun style(label: SpannableStringBuilder, start: Int, resources: Resources, height: Int) {
-        if (codes.isEmpty() && channelCodes.isEmpty()) return
-        for (match in words.findAll(label, start)) {
-            val id = channelCodes[match.value] ?: codes[match.value] ?: continue
-            val from = match.range.first
-            if (from > start && !label[from - 1].isWhitespace()) continue
-            val end = match.range.last + 1
-            if (label.getSpans(from, end, NativeRange::class.java).isNotEmpty()) continue
-            inlineImage(label, from, end, "https://cdn.betterttv.net/emote/$id/3x", resources,
-                (height * 1.75f).roundToInt())
+        val target = (height * 1.75f).roundToInt()
+        betterTtvMatches(label, start, channelCodes, codes) { from, end, id ->
+            if (label.getSpans(from, end, NativeRange::class.java).isEmpty()) {
+                inlineImage(label, from, end, betterTtvImage(id, target), resources, target)
+            }
         }
     }
 

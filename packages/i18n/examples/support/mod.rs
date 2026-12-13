@@ -54,7 +54,6 @@ pub(crate) const TV: &[Message<'static>] = &[
     Message::TvStreamsViewers,
     Message::TvStreamsSetup,
     Message::TvStreamsClient,
-    Message::TvStreamsVideoUnavailable,
     Message::TvStreamsPublicClient,
     Message::TvStreamsPair,
     Message::TvStreamsDenied,

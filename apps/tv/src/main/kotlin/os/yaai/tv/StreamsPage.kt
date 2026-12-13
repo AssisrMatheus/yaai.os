@@ -38,6 +38,8 @@ internal class StreamsPage(
     private var state = StreamsState()
     private var page: LinearLayout? = null
     val visible get() = page != null
+    val checkingReturns get() = visible && state.section == StreamSection.HOME &&
+        state.detail == null && !state.loading && (state.recent.isNotEmpty() || !state.feeds["history"].isNullOrEmpty())
     private var navbar = false
     private var position = StreamSpot(0, 0)
     private var picker: AlertDialog? = null
@@ -194,7 +196,7 @@ internal class StreamsPage(
                 StreamItem(key, json.optString("title"), json.opt("image") as? String ?: "",
                     json.optString("author"), json.optString("language"),
                     json.optLong("viewers", -1).takeIf { it >= 0 }, json.optString("started"),
-                    json.optString("game"), id.takeIf { game }, json.optString("channel"))
+                    json.optString("game"), id.takeIf { game }, json.optString("channel"), section)
             }
             host.runOnUiThread {
                 if (ticket != generation || section.startsWith("category:") && section != state.directory) return@runOnUiThread
@@ -263,7 +265,7 @@ internal class StreamsPage(
             category(card.category)
         } else {
             board.focus(spot)
-            recordsByFeed.values.firstNotNullOfOrNull { it[card.key] }?.let(play)
+            recordsByFeed[card.feed]?.get(card.key)?.let(play)
         }
     }
 

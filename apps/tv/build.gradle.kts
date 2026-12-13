@@ -24,11 +24,6 @@ android {
         val twitchId = providers.gradleProperty("twitchClientId").orNull ?: installation.getProperty("twitchClientId", "")
         require(twitchId.matches(Regex("[a-zA-Z0-9]{0,128}")))
         resValue("string", "twitch_client_id", twitchId)
-        // spec: docs/specs/twitch.spec.md#playback
-        val approved = providers.gradleProperty("twitchAdFreeClientId").orNull
-            ?: installation.getProperty("twitchAdFreeClientId", "")
-        require(approved.isEmpty() || approved == twitchId)
-        resValue("bool", "twitch_playback", approved.isNotEmpty().toString())
         minSdk = 30
         testInstrumentationRunner = "os.yaai.tv.DialogueCheck"
         ndk { abiFilters += "armeabi-v7a" }

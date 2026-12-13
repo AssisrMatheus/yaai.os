@@ -44,8 +44,8 @@ internal class LivePlaylists(private val twitch: Boolean = false) : HlsPlaylistP
                 is HlsMediaPlaylist -> !master && list.protectionSchemes == null && list.interstitials.isEmpty()
                 else -> false
             }
-            if (!supported || (twitch && parsed.tags.any(::twitchAd)) || list.tags.any { it.startsWith("#EXT-X-KEY:") ||
-                    it.startsWith("#EXT-X-SESSION-KEY:") || it.startsWith("#EXT-X-CUE-OUT") }) {
+            if (!supported || list.tags.any { it.startsWith("#EXT-X-KEY:") ||
+                    it.startsWith("#EXT-X-SESSION-KEY:") || (!twitch && it.startsWith("#EXT-X-CUE-OUT")) }) {
                 throw IOException("Unsupported live playlist")
             }
             list
@@ -56,9 +56,3 @@ internal class LivePlaylists(private val twitch: Boolean = false) : HlsPlaylistP
     override fun createPlaylistParser(master: HlsMultivariantPlaylist, previous: HlsMediaPlaylist?) =
         check(native.createPlaylistParser(master, previous), false)
 }
-
-// spec: docs/specs/twitch.spec.md#playback
-internal fun twitchAd(tag: String): Boolean =
-    tag.startsWith("#EXT-X-TWITCH-AD", true) ||
-        tag.startsWith("#EXT-X-DATERANGE:", true) ||
-        tag.startsWith("#EXTINF:") && tag.substringAfter(',').contains("stitched-ad", true)

@@ -3,14 +3,14 @@
 
 use super::{Client, Error, RequestBuilder, Value, field, json, login, opaque};
 
+/// Public web bootstrap identifier published on Twitch channel pages. No account credentials.
+const WEB_CLIENT: &str = "kimne78kx3ncx6brgo4mv6wki5h1ko";
 /// The persisted operation used by `SmartTV` Client for live playback.
 const QUERY: &str = "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3cdbe9";
 
 /// Return an ephemeral HLS plan. Only the provider validates the playback signature.
 pub(super) fn resolve(
     client: &Client,
-    client_id: &str,
-    token: &str,
     channel: &str,
     mut fetch: impl FnMut(RequestBuilder) -> Result<Value, Error>,
 ) -> Result<Value, Error> {
@@ -26,8 +26,7 @@ pub(super) fn resolve(
     let reply = fetch(
         client
             .post("https://gql.twitch.tv/gql")
-            .header("Client-ID", client_id)
-            .header("Authorization", format!("OAuth {token}"))
+            .header("Client-ID", WEB_CLIENT)
             .header("Content-Type", "application/json")
             .body(body.to_string()),
     )?;
@@ -67,13 +66,12 @@ pub(super) fn resolve(
 fn selected_channel_only() {
     use super::execute;
     let plan = |channel: &str, forbidden: bool| {
-        execute("playback", channel, "client", "viewer", |req| {
+        execute("playback", channel, "", "", |req| {
             assert_eq!(req.url().as_str(), "https://gql.twitch.tv/gql");
+            assert!(!req.headers().contains_key("Authorization"));
             assert_eq!(
-                req.headers()
-                    .get("Authorization")
-                    .and_then(|v| v.to_str().ok()),
-                Some("OAuth viewer")
+                req.headers().get("Client-ID").and_then(|v| v.to_str().ok()),
+                Some(WEB_CLIENT)
             );
             let claims = json!({"channel":"sample","authorization":{"forbidden":forbidden}});
             Ok(

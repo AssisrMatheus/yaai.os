@@ -33,7 +33,7 @@ the picture. Separate credit fields with spacing. Preserve creator titles withou
 
 Use current YouTube subscriptions and Live collections, Twitch followed and popular
 broadcasts and game directory covers. On Home prefer games played by followed channels. In a game, put followed broadcasts first for Recommended for you, then preserve source order.
-Come back to intersects recent playback with still-live results, newest first, per viewer.
+Come back to intersects recent playback with still-live results, newest first, per viewer. History determines order only. Verify Twitch logins through a current live lookup and YouTube video IDs against subscriptions or discovery. Exclude unconfirmed and ended rows. Recheck on return and every minute while browsing Home.
 Record a return target only when playback reaches ready. Keep up to 50 recent source identities per viewer on this device. Recheck Twitch channels against the live directory and YouTube videos against current feeds. Forget the affected entries on disconnect.
 Never include scheduled streams, recordings or promoted rows.
 
@@ -82,7 +82,9 @@ Keep filters local to the selected category.
 
 **Watch** — Open a YouTube or authorized Twitch broadcast in [[screens/youtube-playback-controls.screen]].
 Offer Twitch chat using the same discussion panel. If Twitch video is unavailable, explain why and offer chat. Never launch another application.
-Require an authorised ad-free source for native playback under [[adr/0021-service-stream-references.adr]].
+Play the signed public Twitch stream as delivered, including provider-inserted breaks. A provider refusal offers Retry and Chat.
+
+Below the playing title show the channel and current audience with spacing. Use the feed value during startup and refresh from the same broadcast every 30 seconds during playback. Use provider wording for YouTube and locale-formatted numbers for Twitch. Keep the last known count through transient failures. Ignore late replies and stop polling when leaving the player.
 
 **Return** — Back closes the current choice, leaves game detail or restores the sidebar
 and navigation. A failed connection leaves the other source available.

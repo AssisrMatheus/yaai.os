@@ -250,6 +250,7 @@ class HomeActivity : Activity() {
         starts.resume()
         liveTv.resume()
         if (active == 5) discover()
+        if (active == 7 && streamPage.checkingReturns) checkReturns()
     }
 
     // screen: docs/screens/tv-home.screen.md#lifecycle
@@ -872,6 +873,7 @@ class HomeActivity : Activity() {
         set(value) {
             if (field == 6 && value != 6) liveTv.exit()
             if (field == 7 && value != 7) {
+                status.removeCallbacks(returnCheck)
                 streamPage.exit()
                 twitchAccount.cancel()
             }
@@ -1155,7 +1157,7 @@ class HomeActivity : Activity() {
         }
     }
 
-    private val discussion = Discussion(this) { kind, index, ticket, video ->
+    private val discussion = Discussion(this, loadBadges = { id, done -> twitchAccount.read("badges", id, done) }) { kind, index, ticket, video ->
         actions.offer(Action(kind, index, ticket, video, owner))
     }
 
@@ -1174,6 +1176,22 @@ class HomeActivity : Activity() {
                     youtubePairing(action, result)
                     if (result.optBoolean("error")) notifyViewer(R.string.yt_failed)
                 }
+                return@runOnUiThread
+            }
+            if (action.kind == 44) {
+                if (action.generation == playbackGeneration && action.term == youtubePlaying) {
+                    val count = result.opt("views") as? String
+                    if (!count.isNullOrBlank()) videoLayer?.findViewById<TextView>(R.id.videoMeta)?.apply {
+                        text = audienceLine(result.optString("author"), count)
+                        visibility = View.VISIBLE
+                    }
+                    videoLayer?.postDelayed(audienceCheck, AUDIENCE_INTERVAL_MS)
+                }
+                return@runOnUiThread
+            }
+            if (action.background && action.kind in 41..42) {
+                if (active == 7 && action.generation == request)
+                    publishStreams(if (action.kind == 41) "youtube" else "discovery", result)
                 return@runOnUiThread
             }
             if (action.kind in 41..43) {
@@ -1757,7 +1775,7 @@ class HomeActivity : Activity() {
                 layer.post {
                     if (videoLayer === layer && playbackState == "failed") {
                         closeVideo()
-                        twitchUnavailable(stream, retry = true)
+                        twitchUnavailable(stream)
                     }
                 }
                 return
@@ -1817,7 +1835,11 @@ class HomeActivity : Activity() {
         playerStrip = PlayerStrip(layer, ::playbackAction, ::reveal, this.scale, glass)
         val heading = layer.findViewById<TitleHeadline>(R.id.videoTitle)
         heading.text = local?.getString("title") ?: queued?.getString("title") ?: item?.text
-        val detail = local?.opt("releaseYear") as? String ?: twitch?.getString("author") ?: queued?.let(::videoMetadata)
+        val detail = local?.opt("releaseYear") as? String ?: when {
+            twitch != null -> twitchAudience(twitch)
+            queued?.optString("source") == "youtube" -> audienceLine(queued.optString("author"), queued.optString("views"))
+            else -> queued?.let(::videoMetadata)
+        }
             ?: item?.getTag(R.id.videoMeta) as? String
         layer.findViewById<TextView>(R.id.videoMeta).apply {
             this.text = detail
@@ -1899,7 +1921,10 @@ class HomeActivity : Activity() {
                         if (renditions?.handle(state) == true) return@VideoSurface
                         playerEvent(layer, state)
                         if (defaultsPending && state == "ready") {
-                            if (local == null && surface?.live == true) rememberStream("$reportingProvider:$id")
+                            if (local == null && surface?.live == true) {
+                                rememberStream("$reportingProvider:$id")
+                                layer.post(audienceCheck)
+                            }
                             if (qualityPending) {
                                 qualityPending = false
                                 if (delivery?.restoreQuality() == true) return@VideoSurface
@@ -1936,7 +1961,7 @@ class HomeActivity : Activity() {
             }
         }
         if (twitch == null) resolve(null, local?.optBoolean("autoplay", true) ?: true)
-        else twitchAccount.read("playback", id) { plan ->
+        else twitchAccount.playback(id) { plan ->
             if (ticket == playbackGeneration) resolve(null, true, plan)
         }
     }
@@ -2371,12 +2396,16 @@ class HomeActivity : Activity() {
         lastTransport = ""
         playbackGeneration++
         videoLayer = null
+        layer.removeCallbacks(audienceCheck)
         layer.removeCallbacks(tick)
         surface?.release()
         surface = null
         dragging = false
         (layer.parent as? ViewGroup)?.removeView(layer)
-        if (active == 7) streamPage.restore() else controls.getOrNull(selected)?.requestFocus()
+        if (active == 7) {
+            streamPage.restore()
+            if (starts.resumed) checkReturns()
+        } else controls.getOrNull(selected)?.requestFocus()
         if (active == 2 && selected >= tabs) {
             presentLibraryTitle()
             alignLibrary()
@@ -3983,6 +4012,7 @@ class HomeActivity : Activity() {
         twitchConnected = false
         recentKeys = emptyList()
         streamPage.open(false)
+        status.postDelayed(returnCheck, RETURN_INTERVAL_MS)
         refreshStreams()
     }
 
@@ -4074,19 +4104,22 @@ class HomeActivity : Activity() {
                 if (!isDestroyed && active == 7 && profile == owner.toString()) {
                     recentKeys = keys
                     streamPage.recent(keys)
+                    if (key != null && videoLayer == null) checkReturns()
                 }
             }
         }
     }
 
     private var recentTicket = -1L
+    private var recentRevision = 0L
     private fun recentChannels(ticket: Long) {
         if (recentTicket == ticket) return
         val channels = recentKeys.filter { it.startsWith("twitch:") }.joinToString(",") { it.substringAfter(':') }
         if (channels.isEmpty()) return
         recentTicket = ticket
+        val revision = ++recentRevision
         twitchAccount.read("recent", channels) {
-            if (active == 7 && ticket == request) publishStreams("recent", it)
+            if (active == 7 && ticket == request && revision == recentRevision) publishStreams("recent", it)
         }
     }
 
@@ -4134,20 +4167,66 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun watchStream(item: JSONObject) {
-        if (item.optString("source") == "twitch" && !resources.getBoolean(R.bool.twitch_playback)) {
-            twitchUnavailable(item, retry = false)
-        } else playVideo(-1, queued = item)
+    // screen: docs/screens/livestreams.screen.md#data
+    private val returnCheck = object : Runnable {
+        override fun run() {
+            if (active != 7 || isDestroyed) return
+            if (starts.resumed && videoLayer == null && streamPage.checkingReturns) checkReturns()
+            status.postDelayed(this, RETURN_INTERVAL_MS)
+        }
     }
 
-    private fun twitchUnavailable(item: JSONObject, retry: Boolean) {
+    private fun checkReturns() {
+        if (twitchConnected) {
+            recentTicket = -1L
+            recentChannels(request)
+        }
+        if (signedIn && streamPage.checkingReturns) {
+            for (kind in 41..42) actions.offer(Action(kind, 0, request, viewerId = owner, background = true))
+        }
+    }
+
+    // screen: docs/screens/livestreams.screen.md#behaviours
+    private fun twitchAudience(stream: JSONObject): String {
+        val count = stream.optLong("viewers", -1).takeIf { it >= 0 }?.let {
+            java.text.NumberFormat.getIntegerInstance(resources.configuration.locales[0]).format(it) +
+                " " + message(R.string.streams_viewers)
+        }
+        return audienceLine(stream.getString("author"), count)
+    }
+
+    private val audienceCheck = object : Runnable {
+        override fun run() {
+            val layer = videoLayer ?: return
+            val ticket = playbackGeneration
+            if (reportingProvider == "twitch") {
+                val item = streamRetry ?: return
+                twitchAccount.read("recent", item.getString("channel")) { result ->
+                    if (videoLayer !== layer || ticket != playbackGeneration) return@read
+                    val row = result.optJSONArray("rows")?.optJSONObject(0)
+                    if (row != null && row.optString("id") == item.getString("id")) {
+                        layer.findViewById<TextView>(R.id.videoMeta).text = twitchAudience(row)
+                    }
+                    layer.postDelayed(this, AUDIENCE_INTERVAL_MS)
+                }
+            } else if (signedIn) youtubePlaying?.let {
+                actions.offer(Action(44, -1, ticket, it, owner, background = true))
+            }
+        }
+    }
+
+    private fun watchStream(item: JSONObject) {
+        playVideo(-1, queued = item)
+    }
+
+    private fun twitchUnavailable(item: JSONObject) {
         val prompt = AlertDialog.Builder(this).setTitle(item.getString("author"))
-            .setMessage(if (retry) R.string.play_failed else R.string.streams_video_unavailable)
+            .setMessage(R.string.play_failed)
             .setPositiveButton(R.string.chat) { _, _ ->
                 discussion.openTwitch(item.getString("channel"), item.getString("broadcasterId"),
                     glass = glass, scale = scale, motion = motion, dismissed = streamPage::restore)
             }.setNegativeButton(R.string.cancel, null)
-        if (retry) prompt.setNeutralButton(R.string.retry) { _, _ -> watchStream(item) }
+        prompt.setNeutralButton(R.string.retry) { _, _ -> watchStream(item) }
         dialog = prompt.show().anchorTo(Anchor.QUEUE, scale)
     }
 
@@ -4829,3 +4908,7 @@ class HomeActivity : Activity() {
         }, 160)
     }
 }
+
+
+private const val AUDIENCE_INTERVAL_MS = 30_000L
+private const val RETURN_INTERVAL_MS = 60_000L

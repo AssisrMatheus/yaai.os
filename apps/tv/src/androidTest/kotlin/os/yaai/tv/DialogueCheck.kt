@@ -29,6 +29,7 @@ class DialogueCheck : Instrumentation() {
     private var details = false
     private var browse = false
     private var streams = false
+    private var channelEmotes = false
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
@@ -36,6 +37,7 @@ class DialogueCheck : Instrumentation() {
         details = arguments?.getString("check") == "details"
         browse = arguments?.getString("check") == "browse"
         streams = arguments?.getString("check") == "streams"
+        channelEmotes = arguments?.getString("channelEmotes") == "true"
         start()
     }
 
@@ -45,6 +47,10 @@ class DialogueCheck : Instrumentation() {
             if (streams) {
                 stage = "streams"
                 checkStreams()
+                if (channelEmotes) {
+                    stage = "channelEmotes"
+                    checkChannelEmotes()
+                }
                 finish(Activity.RESULT_OK, Bundle().apply { putString("streams", "passed") })
                 return
             }

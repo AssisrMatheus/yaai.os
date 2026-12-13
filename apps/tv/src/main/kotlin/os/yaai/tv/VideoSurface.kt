@@ -888,6 +888,8 @@ class VideoSurface(
             player.prepare()
         }
 
+        private var recoveringWindow = false
+
         override fun onPlaybackStateChanged(state: Int) {
             if (current !== this) return
             stalled = state == Player.STATE_BUFFERING
@@ -898,6 +900,7 @@ class VideoSurface(
                     onState("buffering")
                 }
                 Player.STATE_READY -> {
+                    recoveringWindow = false
                     startup.ready()
                     trace?.ready(android.os.SystemClock.elapsedRealtime())
                     // The host may reject a stream with missing audio and immediately replace it.
@@ -914,6 +917,14 @@ class VideoSurface(
 
         override fun onPlayerError(error: PlaybackException) {
             if (current !== this) return
+            // spec: docs/specs/android-video.spec.md#transport
+            if (provider == "twitch" && !recoveringWindow &&
+                error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+                recoveringWindow = true
+                player.seekToDefaultPosition()
+                player.prepare()
+                return
+            }
             val play = player.playWhenReady
             stop()
             if (refreshRecording != null && startup.refresh(error.responseStatus())) {

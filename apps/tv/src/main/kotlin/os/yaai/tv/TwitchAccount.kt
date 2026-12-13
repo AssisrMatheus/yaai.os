@@ -172,6 +172,16 @@ internal class TwitchAccount(private val directory: () -> String, private val cl
         request(true)
     }
 
+    // spec: docs/specs/twitch.spec.md#playback
+    fun playback(channel: String, done: (JSONObject) -> Unit) {
+        val ticket = generation
+        reads.execute {
+            if (ticket != generation) return@execute
+            val plan = JSONObject(fetch("playback", channel, "", ""))
+            main.post { if (ticket == generation) done(plan) }
+        }
+    }
+
     fun cancel() { generation++ }
     fun destroy() {
         cancel()

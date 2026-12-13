@@ -200,3 +200,29 @@ fn transport_rejects_invalid_responses_and_reports_polling_states() {
     payload.push(b'0');
     assert_eq!(decode(StatusCode::OK, &payload), Err(Error::Unavailable));
 }
+
+/// A broadcaster can override one version without shadowing other global badges.
+#[test]
+fn channel_badge_precedence() {
+    let image = "https://static-cdn.jtvnw.net/badges/v1/11111111-2222-3333-4444-555555555555/2";
+    let result = execute("badges", "42", "app", "access", |request| {
+        let global = request.url().path().ends_with("/global");
+        assert_eq!(
+            request.url().query(),
+            if global {
+                None
+            } else {
+                Some("broadcaster_id=42")
+            }
+        );
+        let title = if global { "Global" } else { "Local" };
+        Ok(json!({"data":[{"set_id":"subscriber","versions":[
+            {"id":"1","title":title,"image_url_2x":image},
+            {"id":"2","image_url_2x":"https://other.invalid/logo"}
+        ]}]}))
+    });
+    assert_eq!(
+        result,
+        Ok(json!({"rows":[{"set":"subscriber","version":"1","title":"Local","image":image}]}))
+    );
+}

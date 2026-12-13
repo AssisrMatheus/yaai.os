@@ -15,7 +15,15 @@ private val messageId = Regex("[a-zA-Z0-9-]{1,64}")
 private val emoteId = Regex("[a-zA-Z0-9_-]{1,80}")
 
 internal data class TwitchRun(val text: String, val image: String? = null)
-internal data class TwitchMessage(val id: String, val author: String, val runs: List<TwitchRun>)
+internal data class TwitchMessage(val id: String, val author: String, val runs: List<TwitchRun>, val badges: List<String>)
+
+// spec: docs/specs/twitch-chat.spec.md#badges
+internal val twitchBadgeKey = Regex("[a-zA-Z0-9_-]{1,80}/[a-zA-Z0-9_-]{1,80}")
+
+/** Keep the provider's order. A badge set has only one active version per author. */
+private fun twitchBadges(tag: String): List<String> =
+    if (tag.isEmpty()) emptyList() else tag.splitToSequence(',')
+        .filter(twitchBadgeKey::matches).distinctBy { it.substringBefore('/') }.take(6).toList()
 
 // spec: docs/specs/twitch-chat.spec.md#emotes
 /** IRC counts code points, while Android spans use UTF-16 indices. */
@@ -62,7 +70,7 @@ internal fun twitchMessage(line: String, login: String): TwitchMessage? {
     val id = tag("id")
     val author = tag("display-name").ifBlank { fields[1].drop(1).substringBefore('!') }
     if (!messageId.matches(id) || author.length !in 1..64) return null
-    return TwitchMessage(id, author, twitchRuns(body, tag("emotes")))
+    return TwitchMessage(id, author, twitchRuns(body, tag("emotes")), twitchBadges(tag("badges")))
 }
 
 // spec: docs/specs/twitch-chat.spec.md#transport
@@ -116,7 +124,9 @@ internal class TwitchChat(private val login: String, val broadcasterId: String) 
                     joined = true
                     val runs = JSONArray()
                     for (run in message.runs) runs.put(JSONObject().put("text", run.text).put("image", run.image))
-                    incoming.add(JSONObject().put("id", message.id).put("author", message.author).put("runs", runs))
+                    val row = JSONObject().put("id", message.id).put("author", message.author).put("runs", runs)
+                    if (message.badges.isNotEmpty()) row.put("twitchBadges", JSONArray(message.badges))
+                    incoming.add(row)
                 }
             }
         }

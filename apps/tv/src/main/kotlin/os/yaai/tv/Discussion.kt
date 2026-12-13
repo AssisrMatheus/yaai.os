@@ -86,6 +86,7 @@ private class ChatFrame(context: android.content.Context, private val wake: () -
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 internal class Discussion(
     private val host: Activity,
+    private val loadBadges: (String, (JSONObject) -> Unit) -> Unit = { _, done -> done(JSONObject()) },
     private val send: (Int, Int, Long, String) -> Unit
 ) {
     private class Page {
@@ -258,6 +259,12 @@ internal class Discussion(
         list = panel.findViewById(R.id.discussionList)
         val adapter = Messages()
         list.adapter = adapter
+        // spec: docs/specs/twitch-chat.spec.md#badges
+        if (room != null) {
+            val images = readerImages(adapter, room.broadcasterId)
+            emotes = images
+            loadBadges(room.broadcasterId, images::acceptBadges)
+        }
         if (layer != null) {
             if (!live) {
                 val header = placement.parent as ViewGroup
@@ -560,11 +567,7 @@ internal class Discussion(
         }
         page.more = result.optBoolean("more") && (live || page.rows.size > offset)
         if (emotes == null && page.rows.isNotEmpty() && (live || page.rows.any { it.has("runs") })) {
-            val adapter = list.adapter as Messages
-            emotes = ChatEmotes(betterTtv = live, broadcasterId = twitch?.broadcasterId) {
-                if (live) list.transcriptMode = AbsListView.TRANSCRIPT_MODE_DISABLED
-                adapter.notifyDataSetChanged()
-            }
+            emotes = readerImages(list.adapter as Messages)
         }
         if (live) {
             val arrivals = page.rows.size - offset
@@ -618,6 +621,12 @@ internal class Discussion(
         }
     }
 
+    private fun readerImages(adapter: Messages, broadcasterId: String? = null) =
+        ChatEmotes(betterTtv = live, broadcasterId = broadcasterId) {
+            if (live) list.transcriptMode = AbsListView.TRANSCRIPT_MODE_DISABLED
+            adapter.notifyDataSetChanged()
+        }
+
     private inner class Messages : BaseAdapter() {
         override fun getCount() = rows.size
         override fun getItem(position: Int) = rows[position]
@@ -658,7 +667,12 @@ internal class Discussion(
                     if (key == "badges") value.append(" ")
                 }
             }
-            if (live) appendRuns("badges", 1.4f)
+            if (live) {
+                row.optJSONArray("twitchBadges")?.let {
+                    emotes?.appendBadges(value, it, label.resources, (label.textSize * 1.15f).toInt())
+                }
+                appendRuns("badges", 1.4f)
+            }
             if (title.isNotEmpty()) {
                 val authorStart = value.length
                 value.append(title)

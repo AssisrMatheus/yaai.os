@@ -28,10 +28,13 @@ Supply the registered public client ID as the Gradle property `twitchClientId` o
 
 ### Playback
 
-Only enable native playback for a client with Twitch authorization for this ad-free player route. Set the TV build property `twitchAdFreeClientId` to that approved public client ID, matching `twitchClientId`. Leave it unset for directory and chat access alone. Pairing and the follows scope alone do not establish playback permission.
+Resolve a selected public broadcast on demand. Keep the configured client and OAuth grant for Helix. Use Twitch’s public web PlaybackAccessToken operation anonymously at gql.twitch.tv. Require a matching channel and a non-forbidden grant. Send only the playback signature and value to Usher for a fresh channel HLS master. Never use a proxy, an external player or viewer credentials for public playback. Keep signed addresses out of history and logs. Retry by resolving anew. This household path does not establish distribution rights under [[adr/0021-service-stream-references.adr]].
 
-Resolve the selected channel on demand using the account worker. Request PlaybackAccessToken at gql.twitch.tv with that client and viewer. Send only the resulting playback signature and value to Usher for a fresh channel HLS master. Never use another client's identity, a proxy or an external player. Keep signed addresses out of history and logs. Retry by resolving anew.
-Use Media3 with HTTPS Twitch delivery hosts under ttvnw.net. Select supported AVC/AAC video variants up to 1080p60. Reject encryption, interstitials and Twitch ad markers on every playlist refresh. Keep YouTube validation unchanged.
+Use Media3 with HTTPS delivery hosts under ttvnw.net. Select supported AVC/AAC video variants up to 1080p60. Accept stitched Twitch breaks in the requested stream under INV-PRODUCT-001. Reject encryption and separate interstitial media on every playlist refresh. Keep YouTube validation unchanged.
+
+### Chat badges
+
+Read global and channel chat badge sets from authenticated Helix when chat opens. Merge by set and version with channel precedence. Return only title, set, version and validated Twitch CDN image, as in [[specs/twitch-chat.spec]]. No new OAuth scope.
 
 ### Transport
 

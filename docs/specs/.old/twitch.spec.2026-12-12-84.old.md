@@ -1,0 +1,64 @@
+---
+description: Connect a Twitch viewer and read current broadcasts and game artwork for Live.
+tags: [specs, tv, twitch, old]
+superseded_by: '[[specs/twitch.spec]]'
+commit: pending
+---
+
+# Twitch source
+
+The Live worker reads Twitch on demand for a configured viewer.
+[[adr/0021-service-stream-references.adr]] governs playback.
+
+## Rules
+
+### Device authorization
+
+- Use the household's public Twitch client ID and request only `user:read:follows`. Never embed a secret.
+- Start one grant with `device`. Return the device code to the worker and the activation address, user code, expiry and polling interval for pairing.
+- Make one exchange per `poll` with that device code. Signal pending and slow down separately. Return the access token, expiry and rotating refresh token on success.
+- The caller serializes `refresh` and replaces the single-use refresh token after exchange. Use `validate` to identify the signed-in viewer and check the token against this client. Keep credentials out of logs and addresses.
+
+Supply the registered public client ID as the Gradle property `twitchClientId` or in the untracked TV local.properties. An unconfigured installation keeps YouTube usable and explains why Twitch is unavailable. Follow SmartTV Client’s activation address and code flow. Cancellation stops polling. Distinguish a missing grant, a temporary failure and a registration that requires a client secret. Explain that the last case needs a public client without deleting the grant. Keep the refresh grant in [[specs/profile-store.spec]] and access tokens on workers. Validate on restore, before directory use after an hour and on renewal. Never ask a viewer for an application ID, secret or token.
+
+### Directory
+
+- `following` resolves the viewer from the bearer token, then reads followed live broadcasts in provider order. Follow cursors in pages of 100 up to Twitch's 2,000 followed broadcasters. Drop duplicate stream IDs after their first appearance and reject stalled pagination.
+- `recent` batches up to 100 comma-separated logins into one live lookup. Never issue an unfiltered lookup for an empty or invalid history.
+- `popular` and `category` request the first 100 live streams overall or for one numeric Twitch game ID. `categories` requests up to 100 top games with optional IGDB IDs and box art. Keep these independent so the host can defer and parallelize reads.
+- Preserve stream ID, channel login, broadcaster ID, display name, title, game, language, UTC start and viewer count. Skip rows without valid identity or live status. Accept only the Twitch CDN's `previews-ttv` and `ttv-boxart` paths. Resolve preview templates at 640 × 360 and game covers at 285 × 380. Leave image downloading to the visible tiles.
+
+### Playback
+
+Only enable native playback for a client with Twitch authorization for this ad-free player route. Set the TV build property `twitchAdFreeClientId` to that approved public client ID, matching `twitchClientId`. Leave it unset for directory and chat access alone. Pairing and the follows scope alone do not establish playback permission.
+
+Resolve the selected channel on demand using the account worker. Request PlaybackAccessToken at gql.twitch.tv with that client and viewer. Send only the resulting playback signature and value to Usher for a fresh channel HLS master. Never use another client's identity, a proxy or an external player. Keep signed addresses out of history and logs. Retry by resolving anew.
+Use Media3 with HTTPS Twitch delivery hosts under ttvnw.net. Select supported AVC/AAC video variants up to 1080p60. Reject encryption, interstitials and Twitch ad markers on every playlist refresh. Keep YouTube validation unchanged.
+
+### Transport
+
+- Use one pooled HTTPS client on workers, with certificate and hostname verification, fixed Twitch origins, no redirects, eight seconds per request and a 1 MiB body limit. No frame work runs in this adapter.
+- Return a stable error code on malformed input, denied credentials, transport or response failures. Keep an empty directory distinct from a failed read. Never pass through provider error bodies.
+- Accepted couplings are Twitch public device grants, validation, Helix game and stream schemas, cursor pagination and Twitch CDN artwork templates.
+
+## Covers
+
+- `apps/tv/src/twitch/playback.rs`
+
+- `apps/tv/src/broadcasts.rs`
+- `apps/tv/src/main/kotlin/os/yaai/tv/TwitchAccount.kt`
+- `apps/tv/build.gradle.kts`
+- `apps/tv/src/twitch.rs`
+- `apps/tv/src/twitch/tests.rs`
+
+## References
+
+- [SmartTV Client playback requests](https://github.com/fgl27/SmartTwitchTV/blob/7ca7b76249b4/app/specific/PlayHLS.js)
+
+- [SmartTV Client device code](https://github.com/fgl27/SmartTwitchTV/blob/7ca7b76249b4/app/specific/AddUser.js)
+- [Twitch device authorization](https://dev.twitch.tv/docs/authentication/getting-tokens-oauth/)
+- [Token validation](https://dev.twitch.tv/docs/authentication/validate-tokens/)
+- [Helix streams](https://dev.twitch.tv/docs/api/reference/streams)
+- [Helix games](https://dev.twitch.tv/docs/api/reference/games)
+- [SmartTwitchTV feed](https://github.com/fgl27/SmartTwitchTV/blob/7ca7b76249b4/app/specific/UserLiveFeedobj.js)
+- [S0undTV features](https://github.com/S0und/S0undTV/blob/0312e3c4671a/README.md)

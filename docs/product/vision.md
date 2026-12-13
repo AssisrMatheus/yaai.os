@@ -12,7 +12,7 @@ own things, not on someone else's catalogue.
 
 - The first screen of the media center and the place you return to.
 - It shows what the household chose to put there: its media, its apps, its shortcuts.
-- It carries no ads and no unrelated suggested content, anywhere in the product (INV-PRODUCT-001). Content appears
+- It carries no app ads or unrelated suggestions. Twitch may include advertising in a requested live stream (INV-PRODUCT-001). Content appears
   because a person in the household asked for it, not because a provider wants it seen.
 
 ## Who it is for

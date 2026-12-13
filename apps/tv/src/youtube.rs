@@ -230,6 +230,11 @@ impl Account {
                 .id
                 .clone()
         };
+        // screen: docs/screens/livestreams.screen.md#behaviours
+        if action == 44 {
+            let channel = self.client.video_channel(&self.token, &id)?;
+            return Ok(json!({"author":channel.name,"views":channel.views}));
+        }
         if matches!(action, 29..=34 | 38) {
             return self
                 .choices

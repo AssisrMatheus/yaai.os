@@ -19,7 +19,6 @@
   "streams-viewers": "espectadores",
   "streams-setup": "Conecte o Twitch ou entre no YouTube para ver canais ao vivo.",
   "streams-client": "O acesso ao Twitch não está configurado nesta TV.",
-  "streams-video-unavailable": "Esta TV não tem autorização para reproduzir vídeos da Twitch sem anúncios.",
   "streams-public-client": "A Twitch precisa de um aplicativo público para manter sua sessão.",
   "streams-pair": "Insira este código em twitch.tv/activate",
   "streams-denied": "Não foi possível conectar ao Twitch. Tente novamente.",

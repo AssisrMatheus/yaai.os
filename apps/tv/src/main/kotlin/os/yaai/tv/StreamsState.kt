@@ -16,6 +16,7 @@ internal data class StreamItem(
     val game: String = "",
     val category: String? = null,
     val login: String = "",
+    val feed: String = "",
 )
 
 internal data class StreamRow(val shelf: StreamShelf, val cards: List<StreamItem>) {
@@ -84,13 +85,17 @@ internal data class StreamsState(
     }
 
     private fun returns(): List<StreamItem> {
-        val history = feeds["history"].orEmpty()
-        if (recent.isEmpty()) return history
-        val available = listOf("youtube", "discovery", "history", "following", "popular", "recent")
-            .flatMap { feeds[it].orEmpty() }.associateBy {
-                if (it.login.isEmpty()) it.key else "twitch:${it.login}"
+        val live = buildMap {
+            for (name in listOf("youtube", "discovery", "recent")) {
+                if (name in failed) continue
+                for (item in feeds[name].orEmpty()) {
+                    if (name == "recent") put("twitch:${item.login}", item)
+                    else put(item.key, item)
+                }
             }
-        return (recent.mapNotNull(available::get) + history).distinctBy { it.key }
+        }
+        val history = feeds["history"].orEmpty().map { it.key }
+        return (recent + history).mapNotNull(live::get).distinctBy { it.key }
     }
 
     fun rows(columns: Int): List<StreamRow> = buildList {
@@ -131,3 +136,7 @@ internal data class StreamsState(
         }
     }
 }
+
+// screen: docs/screens/livestreams.screen.md#behaviours
+internal fun audienceLine(channel: String, viewers: String?): String =
+    listOfNotNull(channel, viewers).filter { it.isNotBlank() }.joinToString("\u2003")

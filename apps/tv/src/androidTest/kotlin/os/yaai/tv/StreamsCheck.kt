@@ -55,12 +55,21 @@ internal fun Instrumentation.checkStreams() {
         key(22)
         card("twitch 1")
         runOnMainSync { host.findViewById<android.view.View>(R.id.streams).requestFocusFromTouch() }
-        runOnMainSync { page.submit("history", channels("youtube")) }
+        runOnMainSync {
+            page.submit("history", channels("youtube").onEach { it.put("title", "Old title") })
+            page.submit("discovery", channels("youtube"))
+        }
         waitFor("late shelf") { host.window.decorView.findViewsWithTextForStreams("youtube 0") }
         runOnMainSync { page.restore() }
         card("twitch 1")
         key(KeyEvent.KEYCODE_BUTTON_A)
         check(played == "twitch 1")
+        key(19)
+        card("youtube 1")
+        key(KeyEvent.KEYCODE_BUTTON_A)
+        check(played == "youtube 1")
+        key(20)
+        card("twitch 1")
         key(20)
         card("Game 1")
         key(KeyEvent.KEYCODE_BUTTON_A)
@@ -119,7 +128,35 @@ private fun checkTwitchPlaylists() {
     check(first is androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist)
     val refresh = factory.createPlaylistParser(parsed, first)
     val ad = media.replace(",live", ",stitched-ad")
-    check(runCatching { refresh.parse(uri, ad.byteInputStream()) }.exceptionOrNull() is java.io.IOException)
+    check(refresh.parse(uri, ad.byteInputStream()) is androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist)
+    val encrypted = media.replace("#EXTINF", "#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n#EXTINF")
+    check(runCatching { refresh.parse(uri, encrypted.byteInputStream()) }.exceptionOrNull() is java.io.IOException)
     check(runCatching { LivePlaylists().createPlaylistParser().parse(uri, master.byteInputStream()) }
         .exceptionOrNull() is java.io.IOException)
+}
+
+// spec: docs/specs/twitch-chat.spec.md#emotes
+/** Opt in with -e channelEmotes true. The public channel catalogue can change independently. */
+internal fun Instrumentation.checkChannelEmotes() {
+    val rendered = java.util.concurrent.CountDownLatch(1)
+    lateinit var images: ChatEmotes
+    runOnMainSync {
+        images = ChatEmotes(true, "22484632") {
+            val text = android.text.SpannableStringBuilder("forsenCoomer doctorDance")
+            images.style(text, 0, targetContext.resources, 24)
+            val icons = text.getSpans(0, text.length, android.text.style.ImageSpan::class.java)
+            if (icons.size == 2 && icons.all { span ->
+                    val image = Bitmap.createBitmap(128, 48, Bitmap.Config.ARGB_8888)
+                    span.drawable.draw(android.graphics.Canvas(image))
+                    val pixels = IntArray(image.width * image.height)
+                    image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+                    pixels.any { Color.alpha(it) != 0 }
+                }) rendered.countDown()
+        }
+    }
+    try {
+        check(rendered.await(15, java.util.concurrent.TimeUnit.SECONDS))
+    } finally {
+        runOnMainSync { images.close() }
+    }
 }

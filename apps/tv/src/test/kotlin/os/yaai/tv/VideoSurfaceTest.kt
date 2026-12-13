@@ -24,10 +24,6 @@ class VideoSurfaceTest {
         }
         assertFalse(twitchTarget(master, "http://edge.ttvnw.net/x".toHttpUrl()))
         assertFalse(twitchTarget(media, master))
-        assertTrue(twitchAd("#EXT-X-DATERANGE:ID=stitched-ad"))
-        assertTrue(twitchAd("#EXTINF:2.0,stitched-ad"))
-        assertTrue(twitchAd("#EXT-X-TWITCH-AD-SIGNAL:1"))
-        assertFalse(twitchAd("#EXTINF:2.0,live"))
     }
 
     // spec: docs/specs/android-video.spec.md#transport

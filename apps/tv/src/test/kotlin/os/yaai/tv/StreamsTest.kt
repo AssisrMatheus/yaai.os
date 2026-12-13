@@ -14,13 +14,29 @@ class StreamsTest {
         val other = game.copy(key = "game:7", title = "Other", category = "7")
         val state = StreamsState(recent = listOf("twitch:offline", d.key, "twitch:alex"))
             .receive("history", listOf(older, d), false)
+            .receive("discovery", listOf(older, d), false)
+            .receive("recent", listOf(channel), false)
             .receive("following", listOf(channel), false)
             .receive("categories", listOf(other, game), false)
         assertEquals(listOf(d, channel, older), state.rows(3).first().cards)
-        assertEquals(listOf(game, other), state.rows(3).last().cards)
+        assertEquals(listOf(game, other), state.rows(3).single { it.shelf == StreamShelf.GAMES }.cards)
         val detail = state.explore(game).receive("category:4", listOf(b, channel), false)
         assertEquals(listOf(channel, b), detail.rows(3).single().cards)
         assertEquals(listOf(b, channel), detail.copy(order = StreamOrder.HIGH).rows(3).single().cards)
+    }
+
+    @Test fun historyCannotReviveEndedOrUnconfirmedStreams() {
+        val entry = a.copy(login = "alex")
+        val order = StreamsState(recent = listOf("twitch:alex", d.key))
+            .receive("following", listOf(entry), false)
+            .receive("history", listOf(d), false)
+        fun history(state: StreamsState) = state.rows(3).firstOrNull { it.shelf == StreamShelf.HISTORY }?.cards
+        assertNull(history(order))
+        val live = order.receive("recent", listOf(entry), false).receive("youtube", listOf(d), false)
+        assertEquals(listOf(entry, d), history(live))
+        assertNull(history(live.receive("recent", emptyList(), false).receive("youtube", emptyList(), true)))
+        assertEquals("Alex\u20031,234 viewers", audienceLine("Alex", "1,234 viewers"))
+        assertEquals("Alex", audienceLine("Alex", null))
     }
 
     @Test fun pollingRespectsTheProviderDelayAndStopsOnDenial() {
@@ -43,7 +59,7 @@ class StreamsTest {
             .receive("popular", listOf(b), false)
             .receive("discovery", listOf(d), false)
         val home = merged.rows(3)
-        assertEquals(listOf(d, a), home.first().cards)
+        assertEquals(listOf(d), home.first().cards)
         assertEquals(StreamSpot(1, 1), home.locate(StreamShelf.FOLLOWING, d.key))
         assertEquals(listOf(a, d), merged.choose(StreamSection.FOLLOWING).rows(3).single().cards)
         assertEquals(listOf(game), merged.choose(StreamSection.CATEGORIES).rows(3).single().cards)

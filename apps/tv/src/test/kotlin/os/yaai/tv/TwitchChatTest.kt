@@ -10,6 +10,29 @@ import org.junit.Test
 class TwitchChatTest {
     private val line = "@display-name=Reader;id=m-12;emotes=25:2-6,8-12 :viewer!x PRIVMSG #live :💜 Kappa Kappa!"
 
+    // spec: docs/specs/twitch-chat.spec.md#badges
+    @Test fun preservesRoleAndAccountBadgeOrderAndExactVersions() {
+        fun badges(value: String) = requireNotNull(twitchMessage(
+            line.replace("@", "@badge-info=subscriber/42;badges=$value;"), "live")).badges
+        assertEquals(emptyList<String>(), badges(""))
+        assertEquals(listOf("broadcaster/1", "subscriber/3012", "premium/1"),
+            badges("broadcaster/1,subscriber/3012,premium/1,subscriber/3"))
+        assertEquals(listOf("moderator/1", "vip/1"), badges("moderator/1,broken,../x,a/b/c,vip/1,empty/"))
+        assertEquals(6, badges((1..100).joinToString(",") { "role-$it/1" }).size)
+    }
+
+    // spec: docs/specs/twitch-chat.spec.md#badges
+    @Test fun acceptsOnlyBadgeArtworkFromTheVersionedTwitchDirectory() {
+        val image = "https://static-cdn.jtvnw.net/badges/v1/5527c58c-fb7d-422d-b71b-f309dcb85cc1/2"
+        assertEquals(TwitchBadge("Broadcaster", image), twitchBadge("broadcaster/1", "Broadcaster", image))
+        for (invalid in listOf(image + "?token=1", image.replace(".net/", ".net.other/"),
+            image.replace("https:", "http:"), image.replace("/v1/", "/../"), image.dropLast(1) + "9")) {
+            assertNull(twitchBadge("broadcaster/1", "Broadcaster", invalid))
+        }
+        assertNull(twitchBadge("broadcaster/1", "", image))
+        assertFalse(allowedChatImage(image, liveEmoji = true, twitch = true))
+    }
+
     @Test fun parsesNativeEmojiAfterSupplementaryCharactersWithoutLosingText() {
         val message = requireNotNull(twitchMessage(line, "live"))
         assertEquals("Reader", message.author)
@@ -66,5 +89,30 @@ class TwitchChatTest {
         assertFalse(betterTtvCode("", id))
         assertFalse(betterTtvCode("two words", id))
         assertFalse(betterTtvCode("Cat", "../bad"))
+    }
+
+    // spec: docs/specs/twitch-chat.spec.md#emotes
+    @Test fun matchesChannelAndSharedEmotesOnlyInsideTheMessage() {
+        val shared = mapOf("doctorDance" to "5824e0d754d3afb61d47f6b3", "forsenCoomer" to "5fa0b629710f8302f0c9d53c")
+        val channel = mapOf("forsenCoomer" to "61fed4db06fd6a9f5be380bb")
+        val global = mapOf("Clap" to "55b6f480e66682f576dd94f5", "doctorDance" to "other")
+        val author = "doctorDance  "
+        val text = author + "💜 forsenCoomer\u00a0doctorDance Clap doctorDance! clap " + "a".repeat(65) + "Clap"
+        val hits = mutableListOf<Pair<String, String>>()
+        betterTtvMatches(text, author.length, shared + channel, global) { from, end, id ->
+            hits.add(text.substring(from, end) to betterTtvImage(id, 42))
+        }
+        assertEquals(listOf(
+            "forsenCoomer" to "https://cdn.betterttv.net/emote/61fed4db06fd6a9f5be380bb/2x.png",
+            "doctorDance" to "https://cdn.betterttv.net/emote/5824e0d754d3afb61d47f6b3/2x.png",
+            "Clap" to "https://cdn.betterttv.net/emote/55b6f480e66682f576dd94f5/2x.png"
+        ), hits)
+    }
+
+    @Test fun animatedOriginalsUseBoundedStaticFramesAtTheRequestedScale() {
+        val base = "https://cdn.betterttv.net/emote/5824e0d754d3afb61d47f6b3/"
+        for ((height, tier) in listOf(28 to 1, 29 to 2, 56 to 2, 57 to 3, 180 to 3)) {
+            assertEquals(base + "${tier}x.png", betterTtvImage("5824e0d754d3afb61d47f6b3", height))
+        }
     }
 }

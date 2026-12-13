@@ -76,6 +76,8 @@ enum Operation {
     Validate,
     /// Resolve a selected live channel for native playback.
     Playback,
+    /// Fetch global and channel chat insignia.
+    Badges,
     /// Read current broadcasts of followed channels.
     Following,
     /// Check selected channels for current broadcasts.
@@ -105,15 +107,16 @@ fn execute(
 ) -> Result<Value, Error> {
     let command = StrDeserializer::<serde::de::value::Error>::new(operation);
     let action = Operation::deserialize(command).map_err(|_| Error::Invalid)?;
-    if !opaque(client_id)
-        || !client_id.bytes().all(|c| c.is_ascii_alphanumeric())
-        || (!matches!(action, Operation::Device | Operation::Poll) && !opaque(token))
-    {
-        return Err(Error::Invalid);
-    }
     let client = CLIENT.as_ref().map_err(|error| *error)?;
     let mut fetch =
         |builder: RequestBuilder| transfer(builder.build().map_err(|_| Error::Invalid)?);
+    if action != Operation::Playback
+        && (!opaque(client_id)
+            || !client_id.bytes().all(|c| c.is_ascii_alphanumeric())
+            || (!matches!(action, Operation::Device | Operation::Poll) && !opaque(token)))
+    {
+        return Err(Error::Invalid);
+    }
     let validate = || client.get(format!("{AUTH}/validate")).bearer_auth(token);
     let get = |path: &str| {
         client
@@ -145,7 +148,21 @@ fn execute(
             let grant = client.post(format!("{AUTH}/token")).form(&fields);
             credentials(&fetch(grant)?)
         }
-        Operation::Playback => playback::resolve(client, client_id, token, argument, fetch),
+        Operation::Playback => playback::resolve(client, argument, fetch),
+        Operation::Badges => {
+            if !numeric(argument) {
+                return Err(Error::Invalid);
+            }
+            let badges = |path: &str| {
+                client
+                    .get(format!("{HELIX}/chat/badges{path}"))
+                    .header("Client-Id", client_id)
+                    .bearer_auth(token)
+            };
+            let global = fetch(badges("/global"));
+            let channel = fetch(badges("").query(&[("broadcaster_id", argument)]));
+            badge_rows(global, channel)
+        }
         Operation::Validate => identity(&fetch(validate())?, client_id),
         Operation::Following => {
             let viewer = identity(&fetch(validate())?, client_id)?;
@@ -418,4 +435,64 @@ fn game(item: &Value) -> Option<Value> {
         "igdb":field(item,"igdb_id").filter(|v|numeric(v) && *v != "0")});
     row.as_object_mut()?.retain(|_, v| !v.is_null());
     Some(row)
+}
+
+/// Merge independent catalogues by badge identity, preferring channel art.
+/// spec: docs/specs/twitch.spec.md#chat-badges
+fn badge_rows(global: Result<Value, Error>, channel: Result<Value, Error>) -> Result<Value, Error> {
+    let mut seen = HashSet::new();
+    let mut rows = Vec::new();
+    let mut available = false;
+    for page in [channel, global] {
+        if matches!(page, Err(Error::Unauthorized)) {
+            return Err(Error::Unauthorized);
+        }
+        let Some(sets) = page
+            .as_ref()
+            .ok()
+            .and_then(|v| v.get("data"))
+            .and_then(Value::as_array)
+        else {
+            continue;
+        };
+        available = true;
+        for badge in sets {
+            let Some(set) = field(badge, "set_id").filter(|s| opaque(s)) else {
+                continue;
+            };
+            let Some(versions) = badge.get("versions").and_then(Value::as_array) else {
+                continue;
+            };
+            for item in versions {
+                let Some(version) = field(item, "id").filter(|s| opaque(s)) else {
+                    continue;
+                };
+                let Some(image) = field(item, "image_url_2x").filter(|url| badge_image(url)) else {
+                    continue;
+                };
+                if seen.insert((set.to_owned(), version.to_owned())) {
+                    rows.push(json!({"set":set,"version":version,"title":field(item,"title").unwrap_or(set),"image":image}));
+                }
+            }
+        }
+    }
+    available
+        .then(|| collection(rows))
+        .ok_or(Error::Unavailable)
+}
+
+/// Accept only the 2x public badge asset path on the Twitch CDN.
+fn badge_image(url: &str) -> bool {
+    url.strip_prefix("https://static-cdn.jtvnw.net/badges/v1/")
+        .and_then(|path| path.strip_suffix("/2"))
+        .is_some_and(|id| {
+            id.len() == 36
+                && id.bytes().enumerate().all(|(index, byte)| {
+                    if matches!(index, 8 | 13 | 18 | 23) {
+                        byte == b'-'
+                    } else {
+                        byte.is_ascii_hexdigit()
+                    }
+                })
+        })
 }

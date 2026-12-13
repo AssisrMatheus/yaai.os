@@ -329,6 +329,29 @@ impl Jellyfin {
         self.server
             .send(self.server.client.get(url), self.authorization())
     }
+
+    /// Mark `item` played or unplayed for the authenticated user. A season covers
+    /// its whole season; the server owns each episode's state.
+    /// spec: docs/specs/jellyfin-source.spec.md#watched-state
+    /// # Errors
+    /// Returns invalid input for a kind other than movie, episode or season, or
+    /// the request's authorization, HTTP or transport error.
+    pub fn set_watched(&self, item: &catalogue::Item, watched: bool) -> Result<(), Error> {
+        use catalogue::Kind;
+        if !matches!(item.kind, Kind::Movie | Kind::Episode | Kind::Season) {
+            return Err(Error::InvalidInput);
+        }
+        let mut url = self
+            .server
+            .endpoint(&format!("UserPlayedItems/{}", item.id.as_ref()))?;
+        let _ = url.query_pairs_mut().append_pair("UserId", self.user_id());
+        let request = if watched {
+            self.server.client.post(url)
+        } else {
+            self.server.client.delete(url)
+        };
+        self.server.submit(request, self.authorization())
+    }
 }
 
 #[cfg(test)]
@@ -337,6 +360,7 @@ mod tests {
     use super::*;
     use crate::catalogue::{ItemId, Kind};
     use reqwest::Method;
+    use std::cell::RefCell;
 
     /// A prefixed URL ensures no endpoint loses the reverse proxy path.
     const BASE: &str = "https://media.invalid/jellyfin";
@@ -427,6 +451,48 @@ mod tests {
     /// Successful JSON response.
     fn success(value: &Value) -> (StatusCode, Vec<u8>) {
         (StatusCode::OK, serde_json::to_vec(value).unwrap())
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#watched-state
+    #[test]
+    fn set_watched_posts_or_deletes_user_played_items_and_rejects_other_kinds() {
+        thread_local! {
+            static SEEN: RefCell<Vec<(Method, String, Option<String>)>> =
+                const { RefCell::new(Vec::new()) };
+        }
+        let client = session(|request| {
+            SEEN.with(|seen| {
+                seen.borrow_mut().push((
+                    request.method().clone(),
+                    request.url().path().to_owned(),
+                    request.url().query().map(str::to_owned),
+                ));
+            });
+            assert!(request.headers()[AUTHORIZATION].is_sensitive());
+            assert!(request.body().is_none());
+            (StatusCode::NO_CONTENT, Vec::new())
+        });
+        for kind in [Kind::Movie, Kind::Episode, Kind::Season] {
+            client.set_watched(&playable("item1", kind), true).unwrap();
+            client.set_watched(&playable("item1", kind), false).unwrap();
+        }
+        SEEN.with(|seen| {
+            let seen = seen.borrow();
+            assert_eq!(seen.len(), 6);
+            for (method, path, query) in seen.iter() {
+                assert_eq!(path, "/jellyfin/UserPlayedItems/item1");
+                assert_eq!(query.as_deref(), Some("UserId=user"));
+                assert!(matches!(*method, Method::POST | Method::DELETE));
+            }
+            assert_eq!(seen[0].0, Method::POST);
+            assert_eq!(seen[1].0, Method::DELETE);
+        });
+        for kind in [Kind::Folder, Kind::Series, Kind::Audio, Kind::Other] {
+            assert_eq!(
+                client.set_watched(&playable("item1", kind), true),
+                Err(Error::InvalidInput)
+            );
+        }
     }
 
     /// spec: docs/specs/jellyfin-source.spec.md#session

@@ -60,6 +60,10 @@ impl<T> Mixed<T> {
                 row.detail.clear();
                 row.candidate = None;
                 row.playable = false;
+                #[cfg(any(target_os = "android", test))]
+                {
+                    row.info.watchable = false;
+                }
                 row.kind = MediaKind::Title;
             }
         }

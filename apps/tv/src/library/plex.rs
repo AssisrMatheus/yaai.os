@@ -116,6 +116,20 @@ impl Plex {
         self.worker.as_ref().ok()?.browser()?.queue_item(index)
     }
 
+    /// spec: docs/specs/tv-library.spec.md#unified-library
+    #[cfg(target_os = "android")]
+    pub(super) fn set_watched(&self, index: usize, watched: bool) -> Option<()> {
+        let browser = self.worker.as_ref().ok()?.browser()?;
+        let page = browser.pages.last()?;
+        if page.folder(index).is_some() {
+            return None;
+        }
+        let Entry::Media(item) = page.entries.get(index)? else {
+            return None;
+        };
+        browser.client.set_watched(item, watched).ok()
+    }
+
     /// Read siblings from the active account without replacing its navigation stack.
     /// spec: docs/specs/tv-library.spec.md#queue
     #[cfg(target_os = "android")]
@@ -821,6 +835,10 @@ impl From<&Entry> for Row {
                     } else {
                         None
                     },
+                    watchable: matches!(
+                        item.kind,
+                        ItemKind::Movie | ItemKind::Episode | ItemKind::Season
+                    ),
                     season: item.index.filter(|_| item.kind == ItemKind::Season),
                     preference: catalog::preference(item.resume, item.duration, item.height),
                     summary: catalog::synopsis(item.summary.as_deref()),

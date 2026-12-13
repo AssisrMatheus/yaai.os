@@ -613,6 +613,35 @@ impl<T: Transport> PlexServerClient<T> {
         Ok(())
     }
 
+    /// Marks `item` watched or unwatched. A season key covers its whole season.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError::InvalidInput`] for a kind other than movie, episode or season, or
+    /// another [`PlexError`] when the server rejects the scrobble.
+    // spec: docs/specs/plex-source.spec.md#watched-state
+    pub fn set_watched(&self, item: &Item, watched: bool) -> Result<(), PlexError> {
+        if !matches!(
+            item.kind,
+            ItemKind::Movie | ItemKind::Episode | ItemKind::Season
+        ) {
+            return Err(PlexError::InvalidInput("watched kind"));
+        }
+        let path = if watched {
+            "/:/scrobble"
+        } else {
+            "/:/unscrobble"
+        };
+        let mut request = self.request(path)?;
+        let _ = request
+            .url
+            .query_pairs_mut()
+            .append_pair("key", item.key.as_str())
+            .append_pair("identifier", "com.plexapp.plugins.library");
+        let _ = wire::send(&self.transport, &request)?;
+        Ok(())
+    }
+
     /// Direct playback metadata for `item`'s first playable part.
     ///
     /// # Errors

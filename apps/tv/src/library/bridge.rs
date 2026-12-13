@@ -210,6 +210,30 @@ impl Worker {
         )
     }
 
+    /// spec: docs/specs/tv-library.spec.md#sessions
+    fn profiles(&mut self, term: &str) -> Option<Value> {
+        let mut list = self.store.picker().ok()?;
+        if list.is_empty() {
+            list.push(PickerProfile {
+                profile: self.store.create(term).ok()?,
+                appearance: Ok(Appearance::default()),
+            });
+        }
+        let rows = list
+            .into_iter()
+            .map(|row| {
+                let appearance = row.appearance.ok();
+                json!({
+                    "id": row.profile.id.0,
+                    "name": row.profile.display_name,
+                    "avatar": appearance.map(|a| a.avatar),
+                    "primary_color": appearance.map(|a| a.primary_color),
+                })
+            })
+            .collect::<Vec<_>>();
+        Some(json!({"kind":"profiles","rows":rows}))
+    }
+
     /// Serialize profile changes, grant saves and catalogue requests.
     /// spec: docs/specs/tv-library.spec.md#sessions
     fn handle(&mut self, input: &Value) -> Option<Value> {
@@ -217,28 +241,7 @@ impl Worker {
         let term = input.get("term")?.as_str()?;
         let owner = ProfileId(input.get("owner")?.as_u64()?);
         match action {
-            "profiles" => {
-                let mut list = self.store.picker().ok()?;
-                if list.is_empty() {
-                    list.push(PickerProfile {
-                        profile: self.store.create(term).ok()?,
-                        appearance: Ok(Appearance::default()),
-                    });
-                }
-                let rows = list
-                    .into_iter()
-                    .map(|row| {
-                        let appearance = row.appearance.ok();
-                        json!({
-                            "id": row.profile.id.0,
-                            "name": row.profile.display_name,
-                            "avatar": appearance.map(|a| a.avatar),
-                            "primary_color": appearance.map(|a| a.primary_color),
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                return Some(json!({"kind":"profiles","rows":rows}));
-            }
+            "profiles" => return self.profiles(term),
             "select" => return self.select(owner),
             "create" => {
                 let id = self.store.create(term).ok()?.id;
@@ -265,6 +268,7 @@ impl Worker {
                 }
                 return Some(json!({"kind":"recent","terms":self.store.searches(owner).ok()?}));
             }
+            "setWatched" => return set_watched(viewer, input),
             "cancelCatalog" => {
                 if viewer.catalog.read.is_some()
                     && viewer.query.as_ref()?.0 == input.get("query")?.as_u64()?
@@ -328,6 +332,34 @@ impl Worker {
         }
         Some(encode_collection(viewer, &mut self.store, provider, reply))
     }
+}
+
+/// Attempt every matched copy even if one server is unavailable.
+/// spec: docs/specs/tv-library.spec.md#unified-library
+fn set_watched(viewer: &mut Viewer, input: &Value) -> Option<Value> {
+    use super::search::Choice;
+    let generation = input.get("query")?.as_u64()?;
+    if viewer.query.as_ref()?.0 != generation {
+        return None;
+    }
+    let index = usize::try_from(input.get("index")?.as_u64()?).ok()?;
+    let watched = input.get("watched")?.as_bool()?;
+    let targets = viewer.catalog.watch_targets.get(index)?;
+    let mut complete = !targets.is_empty();
+    for target in targets {
+        complete &= match *target {
+            Choice::Plex(i) => viewer
+                .plex
+                .selection(generation, i)
+                .and_then(|s| s.set_watched(i, watched)),
+            Choice::Jellyfin(i) => viewer
+                .jellyfin
+                .selection(generation, i)
+                .and_then(|s| s.set_watched(i, watched)),
+        }
+        .is_some();
+    }
+    Some(json!({"kind":"watchResult","complete":complete}))
 }
 
 /// Resolve only a position returned for this exact playing session.

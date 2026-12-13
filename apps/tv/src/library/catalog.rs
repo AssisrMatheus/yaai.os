@@ -56,6 +56,8 @@ pub(super) fn roots(rows: Vec<super::Row>, collections: bool) -> Vec<(String, Ta
 pub(super) struct Info {
     /// Match only server-identified collection folders by label.
     pub collection: bool,
+    /// A movie, episode or actual season on the server.
+    pub watchable: bool,
     /// Folder or section handle.
     pub target: Option<Target>,
     /// Series name and authenticated root for episodes and shows.
@@ -223,6 +225,8 @@ pub(super) struct Browser {
     pub categories: Vec<(String, Route)>,
     /// Independent search or Home queries leave this absent.
     pub read: Option<Read>,
+    /// Allowed mutations by published row, discarded on every navigation.
+    pub watch_targets: Vec<Vec<super::search::Choice>>,
     /// Active category label.
     section: String,
     /// Links of the current assembled result.
@@ -279,6 +283,7 @@ impl Browser {
         self.cancelled.store(true, Ordering::Relaxed);
         self.cancelled = Arc::default();
         self.links.clear();
+        self.watch_targets.clear();
         Some(())
     }
 
@@ -293,6 +298,7 @@ impl Browser {
         use super::search::{Choice, discovery_groups, groups, relevant};
         use serde_json::json;
         self.links.clear();
+        self.watch_targets.clear();
         let catalog = self.read.is_some();
         let mut groups = if term.is_empty() {
             discovery_groups(plex, jellyfin)
@@ -361,6 +367,10 @@ impl Browser {
                     let _ = self.links.insert(token.clone(), route);
                     token
                 };
+                let watchable = catalog && choices.iter().all(|choice| row(choice).is_some_and(|r| r.info.watchable));
+                if catalog {
+                    self.watch_targets.push(if watchable { choices } else { Vec::new() });
+                }
                 let show_path = link("show", series);
                 let path = if item.playable {
                     String::new()
@@ -377,7 +387,7 @@ impl Browser {
                 };
                 Some(
                     json!({"title":item.title,"detail":item.detail,"playable":item.playable,
-                "choices":sources,"shelf":item.shelf.map(super::mixed::Group::key),
+                "watchable":watchable,"choices":sources,"shelf":item.shelf.map(super::mixed::Group::key),
                 "path":path,"showPath":show_path,"showTitle":show_title,
                 "show":!show_path.is_empty(),"media":media,"summary":item.info.summary}),
                 )
@@ -457,6 +467,39 @@ mod tests {
     use crate::library::{MediaKind, Row, jellyfin::Jellyfin, mixed::Group, plex::Plex};
     use serde_json::json;
     use yaai_services::queue::ProfileId;
+
+    /// spec: docs/specs/tv-library.spec.md#unified-library
+    #[test]
+    fn watched_targets_expire_before_the_next_page_arrives() {
+        let mut browser = Browser::default();
+        browser.begin("", &json!({}), None).unwrap();
+        let mut season = folder("Season", Target::Collections);
+        browser.parents.push(("show".into(), Route::default()));
+        let mut other = folder("S1", Target::Collections);
+        other.info.watchable = true;
+        other.info.season = Some(1);
+        season.info.season = Some(1);
+        season.info.watchable = true;
+        let rows = browser.rows(
+            1,
+            "Shows",
+            &[season, folder("Series", Target::Collections)],
+            &[other],
+        );
+        assert_eq!(rows[0]["watchable"], true);
+        assert_eq!(
+            browser.watch_targets,
+            [
+                vec![
+                    super::super::search::Choice::Plex(0),
+                    super::super::search::Choice::Jellyfin(0)
+                ],
+                vec![]
+            ]
+        );
+        browser.begin("", &json!({}), Some(1)).unwrap();
+        assert_eq!(browser.watch_targets.len(), 0);
+    }
 
     /// Strict scripted responses for the settled page and each subsequent read.
     struct Pages(std::collections::VecDeque<Reply>);

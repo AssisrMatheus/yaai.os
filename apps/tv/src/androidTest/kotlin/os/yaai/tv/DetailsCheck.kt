@@ -14,6 +14,22 @@ import org.json.JSONObject
 internal fun Instrumentation.checkDetails() {
     val host = startActivitySync(Intent(targetContext, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     waitForIdleSync()
+    // screen: docs/screens/tv-home.screen.md#library
+    for (watched in listOf(true, false)) {
+        var result: Boolean? = null
+        lateinit var panel: TitlePage
+        runOnMainSync {
+            val fields = JSONObject().put("playable", !watched)
+            panel = host.titleDetails(Button(host).apply { text = "Title" }, fields, false,
+                extra = watchedActions { result = it }) { error("Unexpected play or queue") }
+        }
+        awaitFocus { panel.listView.hasWindowFocus() }
+        repeat(if (watched) 1 else 3) { sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
+        val label = if (watched) R.string.mark_watched else R.string.mark_unwatched
+        awaitFocus { panel.listView.selectedItem == host.getString(label) }
+        sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+        awaitFocus { !panel.isShowing && result == watched }
+    }
     for (longTitle in listOf(false, true)) {
         val title = "Long title ".repeat(if (longTitle) 260 else 1).trim()
         val credits = "Artist and album ".repeat(if (longTitle) 1 else 180).trim()

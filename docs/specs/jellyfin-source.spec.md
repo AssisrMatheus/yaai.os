@@ -73,6 +73,10 @@ For queued playback reload the single item through the authenticated recursive I
 - Convert milliseconds to 100 ns ticks, clamp to a known nonzero duration and saturate at the signed 64-bit limit. Report `DirectPlay` until a video alternative changes the method.
 - Authorize with the session header only. Never read the reply body. Keep the session token out of the body, URL and diagnostics.
 
+### Watched state
+
+- `set_watched(item, watched)` marks a movie, episode or whole season played or unplayed for the authenticated user. Act only on those three kinds and reject any other before a request. `POST UserPlayedItems/{id}` marks it played and `DELETE UserPlayedItems/{id}` clears it, scoped by `UserId` with the session authorization header and no body read. The server marks or clears every episode of a season in the one request. Succeed on any 2xx and map other statuses as [[specs/jellyfin-source.spec#Playback reports]].
+
 ### Synchronized lyrics
 
 - Read `Audio/{id}/Lyrics` on the configured server with the session authorization header only, with no query string, no redirects, and the session timeout and 4 MiB body limit. Return an empty list on HTTP 404 or when lyrics are absent or untimed (`Metadata.IsSynced` false or no timed lines).

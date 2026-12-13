@@ -1364,6 +1364,22 @@ impl Jellyfin {
         })
     }
 
+    /// spec: docs/specs/tv-library.spec.md#unified-library
+    #[cfg(target_os = "android")]
+    pub(super) fn set_watched(&self, index: usize, watched: bool) -> Option<()> {
+        let State::Connected(connection) = &self.core.state else {
+            return None;
+        };
+        let view = connection.browse.current.as_ref()?;
+        if view.folder(index).is_some() {
+            return None;
+        }
+        connection
+            .client
+            .set_watched(view.items.get(index)?, watched)
+            .ok()
+    }
+
     /// Read siblings from the active account without replacing its navigation stack.
     /// spec: docs/specs/tv-library.spec.md#queue
     #[cfg(target_os = "android")]
@@ -1649,6 +1665,7 @@ fn row(item: &Item) -> Row {
             } else {
                 None
             },
+            watchable: matches!(item.kind, Kind::Movie | Kind::Episode | Kind::Season),
             season: item.index.filter(|_| item.kind == Kind::Season),
             preference: catalog::preference(item.position, item.duration, item.height),
             summary: catalog::synopsis(item.overview.as_deref()),

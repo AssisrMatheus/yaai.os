@@ -486,6 +486,10 @@ class HomeActivity : Activity() {
                 else if (!shuffleCatalog(5)) notifyViewer(R.string.library_empty)
             }
         }
+        if (catalog != null && row?.optBoolean("watchable") == true && !catalogLoading) {
+            val index = selected - tabs
+            extras.putAll(watchedActions { setWatched(ticket, index, it) })
+        }
         dialog = titleDetails(card, fields, multiple, scale, still, extras) { queue ->
             if (ticket != request || libraryBusy) return@titleDetails
             val index = selected - tabs
@@ -3433,7 +3437,8 @@ class HomeActivity : Activity() {
         val payload = data.put("action", action).put("owner", owner).put("term", page?.text ?: "")
             .put("query", page?.ticket ?: ticket).toString()
         libraryThread.execute {
-            if (request != ticket) return@execute
+            // Navigation can discard a read, but a confirmed edit precedes the next queued read.
+            if (request != ticket && action != "setWatched") return@execute
             val result = JSONObject(library(filesDir.absolutePath, "", payload))
             runOnUiThread {
                 if (combined && ticket == request && !isDestroyed) done(result)
@@ -4534,13 +4539,26 @@ class HomeActivity : Activity() {
         else if (catalog?.parent == null) enterSidebar()
     }
 
+    // spec: docs/specs/tv-library.spec.md#unified-library
+    private fun setWatched(ticket: Long, index: Int, watched: Boolean) {
+        val destination = catalog ?: return
+        if (request != ticket || libraryBusy || catalogLoading) return
+        libraryBusy = true
+        val data = JSONObject().put("index", index).put("watched", watched)
+        searchRequest("setWatched", ticket, data) { result ->
+            libraryBusy = false
+            notifyViewer(if (result.optBoolean("complete")) R.string.watch_updated else R.string.watch_error)
+            if (catalog === destination) browseCatalog(destination, refresh = true)
+        }
+    }
+
     private fun browseCatalog(destination: CatalogLocation, preview: Boolean = false, more: Boolean = false,
-                              shuffle: Int = 0) {
+                              shuffle: Int = 0, refresh: Boolean = false, loadedRows: Int = 0) {
         cancelCategoryPreview()
         val prior = page?.ticket
         val keep = catalog != null && sidebar.visible && destination.path.isEmpty() && sectionsByName.isNotEmpty()
         val search = SearchPage(++request, destination.section, accountEnabled = false)
-        if (!more) {
+        if (!more && !refresh) {
             controls.getOrNull(selected)?.isSelected = false
             resetGrid(keepSidebar = keep)
             catalog = destination
@@ -4564,7 +4582,7 @@ class HomeActivity : Activity() {
         libraryBusy = false
         catalogLoading = true
         enterResults = !preview
-        if (!more) status.text = ""
+        if (!more && !refresh) status.text = ""
         val data = JSONObject().put("path", destination.path)
         if (more) data.put("previous", prior).put("more", true)
         fun read(action: String) {
@@ -4576,6 +4594,11 @@ class HomeActivity : Activity() {
                     return@searchRequest
                 }
                 catalogLoading = false
+                if (refresh && result.optBoolean("more") && search.rows.size > loadedRows &&
+                    selected - tabs >= search.rows.size) {
+                    browseCatalog(destination, more = true, refresh = true, loadedRows = search.rows.size)
+                    return@searchRequest
+                }
                 loaded()
                 val names = result.optJSONArray("categories")
                 if (names != null && sectionsByName.isEmpty() && names.length() > 0) {
@@ -4585,6 +4608,11 @@ class HomeActivity : Activity() {
                     if (!expanded) sidebar.collapse()
                 }
                 if (search.rows.isEmpty()) {
+                    if (refresh) {
+                        resetGrid(keepSidebar = true)
+                        selected = activeTab
+                        rendered = emptyList()
+                    }
                     status.text = message(when (search.feedback()) {
                         R.string.find_failed -> R.string.library_error
                         R.string.find_offline -> R.string.home_connect
@@ -4594,7 +4622,7 @@ class HomeActivity : Activity() {
                     if (more) reloadCollection() else focusCatalog()
                     return@searchRequest
                 }
-                publishCatalog(destination, search, more, result.optBoolean("more"), shuffle)
+                publishCatalog(destination, search, more || refresh, result.optBoolean("more"), shuffle)
             }
         }
         read("catalog")

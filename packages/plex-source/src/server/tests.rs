@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use url::Url;
 
-use super::{DynamicRange, ItemKind, LibraryKind, PlaybackState, PlexServerClient};
+use super::{DynamicRange, Item, ItemKind, LibraryKind, PlaybackState, PlexServerClient};
 use crate::account::{Connection, PlexServer};
 use crate::transport::fake::FakeTransport;
 use crate::transport::{TransportError, TransportFailure};
@@ -974,4 +974,69 @@ fn title_logos_belong_to_one_movie() {
     );
     assert_eq!(episode.logo, None);
     assert_eq!(other.logo, None);
+}
+
+/// A row carrying only the identity `set_watched` reads.
+fn watchable(raw: &str, kind: ItemKind) -> Item {
+    Item {
+        height: None,
+        collection: false,
+        playback_parent: None,
+        key: key(raw),
+        title: "Title".to_owned(),
+        kind,
+        year: None,
+        imdb: None,
+        tmdb: None,
+        tvdb: None,
+        edition: None,
+        version: None,
+        summary: None,
+        duration: None,
+        resume: None,
+        watched: false,
+        parent_title: None,
+        grandparent_title: None,
+        playback_group: None,
+        index: None,
+        index_end: None,
+        parent_index: None,
+        thumb: None,
+        art: None,
+        logo: None,
+    }
+}
+
+#[test]
+fn set_watched_scrobbles_movies_episodes_and_seasons_and_rejects_other_kinds() {
+    for (kind, watched, verb) in [
+        (ItemKind::Movie, true, "scrobble"),
+        (ItemKind::Episode, false, "unscrobble"),
+        (ItemKind::Season, true, "scrobble"),
+    ] {
+        let fake = FakeTransport::default()
+            .reply(200, &identity_reply("abc123"))
+            .reply(200, "");
+        let client = connected(&fake);
+        client
+            .set_watched(&watchable("77", kind), watched)
+            .expect("scrobble accepted");
+        let request = fake.request(1);
+        assert_eq!(request.url.path(), format!("/:/{verb}"));
+        assert_eq!(
+            request.url.query(),
+            Some("key=77&identifier=com.plexapp.plugins.library")
+        );
+        assert_eq!(
+            fake.header(1, "X-Plex-Token").as_deref(),
+            Some("server-secret")
+        );
+    }
+
+    let fake = FakeTransport::default().reply(200, &identity_reply("abc123"));
+    let client = connected(&fake);
+    assert!(matches!(
+        client.set_watched(&watchable("5", ItemKind::Show), true),
+        Err(PlexError::InvalidInput("watched kind"))
+    ));
 }

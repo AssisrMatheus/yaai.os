@@ -13,6 +13,12 @@ internal class TitlePage(host: Activity) : android.app.Dialog(host, R.style.visi
     val listView get() = findViewById<android.widget.ListView>(R.id.detail_actions)
 }
 
+// screen: docs/screens/tv-home.screen.md#library
+internal fun watchedActions(change: (Boolean) -> Unit): Map<Int, () -> Unit> = linkedMapOf(
+    R.string.mark_watched to { change(true) },
+    R.string.mark_unwatched to { change(false) }
+)
+
 // screen: docs/screens/tv-home.screen.md#queue
 // spec: docs/specs/tv-library.spec.md#browse
 internal fun Activity.titleDetails(card: Button, fields: JSONObject, multiple: Boolean, scale: Float = 1f, still: android.graphics.Bitmap? = null, extra: Map<Int, () -> Unit> = emptyMap(), act: (Boolean) -> Unit): TitlePage {

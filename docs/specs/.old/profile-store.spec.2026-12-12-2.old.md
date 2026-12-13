@@ -2,7 +2,7 @@
 description: How device profiles keep grants, playback queues, recent searches and TV preferences separate across restarts.
 tags: [specs, data, profiles, old]
 superseded_by: '[[specs/profile-store.spec]]'
-commit: pending
+commit: ffc5c59
 ---
 
 # Profile store

@@ -1,8 +1,10 @@
 # Progress
 
-G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-shield-live-tv.md.
+G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-streams.md.
 
-- Open 2, blocked 0, done 77. T-076 through T-079 accepted. Shield verified on 1083fbd.
+- T-080 through T-083 accepted. Live built at ffc5c59. Emulator stopped. Shield unchanged.
+
+- Open 2, blocked 0, done 81. T-076 through T-079 accepted. Shield verified on 1083fbd.
 - T-072 through T-075 accepted. TV c75134f tested on emulator. Shield installation unchanged.
 - T-070 and T-071 accepted. Shield updated to 54116e6. Emulator stopped.
 - T-066 through T-069 accepted. Household cbcfbfb installed on Shield. Emulator stopped. Remaining frame pacing and live playback checks belong to T-003.

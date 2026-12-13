@@ -30,6 +30,24 @@ pub const LABEL_LIMIT: usize = 32;
 /// Maximum stored JSON length in bytes, checked before parsing and by SQLite.
 const STORED_LIMIT: usize = 4096;
 
+/// Stable index in the TV emoji palette.
+/// spec: docs/specs/profile-store.spec.md#preferences
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[serde(try_from = "u8")]
+pub struct Avatar(u8);
+
+impl TryFrom<u8> for Avatar {
+    type Error = StoreError;
+
+    fn try_from(index: u8) -> Result<Self, Self::Error> {
+        /// Number of emoji choices understood by this version.
+        const AVATAR_COUNT: u8 = 24;
+        (index < AVATAR_COUNT)
+            .then_some(Self(index))
+            .ok_or(StoreError::InvalidPreferences)
+    }
+}
+
 /// A profile's preferred primary color. Each theme supplies its own palette.
 /// spec: docs/specs/profile-store.spec.md#preferences
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -46,6 +64,24 @@ pub enum PrimaryColor {
     Rose,
     /// Warm amber.
     Amber,
+    /// Coral red.
+    Coral,
+    /// Bright orange.
+    Orange,
+    /// Lime green.
+    Lime,
+    /// Mint green.
+    Mint,
+    /// Deep teal.
+    Teal,
+    /// Strong blue.
+    Blue,
+    /// Violet purple.
+    Violet,
+    /// Bright pink.
+    Pink,
+    /// Cool slate.
+    Slate,
 }
 
 /// How subtitle text separates from the picture. The player supplies the actual colors.
@@ -127,6 +163,9 @@ pub struct Preferences {
     /// Primary color identifier, defaulting to sea for older profiles.
     #[serde(default, deserialize_with = "primary_color")]
     pub primary_color: PrimaryColor,
+    /// Emoji shown against the viewer's primary color.
+    #[serde(default)]
+    pub avatar: Avatar,
     /// Show captions when available.
     pub captions: bool,
     /// Preferred subtitle language, or empty to follow the device.
@@ -170,6 +209,7 @@ impl Default for Preferences {
             reduced_motion: false,
             liquid_glass: glass_default(),
             primary_color: PrimaryColor::default(),
+            avatar: Avatar::default(),
             captions: false,
             subtitle_language: String::new(),
             subtitle_scale: subtitle_default(),
@@ -330,6 +370,7 @@ mod tests {
             reduced_motion: true,
             liquid_glass: false,
             primary_color: PrimaryColor::Lilac,
+            avatar: super::Avatar(23),
             captions: true,
             subtitle_scale: 120,
             subtitle_language: "pt".to_owned(),
@@ -481,6 +522,7 @@ mod tests {
         for key in [
             "liquid_glass",
             "primary_color",
+            "avatar",
             "subtitle_scale",
             "subtitle_language",
             "subtitle_style",
@@ -495,6 +537,7 @@ mod tests {
             Preferences {
                 liquid_glass: true,
                 primary_color: PrimaryColor::Sea,
+                avatar: super::Avatar::default(),
                 subtitle_scale: 100,
                 subtitle_language: String::new(),
                 subtitle_style: SubtitleStyle::Clear,
@@ -525,12 +568,69 @@ mod tests {
         assert_eq!(store.preferences(a).expect("replaced A"), defaults);
     }
 
+    /// spec: docs/specs/profile-store.spec.md#device-storage
+    /// spec: docs/specs/profile-store.spec.md#preferences
+    #[test]
+    fn picker_keeps_appearance_with_its_owner_and_isolates_invalid_avatars() {
+        let dir = tempfile::tempdir().expect("temporary data directory");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let a = store.create("Same").expect("first profile");
+        let b = store.create("Same").expect("second profile");
+        store.save_preferences(b.id, &custom()).expect("save B");
+        store.rename(b.id, "  B  ").expect("rename B");
+        drop(store);
+        let mut store = ProfileStore::open(dir.path()).expect("reopen");
+        let rows = store.picker().expect("picker");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].profile, a);
+        assert_eq!(
+            rows[0].appearance.as_ref().expect("new"),
+            &crate::Appearance::default()
+        );
+        assert_eq!(rows[1].profile.id, b.id);
+        assert_eq!(rows[1].profile.display_name, "B");
+        let saved = rows[1].appearance.as_ref().expect("saved");
+        assert_eq!(saved.avatar, super::Avatar(23));
+        assert_eq!(saved.primary_color, PrimaryColor::Lilac);
+
+        let mut settings = serde_json::to_value(stored()).expect("stored preferences");
+        for index in 0..24 {
+            settings["avatar"] = serde_json::json!(index);
+            let parsed: Preferences =
+                serde_json::from_value(settings.clone()).expect("valid index");
+            assert_eq!(
+                serde_json::to_value(parsed).expect("saved")["avatar"],
+                index
+            );
+        }
+        for invalid in [
+            serde_json::json!(-1),
+            serde_json::json!(24),
+            serde_json::json!(null),
+            serde_json::json!("0"),
+            serde_json::json!(1.5),
+        ] {
+            settings["avatar"] = invalid;
+            assert!(write_raw(dir.path(), a.id, &settings.to_string()));
+            let picker = store.picker().expect("picker with corrupt A");
+            assert!(matches!(picker[0].appearance, Err(StoreError::InvalidData)));
+            assert!(matches!(
+                store.preferences(a.id),
+                Err(StoreError::InvalidData)
+            ));
+            assert_eq!(picker[1].appearance.as_ref().expect("unaffected B"), saved);
+        }
+    }
+
     /// spec: docs/specs/profile-store.spec.md#preferences
     #[test]
     fn primary_colors_round_trip_as_lowercase_strings_only() {
         let mut settings = serde_json::to_value(Preferences::default()).expect("defaults");
         assert_eq!(settings["primary_color"], "sea");
-        for key in ["sea", "sky", "lilac", "rose", "amber"] {
+        for key in [
+            "sea", "sky", "lilac", "rose", "amber", "coral", "orange", "lime", "mint", "teal",
+            "blue", "violet", "pink", "slate",
+        ] {
             settings["primary_color"] = serde_json::json!(key);
             let parsed: Preferences =
                 serde_json::from_value(settings.clone()).expect("TV settings");
@@ -541,7 +641,7 @@ mod tests {
         }
         for invalid in [
             serde_json::json!("Sky"),
-            serde_json::json!("blue"),
+            serde_json::json!("navy"),
             serde_json::json!(null),
             serde_json::json!(0),
             serde_json::json!({"sky": null}),

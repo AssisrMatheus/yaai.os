@@ -17,7 +17,7 @@ use libsqlite3_sys as _;
 use std::{fmt, fs, path::Path};
 use yaai_services::queue::{EntryId, ProfileId, Queue, QueueError};
 
-use preferences::Preferences;
+use preferences::{Avatar, Preferences, PrimaryColor};
 
 /// Profile migrations share the device store's version history.
 const MIGRATIONS: EmbeddedMigrations = embed_migrations!();
@@ -55,6 +55,26 @@ pub struct Profile {
     pub id: ProfileId,
     /// Trimmed name chosen by the user.
     pub display_name: String,
+}
+
+/// The only preferences visible before a viewer selects a profile.
+/// spec: docs/specs/profile-store.spec.md#preferences
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Appearance {
+    /// Stable emoji choice.
+    pub avatar: Avatar,
+    /// Shared avatar and interface color.
+    pub primary_color: PrimaryColor,
+}
+
+/// Keep other profiles reachable if one viewer's preferences cannot be decoded.
+/// spec: docs/specs/profile-store.spec.md#device-storage
+#[derive(Debug)]
+pub struct PickerProfile {
+    /// Stable identity and display name.
+    pub profile: Profile,
+    /// Invalid data is distinct from an unsaved profile's default appearance.
+    pub appearance: Result<Appearance, StoreError>,
 }
 
 /// Recoverable failures. Diagnostics omit paths, profile data and queries.
@@ -241,6 +261,40 @@ impl ProfileStore {
             .load(&mut self.connection)?
             .into_iter()
             .map(read_profile)
+            .collect()
+    }
+
+    /// Read the profile picker in creation order in one query.
+    /// spec: docs/specs/profile-store.spec.md#device-storage
+    ///
+    /// # Errors
+    ///
+    /// Reports invalid profile identities and storage errors. Preference errors stay on the row.
+    pub fn picker(&mut self) -> Result<Vec<PickerProfile>, StoreError> {
+        profile::table
+            .order(profile::id.asc())
+            .select((
+                profile::id,
+                profile::display_name,
+                profile::preferences_json,
+            ))
+            .load::<(i64, String, Option<String>)>(&mut self.connection)?
+            .into_iter()
+            .map(|(id, name, data)| {
+                let appearance = data.as_deref().map_or_else(
+                    || Ok(Appearance::default()),
+                    |json| {
+                        preferences::decode(json).map(|prefs| Appearance {
+                            avatar: prefs.avatar,
+                            primary_color: prefs.primary_color,
+                        })
+                    },
+                );
+                Ok(PickerProfile {
+                    profile: read_profile((id, name))?,
+                    appearance,
+                })
+            })
             .collect()
     }
 

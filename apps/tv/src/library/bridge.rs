@@ -12,7 +12,7 @@ use jni::{
 };
 use serde_json::{Value, json};
 use std::{cell::RefCell, path::Path};
-use yaai_profile_store::ProfileStore;
+use yaai_profile_store::{Appearance, PickerProfile, ProfileStore};
 use yaai_services::queue::ProfileId;
 
 thread_local! {
@@ -211,19 +211,33 @@ impl Worker {
     }
 
     /// Serialize profile changes, grant saves and catalogue requests.
+    /// spec: docs/specs/tv-library.spec.md#sessions
     fn handle(&mut self, input: &Value) -> Option<Value> {
         let action = input.get("action")?.as_str()?;
         let term = input.get("term")?.as_str()?;
         let owner = ProfileId(input.get("owner")?.as_u64()?);
         match action {
             "profiles" => {
-                let mut list = self.store.list().ok()?;
+                let mut list = self.store.picker().ok()?;
                 if list.is_empty() {
-                    list.push(self.store.create(term).ok()?);
+                    list.push(PickerProfile {
+                        profile: self.store.create(term).ok()?,
+                        appearance: Ok(Appearance::default()),
+                    });
                 }
-                return Some(
-                    json!({"kind":"profiles","rows":list.into_iter().map(|p|json!({"id":p.id.0,"name":p.display_name})).collect::<Vec<_>>()}),
-                );
+                let rows = list
+                    .into_iter()
+                    .map(|row| {
+                        let appearance = row.appearance.ok();
+                        json!({
+                            "id": row.profile.id.0,
+                            "name": row.profile.display_name,
+                            "avatar": appearance.map(|a| a.avatar),
+                            "primary_color": appearance.map(|a| a.primary_color),
+                        })
+                    })
+                    .collect::<Vec<_>>();
+                return Some(json!({"kind":"profiles","rows":rows}));
             }
             "select" => return self.select(owner),
             "create" => {
@@ -234,6 +248,10 @@ impl Worker {
         }
         let viewer = self.active.as_mut().filter(|v| v.id == owner)?;
         match action {
+            "rename" => {
+                self.store.rename(owner, term).ok()?;
+                return Some(json!({"kind":"renamed","name":term.trim()}));
+            }
             "preferences" => {
                 let preferences = serde_json::from_value(input.get("preferences")?.clone()).ok()?;
                 self.store.save_preferences(owner, &preferences).ok()?;

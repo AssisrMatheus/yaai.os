@@ -15,7 +15,7 @@ platform-private yaai.os data directory. See [[specs/device-store.spec]] and [[a
 - Create the directory if absent. Open `device.sqlite3` with bundled SQLite, restrict file access to the owner on Unix and apply [[specs/device-store.spec#Connection and migrations]] on every open.
 - The worker can also pass its existing private SQLite connection to the repository. Apply the same connection settings and migration checks before using it.
 - Apply the embedded Diesel migration `20261212000000` once. It adds only the permanent `profile` table and leaves other device data intact. No credentials belong in this table.
-- `profile.id` is a positive SQLite integer primary key allocated in creation order. Names may repeat. List profiles by ID and read only IDs and names.
+- `profile.id` is a positive SQLite integer primary key allocated in creation order. Names may repeat. The basic list reads only IDs and names in ID order. The picker also reads preferences in the same query and exposes only the avatar and primary color. A corrupt preference object reports an error for that row's appearance without hiding other profiles.
 - `profile.display_name` is required text. Create and rename trim whitespace and require 1 to 64 Unicode scalar values without control characters. SQLite also checks length and rejects empty or space-padded names.
 - Each operation addresses a profile by ID. Missing and out-of-range IDs return a missing profile error. Storage and decoding failures are recoverable errors. Never replace an unreadable value with an empty one during a read.
 
@@ -40,7 +40,8 @@ platform-private yaai.os data directory. See [[specs/device-store.spec]] and [[a
 ### Preferences
 
 - Migration `20261212000003` adds nullable `profile.preferences_json`, JSON object text of at most 4096 bytes. Existing rows start with null, which reads as the defaults below. A failed read never resets the value.
-- `primary_color` stores one lowercase identifier per profile. Accept only `sea`, `sky`, `lilac`, `rose` or `amber`. New profiles and older objects without the key use `sea`. A present but invalid value, including null, fails validation. The theme supplies the actual colors.
+- `primary_color` stores one lowercase identifier per profile. Accept only `sea`, `sky`, `lilac`, `rose`, `amber`, `coral`, `orange`, `lime`, `mint`, `teal`, `blue`, `violet`, `pink` or `slate`. New profiles and older objects without the key use `sea`. A present but invalid value, including null, fails validation. The theme supplies the actual colors.
+- `avatar` stores a stable integer emoji index from 0 through 23 in this order (🦊 🦉 🤖 🪐 🎬 🎧 🐱 🐻 🐺 🐼 🐧 🐰 👽 👻 🚀 🌙 🌞 ⭐ 🌵 🍄 🍃 ☕ 🍿 👑). Default to 0 for a new profile or an older object without the key. Reject null and unknown indices. Derive the avatar background from `primary_color`.
 - One profile's preferences are a single value: `scale` (90, 100 or 110 percent, default 100), `columns` (4, 5 or 6, default 5), `sponsorblock`, `dearrow`, `reduced_motion` and `captions` (default off), `liquid_glass` (default on, also when absent in older objects) and `speed` (75, 100, 125, 150 or 175 percent, default 100).
 - `subtitle_scale` accepts 80, 100 or 120 percent. `subtitle_language` stores two lowercase ASCII language letters or an empty string for the device language. `subtitle_style` stores `clear`, `outline` or `shaded`, `subtitle_color` stores `white` or `yellow` and `subtitle_position` stores `low` or `raised`, each as a lowercase string; any other value, including null or an object, fails validation. Missing keys in older objects select 100 percent, the device language, `clear`, `white` and `low`. The player supplies the actual colors and offsets.
 - `categories` lists each home category key exactly once in display order: `resume`, `youtube`, `subscriptions`, `later`, `recent`, `music` and `watched` by default, all visible. On read only, upgrade a valid original six-category list by appending `watched` without changing any previous choices or writing the row. Reject missing categories on a new save. At least one stays visible. A custom `label` is trimmed to 1 to 32 Unicode scalar values without control characters; none means the app's default name.
@@ -59,3 +60,4 @@ platform-private yaai.os data directory. See [[specs/device-store.spec]] and [[a
 ## Covers
 
 - `packages/profile-store/`
+- `apps/tv/src/main/kotlin/os/yaai/tv/ProfileAvatar.kt`

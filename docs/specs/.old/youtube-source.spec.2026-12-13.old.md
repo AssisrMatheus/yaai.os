@@ -2,7 +2,7 @@
 description: Previous sponsor category selection.
 tags: [specs, youtube]
 superseded_by: '[[specs/youtube-source.spec#Community services]]'
-commit: pending
+commit: 39c71e7
 ---
 
 # Community services

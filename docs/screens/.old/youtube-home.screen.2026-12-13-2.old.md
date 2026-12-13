@@ -2,7 +2,7 @@
 description: Previous title and skip preferences.
 tags: [screens, youtube]
 superseded_by: '[[screens/youtube-home.screen#Behaviours]]'
-commit: pending
+commit: 39c71e7
 ---
 
 # YouTube Home

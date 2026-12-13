@@ -2,7 +2,7 @@
 description: Start a TV session, open installed applications and recover access to the system.
 tags: [screens, tv, old]
 superseded_by: '[[screens/tv-home.screen]]'
-commit: pending
+commit: '54116e6'
 ---
 
 # TV Home
@@ -108,13 +108,13 @@ On resume in Apps request discovery. Accept only results for the current request
 
 ## Behaviours
 
-**Browse**  
+**Browse**
 Left and Right move within the row. Up and Down move between rows, clamping the column in a short final row. Down enters the grid. Up from the first row returns to the active tab. On Home, align the focused row with the top of the grid on directional input and after late results. Keep the previous row’s captions out of the space beneath the heading, including on the final row. Leave free scrolling available for touch.
 
-**Return**  
+**Return**
 Back unwinds nested pages first. At the root return to Home and focus its first primary action. Back again focuses the Home tab.
 
-**Activate**  
+**Activate**
 OK on an application opens it. Settings always offers device settings, even without a selected viewer. With a viewer selected it also opens their preferences. OK on Apps refreshes the list. Choose the YouTube tab between Home and Library to open its collections.
 
 ## Navigation

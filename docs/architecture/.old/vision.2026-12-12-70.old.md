@@ -2,7 +2,7 @@
 description: Vision theme presentation on television and desktop, including focus, materials and typography.
 tags: [architecture, tv, theme, old]
 superseded_by: '[[architecture/vision]]'
-commit: pending
+commit: '54116e6'
 ---
 
 # Vision

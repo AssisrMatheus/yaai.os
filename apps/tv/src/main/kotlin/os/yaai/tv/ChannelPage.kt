@@ -148,11 +148,12 @@ internal class ChannelPage(
     }
 
     private fun tile(line: LinearLayout, item: JSONObject, size: Int = 204) {
-        val card = layoutInflater.inflate(R.layout.video, line, false) as Button
+        val card = layoutInflater.inflate(R.layout.youtube_card, line, false) as YouTubeCard
         val width = dp(size)
         val height = width * 9 / 16
         val title = item.recordingTitle(dearrow)
-        card.contentDescription = title
+        if (!item.optBoolean("live")) card.labels = item.recordingLabels()
+        card.describe(title, item.opt("duration") as? String)
         card.setBackgroundResource(R.drawable.portrait_focus)
         card.setTextColor(context.getColor(R.color.foreground))
         if (size == 204) card.text = title
@@ -169,7 +170,7 @@ internal class ChannelPage(
                 pending = request(38)
             }
         }
-        line.addView(card, width + dp(12), height + if (size == 204) dp(58) else dp(12))
+        line.addView(card, width + dp(12), height + card.creditHeight + if (size == 204) dp(58) else dp(12))
         val url = item.opt("image") as? String ?: return
         val loadVisible = object : android.view.ViewTreeObserver.OnScrollChangedListener {
             override fun onScrollChanged() {

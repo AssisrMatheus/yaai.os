@@ -45,6 +45,18 @@ impl PlaylistOption {
     }
 }
 
+/// Bounded display fields for a recording whose tile lacks a complete credit.
+// spec: docs/specs/youtube-source.spec.md#video-tile-labels
+#[derive(Debug)]
+pub struct RecordingLabels {
+    /// The matched primary owner.
+    pub channel: String,
+    /// Relative date, in the provider's locale.
+    pub published: Option<String>,
+    /// Lifetime views for playback only.
+    pub views: Option<String>,
+}
+
 /// Primary video owner with confirmed account state and optional video labels.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VideoChannel {
@@ -115,6 +127,20 @@ impl YouTubeClient {
         video: &VideoId,
     ) -> Result<(String, String), SourceError> {
         signed(token).live_audience(video)
+    }
+
+    /// Read labels without opening the player or changing account state.
+    ///
+    /// # Errors
+    /// Reject mismatched videos, broadcasts and responses without a primary owner.
+    // spec: docs/specs/youtube-source.spec.md#video-tile-labels
+    pub fn recording_labels(
+        &self,
+        token: &AccessToken,
+        video: &VideoId,
+    ) -> Result<RecordingLabels, SourceError> {
+        let response = signed(token).request("next", json!({"videoId":video.as_str()}))?;
+        recording_labels(&response, video)
     }
 
     /// Identify the active video's channel and read its subscription state.
@@ -346,6 +372,27 @@ fn primary_owner<'a>(
     Ok((metadata, owner))
 }
 
+/// Only dateText is relative. publishedTimeText can be an absolute calendar date.
+// spec: docs/specs/youtube-source.spec.md#video-tile-labels
+fn recording_labels(response: &Value, video: &VideoId) -> Result<RecordingLabels, SourceError> {
+    let (metadata, owner) = primary_owner(response, video)?;
+    let count = metadata.pointer("/viewCount/videoViewCountRenderer");
+    if count.is_some_and(|value| value.get("isLive").is_some_and(|live| live != false)) {
+        return Err(SourceError::InvalidResponse);
+    }
+    let channel = owner
+        .get("title")
+        .and_then(super::tile_label)
+        .ok_or(SourceError::InvalidResponse)?;
+    Ok(RecordingLabels {
+        channel,
+        published: metadata.get("dateText").and_then(super::tile_label),
+        views: count
+            .and_then(|value| value.get("viewCount"))
+            .and_then(super::audience_label),
+    })
+}
+
 /// Chat discovery is read-only and may have no subscription control.
 pub(super) fn chat_owner(response: &Value, video: &VideoId) -> Option<String> {
     let (_, owner) = primary_owner(response, video).ok()?;
@@ -497,6 +544,27 @@ mod tests {
                 }}]}}
             ]}},"pivot":{"videoOwnerRenderer":{"subscribeButton":{"subscribeButtonRenderer":{"channelId":OTHER,"subscribed":true}}}}}}
         })
+    }
+
+    /// History lacks the relative date on some TV layouts.
+    // spec: docs/specs/youtube-source.spec.md#video-tile-labels
+    #[test]
+    fn recording_labels_match_the_primary_recording_only() {
+        let video = VideoId::try_from("video").expect("video");
+        let mut response = next(CHANNEL, true);
+        let other = VideoId::try_from("other").expect("other");
+        assert!(super::recording_labels(&response, &other).is_err());
+        let labels = super::recording_labels(&response, &video).expect("labels");
+        assert_eq!(labels.channel, "Author");
+        assert_eq!(labels.published, None);
+        assert_eq!(labels.views.as_deref(), Some("90 views"));
+        let path = "/contents/singleColumnWatchNextResults/results/results/contents/0/itemSectionRenderer/contents/0/videoMetadataRenderer";
+        response.pointer_mut(path).expect("details")["dateText"] = json!({"simpleText":"6d ago"});
+        let labels = super::recording_labels(&response, &video).expect("labels");
+        assert_eq!(labels.published.as_deref(), Some("6d ago"));
+        response.pointer_mut(path).expect("details")["viewCount"]["videoViewCountRenderer"]["isLive"] =
+            json!(true);
+        assert!(super::recording_labels(&response, &video).is_err());
     }
 
     /// Chat must never use the channel of a suggested video.

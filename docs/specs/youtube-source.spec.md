@@ -48,7 +48,8 @@ On mixed Home share displayed video IDs across discovery and Watch later, includ
 
 ### Video tile labels
 
-- Return optional channel, views, publication and duration labels from the same playable TV tile. Make no extra request. Leave them absent for Data API and lockup entries. Keep the video when labels are missing or ambiguous.
+- Return optional channel, views, publication and duration labels from the same playable TV tile. Leave them absent in the initial Data API and lockup results. Keep the video when labels are missing or ambiguous.
+- For a visible TV recording missing a channel or upload age, the TV worker may fill gaps one at a time using a read-only signed `next` call (action 46). Allow the same fallback for the current recording missing playback labels. Match the requested video and primary owner. Read only the owner title, relative `dateText` and recording view count, ignoring live counts, absolute dates, suggestions, tracking and account controls. Never report play or change history. Discard stale results on viewer or feed changes.
 - Preserve Unicode and provider formatting. Trim surrounding whitespace and reject blank labels, control characters, direction overrides and labels over 256 UTF-8 bytes. Ignore badges, menus and accessibility prose.
 
 ### Search and subscriptions
@@ -114,7 +115,7 @@ On explicit request resolve the selected video's live chat continuation from TV 
 
 ### Accepted couplings
 
-- MediaServiceCore V2 `Metadata` exposes generic `tileMetadataRenderer.lines[].lineRenderer.items[].lineItemRenderer` entries. Follow the July 2025 Home, February 2026 Subscriptions and January 2023 History layouts. Require two lines, a sole channel text on the first and a numeric `simpleText` with an accessibility label for views on the second. Allow a leading badge and an optional `•` followed by a numeric publication label without a second accessibility marker. For a confirmed live tile only, accept a single numeric audience label in simple text or joined runs after any badge, without a publication date. Preserve provider wording and the channel even when the audience is unavailable. Never treat runs as recording views.
+- MediaServiceCore V2 `Metadata` exposes generic `tileMetadataRenderer.lines[].lineRenderer.items[].lineItemRenderer` entries. Follow the July 2025 Home, February 2026 Subscriptions and January 2023 History layouts. Retain a sole channel text on the first line independently of missing or ambiguous details. Require a numeric `simpleText` with an accessibility label for views on the second. Allow leading badges and an optional `•` followed by a numeric publication label without a second accessibility marker. For a confirmed live tile only, accept a single numeric audience label in simple text or joined runs after any badge, without a publication date. Preserve provider wording and the channel even when the audience is unavailable. Never treat runs as recording views.
 - MediaServiceCore V2 `Header` exposes `tileHeaderRenderer.thumbnailOverlays`. Accept a single `thumbnailOverlayTimeStatusRenderer` with style `DEFAULT` and a clock label (minutes and seconds, optionally hours). A single status with style `LIVE` identifies live presentation instead of duration. A single `thumbnailOverlayResumePlaybackRenderer.percentDurationWatched` integer from 0 to 100 may decorate a recording thumbnail. Ignore ambiguous overlays. Neither the percentage nor a display label may set playback position or length.
 
 - The playlist picker follows MediaServiceCore's `addToPlaylistRenderer`. Channel controls follow its TV `singleColumnWatchNextResults`, `videoMetadataRenderer`, `videoOwnerRenderer` and `subscribeButtonRenderer` layout and SmartTube's channel-ID subscription actions.

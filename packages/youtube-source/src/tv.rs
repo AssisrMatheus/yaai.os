@@ -18,7 +18,7 @@ mod feeds;
 mod home;
 pub use home::{HomePage, HomeRow, ShelfFeed};
 
-pub use actions::{ChannelPage, PlaylistOption, VideoChannel};
+pub use actions::{ChannelPage, PlaylistOption, RecordingLabels, VideoChannel};
 pub use comments::{Comment, CommentId, CommentPage, Comments};
 
 /// Base of the TV client endpoints.
@@ -602,13 +602,12 @@ fn tile_video(renderer: &Value) -> Option<Video> {
             .filter(|percent| *percent <= 100);
     }
     if let Some((byline, details)) = tile_lines(metadata) {
+        video.channel = tile_label(byline);
         if video.live {
-            video.channel = tile_label(byline);
             if let [audience] = details {
                 video.views = line_text(audience).and_then(audience_label);
             }
         } else if let Some((views, published)) = recording_labels(details) {
-            video.channel = tile_label(byline);
             video.views = Some(views);
             video.published = published;
         }
@@ -650,17 +649,20 @@ fn tile_label(value: &Value) -> Option<String> {
 /// Isolate the channel and the detail slots shared by recordings and broadcasts.
 // spec: docs/specs/youtube-source.spec.md#accepted-couplings
 fn tile_lines(metadata: &Value) -> Option<(&Value, &[Value])> {
-    let [owner, details] = metadata.get("lines")?.as_array()?.as_slice() else {
+    let [owner, rest @ ..] = metadata.get("lines")?.as_array()?.as_slice() else {
         return None;
     };
     let [byline] = owner.pointer("/lineRenderer/items")?.as_array()?.as_slice() else {
         return None;
     };
-    let mut items = details
-        .pointer("/lineRenderer/items")?
-        .as_array()?
-        .as_slice();
-    if let [first, rest @ ..] = items
+    let mut items = match rest {
+        [details] => details
+            .pointer("/lineRenderer/items")
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice),
+        _ => &[],
+    };
+    while let [first, rest @ ..] = items
         && first.pointer("/lineItemRenderer/badge").is_some()
     {
         items = rest;
@@ -1146,6 +1148,26 @@ mod tests {
         }
     }
 
+    /// Search may prefix the count with several badges. History may omit details.
+    // spec: docs/specs/youtube-source.spec.md#video-tile-labels
+    #[test]
+    fn recording_channel_is_independent_of_the_count() {
+        let mut tile = fixture(include_str!("../tests/fixtures/tile.json"));
+        let lines = &mut tile["tileRenderer"]["metadata"]["tileMetadataRenderer"]["lines"];
+        let items = lines[1]["lineRenderer"]["items"]
+            .as_array_mut()
+            .expect("items");
+        items.insert(0, items[0].clone());
+        let video = &collection_page(&tile).videos[0];
+        assert_eq!(video.published.as_deref(), Some("il y a 3 jours"));
+        let lines = &mut tile["tileRenderer"]["metadata"]["tileMetadataRenderer"]["lines"];
+        *lines = json!([lines[0]]);
+        let video = &collection_page(&tile).videos[0];
+        assert_eq!(video.channel.as_deref(), Some("Les pêches 🍑"));
+        assert_eq!(video.views, None);
+        assert_eq!(video.published, None);
+    }
+
     /// Unknown layouts must not shift a badge or audience count into a display field.
     // spec: docs/specs/youtube-source.spec.md#video-tile-labels
     #[test]
@@ -1166,7 +1188,7 @@ mod tests {
             let [video] = page.videos.as_slice() else {
                 panic!("one live video")
             };
-            assert_eq!(video.channel, None);
+            assert_eq!(video.channel.as_deref(), Some("Les pêches 🍑"));
             assert_eq!(video.views, None);
             assert_eq!(video.published, None);
             assert_eq!(video.duration, None);

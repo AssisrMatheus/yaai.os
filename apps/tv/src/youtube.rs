@@ -235,6 +235,13 @@ impl Account {
             let (author, views) = self.client.live_audience(&self.token, &id)?;
             return Ok(json!({"author":author,"views":views}));
         }
+        // spec: docs/specs/youtube-source.spec.md#video-tile-labels
+        if action == 46 && index == -1 {
+            let labels = self.client.recording_labels(&self.token, &id)?;
+            return Ok(
+                json!({"channel":labels.channel,"published":labels.published,"views":labels.views}),
+            );
+        }
         if matches!(action, 29..=34 | 38) {
             return self
                 .choices
@@ -302,7 +309,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
                     active = Some(Viewer::open(&directory,owner)?);
                 }
                 let viewer = active.as_mut().ok_or(SourceError::InvalidResponse)?;
-                if matches!(action, 0 | 5 | 36 | 41..=43) {
+                if matches!(action, 0 | 5 | 36 | 41..=43 | 46) {
                     let vm = env.get_java_vm().map_err(|_| SourceError::Transport)?;
                     let receiver = env.new_global_ref(&host).map_err(|_| SourceError::Transport)?;
                     return yaai_youtube_source::collection_read(move || {

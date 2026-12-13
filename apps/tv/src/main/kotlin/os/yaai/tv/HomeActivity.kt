@@ -854,11 +854,12 @@ class HomeActivity : Activity() {
                     false
                 }
                 val pad = (resources.displayMetrics.density * 4).toInt()
-                val lower = (resources.displayMetrics.density * 54 * scale).toInt() - pad * 2
+                card.textSize = 14f * scale
+                val lower = (resources.displayMetrics.density * 54 * scale).toInt() - pad * 2 +
+                    ((card as? YouTubeCard)?.creditHeight ?: 0)
                 card.background = android.graphics.drawable.InsetDrawable(getDrawable(R.drawable.portrait_focus), 0, 0, 0, lower)
                 card.setTextColor(getColor(R.color.foreground))
                 card.setPadding(pad, pad, pad, pad)
-                card.textSize = 14f * scale
             }
             if (card.id != R.id.more) {
                 val existing = card.compoundDrawables[1] as? TileArt
@@ -870,7 +871,7 @@ class HomeActivity : Activity() {
                 }
             }
             val space = (resources.displayMetrics.density * (if (compact) 54 else 68) * scale).toInt()
-            params.height = libraryArt.height(thumbnailWidth(grid)) + space
+            params.height = libraryArt.height(thumbnailWidth(grid)) + space + ((card as? YouTubeCard)?.creditHeight ?: 0)
         }
         val available = resources.displayMetrics.widthPixels - sidebar.width -
             (findViewById<View>(R.id.home_content)).let { it.paddingLeft + it.paddingRight }
@@ -933,7 +934,7 @@ class HomeActivity : Activity() {
         return current.kind
     }
 
-    private fun itemCurrent() = current.generation == request
+    private fun itemCurrent() = current.generation == request && (current.kind != 46 || actions.isEmpty())
     private fun itemOwner() = current.viewerId
     private fun itemIndex() = current.index
     private fun itemQuery() = current.choice?.let { "${current.term}|$it" } ?: current.term
@@ -1032,6 +1033,8 @@ class HomeActivity : Activity() {
     // A navigation change cancels browsing, but a final playback report still belongs to its account.
     private fun cancelBrowsing() {
         community.clear()
+        status.removeCallbacks(fillCredits)
+        creditAction = null
         actions.removeIf { it.kind >= 0 && it.kind != 6 && it.kind != 12 }
     }
 
@@ -1222,6 +1225,10 @@ class HomeActivity : Activity() {
         }
         runOnUiThread {
             if (action.viewerId != owner || isDestroyed) return@runOnUiThread
+            if (action.kind == 46) {
+                receiveCredit(action, result)
+                return@runOnUiThread
+            }
             if (action.kind in 10..13 && active == 7) {
                 if (action.generation == request) {
                     busy = false
@@ -1459,7 +1466,7 @@ class HomeActivity : Activity() {
         dialog = page
         page.setOnDismissListener { if (channelPage === page) channelPage = null }
         val source = origin?.takeUnless { it.toString() == state.optJSONObject("featured")?.optString("title") }
-        page.present(state, listOfNotNull(source, videoMetadata(state).ifBlank { null })
+        page.present(state, listOfNotNull(source, state.opt("published") as? String)
             .joinToString(getString(R.string.metadata_separator)))
     }
 
@@ -1585,7 +1592,7 @@ class HomeActivity : Activity() {
         val offset = controls.size
         val buttons = List(videos.length()) { index ->
             val video = videos.getJSONObject(index)
-            val button = layoutInflater.inflate(R.layout.video, grid, false) as Button
+            val button = layoutInflater.inflate(R.layout.youtube_card, grid, false) as YouTubeCard
             val live = video.optBoolean("live")
             val title = video.recordingTitle(dearrow)
             button.text = if (active == 3) {
@@ -1602,13 +1609,14 @@ class HomeActivity : Activity() {
             }
             if (usesShelves) button.setTag(R.id.browse_shelf, shelf)
             button.setTag(R.id.kicker, video.opt("channel") as? String)
-            button.setTag(R.id.videoMeta, videoMetadata(video))
+            val labels = video.recordingLabels()
+            if (!live) button.labels = labels
+            button.setTag(R.id.videoMeta, playbackMetadata(video))
             val clock = videoClock(video)
             val progress = if (live) 0 else video.optInt("watchedPercent").takeIf { it in 1..100 } ?: 0
             button.setTag(R.id.duration_label, VideoOverlay(clock, live, progress))
-            button.contentDescription = listOfNotNull(button.text, clock).joinToString(getString(R.string.metadata_separator))
-            button.setTag(R.id.byline, listOf("duration", "views", "published")
-                .mapNotNull { video.opt(it) as? String }.joinToString(getString(R.string.metadata_separator)))
+            button.describe(button.text, clock)
+            button.setTag(R.id.byline, labels.byline(getString(R.string.metadata_separator), video.opt("duration") as? String))
             button.setOnClickListener { send(-1, index + offset) }
             addCard(grid, button, attach = active != 0 && button.getTag(R.id.browse_shelf) == null)
             button.setTag(R.id.thumbnail_address, video.optString("image", ""))
@@ -2051,10 +2059,19 @@ class HomeActivity : Activity() {
         playerStrip = PlayerStrip(layer, ::playbackAction, ::reveal, this.scale, glass)
         val heading = layer.findViewById<TitleHeadline>(R.id.videoTitle)
         heading.text = local?.getString("title") ?: queued?.recordingTitle(youtube && dearrow) ?: item?.text
+        val recording = if (youtube && queued?.optString("source") != "youtube" && queued?.optBoolean("live") != true)
+            (item as? YouTubeCard)?.labels ?: queued?.recordingLabels() else null
+        if (recording != null && signedIn && (recording.incomplete || recording.views == null)) {
+            playingLabels = recording
+            scheduleCredits()
+        }
         val detail = local?.opt("releaseYear") as? String ?: when {
             twitch != null -> twitchAudience(twitch)
             queued?.optString("source") == "youtube" -> youtubeAudience(queued)
-            else -> queued?.let(::videoMetadata)
+            queued != null -> playbackMetadata(queued).ifBlank {
+                controls.firstOrNull { it.tag == id }?.getTag(R.id.videoMeta) as? String
+            }
+            else -> null
         }
             ?: item?.getTag(R.id.videoMeta) as? String
         layer.findViewById<TextView>(R.id.videoMeta).apply {
@@ -2581,6 +2598,7 @@ class HomeActivity : Activity() {
     }
 
     private fun closeVideo() {
+        playingLabels = null
         playbackPreferences = null
         completion.clear()
         directSteps = null
@@ -2631,6 +2649,7 @@ class HomeActivity : Activity() {
         surface = null
         dragging = false
         (layer.parent as? ViewGroup)?.removeView(layer)
+        scheduleCredits()
         if (active == 7) {
             streamPage.restore()
             if (starts.resumed) checkReturns()
@@ -2883,7 +2902,8 @@ class HomeActivity : Activity() {
                         .filter { it.getString("video") != video }.distinctBy { it.getString("video") }
                     val videos = uploads.map { item ->
                             val clock = videoClock(item)
-                            PlaybackChoice(item.recordingTitle(formatTitles), listOfNotNull(item.opt("channel") as? String, clock)
+                            PlaybackChoice(item.recordingTitle(formatTitles), listOfNotNull(item.opt("channel") as? String,
+                                item.opt("published") as? String, clock)
                                 .joinToString(getString(R.string.metadata_separator)), video = item.getString("video"),
                                 thumbnail = item.opt("image") as? String)
                         }
@@ -3229,11 +3249,10 @@ class HomeActivity : Activity() {
     private fun videoClock(video: JSONObject) = if (video.optBoolean("live"))
         liveBadge.label(video.opt("views") as? String) else video.opt("duration") as? String
 
-    private fun videoMetadata(video: JSONObject) = if (video.optBoolean("live"))
+    // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+    private fun playbackMetadata(video: JSONObject) = if (video.optBoolean("live"))
         youtubeAudience(video)
-    else listOf("views", "published")
-        .mapNotNull { (video.opt(it) as? String)?.takeIf(String::isNotBlank) }
-        .joinToString(getString(R.string.metadata_separator))
+    else video.recordingLabels().playback(getString(R.string.metadata_separator))
 
     private val sponsorSeek = SponsorSeek()
     private var dismissedTransport = false
@@ -3803,8 +3822,7 @@ class HomeActivity : Activity() {
                 if (current() && ownsCard(grid, button)) {
                     if (title != null) {
                         button.text = if (active == 3) message(R.string.youtube) + "\n" + title else title
-                        button.contentDescription = listOfNotNull(button.text, video?.clock)
-                            .joinToString(getString(R.string.metadata_separator))
+                        (button as? YouTubeCard)?.describe(button.text, video?.clock)
                     }
                     if (image != null) {
                         button.setTag(R.id.community_frame, true)
@@ -3839,8 +3857,65 @@ class HomeActivity : Activity() {
     // spec: docs/specs/tv-library.spec.md#browse
     private val pictured = mutableSetOf<Button>()
 
+    // spec: docs/specs/youtube-source.spec.md#video-tile-labels
+    // History tiles can omit the date. Only request one missing credit at a time, after focus settles.
+    private var creditAction: Action? = null
+    private var playingLabels: RecordingLabels? = null
+    private val fillCredits = Runnable {
+        if (!starts.resumed || !signedIn || creditAction != null || isDestroyed) return@Runnable
+        val id = if (videoLayer != null) {
+            if (playingLabels == null) return@Runnable
+            youtubePlaying ?: return@Runnable
+        } else {
+            val bounds = android.graphics.Rect()
+            val card = pictured.asSequence().filterIsInstance<YouTubeCard>()
+                .filter { !it.requestedCredit && it.labels?.incomplete == true && it.getLocalVisibleRect(bounds) }
+                .maxByOrNull { if (it.hasFocus()) 1 else 0 } ?: return@Runnable
+            card.requestedCredit = true
+            card.tag as String
+        }
+        val action = Action(46, -1, request, id, owner, background = true)
+        creditAction = action
+        actions.offer(action)
+    }
+
+    private fun scheduleCredits() {
+        status.removeCallbacks(fillCredits)
+        status.postDelayed(fillCredits, 180)
+    }
+
+    private fun receiveCredit(action: Action, result: JSONObject) {
+        if (creditAction !== action) return
+        creditAction = null
+        if (action.generation != request) return
+        val extra = result.recordingLabels()
+        val separator = getString(R.string.metadata_separator)
+        if (action.term == youtubePlaying) {
+            val labels = playingLabels?.fill(extra)
+            playingLabels = null
+            if (labels != null && extra.channel != null) videoLayer?.findViewById<TextView>(R.id.videoMeta)?.apply {
+                text = labels.playback(separator)
+                visibility = View.VISIBLE
+            }
+        }
+        if (extra.channel != null) for (card in pictured) {
+            if (card !is YouTubeCard || card.tag != action.term) continue
+            val labels = card.labels?.fill(extra) ?: continue
+            val clock = (card.getTag(R.id.duration_label) as? VideoOverlay)?.clock
+            card.labels = labels
+            card.describe(card.text, clock)
+            card.setTag(R.id.kicker, labels.channel)
+            card.setTag(R.id.videoMeta, labels.playback(separator))
+            card.setTag(R.id.byline, labels.byline(separator, clock))
+            if (active == 0 && card === featuredCard()) feature()
+            if (card.hasFocus()) rail.describe(card)
+        }
+        scheduleCredits()
+    }
+
     private fun loadNearby(anchor: Int = selected - tabs) {
         if (!combined && active != 2 && active != 1) return
+        scheduleCredits()
         val grid = findViewById<GridLayout>(R.id.grid)
         val width = grid.columnCount
         val ticket = request

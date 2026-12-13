@@ -2,6 +2,7 @@
 
 G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-streams.md.
 
+- T-084 through T-090 accepted. Native Twitch, chat, live returns and press options installed on Shield at c4e104e. Emulator stopped.
 - T-080 through T-083 accepted. Live built at ffc5c59. Emulator stopped. Shield unchanged.
 
 - Open 2, blocked 0, done 81. T-076 through T-079 accepted. Shield verified on 1083fbd.

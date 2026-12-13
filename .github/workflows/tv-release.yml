@@ -83,7 +83,7 @@ jobs:
             target="$(git rev-list --first-parent --reverse "$GITHUB_SHA..FETCH_HEAD" | sed -n "1p")"
             test -n "$target"
             test "$(git rev-parse "$target^")" = "$GITHUB_SHA"
-            test "$(git rev-parse "$target^{tree}")" = "$(git rev-parse HEAD^{tree})"
+            test "$(git rev-parse "$target^{tree}")" = "$(git rev-parse "HEAD^{tree}")"
           fi
           jq -r '.changesets[].summary' "$RUNNER_TEMP/plan.json" > "$RUNNER_TEMP/notes"
           gh release create "$TAG" yaai-tv.apk --target "$target" --title "$TAG" --notes-file "$RUNNER_TEMP/notes" --latest

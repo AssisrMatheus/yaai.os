@@ -1,13 +1,14 @@
 # Progress
 
+- T-103 accepted. Shield confirmed live audience refresh from both tabs.
 - T-102 accepted. Live audience badges and playback verified with emulator fixtures and source tests.
 - T-101 accepted. Both replacements verified in Shield Videos.
 - T-100 accepted. Shield search matches SmartTube with DeArrow enabled.
 - T-099 implemented. Projector hardware verification blocked pending ADB.
 
-G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-live-audience.md.
+G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-shield-audience.md.
 
-Open 2, blocked 1, done 99. No jobs running. T-099 awaits projector ADB.
+Open 3, blocked 1, done 100. T-104 in progress. T-099 awaits projector ADB.
 
 - T-098 accepted. Shield checks recorded in latest handoff.
 

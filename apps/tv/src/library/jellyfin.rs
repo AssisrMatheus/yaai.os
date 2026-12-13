@@ -1380,6 +1380,28 @@ impl Jellyfin {
             .ok()
     }
 
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[cfg(target_os = "android")]
+    pub(super) fn neighbors(&self) -> Option<super::siblings::Neighbors> {
+        let State::Connected(browser) = &self.core.state else {
+            return None;
+        };
+        let key = browser.browse.active.as_ref()?.id();
+        let item = browser.client.queued(key).ok()?;
+        let items = browser
+            .client
+            .playback_order(&item)
+            .ok()?
+            .into_iter()
+            .map(|row| super::siblings::Sibling {
+                key: row.id.as_ref().to_owned(),
+                title: row.title,
+                kind: yaai_services::queue::MediaKind::Video,
+            })
+            .collect();
+        super::siblings::Neighbors::new(items, key.as_ref())
+    }
+
     /// Read siblings from the active account without replacing its navigation stack.
     /// spec: docs/specs/tv-library.spec.md#queue
     #[cfg(target_os = "android")]
@@ -1430,6 +1452,11 @@ impl Jellyfin {
     /// Open a fresh item without moving focus or replacing the current page.
     /// spec: docs/specs/tv-library.spec.md#queue
     pub fn queue_play(&mut self, key: &str) -> Reply {
+        self.step(key, None)
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#timeline
+    pub(super) fn step(&mut self, key: &str, clock: Option<super::FinalClock>) -> Reply {
         let State::Connected(connection) = &mut self.core.state else {
             return Reply::Failed;
         };
@@ -1445,6 +1472,15 @@ impl Jellyfin {
         let Ok((stream, active, timeline)) = prepare(&connection.client, &item) else {
             return Reply::Failed;
         };
+        if let (Some(previous), Some(clock)) = (&mut connection.browse.timeline, clock) {
+            let _ = connection.client.report(
+                previous,
+                PlaybackState::Stopped,
+                clock.position,
+                clock.duration,
+                connection.browse.job.as_deref().unwrap_or(&clock.session),
+            );
+        }
         if let Some(job) = connection.browse.job.take() {
             let _ = connection.client.stop_encoding(&job);
         }

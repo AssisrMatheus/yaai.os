@@ -18,6 +18,24 @@ import org.json.JSONObject
 internal fun Instrumentation.checkBrowse() {
     runOnMainSync {
         val context = targetContext
+        // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+        val themed = android.view.ContextThemeWrapper(context, R.style.vision)
+        val layer = LayoutInflater.from(themed).inflate(R.layout.playback, null)
+        val presses = mutableListOf<Int>()
+        val stripControls = PlayerStrip(layer, { presses.add(it) }, {}, 1.1f)
+        stripControls.show(listOf(R.string.pause))
+        val transport = listOf(R.string.queue_previous, R.string.pause, R.string.queue_next)
+        stripControls.show(transport)
+        stripControls.choose()
+        check(stripControls.move(-1))
+        stripControls.choose()
+        check(!stripControls.move(-1))
+        check(stripControls.move(1) && stripControls.move(1))
+        stripControls.choose()
+        check(presses == listOf(R.string.pause, R.string.queue_previous, R.string.queue_next))
+        val buttons = layer.findViewById<LinearLayout>(R.id.playerActions)
+        check(transport.indices.all { buttons.getChildAt(it).contentDescription == context.getString(transport[it]) })
+        stripControls.hide()
         val home = LayoutInflater.from(context).inflate(R.layout.home, null)
         val viewer = home.findViewById<TextView>(R.id.viewer_name)
         val time = home.findViewById<TextView>(R.id.local_time)

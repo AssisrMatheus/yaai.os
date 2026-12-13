@@ -13,6 +13,32 @@ import android.widget.TextView
 internal data class QueuePick(val entry: Long, val title: String, val provider: String, val failed: Boolean)
 internal data class Upcoming(val items: List<QueuePick>, val next: Int?)
 
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+/** Provider continuations can append to an earlier row after other rows have arrived. */
+internal inline fun shelfNeighbor(current: Int, size: Int, forward: Boolean,
+                                  shelf: (Int) -> String?, video: (Int) -> String?): Int? {
+    if (current !in 0 until size) return null
+    val id = video(current) ?: return null
+    val origin = shelf(current)
+    val order = if (forward) current + 1 until size else current - 1 downTo 0
+    return order.firstOrNull { shelf(it) == origin && video(it)?.let { key -> key != id } == true }
+}
+
+// screen: docs/screens/tv-queue.screen.md#behaviours
+internal data class DirectSteps(val entry: Long? = null, val previous: Boolean = false, val next: Boolean = false) {
+    fun available(forward: Boolean) = if (entry != null) forward else if (forward) next else previous
+}
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+internal enum class CompletionAction { WAIT, NEXT, CLOSE }
+
+internal fun directCompletion(steps: DirectSteps?, queueBusy: Boolean, loadingShelf: Boolean): CompletionAction = when {
+    queueBusy || steps == null -> CompletionAction.WAIT
+    steps.available(true) -> CompletionAction.NEXT
+    loadingShelf -> CompletionAction.WAIT
+    else -> CompletionAction.CLOSE
+}
+
 internal fun upcoming(queue: List<QueuePick>, playing: Long): Upcoming {
     val current = queue.indexOfFirst { it.entry == playing }
     val items = queue.filter { !it.failed && it.entry != playing }

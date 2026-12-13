@@ -9,6 +9,36 @@ import org.junit.Test
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 // screen: docs/screens/now-playing.screen.md#behaviours
 class PlaybackControlsTest {
+    @Test fun completionWaitsForReadsAndEditsAndClosesOnlyAtAConfirmedBoundary() {
+        assertEquals(CompletionAction.WAIT, directCompletion(null, false, false))
+        assertEquals(CompletionAction.WAIT, directCompletion(DirectSteps(next = true), true, false))
+        assertEquals(CompletionAction.WAIT, directCompletion(DirectSteps(), false, true))
+        assertEquals(CompletionAction.NEXT, directCompletion(DirectSteps(entry = 9), false, true))
+        assertEquals(CompletionAction.NEXT, directCompletion(DirectSteps(next = true), false, false))
+        assertEquals(CompletionAction.CLOSE, directCompletion(DirectSteps(previous = true), false, false))
+    }
+
+    @Test fun continuationStaysWithinItsShelfAndStopsAtBothEdges() {
+        val ids = listOf("a", "foreign", null, "a", "b")
+        fun step(index: Int, forward: Boolean) = shelfNeighbor(index, ids.size, forward,
+            { if (it == 1) "later" else "yt:1" }, ids::get)
+        assertEquals(4, step(0, true))
+        assertEquals(3, step(4, false))
+        assertNull(step(0, false))
+        assertNull(step(4, true))
+        assertNull(step(1, true))
+        assertNull(step(2, false))
+    }
+
+    @Test fun queueOverridesDirectNeighborsAndTransportKeepsThemBesidePause() {
+        val steps = DirectSteps(entry = 7, previous = true)
+        assertFalse(steps.available(false))
+        assertTrue(steps.available(true))
+        assertFalse(DirectSteps(previous = true).available(true))
+        val icons = listOf(R.string.queue_previous, R.string.pause, R.string.queue_next)
+        assertEquals(icons, transportActions(icons).direct)
+    }
+
     // screen: docs/screens/live-tv.screen.md#behaviours
     @Test fun broadcastsOfferBothGuidesAndOnlySeekableRecordingsOfferSkips() {
         assertEquals(listOf(R.string.pause, R.string.jump_live, R.string.live_simple, R.string.live_guide),

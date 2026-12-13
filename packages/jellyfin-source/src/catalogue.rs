@@ -1059,6 +1059,62 @@ impl Jellyfin {
             .ok_or(Error::InvalidResponse)
     }
 
+    /// List the active show's episodes or a verified movie box set without wrapping.
+    /// spec: docs/specs/jellyfin-source.spec.md#playback-order
+    /// # Errors
+    /// Returns request, decoding or pagination errors.
+    pub fn playback_order(&self, current: &Item) -> Result<Vec<Item>, Error> {
+        let (path, parent) = match current.kind {
+            Kind::Episode => {
+                let Some(series) = current.series_id.as_ref() else {
+                    return Ok(Vec::new());
+                };
+                (format!("Shows/{}/Episodes", series.as_ref()), None)
+            }
+            Kind::Movie => {
+                let Some(group) = self.movie_collection(&current.id)? else {
+                    return Ok(Vec::new());
+                };
+                (String::new(), Some(group))
+            }
+            Kind::Folder
+            | Kind::Series
+            | Kind::Season
+            | Kind::MusicAlbum
+            | Kind::MusicArtist
+            | Kind::Video
+            | Kind::Audio
+            | Kind::Other => return Ok(Vec::new()),
+        };
+        let mut cursor = None;
+        let mut items = Vec::new();
+        for _ in 0..64 {
+            let page = if let Some(group) = &parent {
+                self.children(group, cursor)?
+            } else {
+                self.page(&path, &[], cursor)?
+            };
+            items.extend(page.items.into_iter().filter(|row| {
+                row.kind == current.kind
+                    && (parent.is_some()
+                        || row.series_id == current.series_id
+                            && row.parent_index.is_some()
+                            && row.index.is_some())
+            }));
+            cursor = page.next;
+            if cursor.is_none() {
+                if !items.iter().any(|row| row.id == current.id) {
+                    return Ok(Vec::new());
+                }
+                if parent.is_none() {
+                    items.sort_by_key(|row| (row.parent_index, row.index));
+                }
+                return Ok(items);
+            }
+        }
+        Err(Error::InvalidResponse)
+    }
+
     /// Resolve only a single visible movie box set.
     /// spec: docs/specs/jellyfin-source.spec.md#library-pages
     /// # Errors

@@ -474,6 +474,91 @@ impl<T: Transport> PlexServerClient<T> {
         )
     }
 
+    /// Playable siblings spanning the whole show or movie collection of `item`, in numbered order.
+    ///
+    /// Episodes follow the verified series' leaves across every season ordered by season then
+    /// episode number; movies follow their verified collection in server order. The returned line
+    /// never wraps and always contains `item` when non-empty. Returns an empty list for an item
+    /// with no verified group or one absent from its own group.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError`] on request failure or a malformed page.
+    // spec: docs/specs/plex-source.spec.md#playback-order
+    pub fn playback_order(&self, item: &Item) -> Result<Vec<Item>, PlexError> {
+        match item.kind {
+            ItemKind::Episode => {
+                let Some(series) = item.playback_group.clone() else {
+                    return Ok(Vec::new());
+                };
+                let mut episodes: Vec<Item> = self
+                    .all_leaves(&series)?
+                    .into_iter()
+                    .filter(|row| {
+                        row.kind == ItemKind::Episode
+                            && row.parent_index.is_some()
+                            && row.index.is_some()
+                            && row
+                                .playback_group
+                                .as_ref()
+                                .is_none_or(|group| *group == series)
+                    })
+                    .collect();
+                episodes.sort_by_key(|row| (row.parent_index, row.index));
+                Ok(verified_line(episodes, &item.key))
+            }
+            ItemKind::Movie => {
+                let Some(collection) = item.playback_group.clone() else {
+                    return Ok(Vec::new());
+                };
+                // A Plex tag is a collection index, distinct from its rating key.
+                let path = format!("/library/all?type=18&index={}", collection.as_str());
+                let candidates = self.page(&path, 0)?;
+                if candidates.next_offset.is_some() || candidates.items.len() > 8 {
+                    return Ok(Vec::new());
+                }
+                for group in candidates.items.iter().filter(|row| row.collection) {
+                    let movies = self
+                        .all_members(&group.key)?
+                        .into_iter()
+                        .filter(|row| row.kind == ItemKind::Movie)
+                        .collect();
+                    let line = verified_line(movies, &item.key);
+                    if !line.is_empty() {
+                        return Ok(line);
+                    }
+                }
+                Ok(Vec::new())
+            }
+            ItemKind::Show
+            | ItemKind::Season
+            | ItemKind::Artist
+            | ItemKind::Album
+            | ItemKind::Track
+            | ItemKind::Other => Ok(Vec::new()),
+        }
+    }
+
+    /// Every episode of a series across its seasons, from one bounded `allLeaves` listing.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`PlexError`] on request failure or a malformed page.
+    // spec: docs/specs/plex-source.spec.md#playback-order
+    fn all_leaves(&self, series: &ItemKey) -> Result<Vec<Item>, PlexError> {
+        collect_pages(|offset| {
+            self.page(
+                &format!("/library/metadata/{}/allLeaves", series.as_str()),
+                offset,
+            )
+        })
+    }
+
+    /// Every member of one collection, following `next_offset` through to the last page.
+    fn all_members(&self, key: &ItemKey) -> Result<Vec<Item>, PlexError> {
+        collect_pages(|offset| self.collection_members(key, offset))
+    }
+
     /// Movies and episodes across libraries, newest additions first.
     ///
     /// # Errors
@@ -962,6 +1047,34 @@ impl<T: Transport> PlexServerClient<T> {
     /// Sends `request` and unwraps its `MediaContainer`.
     fn container(&self, request: &Request) -> Result<Container, PlexError> {
         wire::send_json::<_, Envelope>(&self.transport, request).map(|e| e.container)
+    }
+}
+
+/// Accumulate rows from `fetch` until it reports no continuation.
+/// spec: docs/specs/plex-source.spec.md#playback-order
+fn collect_pages(fetch: impl Fn(u32) -> Result<Page, PlexError>) -> Result<Vec<Item>, PlexError> {
+    let mut rows = Vec::new();
+    let mut offset = 0;
+    for _ in 0..64 {
+        let page = fetch(offset)?;
+        rows.extend(page.items);
+        match page.next_offset {
+            Some(next) if next > offset => offset = next,
+            Some(_) => break,
+            None => return Ok(rows),
+        }
+    }
+    Err(PlexError::Malformed("playback order pagination"))
+}
+
+/// Keep the ordered line only when it still contains the playing key, so a missing or
+/// renumbered item yields no neighbours instead of a foreign succession.
+/// spec: docs/specs/plex-source.spec.md#playback-order
+fn verified_line(items: Vec<Item>, current: &ItemKey) -> Vec<Item> {
+    if items.iter().any(|row| row.key == *current) {
+        items
+    } else {
+        Vec::new()
     }
 }
 

@@ -57,6 +57,10 @@ Keep the validated parent key for episodes and tracks only. Playback may read th
 
 - Report playback with `GET /:/timeline` carrying rating key, metadata key, state (`playing`, `paused` or `stopped`), position and duration in milliseconds and a caller-supplied session identifier. Clamp the position to the duration, because Plex rejects a report past the end.
 
+### Playback order
+
+Read up to 64 pages of series allLeaves and sort by season and episode. Resolve a unique movie collection tag through type 18 and its index, then use the collection rating key and member order. Keep only an ordered set containing the current movie or episode. Fail closed on incomplete pagination.
+
 ### Watched state
 
 - `set_watched(item, watched)` marks a movie, episode or whole season played or unplayed. Act only on those three kinds and reject any other before a request. Scrobble with `GET /:/scrobble` to mark watched and `GET /:/unscrobble` to clear it, carrying the item's decimal rating key as `key` and `identifier=com.plexapp.plugins.library`, with the server token header. A season key marks or clears its whole season on the server, which owns the leaf states. Succeed on any 2xx and map other statuses as [[specs/plex-source.spec#Library pages]].

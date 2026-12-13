@@ -130,6 +130,26 @@ impl Plex {
         browser.client.set_watched(item, watched).ok()
     }
 
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[cfg(target_os = "android")]
+    pub(super) fn neighbors(&self) -> Option<super::siblings::Neighbors> {
+        let browser = self.worker.as_ref().ok()?.browser()?;
+        let key = browser.active.as_ref()?;
+        let (item, _) = browser.client.play_item(key).ok()?;
+        let items = browser
+            .client
+            .playback_order(&item)
+            .ok()?
+            .into_iter()
+            .map(|row| super::siblings::Sibling {
+                key: row.key.as_str().to_owned(),
+                title: row.title,
+                kind: yaai_services::queue::MediaKind::Video,
+            })
+            .collect();
+        super::siblings::Neighbors::new(items, key.as_str())
+    }
+
     /// Read siblings from the active account without replacing its navigation stack.
     /// spec: docs/specs/tv-library.spec.md#queue
     #[cfg(target_os = "android")]
@@ -184,6 +204,16 @@ impl Plex {
             .ok()
             .and_then(Worker::browser_mut)
             .map_or(Reply::Failed, |browser| browser.queue_play(key))
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[cfg(target_os = "android")]
+    pub(super) fn step(&mut self, key: &str, clock: Option<super::FinalClock>) -> Reply {
+        self.worker
+            .as_mut()
+            .ok()
+            .and_then(Worker::browser_mut)
+            .map_or(Reply::Failed, |browser| browser.step(key, clock))
     }
 
     /// Resolve on the same verified server as the active stream.
@@ -1157,6 +1187,11 @@ impl<T: Transport> Browser<T> {
 
     /// Fresh metadata decides the stream. Only a verified playable title becomes the timeline key.
     fn queue_play(&mut self, key: &str) -> Reply {
+        self.step(key, None)
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#timeline
+    fn step(&mut self, key: &str, clock: Option<super::FinalClock>) -> Reply {
         let Ok(key) = ItemKey::new(key) else {
             return Reply::Failed;
         };
@@ -1169,6 +1204,15 @@ impl<T: Transport> Browser<T> {
         let Ok(stream) = video_stream(&self.client, &item, plans) else {
             return Reply::Failed;
         };
+        if let (Some(previous), Some(clock)) = (&self.active, clock) {
+            let _ = self.client.report_progress(
+                previous,
+                yaai_plex_source::PlaybackState::Stopped,
+                clock.position,
+                clock.duration,
+                self.job.as_deref().unwrap_or(&clock.session),
+            );
+        }
         self.stop_encoding();
         self.video = !stream.music;
         self.active = Some(item.key);

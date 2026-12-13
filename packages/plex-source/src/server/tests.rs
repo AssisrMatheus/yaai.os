@@ -1040,3 +1040,83 @@ fn set_watched_scrobbles_movies_episodes_and_seasons_and_rejects_other_kinds() {
         Err(PlexError::InvalidInput("watched kind"))
     ));
 }
+
+#[test]
+fn playback_order_spans_seasons_in_numbered_order_and_rejects_foreign_leaves() {
+    let leaves = r#"{"MediaContainer":{"totalSize":5,"Metadata":[
+        {"ratingKey":"102","title":"S1E2","type":"episode","grandparentRatingKey":"300","parentIndex":1,"index":2},
+        {"ratingKey":"107","title":"Unknown","type":"episode","grandparentRatingKey":"300","parentIndex":1},
+        {"ratingKey":"101","title":"S1E1","type":"episode","grandparentRatingKey":"300","parentIndex":1,"index":1},
+        {"ratingKey":"104","title":"S2E1","type":"episode","grandparentRatingKey":"300","parentIndex":2,"index":1},
+        {"ratingKey":"109","title":"Other show","type":"episode","grandparentRatingKey":"999","parentIndex":1,"index":1}
+    ]}}"#;
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, leaves);
+    let client = connected(&fake);
+    let mut episode = watchable("102", ItemKind::Episode);
+    episode.playback_group = Some(key("300"));
+    let order = client.playback_order(&episode).expect("order");
+    let keys: Vec<&str> = order.iter().map(|row| row.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        ["101", "102", "104"],
+        "numbered across seasons, no foreign"
+    );
+    assert_eq!(
+        fake.request(1).url.path(),
+        "/library/metadata/300/allLeaves",
+        "one bounded leaves query, no per-season fan-out"
+    );
+}
+
+#[test]
+fn playback_order_keeps_movie_collection_order_and_verifies_membership() {
+    let members = r#"{"MediaContainer":{"totalSize":2,"Metadata":[
+        {"ratingKey":"201","title":"First","type":"movie"},
+        {"ratingKey":"202","title":"Second","type":"movie"}
+    ]}}"#;
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, r#"{"MediaContainer":{"totalSize":1,"Metadata":[{"ratingKey":"998","title":"Trilogy","type":"collection","index":77}]}}"#)
+        .reply(200, members);
+    let client = connected(&fake);
+    let mut movie = watchable("201", ItemKind::Movie);
+    movie.playback_group = Some(key("77"));
+    let order = client.playback_order(&movie).expect("order");
+    let keys: Vec<&str> = order.iter().map(|row| row.key.as_str()).collect();
+    assert_eq!(keys, ["201", "202"]);
+    assert_eq!(
+        fake.request(2).url.path(),
+        "/library/collections/998/children"
+    );
+}
+
+#[test]
+fn playback_order_without_a_group_or_the_current_leaf_yields_no_line() {
+    let fake = FakeTransport::default().reply(200, &identity_reply("abc123"));
+    let client = connected(&fake);
+    // * No verified series: no request is sent and the line is empty.
+    assert_eq!(
+        client
+            .playback_order(&watchable("102", ItemKind::Episode))
+            .expect("order")
+            .len(),
+        0
+    );
+
+    let leaves = r#"{"MediaContainer":{"totalSize":1,"Metadata":[
+        {"ratingKey":"101","title":"S1E1","type":"episode","grandparentRatingKey":"300","parentIndex":1,"index":1}
+    ]}}"#;
+    let fake = FakeTransport::default()
+        .reply(200, &identity_reply("abc123"))
+        .reply(200, leaves);
+    let client = connected(&fake);
+    let mut absent = watchable("9999", ItemKind::Episode);
+    absent.playback_group = Some(key("300"));
+    assert_eq!(
+        client.playback_order(&absent).expect("order").len(),
+        0,
+        "a current item absent from its own show gives no succession"
+    );
+}

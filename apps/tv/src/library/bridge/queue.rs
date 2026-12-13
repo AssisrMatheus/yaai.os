@@ -165,6 +165,9 @@ pub(super) fn handle(
         )
     } else {
         let action = match verb {
+            "head" => {
+                return Some(json!({"kind":"head","entry":queue.first_available().map(|id|id.0)}));
+            }
             "list" => {
                 let rows=snapshot.entries.iter().map(|entry|json!({
                 "entry":entry.id.0,"title":queue.label(entry),"selected":Some(entry.id)==snapshot.selected,

@@ -54,6 +54,8 @@ struct Viewer {
     timeline: Option<(String, String)>,
     /// Siblings scoped to the live timeline. Never store across playback sessions.
     siblings: Option<Vec<super::siblings::Sibling>>,
+    /// Non-wrapping order belongs to this session alone.
+    neighbors: Option<super::siblings::Neighbors>,
     /// A successful timed lyric lookup for this session only.
     lyrics: Option<yaai_player::lyrics::Lyrics>,
 }
@@ -151,6 +153,7 @@ fn play(viewer: &mut Viewer, store: &mut ProfileStore, mut stream: Box<super::St
         ))
     });
     viewer.siblings = None;
+    viewer.neighbors = None;
     viewer.versions = std::mem::take(&mut stream.versions);
     viewer.selected_version = 0;
     viewer.converted = false;
@@ -203,6 +206,7 @@ impl Worker {
             catalog: catalog::Browser::default(),
             timeline: None,
             siblings: None,
+            neighbors: None,
             lyrics: None,
         });
         Some(
@@ -295,6 +299,9 @@ impl Worker {
         if action == "delivery" || action == "retire" {
             return delivery(viewer, input, action == "retire");
         }
+        if action == "neighbors" {
+            return neighbors(viewer, &mut self.store, input);
+        }
         if action == "siblings" {
             return siblings(viewer, &mut self.store, input);
         }
@@ -362,6 +369,51 @@ fn set_watched(viewer: &mut Viewer, input: &Value) -> Option<Value> {
     Some(json!({"kind":"watchResult","complete":complete}))
 }
 
+/// Resolve direct playback only against the active session and its verified ordered group.
+/// spec: docs/specs/tv-library.spec.md#queue
+fn neighbors(viewer: &mut Viewer, store: &mut ProfileStore, input: &Value) -> Option<Value> {
+    let (provider, session) = viewer.timeline.as_ref()?;
+    if input.get("session")? != session {
+        return None;
+    }
+    let verb = input.get("verb")?.as_str()?;
+    if verb == "list" {
+        if viewer.neighbors.is_none() {
+            viewer.neighbors = match provider.as_str() {
+                "plex" => viewer.plex.transport()?.neighbors(),
+                "jellyfin" => viewer.jellyfin.transport()?.neighbors(),
+                _ => return None,
+            };
+        }
+        let order = viewer.neighbors.as_ref()?;
+        return Some(json!({"previous":order.has_previous(),"next":order.has_next()}));
+    }
+    let forward = match verb {
+        "next" => true,
+        "previous" => false,
+        _ => return None,
+    };
+    let next = input.get("next")?.as_str()?;
+    if next.is_empty() || next == session {
+        return None;
+    }
+    let order = viewer.neighbors.as_ref()?;
+    let key = order.step(forward)?.to_owned();
+    let source = provider.clone();
+    let clock = input
+        .get("duration")
+        .and_then(Value::as_u64)
+        .filter(|ms| *ms > 0)
+        .and_then(|ms| {
+            Some(super::FinalClock {
+                session: session.clone(),
+                position: std::time::Duration::from_millis(input.get("position")?.as_u64()?),
+                duration: std::time::Duration::from_millis(ms),
+            })
+        });
+    play_member(viewer, store, &source, &key, next, clock)
+}
+
 /// Resolve only a position returned for this exact playing session.
 /// spec: docs/specs/tv-library.spec.md#queue
 fn siblings(viewer: &mut Viewer, store: &mut ProfileStore, input: &Value) -> Option<Value> {
@@ -405,15 +457,29 @@ fn siblings(viewer: &mut Viewer, store: &mut ProfileStore, input: &Value) -> Opt
     if next.is_empty() || next == session {
         return None;
     }
-    let reply = match provider.as_str() {
-        "plex" => viewer.plex.transport()?.queue_play(&row.key),
-        "jellyfin" => viewer.jellyfin.transport()?.queue_play(&row.key),
+    let key = row.key.clone();
+    play_member(viewer, store, &provider.clone(), &key, next, None)
+}
+
+/// Bind a fresh transport for a server-owned key without editing the saved queue.
+/// spec: docs/specs/tv-library.spec.md#queue
+fn play_member(
+    viewer: &mut Viewer,
+    store: &mut ProfileStore,
+    provider: &str,
+    key: &str,
+    next: &str,
+    clock: Option<super::FinalClock>,
+) -> Option<Value> {
+    let reply = match provider {
+        "plex" => viewer.plex.transport()?.step(key, clock),
+        "jellyfin" => viewer.jellyfin.transport()?.step(key, clock),
         _ => return None,
     };
     let Reply::Play(stream) = reply else {
         return None;
     };
-    let source = provider.clone();
+    let source = provider.to_owned();
     viewer.timeline = Some((source.clone(), next.to_owned()));
     viewer.lyrics = None;
     let mut response = play(viewer, store, stream);

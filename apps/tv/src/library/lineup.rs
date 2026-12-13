@@ -213,6 +213,17 @@ impl Lineup {
         self.queue.snapshot(self.owner).ok()
     }
 
+    /// First playable occurrence for a direct video. Reading it never changes the selected entry.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[must_use]
+    pub fn first_available(&self) -> Option<EntryId> {
+        self.snapshot()?
+            .entries
+            .iter()
+            .find(|entry| entry.availability == yaai_services::queue::Availability::Available)
+            .map(|entry| entry.id)
+    }
+
     /// Available entries on each side of the playing occurrence, excluding failed items.
     #[must_use]
     pub fn neighbors(&self, id: EntryId) -> Option<(bool, bool)> {
@@ -320,6 +331,7 @@ mod persistence {
         let queue = Lineup::load(&mut store, owner).unwrap();
         let first = queue.snapshot().unwrap().entries.first().unwrap();
         assert_eq!(queue.label(first), "Film");
+        assert_eq!(queue.first_available(), Some(first.id));
         let before = store.load_queue(owner).unwrap();
         assert_eq!(
             Lineup::artwork(&mut store, owner, first.id),
@@ -350,6 +362,7 @@ mod persistence {
         assert_eq!(Origin::decode(next.media.source), Some(Origin::YouTube));
         let updated = Lineup::load(&mut store, owner).unwrap();
         assert_eq!(updated.neighbors(next.id), Some((false, false)));
+        assert_eq!(updated.first_available(), Some(next.id));
         assert_ne!(
             Origin::YouTube.source(&mut store, owner),
             Origin::YouTube.source(&mut store, other)

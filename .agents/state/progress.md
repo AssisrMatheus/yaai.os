@@ -2,6 +2,8 @@
 
 G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-home-shelves.md.
 
+- T-096 accepted. Shield integration pending under T-003.
+
 - T-095 accepted. Shield integration pending under T-003.
 
 - T-094 accepted at 05d70e7. Shield updated and verified. Emulator stopped. Open 2, blocked 0, done 92.

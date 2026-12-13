@@ -365,6 +365,71 @@ mod tests {
     /// A prefixed URL ensures no endpoint loses the reverse proxy path.
     const BASE: &str = "https://media.invalid/jellyfin";
 
+    /// spec: docs/specs/jellyfin-source.spec.md#playback-order
+    #[test]
+    fn playback_order_follows_series_pages_and_checks_membership() {
+        let client = session(|request| {
+            assert_eq!(request.url().path(), "/jellyfin/Shows/show/Episodes");
+            let query = request.url().query().unwrap();
+            assert!(query.contains("UserId=user"));
+            if query.contains("StartIndex=0") {
+                success(&json!({"TotalRecordCount":4,"Items":[
+                    {"Type":"Episode","Id":"b","SeriesId":"show","Name":"B","ParentIndexNumber":2,"IndexNumber":1}
+                ]}))
+            } else {
+                assert!(query.contains("StartIndex=1"));
+                success(&json!({"StartIndex":1,"TotalRecordCount":4,"Items":[
+                    {"Type":"Episode","Id":"x","SeriesId":"other","Name":"X","ParentIndexNumber":1,"IndexNumber":2},
+                    {"Type":"Episode","Id":"u","SeriesId":"show","Name":"Unknown","ParentIndexNumber":1},
+                    {"Type":"Episode","Id":"a","SeriesId":"show","Name":"A","ParentIndexNumber":1,"IndexNumber":1}
+                ]}))
+            }
+        });
+        let mut episode = playable("a", Kind::Episode);
+        episode.series_id = Some("show".parse().unwrap());
+        let order = client.playback_order(&episode).unwrap();
+        assert_eq!(
+            order
+                .iter()
+                .map(|item| item.id.as_ref())
+                .collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+    }
+
+    /// spec: docs/specs/jellyfin-source.spec.md#playback-order
+    #[test]
+    fn movie_order_uses_only_a_box_set_containing_the_current_title() {
+        let client = session(|request| {
+            if request.url().path().ends_with("/Collections") {
+                success(
+                    &json!({"TotalRecordCount":1,"Items":[{"Type":"BoxSet","Id":"box","Name":"Series"}]}),
+                )
+            } else {
+                assert!(request.url().query().unwrap().contains("ParentId=box"));
+                success(&json!({"TotalRecordCount":2,"Items":[
+                    {"Type":"Movie","Id":"b","Name":"First"},
+                    {"Type":"Movie","Id":"a","Name":"Second"}
+                ]}))
+            }
+        });
+        let order = client.playback_order(&playable("a", Kind::Movie)).unwrap();
+        assert_eq!(
+            order
+                .iter()
+                .map(|item| item.id.as_ref())
+                .collect::<Vec<_>>(),
+            ["b", "a"]
+        );
+        assert_eq!(
+            client
+                .playback_order(&playable("other", Kind::Movie))
+                .unwrap()
+                .len(),
+            0
+        );
+    }
+
     /// Build a fresh worker session with an offline request handler.
     fn session(fixture: Fixture) -> Jellyfin {
         let mut client = Jellyfin::restore(BASE, "tv", "user", "private-token").unwrap();

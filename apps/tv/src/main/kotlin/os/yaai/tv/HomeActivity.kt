@@ -326,6 +326,10 @@ class HomeActivity : Activity() {
             return super.dispatchKeyEvent(event)
         }
         if (videoLayer != null) {
+            if (stepping && key == KeyEvent.KEYCODE_BACK) {
+                if (event.action == KeyEvent.ACTION_DOWN) closeVideo()
+                return true
+            }
             if (handleMediaKey(event)) return true
             if (discussion.chatFocused && key != KeyEvent.KEYCODE_BACK) {
                 when (discussion.chatKey(event)) {
@@ -588,9 +592,9 @@ class HomeActivity : Activity() {
     private var pendingEdge: Button? = null
     private var waitingRight: Button? = null
 
-    private fun pageNear(index: Int) {
+    private fun pageNear(index: Int, playing: Boolean = false) {
         if (catalog != null) return
-        if (index < 0 || libraryBusy || videoLayer != null) return
+        if (index < 0 || libraryBusy || videoLayer != null && !playing) return
         if (busy) {
             if (usesShelves) pendingEdge = controls.getOrNull(index + tabs)
             return
@@ -1052,6 +1056,7 @@ class HomeActivity : Activity() {
         pendingEdge = null
         laterAvailable = false
         rowContinuations.clear()
+        pagingVideos = false
         moreAvailable = false
         parentStill = null
         libraryArt = LibraryArt.STILL
@@ -1088,9 +1093,12 @@ class HomeActivity : Activity() {
         busy = false
     }
 
+    private var pagingVideos = false
+
     private fun submit(kind: Int, index: Int) {
         if (busy) return
         busy = true
+        pagingVideos = kind == 5 || kind == 36 || kind == 39 || kind == 40
         actions.offer(Action(kind, index, request, term, owner))
     }
 
@@ -1282,11 +1290,27 @@ class HomeActivity : Activity() {
                 }
                 moreAvailable = result.optBoolean("more")
             }
+            if (pagingVideos && action.kind in listOf(5, 36, 39, 40)) {
+                pagingVideos = false
+                if (!usesShelves && videoLayer != null) {
+                    busy = false
+                    if (result.has("videos")) {
+                        if (combined) {
+                            page?.append(result)
+                            boundVideos = page?.videos
+                        }
+                        bindVideos(result, true)
+                    } else notifyViewer(R.string.yt_more_failed)
+                    refreshVideoSteps()
+                    return@runOnUiThread
+                }
+            }
             if (usesShelves && action.kind in listOf(5, 36, 39, 40)) {
                 // A failed background read must not resize the viewport or drop a later input.
                 busy = false
                 if (action.kind != 39) notifyViewer(R.string.yt_more_failed)
                 recheckEdge()
+                videoLayer?.let(::finishDirect)
                 return@runOnUiThread
             }
             if (combined) {
@@ -1413,8 +1437,8 @@ class HomeActivity : Activity() {
                 val bitmap = thumbnail(url)?.let { videoBitmap(it, 800) }
                 if (bitmap != null) runOnUiThread { publish(bitmap) }
             }
-        }, { kind -> accountAction(kind, index) }, { item ->
-            playVideo(-1, queued = item)
+        }, { kind -> accountAction(kind, index) }, { item, row ->
+            playVideo(-1, queued = item, channel = row)
         })
         channelPage = page
         dialog = page
@@ -1492,7 +1516,7 @@ class HomeActivity : Activity() {
             val search = page ?: return
             val extend = !initial && shelves.enabled && boundPage === search && boundVideos === search.videos
             if (initial) search.account(batch) else search.append(batch)
-            if (extend && videoLayer == null && !libraryBusy) {
+            if (extend && !libraryBusy) {
                 bindVideos(batch, true)
                 boundVideos = search.videos
             } else renderSearch(search)
@@ -1515,6 +1539,7 @@ class HomeActivity : Activity() {
             return
         }
         busy = false
+        pagingVideos = false
         when (action.kind) {
             36 -> if (!result.optBoolean("more")) rowContinuations.remove(action.index)
             39, 40 -> laterAvailable = result.optBoolean("more")
@@ -1522,13 +1547,16 @@ class HomeActivity : Activity() {
         }
         if (active == 0 && action.kind == 0 && visibleCategories.any { it.key == "later" }) submit(39, 0)
         recheckEdge()
+        refreshVideoSteps()
     }
 
     private fun recheckEdge() {
         if (!busy) waitingRight = null
         val pending = pendingEdge ?: return
         pendingEdge = null
-        if (pending.hasFocus()) pageNear(selected - tabs)
+        if (videoLayer != null && reportingProvider == "youtube" && playbackIndex >= 0 &&
+            controls.getOrNull(playbackIndex + tabs) === pending) pageNear(playbackIndex, playing = true)
+        else if (pending.hasFocus()) pageNear(selected - tabs)
         else if (pending.isInTouchMode) pageNear(controls.indexOf(pending) - tabs)
     }
 
@@ -1577,7 +1605,7 @@ class HomeActivity : Activity() {
             if (usesShelves && controls.size > tabs) mountShelves()
             if (focusFeed) {
                 enterFeed()
-            } else if (selected >= tabs && !sidebar.focused) controls[selected].requestFocus()
+            } else if (videoLayer == null && selected >= tabs && !sidebar.focused) controls[selected].requestFocus()
             loadNearby()
         }
         status.text = when {
@@ -1606,6 +1634,7 @@ class HomeActivity : Activity() {
     @Volatile private var playbackGeneration = 0L
     private var playbackIndex = 0
     private var streamRetry: JSONObject? = null
+    private var retryDirect: (() -> Unit)? = null
     private var playbackState = "opening"
     private var revealUntil = 0L
     private var dragging = false
@@ -1769,6 +1798,7 @@ class HomeActivity : Activity() {
                 if (starting && result.optString("kind") != "unavailable") endChange()
                 when (result.optString("kind")) {
                     "added" -> {
+                        videoLayer?.let(::loadSteps)
                         notifyViewer(R.string.queue_added)
                     }
                     "notPlayable" -> notifyViewer(R.string.queue_not_playable)
@@ -1784,6 +1814,7 @@ class HomeActivity : Activity() {
                             hasNext = result.optBoolean("next")
                             videoLayer?.let(::renderPlayback)
                         }
+                        if (occurrence == 0L) videoLayer?.let(::loadSteps)
                         queueMenu.show(rows)
                     }
                     "play" -> playVideo(-1, local = result)
@@ -1796,6 +1827,129 @@ class HomeActivity : Activity() {
                     else -> notifyViewer(R.string.storage_error)
                 }
                 finishQueueItem()
+                if (occurrence == 0L && playbackState == "ended") videoLayer?.let(::finishDirect)
+            }
+        }
+    }
+
+    // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+    private var channelRow = emptyList<JSONObject>()
+    private var channelIndex = -1
+    private var directSteps: DirectSteps? = null
+    private var stepRevision = 0L
+    private var stepping = false
+
+    private fun videoNeighbor(forward: Boolean): Int? {
+        if (channelIndex >= 0) return shelfNeighbor(channelIndex, channelRow.size, forward,
+            { null }, { channelRow[it].optString("video") })
+        return shelfNeighbor(playbackIndex, controls.size - tabs, forward,
+            { (controls[it + tabs].getTag(R.id.browse_shelf) as? Shelf)?.key },
+            { controls[it + tabs].tag as? String })
+    }
+
+    private fun refreshVideoSteps() {
+        if (reportingProvider == "youtube" && occurrence == 0L && directSteps?.let { it.entry == null } == true) {
+            videoLayer?.let { publishSteps(it, youtubeSteps()) }
+        }
+    }
+
+    private fun youtubeSteps() = DirectSteps(previous = videoNeighbor(false) != null, next = videoNeighbor(true) != null)
+
+    private fun publishSteps(layer: View, steps: DirectSteps) {
+        if (videoLayer !== layer || occurrence != 0L) return
+        directSteps = steps
+        hasNext = steps.available(true)
+        hasPrevious = steps.available(false)
+        if (playbackState == "ended") finishDirect(layer) else renderPlayback(layer)
+    }
+
+    // spec: docs/specs/tv-library.spec.md#queue
+    private fun loadSteps(layer: View) {
+        if (occurrence != 0L || stepping) return
+        val youtube = reportingProvider == "youtube"
+        if (musicView != null || reportingProvider == "twitch") {
+            publishSteps(layer, DirectSteps())
+            return
+        }
+        val revision = ++stepRevision
+        val profile = owner
+        val session = timeline
+        directSteps = null
+        hasNext = false
+        hasPrevious = false
+        libraryThread.execute {
+            fun read(action: String, verb: String): JSONObject {
+                val payload = JSONObject().put("owner", profile).put("term", "").put("action", action)
+                    .put("verb", verb).put("session", session)
+                return JSONObject(library(filesDir.absolutePath, "", payload.toString()))
+            }
+            val head = if (profile == 0L) null else read("queue", "head")
+            val steps = when {
+                head != null && head.optString("kind") != "head" -> DirectSteps()
+                head != null && !head.isNull("entry") -> DirectSteps(entry = head.getLong("entry"))
+                youtube -> null
+                else -> read("neighbors", "list").let { DirectSteps(previous = it.optBoolean("previous"), next = it.optBoolean("next")) }
+            }
+            runOnUiThread {
+                if (videoLayer !== layer || revision != stepRevision || owner != profile) return@runOnUiThread
+                if (steps == null && playbackIndex >= 0) pageNear(playbackIndex, playing = true)
+                publishSteps(layer, steps ?: youtubeSteps())
+            }
+        }
+    }
+
+    private fun finishDirect(layer: View) {
+        if (videoLayer !== layer || playbackState != "ended" || occurrence != 0L || stepping) return
+        val waiting = reportingProvider == "youtube" && playbackIndex >= 0 && pagingVideos
+        when (directCompletion(directSteps, queueBusy, waiting)) {
+            CompletionAction.WAIT -> return
+            CompletionAction.NEXT -> { queueMenu.dismiss(); stepVideo(true) }
+            CompletionAction.CLOSE -> { queueMenu.dismiss(); closeVideo() }
+        }
+    }
+
+    private fun stepVideo(forward: Boolean) {
+        val layer = videoLayer ?: return
+        if (queueBusy || stepping || !starts.resumed) return
+        val verb = if (forward) "next" else "previous"
+        if (occurrence != 0L) return queueAction(verb, occurrence)
+        val steps = directSteps ?: return
+        if (!steps.available(forward)) return
+        steps.entry?.let { return queueAction("play", it) }
+        if (reportingProvider == "youtube") {
+            val target = videoNeighbor(forward) ?: return closeVideo()
+            if (channelIndex >= 0) return playVideo(-1, queued = channelRow[target], channel = channelRow)
+            controls.getOrNull(selected)?.isSelected = false
+            selected = target + tabs
+            controls[selected].isSelected = true
+            alignHomeRow(findViewById(R.id.grid), animateRows = false)
+            return playVideo(target)
+        }
+        val session = timeline ?: return
+        val profile = owner
+        val next = java.util.UUID.randomUUID().toString()
+        val payload = JSONObject().put("action", "neighbors").put("owner", profile).put("term", "")
+            .put("session", session).put("verb", verb).put("next", next)
+            .put("position", surface?.positionMs).put("duration", surface?.durationMs).toString()
+        stepping = true
+        reveal()
+        libraryThread.execute {
+            val plan = JSONObject(library(filesDir.absolutePath, "", payload))
+            runOnUiThread {
+                if (videoLayer !== layer || timeline != session || !starts.resumed) {
+                    if (plan.optString("kind") == "play") {
+                        val retire = JSONObject().put("action", "retire").put("owner", profile)
+                            .put("term", "").put("session", next).toString()
+                        libraryThread.execute { library(filesDir.absolutePath, "", retire) }
+                    }
+                    return@runOnUiThread
+                }
+                stepping = false
+                if (plan.optString("kind") == "play") playVideo(-1, local = plan)
+                else {
+                    notifyViewer(R.string.library_error)
+                    if (playbackState == "ended") closeVideo() else renderPlayback(layer)
+                }
             }
         }
     }
@@ -1824,7 +1978,7 @@ class HomeActivity : Activity() {
         if (entry != 0L && (state == "ended" || state == "failed")) {
             completion.record(entry, state)
             layer.post { if (videoLayer === layer) finishQueueItem() }
-        } else if (state == "ended") closeVideo()
+        } else if (state == "ended") layer.post { finishDirect(layer) }
         else if (dismissedTransport && state != "failed") renderPlayback(layer)
         else reveal()
     }
@@ -1832,7 +1986,8 @@ class HomeActivity : Activity() {
     // spec: docs/specs/android-video.spec.md#remembered-playback-choices
     private var playbackPreferences: PlaybackPreferences? = null
 
-    private fun playVideo(index: Int, local: JSONObject? = null, queued: JSONObject? = null, prior: SourceTracks? = null) {
+    private fun playVideo(index: Int, local: JSONObject? = null, queued: JSONObject? = null, prior: SourceTracks? = null,
+                          channel: List<JSONObject> = emptyList()) {
         if (!starts.resumed) return
         closeVideo()
         val item = if (index >= 0) controls.getOrNull(index + tabs) else null
@@ -1860,6 +2015,8 @@ class HomeActivity : Activity() {
         playbackState = "opening"
         val layer = layoutInflater.inflate(R.layout.playback, findViewById<ViewGroup>(android.R.id.content), false)
         videoLayer = layer
+        channelRow = channel
+        channelIndex = channel.indexOf(queued)
         addContentView(layer, ViewGroup.LayoutParams(-1, -1))
         layer.keepScreenOn = true
         val text = layer.findViewById<androidx.media3.ui.SubtitleView>(R.id.captions)
@@ -1999,6 +2156,16 @@ class HomeActivity : Activity() {
                 if (local != null && local.has("speed")) player.speed(local.getInt("speed") / 100f)
             }
         }
+        if (index < 0 && local != null && occurrence == 0L) retryDirect = {
+            if (videoLayer === layer && ticket == playbackGeneration && playbackState == "failed") {
+                delivery = null
+                surface?.release()
+                surface = null
+                playerEvent(layer, "opening")
+                resolve(null, true)
+            }
+        }
+        loadSteps(layer)
         if (twitch == null) resolve(null, local?.optBoolean("autoplay", true) ?: true)
         else twitchAccount.playback(id) { plan ->
             if (ticket == playbackGeneration) resolve(null, true, plan)
@@ -2398,6 +2565,10 @@ class HomeActivity : Activity() {
     private fun closeVideo() {
         playbackPreferences = null
         completion.clear()
+        directSteps = null
+        stepping = false
+        channelRow = emptyList()
+        channelIndex = -1
         checking = null
         val layer = videoLayer ?: return
         if (libraryBusy) starts.invalidate()
@@ -2430,6 +2601,7 @@ class HomeActivity : Activity() {
         timeline = null
         youtubePlaying = null
         streamRetry = null
+        retryDirect = null
         accountPending = false
         occurrence = 0L
         lastTransport = ""
@@ -2472,8 +2644,8 @@ class HomeActivity : Activity() {
             KeyEvent.KEYCODE_MEDIA_PLAY -> if (!player.autoplay) player.toggle()
             KeyEvent.KEYCODE_MEDIA_PAUSE -> if (player.autoplay) player.toggle()
             KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> player.toggle()
-            KeyEvent.KEYCODE_MEDIA_NEXT -> if (occurrence != 0L && hasNext) playbackAction(R.string.queue_next)
-            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (occurrence != 0L && hasPrevious) playbackAction(R.string.queue_previous)
+            KeyEvent.KEYCODE_MEDIA_NEXT -> if (hasNext) playbackAction(R.string.queue_next)
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> if (hasPrevious) playbackAction(R.string.queue_previous)
             else -> if (player.seekRangeMs > 0) {
                 val direction = if (key == KeyEvent.KEYCODE_MEDIA_REWIND) KeyEvent.KEYCODE_DPAD_LEFT else KeyEvent.KEYCODE_DPAD_RIGHT
                 if (dragging) preview?.move(direction, ::transport)
@@ -2537,7 +2709,10 @@ class HomeActivity : Activity() {
                 return
             }
             -1L -> { closeVideo(); if (combined) page?.let { renderSearch(it) } }
-            -2L -> if (streamRetry != null) playVideo(-1, queued = streamRetry)
+            -2L -> if (retryDirect != null) retryDirect?.invoke()
+                else if (channelIndex >= 0) playVideo(-1, queued = channelRow[channelIndex], channel = channelRow)
+                else if (occurrence != 0L) queueAction("play", occurrence)
+                else if (streamRetry != null) playVideo(-1, queued = streamRetry)
                 else if (active == 2 && catalog == null) { closeVideo(); libraryRequest("open", playbackIndex) }
                 else if (combined) { closeVideo(); activateSearch(playbackIndex) } else playVideo(playbackIndex)
             -3L -> player?.toggle()
@@ -2608,6 +2783,7 @@ class HomeActivity : Activity() {
             return JSONObject(library(filesDir.absolutePath, "", payload.toString()))
         }
         var switching = false
+        var uploads = emptyList<JSONObject>()
         val shelf = PlaybackChoices(content, youtube, scale, { item, image ->
             item.sibling?.let { index ->
                 libraryThread.execute {
@@ -2652,7 +2828,8 @@ class HomeActivity : Activity() {
             } else if (item.video != null) {
                 if (!signedIn || video != youtubePlaying) return@select
                 sheet.dismiss()
-                playVideo(-1, queued = JSONObject().put("video", item.video).put("title", item.title))
+                val picked = uploads.firstOrNull { it.optString("video") == item.video } ?: return@select
+                playVideo(-1, queued = picked, channel = uploads)
             } else if (item.index != null && controls === collection && !libraryBusy) {
                 val index = item.index - tabs
                 val target = collection[item.index]
@@ -2681,11 +2858,11 @@ class HomeActivity : Activity() {
         if (video != null && signedIn) {
             val action = Action(35, -1, playbackGeneration, video, owner, background = true)
             channelReply = action to { response ->
-                if (valid() && controls === collection) {
+                if (valid()) {
                     val rows = response.optJSONArray("videos")
-                    val videos = List(rows?.length() ?: 0) { rows!!.getJSONObject(it) }
+                    uploads = List(rows?.length() ?: 0) { rows!!.getJSONObject(it) }
                         .filter { it.getString("video") != video }.distinctBy { it.getString("video") }
-                        .map { item ->
+                    val videos = uploads.map { item ->
                             val clock = if (item.optBoolean("live")) message(R.string.live) else item.opt("duration") as? String
                             PlaybackChoice(item.getString("title"), listOfNotNull(item.opt("channel") as? String, clock)
                                 .joinToString(getString(R.string.metadata_separator)), video = item.getString("video"),
@@ -2761,10 +2938,10 @@ class HomeActivity : Activity() {
         if (playbackState == "opening") return@buildList
         if (playbackState == "failed") { add(R.string.retry); return@buildList }
         if (player == null) return@buildList
-        if (occurrence != 0L && hasPrevious) add(R.string.queue_previous)
+        if (hasPrevious) add(R.string.queue_previous)
         add(if (player.autoplay) R.string.pause else R.string.play)
+        if (hasNext) add(R.string.queue_next)
         if (player.behind) add(R.string.jump_live)
-        if (occurrence != 0L && hasNext) add(R.string.queue_next)
         if (musicView != null) add(if (musicView?.reading == true) R.string.credits else R.string.lyrics)
         if (occurrence == 0L && combined && (rendered.getOrNull(playbackIndex)?.size ?: 0) > 1) add(R.string.find_source)
         if (reportingProvider == "twitch") add(R.string.chat)
@@ -2852,8 +3029,8 @@ class HomeActivity : Activity() {
             R.string.queue_add -> { addToQueue(playbackIndex); return }
             R.string.queue -> { showQueue(); return }
             R.string.subtitle_adjust -> { adjustSubtitles(player); return }
-            R.string.queue_next -> { queueAction("next", occurrence); return }
-            R.string.queue_previous -> { queueAction("previous", occurrence); return }
+            R.string.queue_next -> { stepVideo(true); return }
+            R.string.queue_previous -> { stepVideo(false); return }
         }
         val rates = generateSequence(0) { it + 1 }.map { rate(player.live, it) }.takeWhile { it > 0 }.toList()
         val picker = AlertDialog.Builder(this).setTitle(title)
@@ -3150,7 +3327,7 @@ class HomeActivity : Activity() {
         val strip = layer.findViewById<View>(R.id.strip)
         val hide = shouldHidePlayback()
         layer.findViewById<PlaybackWait>(R.id.playback_wait).pending(
-            !hide && motion && (playbackState == "opening" || playbackState == "buffering")
+            !hide && motion && (stepping || playbackState == "opening" || playbackState == "buffering")
         )
         if (hide) playbackClock?.stop() else playbackClock?.refresh(dragging)
         showingLiveJump = player?.behind == true
@@ -3162,7 +3339,7 @@ class HomeActivity : Activity() {
             if (!discussion.visible && choicesSheet?.isShowing != true && subtitleSheet?.isShowing != true) playerStrip?.hide()
             return
         }
-        playerStrip?.feedback(when (playbackState) {
+        playerStrip?.feedback(if (stepping) R.string.preparing else when (playbackState) {
             "opening" -> R.string.preparing
             "failed" -> R.string.play_failed
             "buffering" -> R.string.buffering

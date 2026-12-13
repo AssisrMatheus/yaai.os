@@ -22,6 +22,17 @@ mod siblings;
 /// File choices retained for one playback session.
 pub mod versions;
 
+/// Observed clock for a direct step. Stop the prior session only after its successor resolves.
+/// spec: docs/specs/tv-library.spec.md#timeline
+struct FinalClock {
+    /// Original player session.
+    session: String,
+    /// Position observed on the player.
+    position: std::time::Duration,
+    /// Known media length.
+    duration: std::time::Duration,
+}
+
 /// A viewer-scoped discovery query, kept separate from typed search terms.
 /// spec: docs/specs/tv-library.spec.md#discovery
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

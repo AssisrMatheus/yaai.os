@@ -50,6 +50,8 @@ Each play resolves the item afresh. Queue edits alone never start playback.
 
 ## Behaviours
 
+During direct playback, the first available queued entry takes priority over automatic shelf or library continuation. Refresh this choice after edits.
+
 **Add**  
 Hold OK on a result or use the playback icon row. On household items choose Add to queue in the details view. Choose the source for a matched result. Adding an occurrence keeps the current selection.
 

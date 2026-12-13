@@ -132,10 +132,10 @@ internal fun emoteBounds(width: Int, height: Int, target: Int): Pair<Int, Int> {
 /** Only visible rows request images. No chat, account headers or cookies go to either CDN. */
 internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, motion: Boolean = false,
                           youtubeChannel: String? = null,
+                          private val client: OkHttpClient = OkHttpClient.Builder().followRedirects(false)
+                              .callTimeout(5, TimeUnit.SECONDS).build(),
                           private val changed: () -> Unit) {
     private class NativeRange
-    private val client = OkHttpClient.Builder().followRedirects(false)
-        .callTimeout(5, TimeUnit.SECONDS).build()
     private val worker = Executors.newFixedThreadPool(if (broadcasterId == null) 2 else 3)
     private val main = Handler(Looper.getMainLooper())
     private var closed = false
@@ -147,7 +147,7 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, mot
     private val animations = if (motion) ChatMotion() else null
     private val pending = mutableSetOf<String>()
     private val retryAfter = LruCache<String, Long>(256)
-    // One panel owns up to 8 MiB of successful frames, keyed by the exact public asset URL.
+    // One panel owns up to 8 MiB of successful frames, keyed by public asset URL and playback mode.
     private val images = object : LruCache<String, ChatImage>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: ChatImage) = value.bytes
         // A crowded viewport may itself exceed the budget. Avoid a fetch on every rebind.
@@ -210,8 +210,10 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, mot
         null
     }
 
-    private fun decode(url: String): ChatImage? {
+    private fun decode(url: String, youtubeMotion: Boolean): ChatImage? {
         val data = read(url, 512 * 1024) ?: return null
+        // YouTube supplies the artwork URL directly. Reuse the response for still fallback.
+        if (youtubeMotion) decodeChatMotion(data)?.let { return it }
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(data, 0, data.size, bounds)
         if (bounds.outWidth !in 1..512 || bounds.outHeight !in 1..512) return null
@@ -241,16 +243,17 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, mot
         animations?.bind(label)
     }
 
-    private fun load(url: String, code: ChatEmote? = null, height: Int = 0) {
-        if (closed || pending.size >= 12 || (retryAfter.get(url) ?: 0L) > SystemClock.elapsedRealtime() ||
-            !pending.add(url)) return
+    private fun load(url: String, code: ChatEmote? = null, height: Int = 0, key: String = url,
+                     youtubeMotion: Boolean = false) {
+        if (closed || pending.size >= 12 || (retryAfter.get(key) ?: 0L) > SystemClock.elapsedRealtime() ||
+            !pending.add(key)) return
         worker.execute {
-            val frame = animated(url, code, height) ?: decode(url)
+            val frame = animated(url, code, height) ?: decode(url, youtubeMotion)
             main.post {
                 if (!closed) {
-                    pending.remove(url)
-                    if (frame == null) retryAfter.put(url, SystemClock.elapsedRealtime() + 30_000L)
-                    else images.put(url, frame)
+                    pending.remove(key)
+                    if (frame == null) retryAfter.put(key, SystemClock.elapsedRealtime() + 30_000L)
+                    else images.put(key, frame)
                     if (!main.hasCallbacks(refresh)) main.postDelayed(refresh, 32L)
                 }
             }
@@ -258,8 +261,11 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, mot
     }
 
     private fun inlineImage(label: SpannableStringBuilder, start: Int, end: Int, url: String,
-                            resources: Resources, height: Int, code: ChatEmote? = null) {
-        val image = images.get(url)?.drawable ?: return load(url, code, height)
+                            resources: Resources, height: Int, code: ChatEmote? = null, liveEmoji: Boolean = false) {
+        // A badge and a live emoji may share a URL but require different drawables.
+        val youtubeMotion = liveEmoji && !twitch && animations != null
+        val key = if (youtubeMotion) "motion:$url" else url
+        val image = images.get(key)?.drawable ?: return load(url, code, height, key, youtubeMotion)
         val glyph = if (image is BitmapDrawable) BitmapDrawable(resources, image.bitmap) else image
         val (w, h) = emoteBounds(glyph.intrinsicWidth, glyph.intrinsicHeight, height)
         glyph.setBounds(0, 0, w, h)
@@ -316,7 +322,9 @@ internal class ChatEmotes(betterTtv: Boolean, broadcasterId: String? = null, mot
                liveEmoji: Boolean) {
         if (closed || start < 0 || end <= start || end > label.length || height <= 0) return
         label.setSpan(NativeRange(), start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        if (allowedChatImage(url, liveEmoji, twitch)) inlineImage(label, start, end, url, resources, height)
+        if (allowedChatImage(url, liveEmoji, twitch)) {
+            inlineImage(label, start, end, url, resources, height, liveEmoji = liveEmoji)
+        }
     }
 
     fun style(label: SpannableStringBuilder, start: Int, resources: Resources, height: Int) {

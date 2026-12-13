@@ -17,6 +17,8 @@ internal fun Instrumentation.checkStreams(): android.app.Activity {
     checkTwitchPlaylists()
     val host = startActivitySync(Intent(targetContext, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     waitForIdleSync()
+    checkNativeYoutubeFrames(host, true)
+    checkNativeYoutubeFrames(host, false)
     lateinit var page: StreamsPage
     var played = ""
     fun waitFor(label: String, test: () -> Boolean) {
@@ -154,6 +156,38 @@ internal fun Instrumentation.checkChannelEmotes(host: android.app.Activity) {
 
 private fun Instrumentation.checkEmoteFrames(host: android.app.Activity, id: String?, codes: String,
                                               moving: Set<String>, youtube: String? = null) {
+    checkFrames(host, codes, moving, { changed ->
+        ChatEmotes(true, id, motion = moving.isNotEmpty(), youtubeChannel = youtube, changed = changed)
+    }) { images, text -> images.style(text, 0, targetContext.resources, 24) }
+}
+
+// screen: docs/screens/youtube-playback-controls.screen.md#android-tv
+private fun Instrumentation.checkNativeYoutubeFrames(host: android.app.Activity, motion: Boolean) {
+    // Two opaque 1x1 frames alternate black and white every 150 ms.
+    val gif = byteArrayOf(71, 73, 70, 56, 57, 97, 1, 0, 1, 0, -128, 0, 0, 0, 0, 0, -1, -1, -1) +
+        listOf(68, 76).flatMap { pixel ->
+            listOf(33, 249, 4, 0, 15, 0, 0, 0, 44, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, pixel, 1, 0)
+        }.map { it.toByte() }.toByteArray() + 59.toByte()
+    val url = "https://yt3.ggpht.com/fixture"
+    val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+        check(chain.request().url.toString() == url)
+        okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+            .code(200).message("OK").body(okhttp3.ResponseBody.create(null, gif)).build()
+    }.build()
+    val moving = if (motion) setOf("emoji") else emptySet()
+    checkFrames(host, "badge emoji", moving, { changed ->
+        ChatEmotes(false, motion = motion, client = client, changed = changed)
+    }) { images, text ->
+        images.native(text, 0, 5, url, targetContext.resources, 24, liveEmoji = false)
+        images.native(text, 6, 11, url, targetContext.resources, 24, liveEmoji = true)
+    }
+}
+
+private fun Instrumentation.checkFrames(
+    host: android.app.Activity, codes: String, moving: Set<String>,
+    create: (() -> Unit) -> ChatEmotes,
+    style: (ChatEmotes, android.text.SpannableStringBuilder) -> Unit
+) {
     val rendered = java.util.concurrent.CountDownLatch(1)
     lateinit var images: ChatEmotes
     lateinit var label: TextView
@@ -161,9 +195,9 @@ private fun Instrumentation.checkEmoteFrames(host: android.app.Activity, id: Str
     runOnMainSync {
         label = TextView(host)
         host.addContentView(label, android.view.ViewGroup.LayoutParams(800, 100))
-        images = ChatEmotes(true, id, motion = moving.isNotEmpty(), youtubeChannel = youtube) {
+        fun render() {
             val text = android.text.SpannableStringBuilder("$codes catJam")
-            images.style(text, 0, targetContext.resources, 24)
+            style(images, text)
             label.text = text
             images.bind(label)
             for (span in text.getSpans(0, text.length, android.text.style.ImageSpan::class.java)) {
@@ -171,6 +205,8 @@ private fun Instrumentation.checkEmoteFrames(host: android.app.Activity, id: Str
             }
             if (icons.keys.containsAll(codes.split(' '))) rendered.countDown()
         }
+        images = create(::render)
+        render()
     }
     fun sample() = mutableMapOf<String, Bitmap>().also { frames ->
         runOnMainSync {
@@ -195,7 +231,7 @@ private fun Instrumentation.checkEmoteFrames(host: android.app.Activity, id: Str
                 check(pixels.any { Color.alpha(it) != 0 }) { "Blank $name" }
             }
         }
-        check(changed.containsAll(moving) && (moving.isNotEmpty() || changed.isEmpty())) { "Animated $changed for $codes" }
+        check(changed.containsAll(moving) && "badge" !in changed && (moving.isNotEmpty() || changed.isEmpty())) { "Animated $changed for $codes" }
     } finally {
         runOnMainSync {
             images.close()

@@ -1,8 +1,9 @@
 # Progress
 
-G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-profile-avatars.md.
+G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-12-live-tv.md.
 
-- Open 2, blocked 0, done 69. T-070 and T-071 accepted. Shield updated to 54116e6. Emulator stopped.
+- Open 2, blocked 0, done 73. T-072 through T-075 accepted. TV c75134f tested on emulator. Shield installation unchanged.
+- T-070 and T-071 accepted. Shield updated to 54116e6. Emulator stopped.
 - T-066 through T-069 accepted. Household cbcfbfb installed on Shield. Emulator stopped. Remaining frame pacing and live playback checks belong to T-003.
 - T-065 carousel edges accepted. Household ee52139 installed and verified on Shield. Emulator stopped.
 - T-061 through T-064 independently accepted. Household dc353c3 superseded. Emulator stopped. No running jobs.

@@ -13,6 +13,10 @@ use yaai_profile_store::ProfileStore;
 /// One server's validated request. A caller can select only published routes.
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Target {
+    /// Complete numbered Home show on Plex.
+    PlexEpisodes(ItemKey),
+    /// Complete numbered Home show on Jellyfin.
+    JellyfinEpisodes(ItemId),
     /// Plex section.
     Section(LibraryKey),
     /// Plex show, season or music folder.
@@ -23,6 +27,21 @@ pub(super) enum Target {
     Children(ItemId),
     /// Queried only after this server returned collections.
     Collections,
+}
+
+impl Target {
+    /// Home show cards open all episodes while other show links retain season navigation.
+    fn episodes(&self) -> Self {
+        match self {
+            Self::Media(id) => Self::PlexEpisodes(id.clone()),
+            Self::Children(id) => Self::JellyfinEpisodes(id.clone()),
+            Self::PlexEpisodes(_)
+            | Self::JellyfinEpisodes(_)
+            | Self::Section(_)
+            | Self::Members(_)
+            | Self::Collections => self.clone(),
+        }
+    }
 }
 
 /// Provider-specific operations performed on the exclusive session loan.
@@ -62,6 +81,10 @@ pub(super) struct Info {
     pub target: Option<Target>,
     /// Series name and authenticated root for episodes and shows.
     pub series: Option<(String, Target)>,
+    /// Numbered episode coordinates, independent of localized display labels.
+    pub episode: Option<(u32, u32)>,
+    /// Played by the active viewer on this source.
+    pub watched: bool,
     /// Available only on a season.
     pub season: Option<u32>,
     /// Plain text for the show or title page.
@@ -287,6 +310,36 @@ impl Browser {
         Some(())
     }
 
+    /// Reorder presentation only. Playback and artwork keep their provider indices.
+    /// screen: docs/screens/tv-show.screen.md#behaviours
+    fn order_episodes<'a>(
+        &self,
+        groups: &mut [Vec<super::search::Choice>],
+        row: impl Fn(&super::search::Choice) -> Option<&'a super::Row> + Copy,
+    ) -> Option<usize> {
+        let episodes = self.parents.last().is_some_and(|(_, route)| {
+            matches!(route.plex, Some(Target::PlexEpisodes(_)))
+                || matches!(route.jellyfin, Some(Target::JellyfinEpisodes(_)))
+        });
+        if !episodes {
+            return None;
+        }
+        groups.sort_by_key(|group| {
+            group
+                .iter()
+                .find_map(row)
+                .and_then(|r| r.info.episode)
+                .map(|(season, number)| (season == 0, season, number))
+        });
+        Some(super::mixed::episode_focus(groups.iter().map(|group| {
+            let mut copies = group.iter().filter_map(row);
+            (
+                copies.clone().any(|r| r.info.preference.0),
+                copies.any(|r| r.info.watched),
+            )
+        })))
+    }
+
     /// A new page may add matched sources to a formerly single-source result.
     pub(super) fn rows(
         &mut self,
@@ -309,12 +362,14 @@ impl Browser {
             Choice::Plex(i) => plex.get(*i),
             Choice::Jellyfin(i) => jellyfin.get(*i),
         };
-        if catalog {
+        if catalog || term.is_empty() {
             join_folders(&mut groups, plex, jellyfin, !self.parents.is_empty());
         }
+        let next = self.order_episodes(&mut groups, row);
         groups
             .into_iter()
-            .filter_map(|mut choices| {
+            .enumerate()
+            .filter_map(|(position, mut choices)| {
                 // A late provider can insert earlier rows within this generation.
                 // Keep the path tied to the source offset instead of its grid position.
                 let (source, index) = match choices.first()? {
@@ -330,7 +385,7 @@ impl Browser {
                     if catalog {
                         true
                     } else if term.is_empty() {
-                        item.playable || item.shelf == Some(super::mixed::Group::Recent)
+                        item.playable || item.shelf.is_some()
                     } else {
                         relevant(item, term)
                     }
@@ -353,7 +408,7 @@ impl Browser {
                             if show_title.is_empty() {
                                 show_title = title;
                             }
-                            *show = Some(key.clone());
+                            *show = Some(if !item.playable && item.shelf.is_some() { key.episodes() } else { key.clone() });
                         }
                         Some(json!({"provider":name,"index":offset}))
                     })
@@ -387,7 +442,7 @@ impl Browser {
                 };
                 Some(
                     json!({"title":item.title,"detail":item.detail,"playable":item.playable,
-                "watchable":watchable,"choices":sources,"shelf":item.shelf.map(super::mixed::Group::key),
+                "nextEpisode":next == Some(position),"watchable":watchable,"choices":sources,"shelf":item.shelf.map(super::mixed::Group::key),
                 "path":path,"showPath":show_path,"showTitle":show_title,
                 "show":!show_path.is_empty(),"media":media,"summary":item.info.summary}),
                 )
@@ -413,12 +468,16 @@ fn join_folders(
     use super::search::Choice;
     let key = |item: &super::Row| {
         if !item.playable
-            && (item.info.collection
-                || (item.shelf == Some(super::mixed::Group::Recent) && item.info.series.is_some()))
+            && (item.info.collection || (item.shelf.is_some() && item.info.series.is_some()))
         {
-            Some((false, item.title.trim().to_lowercase()))
+            Some((
+                item.shelf.map_or("collection", super::mixed::Group::key),
+                item.title.trim().to_lowercase(),
+            ))
         } else if nested {
-            item.info.season.map(|number| (true, number.to_string()))
+            item.info
+                .season
+                .map(|number| ("season", number.to_string()))
         } else {
             None
         }
@@ -658,6 +717,56 @@ mod tests {
         assert!(matches!(slot.page(2), Some(Reply::Connect)));
         assert!(slot.selection(2, 0).is_none());
         assert!(slot.selection(1, 0).is_none());
+    }
+
+    /// screen: docs/screens/tv-show.screen.md#behaviours
+    #[test]
+    fn home_series_orders_both_sources_and_focuses_progress_then_unwatched() {
+        for shelf in [Group::Recent, Group::ForYou] {
+            let mut browser = Browser::default();
+            let mut show = folder("Show", Target::Collections);
+            show.shelf = Some(shelf);
+            show.info.target = None;
+            show.info.series = Some((
+                "Show".into(),
+                Target::Media(ItemKey::new("42").expect("id")),
+            ));
+            let home = browser.rows(1, "", &[show], &[]);
+            browser
+                .begin("", &json!({"path":home[0]["path"]}), Some(1))
+                .expect("open show");
+            let episode = |title: &str, season, number| {
+                let mut row = folder(title, Target::Collections);
+                row.info.target = None;
+                row.info.episode = Some((season, number));
+                row.playable = true;
+                row
+            };
+            let mut plex = [
+                episode("Next", 2, 1),
+                episode("Pilot", 1, 1),
+                episode("Special", 0, 1),
+            ];
+            let mut other = [episode("Ten", 1, 10), episode("Two", 1, 2)];
+            let rows = browser.rows(2, "", &plex, &other);
+            assert_eq!(
+                rows.iter()
+                    .map(|r| r["title"].as_str().expect("title"))
+                    .collect::<Vec<_>>(),
+                ["Pilot", "Two", "Ten", "Next", "Special"]
+            );
+            assert_eq!(rows[0]["choices"][0]["index"], 1);
+            assert_eq!(rows[0]["nextEpisode"], true);
+            plex[1].info.watched = true;
+            assert_eq!(browser.rows(3, "", &plex, &other)[1]["nextEpisode"], true);
+            for row in &mut other {
+                row.info.watched = true;
+            }
+            assert_eq!(browser.rows(4, "", &plex, &other)[3]["nextEpisode"], true);
+            other[1].info.watched = false;
+            plex[0].info.preference.0 = true;
+            assert_eq!(browser.rows(5, "", &plex, &other)[3]["nextEpisode"], true);
+        }
     }
 
     /// A source-provided folder, never a playable identity.

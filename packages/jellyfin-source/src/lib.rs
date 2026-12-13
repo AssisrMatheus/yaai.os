@@ -381,13 +381,15 @@ mod tests {
                 success(&json!({"StartIndex":1,"TotalRecordCount":4,"Items":[
                     {"Type":"Episode","Id":"x","SeriesId":"other","Name":"X","ParentIndexNumber":1,"IndexNumber":2},
                     {"Type":"Episode","Id":"u","SeriesId":"show","Name":"Unknown","ParentIndexNumber":1},
-                    {"Type":"Episode","Id":"a","SeriesId":"show","Name":"A","ParentIndexNumber":1,"IndexNumber":1}
+                    {"Type":"Episode","Id":"a","SeriesId":"show","Name":"A","ParentIndexNumber":1,"IndexNumber":1,"UserData":{"Played":true}}
                 ]}))
             }
         });
         let mut episode = playable("a", Kind::Episode);
         episode.series_id = Some("show".parse().unwrap());
         let order = client.playback_order(&episode).unwrap();
+        assert!(order[0].watched);
+        assert!(!order[1].watched);
         assert_eq!(
             order
                 .iter()
@@ -843,6 +845,7 @@ mod tests {
             index_end: None,
             duration: None,
             position: None,
+            watched: false,
             artwork: None,
             backdrop: None,
             logo: None,

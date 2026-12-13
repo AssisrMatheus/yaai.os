@@ -4112,6 +4112,11 @@ class HomeActivity : Activity() {
             if (row.optString("path").isNotBlank()) return openFolder(row)
         }
         if (libraryBusy) return
+        // screen: docs/screens/tv-show.screen.md#behaviours
+        if (active == 0 && catalog == null) {
+            val row = catalogRow(index)
+            if (row != null && row.optString("path").isNotBlank()) return openFolder(row)
+        }
         if (catalog == null && !fromDetails && shelves.key(index) == "library:recent" &&
             (controls.getOrNull(index + tabs)?.getTag(R.id.detail_summary) as? JSONObject)?.optBoolean("playable") == true) {
             inspectCard()
@@ -4839,6 +4844,7 @@ class HomeActivity : Activity() {
         if (destination.home) configureShelves()
         val focus = if (destination.home && !more && destination.focus < 0)
             search.rows.indices.minByOrNull { shelves.order.rank("library:" + search.rows[it].optString("shelf")) } ?: 0
+        else if (!more && destination.focus < 0) search.rows.indexOfFirst { it.optBoolean("nextEpisode") }.coerceAtLeast(0)
         else (if (more) selected - tabs else destination.focus).coerceIn(search.rows.indices)
         if (more) {
             resetGrid(keepSidebar = true)

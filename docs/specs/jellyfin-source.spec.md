@@ -75,6 +75,10 @@ For queued playback reload the single item through the authenticated recursive I
 
 ### Playback order
 
+Retain the unambiguous Played flag on each episode for Home focus.
+
+Home may request the same numbered episodes from a validated series handle without a current item. Playback still requires membership.
+
 Use the verified series episode listing across seasons in season and episode order, or the unique visible box set in server order. Keep only the current kind, require the current item and reject incomplete listings beyond 64 pages.
 
 ### Watched state

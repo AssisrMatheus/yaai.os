@@ -60,16 +60,28 @@ impl Plex {
         let Entry::Media(item) = page.entries.get(index)? else {
             return None;
         };
-        let details = if page.folder(index).is_some() {
-            super::description(None, None, None, false)
-        } else {
-            super::description(
-                item.summary.as_deref(),
-                item.duration,
-                item.resume,
-                playable(item.kind),
-            )
-        };
+        if page.folder(index).is_some() {
+            let origin = browser.client.connection().as_str();
+            let images = item.playback_group.as_ref().map(|id| {
+                let base = format!(
+                    "{}/library/metadata/{}",
+                    origin.trim_end_matches('/'),
+                    id.as_str()
+                );
+                (format!("{base}/art"), format!("{base}/thumb"))
+            });
+            return Some(super::mixed::show_artwork(
+                origin,
+                browser.client.token().header(),
+                images,
+            ));
+        }
+        let details = super::description(
+            item.summary.as_deref(),
+            item.duration,
+            item.resume,
+            playable(item.kind),
+        );
         let landscape = !primary
             && matches!(
                 item.kind,
@@ -323,7 +335,14 @@ impl catalog::Source for Plex {
             Target::Media(key) => Folder::Children(key),
             Target::Members(key) => Folder::Members(key),
             Target::Collections => Folder::Collections,
-            Target::Children(_) => return Reply::Failed,
+            Target::PlexEpisodes(key) => {
+                let Ok(items) = browser.client.series_episodes(&key) else {
+                    return Reply::Failed;
+                };
+                browser.pages = vec![Collection::items(items)];
+                return browser.current();
+            }
+            Target::Children(_) | Target::JellyfinEpisodes(_) => return Reply::Failed,
         };
         let Ok(page) = folder.fetch(&browser.client, 0) else {
             return Reply::Failed;
@@ -869,6 +888,8 @@ impl From<&Entry> for Row {
                         item.kind,
                         ItemKind::Movie | ItemKind::Episode | ItemKind::Season
                     ),
+                    episode: item.parent_index.zip(item.index),
+                    watched: item.watched,
                     season: item.index.filter(|_| item.kind == ItemKind::Season),
                     preference: catalog::preference(item.resume, item.duration, item.height),
                     summary: catalog::synopsis(item.summary.as_deref()),
@@ -1005,6 +1026,7 @@ impl<T: Transport> Browser<T> {
                         })
                     },
                     |item| item.playback_group.as_ref().map(ItemKey::as_str),
+                    |item| (item.parent_index, item.index),
                 )?;
                 let mut view = Collection::items(items);
                 view.mixed = Some(mixed);
@@ -1061,6 +1083,13 @@ impl<T: Transport> Browser<T> {
         };
         if let Some(folder) = page.folder(index) {
             let mut child = Collection::items(folder.episodes.clone());
+            child.focus = super::mixed::episode_focus(folder.episodes.iter().map(|item| {
+                (
+                    item.resume
+                        .is_some_and(|p| !p.is_zero() && item.duration.is_none_or(|d| p < d)),
+                    item.watched,
+                )
+            }));
             child.heading = Some(super::folder_heading(&folder.title, None));
             page.focus = index;
             self.pages.push(child);

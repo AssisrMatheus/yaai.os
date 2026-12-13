@@ -126,6 +126,8 @@ pub struct Item {
     pub duration: Option<Duration>,
     /// Saved position for this user.
     pub position: Option<Duration>,
+    /// Confirmed played by this viewer.
+    pub watched: bool,
     /// Same-server image endpoint without credentials.
     pub artwork: Option<String>,
     /// First local landscape image for a movie or series.
@@ -982,6 +984,7 @@ fn item_with_filter(server: &Server, row: RawRow, filter: RowFilter) -> Option<I
         index_end: index_end.value(),
         duration: row.duration,
         position: row.position,
+        watched: row.played.as_value() == Some(&true),
     })
 }
 
@@ -1064,18 +1067,21 @@ impl Jellyfin {
     /// # Errors
     /// Returns request, decoding or pagination errors.
     pub fn playback_order(&self, current: &Item) -> Result<Vec<Item>, Error> {
-        let (path, parent) = match current.kind {
+        let mut items = match current.kind {
             Kind::Episode => {
                 let Some(series) = current.series_id.as_ref() else {
                     return Ok(Vec::new());
                 };
-                (format!("Shows/{}/Episodes", series.as_ref()), None)
+                self.series_episodes(series)?
             }
             Kind::Movie => {
                 let Some(group) = self.movie_collection(&current.id)? else {
                     return Ok(Vec::new());
                 };
-                (String::new(), Some(group))
+                Self::ordered_items(
+                    |cursor| self.children(&group, cursor),
+                    |row| row.kind == Kind::Movie,
+                )?
             }
             Kind::Folder
             | Kind::Series
@@ -1086,29 +1092,43 @@ impl Jellyfin {
             | Kind::Audio
             | Kind::Other => return Ok(Vec::new()),
         };
+        if !items.iter().any(|row| row.id == current.id) {
+            items.clear();
+        }
+        Ok(items)
+    }
+
+    /// Read all numbered episodes belonging to a verified series.
+    /// spec: docs/specs/jellyfin-source.spec.md#playback-order
+    /// # Errors
+    /// Returns request, decoding or pagination errors.
+    pub fn series_episodes(&self, series: &ItemId) -> Result<Vec<Item>, Error> {
+        let path = format!("Shows/{}/Episodes", series.as_ref());
+        let mut items = Self::ordered_items(
+            |cursor| self.page(&path, &[], cursor),
+            |row| {
+                row.kind == Kind::Episode
+                    && row.series_id.as_ref() == Some(series)
+                    && row.parent_index.is_some()
+                    && row.index.is_some()
+            },
+        )?;
+        items.sort_by_key(|row| (row.parent_index, row.index));
+        Ok(items)
+    }
+
+    /// Collect a complete series or movie box set before exposing its order.
+    fn ordered_items(
+        fetch: impl Fn(Option<Cursor>) -> Result<Page, Error>,
+        keep: impl Fn(&Item) -> bool,
+    ) -> Result<Vec<Item>, Error> {
         let mut cursor = None;
         let mut items = Vec::new();
         for _ in 0..64 {
-            let page = if let Some(group) = &parent {
-                self.children(group, cursor)?
-            } else {
-                self.page(&path, &[], cursor)?
-            };
-            items.extend(page.items.into_iter().filter(|row| {
-                row.kind == current.kind
-                    && (parent.is_some()
-                        || row.series_id == current.series_id
-                            && row.parent_index.is_some()
-                            && row.index.is_some())
-            }));
+            let page = fetch(cursor)?;
+            items.extend(page.items.into_iter().filter(&keep));
             cursor = page.next;
             if cursor.is_none() {
-                if !items.iter().any(|row| row.id == current.id) {
-                    return Ok(Vec::new());
-                }
-                if parent.is_none() {
-                    items.sort_by_key(|row| (row.parent_index, row.index));
-                }
                 return Ok(items);
             }
         }

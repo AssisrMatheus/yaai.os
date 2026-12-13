@@ -491,20 +491,7 @@ impl<T: Transport> PlexServerClient<T> {
                 let Some(series) = item.playback_group.clone() else {
                     return Ok(Vec::new());
                 };
-                let mut episodes: Vec<Item> = self
-                    .all_leaves(&series)?
-                    .into_iter()
-                    .filter(|row| {
-                        row.kind == ItemKind::Episode
-                            && row.parent_index.is_some()
-                            && row.index.is_some()
-                            && row
-                                .playback_group
-                                .as_ref()
-                                .is_none_or(|group| *group == series)
-                    })
-                    .collect();
-                episodes.sort_by_key(|row| (row.parent_index, row.index));
+                let episodes = self.series_episodes(&series)?;
                 Ok(verified_line(episodes, &item.key))
             }
             ItemKind::Movie => {
@@ -537,6 +524,28 @@ impl<T: Transport> PlexServerClient<T> {
             | ItemKind::Track
             | ItemKind::Other => Ok(Vec::new()),
         }
+    }
+
+    /// Numbered episodes of a verified show, excluding foreign leaves.
+    /// # Errors
+    /// Returns a server or pagination error for an incomplete listing.
+    // spec: docs/specs/plex-source.spec.md#playback-order
+    pub fn series_episodes(&self, series: &ItemKey) -> Result<Vec<Item>, PlexError> {
+        let mut episodes: Vec<Item> = self
+            .all_leaves(series)?
+            .into_iter()
+            .filter(|row| {
+                row.kind == ItemKind::Episode
+                    && row.parent_index.is_some()
+                    && row.index.is_some()
+                    && row
+                        .playback_group
+                        .as_ref()
+                        .is_none_or(|group| group == series)
+            })
+            .collect();
+        episodes.sort_by_key(|row| (row.parent_index, row.index));
+        Ok(episodes)
     }
 
     /// Every episode of a series across its seasons, from one bounded `allLeaves` listing.

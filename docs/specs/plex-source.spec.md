@@ -59,6 +59,8 @@ Keep the validated parent key for episodes and tracks only. Playback may read th
 
 ### Playback order
 
+Home may request the same numbered episodes from a validated series handle without a current item. Playback still requires membership.
+
 Read up to 64 pages of series allLeaves and sort by season and episode. Resolve a unique movie collection tag through type 18 and its index, then use the collection rating key and member order. Keep only an ordered set containing the current movie or episode. Fail closed on incomplete pagination.
 
 ### Watched state

@@ -26,7 +26,7 @@ impl Group {
     }
 }
 
-/// First occurrence supplies art. The local folder retains every episode in provider order.
+/// Keep local episodes for providers without a usable series route.
 pub(super) struct Series<T> {
     /// Exact provider series label.
     pub title: String,
@@ -63,6 +63,7 @@ impl<T> Mixed<T> {
                 #[cfg(any(target_os = "android", test))]
                 {
                     row.info.watchable = false;
+                    row.info.summary.clear();
                 }
                 row.kind = MediaKind::Title;
             }
@@ -78,6 +79,7 @@ pub(super) fn load<T: Clone, E>(
     key: impl Fn(&T) -> &str,
     show: impl Fn(&T) -> Option<&str>,
     series_id: impl Fn(&T) -> Option<&str>,
+    numbers: impl Fn(&T) -> (Option<u32>, Option<u32>),
 ) -> Result<(Vec<T>, Mixed<T>), E> {
     let resume = match fetch(Shelf::Resume) {
         Err(error) if denied(&error) => return Err(error),
@@ -135,6 +137,79 @@ pub(super) fn load<T: Clone, E>(
         }
     }
     mixed.suggestions = items.len();
-    items.extend(suggestions);
+    for folder in mixed.folders.values_mut() {
+        folder.episodes.sort_by_key(|item| {
+            let (season, episode) = numbers(item);
+            (
+                season.is_none_or(|n| n == 0),
+                season,
+                episode.is_none(),
+                episode,
+            )
+        });
+    }
+    let mut suggested = HashSet::new();
+    for item in suggestions {
+        if let (Some(title), Some(id)) = (show(&item), series_id(&item)) {
+            let group = (title.to_owned(), Some(id.to_owned()));
+            if !suggested.insert(group) {
+                continue;
+            }
+            let _ = mixed.folders.insert(
+                items.len(),
+                Series {
+                    title: title.to_owned(),
+                    episodes: vec![item.clone()],
+                },
+            );
+        }
+        items.push(item);
+    }
     Ok((items, mixed))
+}
+
+/// A grouped card can use only images belonging to its verified series.
+/// spec: docs/specs/tv-library.spec.md#discovery
+#[cfg(any(target_os = "android", test))]
+pub(super) fn show_artwork(
+    origin: &str,
+    header: (&str, &str),
+    images: Option<(String, String)>,
+) -> serde_json::Value {
+    let (backdrop, poster) = images.unzip();
+    super::artwork_plan(
+        &super::description(None, None, None, false),
+        origin,
+        header,
+        backdrop.as_deref(),
+        poster.as_deref(),
+        None,
+    )
+}
+
+/// spec: docs/specs/tv-library.spec.md#discovery
+#[test]
+fn show_cards_use_the_series_backdrop_then_poster_or_omit_credentials() {
+    let origin = "https://media.invalid";
+    let header = ("Authorization", "fixture");
+    let art = show_artwork(
+        origin,
+        header,
+        Some((
+            format!("{origin}/series/art"),
+            format!("{origin}/series/thumb"),
+        )),
+    );
+    assert_eq!(art["cover"], "https://media.invalid/series/art");
+    assert_eq!(art["fallback"], "https://media.invalid/series/thumb");
+    assert!(show_artwork(origin, header, None).get("value").is_none());
+}
+
+/// Prefer valid progress, then the earliest unplayed episode, then the first for a rewatch.
+/// spec: docs/specs/tv-library.spec.md#discovery
+pub(super) fn episode_focus(states: impl Iterator<Item = (bool, bool)>) -> usize {
+    states
+        .enumerate()
+        .min_by_key(|(_, (started, watched))| (!started, *watched))
+        .map_or(0, |(index, _)| index)
 }

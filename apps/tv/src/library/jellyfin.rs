@@ -394,6 +394,7 @@ impl<K> View<K> {
                         .filter(|title| item.kind == Kind::Episode && !title.trim().is_empty())
                 },
                 |item| item.series_id.as_ref().map(AsRef::as_ref),
+                |item| (item.parent_index, item.index),
             )?;
             (Query::Mixed(mixed), items, None)
         } else {
@@ -884,7 +885,14 @@ impl<B: Backend> Core<B> {
                         query: Query::Collection(Shelf::Recent),
                         items: folder.episodes.clone(),
                         next: None,
-                        focus: 0,
+                        focus: super::mixed::episode_focus(folder.episodes.iter().map(|item| {
+                            (
+                                item.position.is_some_and(|p| {
+                                    !p.is_zero() && item.duration.is_none_or(|d| p < d)
+                                }),
+                                item.watched,
+                            )
+                        })),
                     };
                     let reply = child.reply();
                     view.focus = index;
@@ -1315,16 +1323,28 @@ impl Jellyfin {
         };
         let view = connection.browse.current.as_ref()?;
         let item = view.items.get(index)?;
-        let details = if view.folder(index).is_some() {
-            super::description(None, None, None, false)
-        } else {
-            super::description(
-                item.overview.as_deref(),
-                item.duration,
-                item.position,
-                is_playable(item.kind),
-            )
-        };
+        if view.folder(index).is_some() {
+            let origin = connection.client.server_root();
+            let images = item.series_id.as_ref().map(|id| {
+                let base = format!(
+                    "{}/Items/{}/Images",
+                    origin.trim_end_matches('/'),
+                    id.as_ref()
+                );
+                (format!("{base}/Backdrop/0"), format!("{base}/Primary"))
+            });
+            return Some(super::mixed::show_artwork(
+                origin,
+                (AUTH_HEADER, connection.client.authorization()),
+                images,
+            ));
+        }
+        let details = super::description(
+            item.overview.as_deref(),
+            item.duration,
+            item.position,
+            is_playable(item.kind),
+        );
         Some(super::artwork_plan(
             &details,
             connection.client.server_root(),
@@ -1567,12 +1587,21 @@ impl catalog::Source for Jellyfin {
             return Reply::Connect;
         };
         let (query, result) = match target {
+            Target::JellyfinEpisodes(key) => {
+                let page = client
+                    .series_episodes(&key)
+                    .map(|items| yaai_jellyfin_source::catalogue::Page { items, next: None });
+                (Query::Children(key), page)
+            }
             Target::Children(key) => {
                 let page = client.children(&key, None);
                 (Query::Children(key), page)
             }
             Target::Collections => (Query::Collections, client.collections(None)),
-            Target::Section(_) | Target::Media(_) | Target::Members(_) => return Reply::Failed,
+            Target::PlexEpisodes(_)
+            | Target::Section(_)
+            | Target::Media(_)
+            | Target::Members(_) => return Reply::Failed,
         };
         match result {
             Ok(page) => {
@@ -1702,6 +1731,8 @@ fn row(item: &Item) -> Row {
                 None
             },
             watchable: matches!(item.kind, Kind::Movie | Kind::Episode | Kind::Season),
+            episode: item.parent_index.zip(item.index),
+            watched: item.watched,
             season: item.index.filter(|_| item.kind == Kind::Season),
             preference: catalog::preference(item.position, item.duration, item.height),
             summary: catalog::synopsis(item.overview.as_deref()),
@@ -2123,6 +2154,7 @@ mod tests {
             index: None,
             duration: None,
             position: None,
+            watched: false,
             backdrop: None,
             logo: None,
             artwork: Some(format!(
@@ -2871,6 +2903,9 @@ mod tests {
         let episode = |id: &str| {
             let mut row = item(id, id, Kind::Episode);
             row.series = Some("Delta".into());
+            row.parent_index = Some(1);
+            row.index = Some(if id == "two" { 2 } else { 3 });
+            row.watched = id == "two";
             row
         };
         for items in [
@@ -2907,7 +2942,7 @@ mod tests {
                 ])
         );
         assert!(
-            matches!(send(&mut session, &mut store, &Request::Open(1)), Reply::Page(rows, false, 0) if rows.iter().map(|row| row.title.as_str()).eq(["three","two"]))
+            matches!(send(&mut session, &mut store, &Request::Open(1)), Reply::Page(rows, false, 1) if rows.iter().map(|row| row.title.as_str()).eq(["two","three"]))
         );
         assert!(
             matches!(send(&mut session, &mut store, &Request::Back), Reply::Page(rows, false, 1) if rows.iter().any(|row| row.title == "Delta" && !row.playable))
@@ -2940,6 +2975,7 @@ mod tests {
             vec![episode("pilot", Some("first"))],
             vec![
                 episode("next", Some("first")),
+                episode("later", Some("first")),
                 episode("remake", Some("second")),
                 episode("unknown", None),
             ],
@@ -2957,7 +2993,7 @@ mod tests {
         };
         assert_eq!(
             rows.iter().map(|r| r.title.as_str()).collect::<Vec<_>>(),
-            ["pilot", "Delta", "Delta", "Delta", "next"]
+            ["pilot", "Delta", "Delta", "Delta", "Delta"]
         );
         let mut catalog = catalog::Browser::default();
         catalog

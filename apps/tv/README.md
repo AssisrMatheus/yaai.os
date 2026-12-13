@@ -74,6 +74,8 @@ adb -s "$tv" shell am start -S -n os.yaai.tv/.HomeActivity
 
 To clear the credential, run the same write with empty input. Revoke an unused token in GitHub.
 Home checks at startup and hourly. Select the download icon after Settings and follow Android’s install prompts.
+On first use, allow installs from yaai.os in Android settings. If the Shield returns to the viewer picker,
+select a viewer and choose Update again. Select Install when Android asks.
 Use the same signing identity for all releases. Never share the private APK or the keystore.
 
 ## Provision the HY450 Max

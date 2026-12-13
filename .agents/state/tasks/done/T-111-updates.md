@@ -13,8 +13,8 @@ Conditional update icon after Settings downloads newer GitHub APK and opens inst
 
 ## Done when
 
-- [ ] Conditional update icon after Settings downloads newer GitHub APK and opens installer, Changesets Actions release build
-- [ ] Applicable regression checks and docs are current
+- [x] Conditional update icon after Settings downloads newer GitHub APK and opens installer, Changesets Actions release build
+- [x] Applicable regression checks and docs are current
 
 ## Notes / evidence
 
@@ -37,3 +37,7 @@ Combined cleanup for T-109 through T-111. Private target/debug measured 22,248,9
 Owner requested future reuse on HY450 Max. Provisioned the Shield and verified private release API access from the owner-only environment file outside Git. Future projector setup is documented in the TV README.
 
 Hosted run 49125361441 compiled Rust for both targets in 8m31s. Concurrent Kotlin builds exhausted the default heap. Serialize Gradle work with a 3 GiB in-process compiler on hosted runners.
+
+Run 49126967244 passed versioning, testing, signing and publication. Changesets generated 4837d06 and tv-v0.1.1. On Shield, the private feed revealed Update to the right of Settings. After allowing installs for yaai.os, Android returned to profile selection. A second activation downloaded and staged the package and Install updated in place. Android reported version 1001. The installed APK SHA-256 matched the GitHub digest 4c0935a900117bf8c208cf8237be4f4ffb32150396c206021fadf06dca3801c2. The icon disappeared, the signed-in Videos feed remained available and the profile survived. See /tmp/yaai111-updatefocus.png, downloading, nativeinstall, installed and releasedvideos. No changeset remains. Hosted ShellCheck flagged unquoted braces in the retry branch. Quoted the revision and verified all workflows locally with ShellCheck and actionlint. Final warm debug outputs measured 1,729,548 KiB.
+
+2026-12-13 fresh independent Codex review PASS for 9e6e9e4..4837d06 plus 80a5e22. Verified six Shield captures, download digest, CI results, documentation and local workflow checks.

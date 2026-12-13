@@ -1,5 +1,8 @@
 # Progress
 
+- T-111 signed 0.1.1 installed from private GitHub Releases on Shield. See the TV README for HY450 Max provisioning.
+- T-110 Shield removed one test video from History and another from recommendations.
+- T-109 Shield confirmed channel, relative upload time and playback-only recording views.
 - T-108 accepted at 277bfd8. YouTube titles and quiet skips verified on Shield.
 - T-106 accepted. Deduplicated shelves and live source choice deployed to Shield.
 - T-107 accepted at 3beaead. YouTube frames verified on Shield.
@@ -11,9 +14,9 @@
 - T-100 accepted. Shield search matches SmartTube with DeArrow enabled.
 - T-099 implemented. Projector hardware verification blocked pending ADB.
 
-G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-youtube-playback.md.
+G3 delivers the Shield MVP. See tasks/open/T-003-tv.md. Latest handoff: handoff/2026-12-13-tv-releases.md.
 
-Open 2, blocked 1, done 105. No active jobs. T-099 awaits projector ADB.
+Open 2, blocked 1, done 108. T-099 awaits projector ADB.
 
 - T-098 accepted. Shield checks recorded in latest handoff.
 

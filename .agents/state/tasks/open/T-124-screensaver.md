@@ -3,7 +3,7 @@
 - Goal: Idle display
 - Agent: main
 - Oracle: TV unit tests and emulator preview, wake and return
-- Attempts: 1/3
+- Attempts: 2/3
 - Depends on: none
 - Children: none
 
@@ -27,4 +27,5 @@ None.
 
 ## Attempt log
 
-1. Implement and verify.
+1. Independent review found muted Live TV preview and Off timer edge cases.
+2. Treat muted playback as video and stop the timer after dismissing a manual preview. Repeat emulator checks.

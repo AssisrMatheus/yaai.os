@@ -19,7 +19,7 @@ A photograph against black. Local time in the upper right. At lower left, show a
 
 ## Data
 
-Fetch Earth views from the NASA Image and Video Library at runtime. Restrict to public domain NASA astronaut photographs from the ISS. Never send viewer information.
+Only after selecting a delay or requesting a preview, fetch Earth views from the NASA Image and Video Library at runtime. Restrict to public domain NASA astronaut photographs from the ISS. Never send viewer information.
 
 ## States
 
@@ -52,3 +52,15 @@ Dismiss to the prior focus, including Preview in [[screens/tv-settings.screen]].
 ## Input and accessibility
 
 Consume the waking key or pointer gesture. Keep text legible over bright scenes. Honour the system clock format.
+
+## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/LivePlayback.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/LiveTv.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/OrbitPhotos.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/Screensaver.kt`
+- `apps/tv/src/main/res/layout/screensaver.xml`
+- `apps/tv/src/main/res/drawable/orbit_shade.xml`
+- `apps/tv/src/test/kotlin/os/yaai/tv/ScreensaverTest.kt`
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/DialogueCheck.kt`

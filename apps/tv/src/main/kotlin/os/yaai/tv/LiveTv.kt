@@ -47,6 +47,8 @@ internal class LiveTv(
     private var active = false
     private var guide: LiveGuide? = null
     private var playback: LivePlayback? = null
+    // screen: docs/screens/tv-screensaver.screen.md#lifecycle
+    val idleMedia get() = playback?.idleMedia
     private var prompt: AlertDialog? = null
     private var reminder: AlertDialog? = null
     private var navbar = false

@@ -85,7 +85,7 @@ it is chosen. Confirm saves for this viewer; Back keeps the saved look.
 
 ### Device controls
 
-Open Screensaver to choose Off, 1, 2, 5, 10 or 15 minutes of inactivity (default 5), toggle dimming before it starts, or preview now. Save on this TV across profiles. Preview works even when disabled. Back returns to the same row.
+Open NASA screensaver to choose Off (default), 1, 2, 5, 10 or 15 minutes of inactivity, toggle dimming before it starts, or preview now. Save on this TV across profiles. Preview works even when disabled. Back returns to the same row.
 
 Sleep timer is device-wide. Offer Off and every whole hour from 1 through 10. Show remaining time. Replace or cancel the prior alarm when selected. At expiry request full shutdown from Android once. Never simulate shutdown with standby, open Settings or replay an expired alarm after reboot. Explain that firmware can refuse the request. Report rejection when Android returns an error.
 
@@ -145,3 +145,4 @@ Keep underlying content out of focus and accessibility traversal.
 - `apps/tv/src/main/kotlin/os/yaai/tv/ViewerSettings.kt`
 - `apps/tv/src/main/res/layout/settings_page.xml`
 - `apps/tv/src/main/res/layout/setting.xml`
+- `apps/tv/src/main/res/drawable/orbit_icon.xml`

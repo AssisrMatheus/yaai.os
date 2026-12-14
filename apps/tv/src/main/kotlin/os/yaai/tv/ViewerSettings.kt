@@ -96,6 +96,7 @@ internal class ViewerSettings(
     private val youtube: (Boolean) -> Unit = {},
     private val twitch: (Int) -> Unit = {},
     private val remote: LanRemote? = null,
+    private val saver: Screensaver? = null,
     private val readServices: ((JSONObject) -> Unit) -> Unit = { done ->
         done(JSONObject().put("source", "none").put("plex", false).put("jellyfin", false)
             .put("youtube", false).put("twitch", false))
@@ -155,6 +156,7 @@ internal class ViewerSettings(
         PROFILE(R.string.switch_profile, R.drawable.player_queue),
         PROJECTOR(R.string.projector, R.drawable.player_tv),
         HOME_APP(R.string.home_app, R.drawable.player_tv),
+        SAVER(R.string.screensaver, R.drawable.orbit_icon),
         SLEEP(R.string.sleep_timer, R.drawable.vision_icon_watch_later),
         UPDATES(R.string.check_updates, R.drawable.tv_update),
         REMOTE(R.string.lan_remote, R.drawable.player_server),
@@ -175,6 +177,37 @@ internal class ViewerSettings(
     }
 
     private var projector = false
+
+    private fun delayLabel(minutes: Int) = if (minutes == 0) labelsContext.getString(R.string.setting_off)
+        else labelsContext.getString(R.string.saver_minutes, minutes)
+
+    // screen: docs/screens/tv-settings.screen.md#device-controls
+    private fun screensaver(viewer: String, prefs: JSONObject?, parent: Int, focus: Int = 0) {
+        val idle = saver ?: return
+        val times = idle.delays.map {
+            SettingRow(delayLabel(it), icon = R.drawable.orbit_icon)
+        }
+        val selected = idle.delays.indexOf(idle.minutes)
+        val rows = listOf(
+            SettingRow(labelsContext.getString(R.string.saver_delay), times[selected].title,
+                R.drawable.orbit_icon, opens = true),
+            SettingRow(labelsContext.getString(R.string.saver_dim),
+                labelsContext.getString(if (idle.dim) R.string.setting_on else R.string.setting_off)),
+            SettingRow(labelsContext.getString(R.string.saver_preview), icon = R.drawable.player_play)
+        )
+        display(labelsContext.getString(R.string.screensaver), rows, focus, { show(viewer, prefs, parent) }) { row ->
+            fun restore() = screensaver(viewer, prefs, parent, row)
+            when (row) {
+                0 -> display(rows.first().title, times, selected, { restore() }, selected) {
+                    idle.minutes = idle.delays[it]
+                    restore()
+                }
+                1 -> { idle.dim = !idle.dim; restore() }
+                2 -> idle.preview()
+            }
+        }
+    }
+
 
     fun detectProjector() {
         worker.execute {
@@ -231,13 +264,19 @@ internal class ViewerSettings(
             when (it) {
                 Group.PROJECTOR -> projector
                 Group.DEVICE, Group.HOME_APP, Group.UPDATES, Group.SLEEP -> true
+                Group.SAVER -> saver != null
                 Group.REMOTE -> remote != null
                 else -> prefs != null
             }
         }
         val rows = groups.map { group ->
-            val value = if (group == Group.SLEEP) SleepTimer.label(labelsContext) else if (group == Group.REMOTE) labelsContext.getString(
-                if (remote?.enabled == true) R.string.setting_on else R.string.setting_off) else null
+            val value = when (group) {
+                Group.SAVER -> saver?.minutes?.let(::delayLabel)
+                Group.SLEEP -> SleepTimer.label(labelsContext)
+                Group.REMOTE -> labelsContext.getString(
+                    if (remote?.enabled == true) R.string.setting_on else R.string.setting_off)
+                else -> null
+            }
             SettingRow(labelsContext.getString(group.title), value, icon = group.icon,
                 opens = group !in listOf(Group.DEVICE, Group.HOME_APP, Group.REMOTE))
         }
@@ -246,6 +285,7 @@ internal class ViewerSettings(
                 Group.SHELVES -> if (prefs != null) scopes(viewer, prefs, 0)
                 Group.PROJECTOR -> projection(viewer, prefs, index)
                 Group.HOME_APP -> host.chooseHome()
+                Group.SAVER -> screensaver(viewer, prefs, index)
                 Group.SLEEP -> {
                     val selected = SleepTimer.selected(host)
                     val times = (0..10).map { hours ->

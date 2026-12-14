@@ -25,6 +25,7 @@ import androidx.media3.ui.SubtitleView
 // spec: docs/specs/android-video.spec.md#device-dialogue-check
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class DialogueCheck : Instrumentation() {
+    private var saver = false
     private var scopes = false
     private var details = false
     private var browse = false
@@ -34,6 +35,7 @@ class DialogueCheck : Instrumentation() {
 
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
+        saver = arguments?.getString("check") == "screensaver"
         promotions = arguments?.takeIf { it.getString("check") == "promotions" }
         scopes = arguments?.getString("check") == "scopes"
         details = arguments?.getString("check") == "details"
@@ -49,6 +51,12 @@ class DialogueCheck : Instrumentation() {
             promotions?.let {
                 stage = "promotions"
                 finish(Activity.RESULT_OK, checkPromotions(it))
+                return
+            }
+            if (saver) {
+                stage = "screensaver"
+                checkSaver()
+                finish(Activity.RESULT_OK, Bundle().apply { putString("screensaver", "passed") })
                 return
             }
             if (streams) {
@@ -145,6 +153,35 @@ class DialogueCheck : Instrumentation() {
     }
 
     // spec: docs/specs/android-video.spec.md#matroska-attachments
+    // screen: docs/screens/tv-screensaver.screen.md#input-and-accessibility
+    private fun checkSaver() {
+        val host = startActivitySync(Intent(targetContext, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        waitForIdleSync()
+        runOnMainSync {
+            val original = host.currentFocus
+            var sample: IdleMedia? = null
+            val idle = Screensaver(host, { false }) { sample }
+            for (item in listOf(null, IdleMedia("Film", false, true), IdleMedia("Track", true, false))) {
+                sample = item
+                idle.preview()
+                val title = host.findViewById<android.widget.TextView>(R.id.saver_title)
+                val state = host.findViewById<android.widget.TextView>(R.id.saver_state)
+                check(title.isShown == (item != null))
+                if (item != null) {
+                    check(title.text.toString() == item.title)
+                    check(title.compoundDrawablesRelative.first() != null)
+                }
+                check(state.isShown == (item?.paused == true))
+                check(state.text == host.getString(R.string.saver_paused))
+                val key = android.view.KeyEvent.KEYCODE_DPAD_CENTER
+                check(idle.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key)))
+                check(idle.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key)))
+                check(host.findViewById<android.view.View>(R.id.orbit) == null)
+                check(host.currentFocus === original)
+            }
+        }
+    }
+
     private fun checkAttachments() {
         // EBML id 0x1941A469, three-byte vint length 1 MiB. Fail on *any* payload read.
         val header = byteArrayOf(0x19, 0x41, 0xa4.toByte(), 0x69, 0x30, 0, 0)

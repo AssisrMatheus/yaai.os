@@ -154,6 +154,9 @@ internal class LivePlayback(
     }
 
     val showing get() = !failed
+    // screen: docs/screens/tv-screensaver.screen.md#lifecycle
+    val idleMedia get() = if (failed) null else
+        IdleMedia(title.text, false, state == "ready" && !player.autoplay)
 
     fun matches(plan: JSONObject) = !failed && plan.optString("url") == url
 

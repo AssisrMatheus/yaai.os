@@ -71,6 +71,7 @@ internal class SettingsPage(private val host: Activity) {
                 val view = convertView ?: host.layoutInflater.inflate(layout, parent, false)
                 view.setBackgroundResource(R.drawable.setting_row)
                 val row = rows[position]
+                view.pointerIcon = android.view.PointerIcon.getSystemIcon(host, android.view.PointerIcon.TYPE_HAND)
                 val label = if (view is TextView) view else view.findViewById<TextView>(android.R.id.text1)
                 label.text = row.title
                 row.swatch?.let { color ->

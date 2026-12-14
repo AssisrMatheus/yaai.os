@@ -269,6 +269,7 @@ class HomeActivity : Activity() {
         updates.check()
         settings.detectProjector()
         starts.resume()
+        saver.focus(hasWindowFocus())
         liveTv.resume()
         if (active == 5) discover()
         if (active == 7 && streamPage.checkingReturns) checkReturns()
@@ -277,6 +278,7 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/tv-home.screen.md#lifecycle
     override fun onPause() {
+        saver.focus(false)
         updates.dismiss()
         remote.pause()
         historyPrompt?.dismiss()
@@ -321,6 +323,7 @@ class HomeActivity : Activity() {
     // Android can consume the first directional key just to leave touch mode.
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        saver.focus(hasFocus && starts.resumed)
         if (hasFocus && ::controls.isInitialized) restoreRemote()
     }
 
@@ -331,7 +334,16 @@ class HomeActivity : Activity() {
         else if (!sidebar.focused) controls.getOrNull(selected)?.takeIf { it.isShown && it.isInTouchMode }?.requestFocusFromTouch()
     }
 
+    override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if (event.actionMasked == android.view.MotionEvent.ACTION_HOVER_MOVE ||
+            event.actionMasked == android.view.MotionEvent.ACTION_SCROLL) {
+            if (saver.pointer()) return true
+        }
+        return super.dispatchGenericMotionEvent(event)
+    }
+
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (saver.touch(event)) return true
         if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE && active == 0 && videoLayer == null) rail.clear()
         val handled = super.dispatchTouchEvent(event)
         if (event.actionMasked == android.view.MotionEvent.ACTION_UP) {
@@ -341,6 +353,7 @@ class HomeActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (saver.key(event)) return true
         if (!settings.visible && liveTv.key(event)) return true
         val key = event.keyCode
         if (settings.visible) {
@@ -4551,11 +4564,20 @@ class HomeActivity : Activity() {
         }
     }
 
+    // screen: docs/screens/tv-screensaver.screen.md#lifecycle
+    private val saver = Screensaver(this, { motion }) {
+        val video = videoLayer
+        if (video == null) liveTv.idleMedia
+        else if (playbackState in listOf("failed", "ended")) null
+        else IdleMedia(video.findViewById<TextView>(R.id.videoTitle).text, musicView != null,
+            playbackState == "ready" && surface?.autoplay == false)
+    }
+
     private val settings: ViewerSettings = ViewerSettings(this, { updates.manual() }, { openSystem(Intent(Settings.ACTION_SETTINGS)) },
         { profilePicker() }, { plex, forget -> openLibrary(plex, forget = forget, fromSettings = true) },
         { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
         readServices = ::readServices, manageTv = ::manageTv,
-        renameViewer = ::renameViewer, youtube = ::youtubeService, twitch = ::twitchService, remote = remote, save = ::storePreferences)
+        renameViewer = ::renameViewer, youtube = ::youtubeService, twitch = ::twitchService, remote = remote, saver = saver, save = ::storePreferences)
 
     // screen: docs/screens/tv-settings.screen.md#edit-profile
     private fun renameViewer(name: String, done: (Boolean) -> Unit) {

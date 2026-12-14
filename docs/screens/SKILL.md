@@ -34,6 +34,7 @@ The shared screen contract is rendered through each supporting theme's flow. See
 | Live streams                      | [[screens/livestreams.screen]]               |
 | TV show                           | [[screens/tv-show.screen]]                   |
 | TV settings                       | [[screens/tv-settings.screen]]               |
+| TV screensaver                    | [[screens/tv-screensaver.screen]]            |
 | Service pairing                   | [[screens/service-pairing.screen]]           |
 | TV subtitle controls              | [[screens/tv-subtitle-controls.screen]]      |
 | TV search                         | [[screens/tv-search.screen]]                 |

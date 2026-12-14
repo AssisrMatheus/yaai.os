@@ -1,5 +1,6 @@
 # Progress
 
+- T-124 in progress, main owns TV screensaver. Open 3, blocked 1, done 120.
 - T-123 accepted. [TV shuffle](handoff/2026-12-14-shuffle.md) covers playback and verification. Open 2, blocked 1, done 120.
 
 - T-099 remains blocked on physical checks. [HY450 Max Settings](handoff/2026-12-14-hy450-settings.md) records live status and the private test build. Open 2, blocked 1, done 119.

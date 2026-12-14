@@ -85,6 +85,8 @@ it is chosen. Confirm saves for this viewer; Back keeps the saved look.
 
 ### Device controls
 
+Open Screensaver to choose Off, 1, 2, 5, 10 or 15 minutes of inactivity (default 5), toggle dimming before it starts, or preview now. Save on this TV across profiles. Preview works even when disabled. Back returns to the same row.
+
 Sleep timer is device-wide. Offer Off and every whole hour from 1 through 10. Show remaining time. Replace or cancel the prior alarm when selected. At expiry request full shutdown from Android once. Never simulate shutdown with standby, open Settings or replay an expired alarm after reboot. Explain that firmware can refuse the request. Report rejection when Android returns an error.
 
 Remote commands are independent of the system Settings app. Do not offer a Developer options shortcut. An explicit remote intent may ask Android to open a panel. Report package visibility, enabled state, Android version and resolvable Settings handlers through authenticated read-only status without opening anything.
@@ -108,6 +110,8 @@ On projector hardware or devices with HDMI input, offer Projector and inputs. Re
 The [HY450 Control project](https://github.com/visorcraft/HY450-Control) documents a retail H713 build, its native source and focus activities, and the calibration reset. [HDMI Launcher](https://github.com/vipluk/HDMI-Launcher) documents another Allwinner input path. [Clean Your TV](https://github.com/Gathin23/cleanyourtv/tree/main/examples/hotack-l018) documents the LuminaOS settings activity. Treat [M800](https://www.magcubic.com/products/magcubic-projector-m800) and [HY450 Max](https://www.magcubic.com/products/home-projector-hy450max) as separate device candidates. Detect capabilities at runtime. Verify the actual firmware, Home after reboot, remote return, HDMI signal changes, input delay and correction retention on hardware before claiming compatibility.
 
 ## Navigation
+
+Preview opens [[screens/tv-screensaver.screen]].
 
 Open [[screens/service-pairing.screen]] when a service issues a TV code.
 

@@ -95,6 +95,12 @@ Accept TV keys in this window, explicit Android settings actions, installed appl
 
 ### Projector and inputs
 
+Keep one Device settings entry for the native Android drawer. Leave individual network, Bluetooth and application panels inside Android.
+
+Some HY450 Max builds omit the standard Settings action but keep Android TV Settings. If the general Settings action fails, try the exported system activity `com.android.tv.settings/.MainSettings`, then `com.android.settings/.Settings` when available. Apply this fallback only to general Settings. Keep specific panel requests separate.
+
+Authenticated remote status includes the build display ID, board, hardware, reported chip model when available, known projection and input package states, accessible firmware activities and accessible native Settings destinations. Omit serial numbers, account data and unrelated installed apps. Discovery must leave the picture and input unchanged.
+
 Device settings opens Android settings. Default Home app requests the Android Home role for a result so the system knows which package is applying. Fall back to the system Home settings screen. Neither requires a viewer. Keep the stock launcher enabled because it can own projection, calibration and remote controls.
 
 On projector hardware or devices with HDMI input, offer Projector and inputs. Recheck connected HDMI passthrough inputs when opening the list and before switching. Route them to the native TV handler or, when no handler is exposed, a fullscreen Android TvView passthrough session. Never capture or decode HDMI frames in the launcher. Release the session on leaving the screen. Also expose available firmware input, projection, correction and focus tools. Warn before starting focus because it can clear a calibrated image. If Android blocks a destination, report the failure and retain Settings. Firmware can restrict individual tools to privileged apps.

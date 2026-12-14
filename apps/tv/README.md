@@ -165,5 +165,5 @@ Android 14 Settings is a privileged firmware component. Sideloading a normal APK
 Use `bin/tv-remote` for authenticated commands with the session key on stdin. Examples include
 `status`, `shell am start -a android.settings.WIFI_SETTINGS`, `shell input keyevent 22` and
 `launch com.android.settings`. The client maps the supported subset to protocol commands.
-Status lists the firmware’s visible Settings packages, handlers and shutdown permission at connection startup.
+Status lists build and board information, known Settings and projector packages, accessible controls and shutdown permission at connection startup. Choose Device settings to open the full native drawer. If the firmware omits the standard Settings action, yaai.os tries the installed Android TV and Android Settings activities directly.
 An unavailable package may be absent or hidden by the firmware. Acknowledgement does not prove an activity opened.

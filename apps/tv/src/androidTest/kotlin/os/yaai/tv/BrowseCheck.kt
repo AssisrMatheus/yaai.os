@@ -1,6 +1,8 @@
 package os.yaai.tv
 
 import android.app.Instrumentation
+import android.content.Intent
+import android.provider.Settings
 import android.view.KeyEvent
 import android.view.LayoutInflater
 import android.view.View
@@ -37,6 +39,20 @@ internal fun Instrumentation.checkBrowse() {
         check(firstRun.feedback() == R.string.find_failed && firstRun.failedServices() == listOf(R.string.youtube))
         // screen: docs/screens/tv-settings.screen.md#projector-and-inputs
         check(firmwareTools { false }.isEmpty())
+        val attempts = mutableListOf<Intent>()
+        val general = Intent(Settings.ACTION_SETTINGS)
+        check(openDestination(general, { true }) {
+            attempts.add(it)
+            if (it.component == null) throw android.content.ActivityNotFoundException()
+        })
+        check(attempts.size == 2 && attempts.first() === general)
+        check(attempts.last().component?.flattenToShortString() == "com.android.tv.settings/.MainSettings")
+        check(openDestination(general, { error("Already opened") }) {})
+        check(!openDestination(general, { false }) { throw SecurityException() })
+        check(!openDestination(Intent(Settings.ACTION_WIFI_SETTINGS), { error("Wrong panel") }) { throw SecurityException() })
+        check(openDestination(general, { true }) {
+            if (it.component?.packageName != "com.android.settings") throw SecurityException()
+        })
         val tools = firmwareTools { it.packageName in setOf("com.hysd.vafocus", "com.softwinner.awsource") }
         check(tools.map { it.label } == listOf(R.string.input_source, R.string.keystone, R.string.auto_keystone))
         check(tools.last().intent.component?.className == "com.hysd.vafocus.VajzActivity")

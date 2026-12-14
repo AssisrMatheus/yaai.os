@@ -6,6 +6,7 @@ import android.content.Intent
 import android.net.ConnectivityManager
 import android.net.LinkAddress
 import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
@@ -34,10 +35,17 @@ internal class LanRemote(private val host: Activity) {
     // Snapshot at bind time. Never start a system screen during discovery.
     private fun capabilities(): String {
         val manager = host.packageManager
-        val report = org.json.JSONObject().put("android", android.os.Build.VERSION.RELEASE)
-            .put("sdk", android.os.Build.VERSION.SDK_INT).put("model", android.os.Build.MODEL)
+        val report = org.json.JSONObject().put("android", Build.VERSION.RELEASE)
+            .put("sdk", Build.VERSION.SDK_INT).put("model", Build.MODEL)
+            .put("display", Build.DISPLAY).put("board", Build.BOARD).put("hardware", Build.HARDWARE)
+        if (Build.VERSION.SDK_INT >= 31) report.put("soc", Build.SOC_MODEL)
+        val roots = settingsRoots(host::firmwareActivity)
+        val controls = firmwareTools(host::firmwareActivity).mapNotNull { it.intent.component }
+        report.put("settingsRoots", org.json.JSONArray(roots.map { it.flattenToShortString() }))
+        report.put("projectorControls", org.json.JSONArray(controls.map { it.flattenToShortString() }))
         for (pkg in listOf("com.android.settings", "com.android.tv.settings", "com.htc.magcubicos",
-                "com.htc.luminaos", "com.htc.htcsettings")) {
+                "com.htc.luminaos", "com.htc.htcsettings", "com.softwinner.awlivetv",
+                "com.softwinner.awsource", "com.hysd.vafocus")) {
             val state = runCatching {
                 val info = manager.getApplicationInfo(pkg, android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS)
                 if (info.enabled) "enabled" else "disabled"

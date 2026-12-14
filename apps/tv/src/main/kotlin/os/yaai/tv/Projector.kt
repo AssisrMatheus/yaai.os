@@ -36,7 +36,7 @@ internal fun firmwareTools(available: (ComponentName) -> Boolean): List<Projecti
     tool(R.string.auto_keystone, "com.hysd.vafocus/.VajzActivity")
 }
 
-private fun Context.firmwareActivity(component: ComponentName): Boolean = runCatching {
+internal fun Context.firmwareActivity(component: ComponentName): Boolean = runCatching {
     val info = packageManager.getActivityInfo(component, 0)
     val system = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
     info.exported && info.enabled && info.applicationInfo.enabled &&
@@ -75,10 +75,22 @@ internal fun Context.projectionTools(): List<ProjectionTool> {
     return ports + tools + ProjectionTool(R.string.device_settings, Intent(Settings.ACTION_SETTINGS))
 }
 
-internal fun Activity.openSystem(intent: Intent) {
-    if (runCatching { startActivity(intent) }.isFailure) {
-        Toast.makeText(this, R.string.unavailable, Toast.LENGTH_SHORT).show()
+// screen: docs/screens/tv-settings.screen.md#projector-and-inputs
+internal fun settingsRoots(available: (ComponentName) -> Boolean): List<ComponentName> =
+    listOf(ComponentName("com.android.tv.settings", "com.android.tv.settings.MainSettings"),
+        ComponentName("com.android.settings", "com.android.settings.Settings")).filter(available)
+
+internal fun openDestination(intent: Intent, available: (ComponentName) -> Boolean, launch: (Intent) -> Unit): Boolean {
+    if (runCatching { launch(intent) }.isSuccess) return true
+    if (intent.action != Settings.ACTION_SETTINGS) return false
+    return settingsRoots(available).any { root ->
+        runCatching { launch(Intent(Intent.ACTION_MAIN).setComponent(root)) }.isSuccess
     }
+}
+
+internal fun Activity.openSystem(intent: Intent) {
+    if (!openDestination(intent, ::firmwareActivity, ::startActivity))
+        Toast.makeText(this, R.string.unavailable, Toast.LENGTH_SHORT).show()
 }
 
 private const val REQUEST_HOME_ROLE = 101

@@ -9,6 +9,8 @@ Use the emulator first for small UI fixes, focus, D-pad navigation, Back, loadin
 
 ## Start or reuse the emulator
 
+For first-run checks, use a separate disposable AVD or a fresh Android user. Never use `-wipe-data` on the shared AVD. The emulator can replace its saved disk before starting a read-only session.
+
 Run from the repository root on the Linux development host. Use Bash. The existing `yaai_spike_tv` Android TV 36 AVD uses x86_64. Set up each shell that runs commands.
 
 ```bash
@@ -69,6 +71,8 @@ adb -s "$tv" shell am start -n os.yaai.tv/.HomeActivity
 ```
 
 ## Drive the remote and check the result
+
+For a visual change, compare captures from the same starting state. Check the first usable frame, settled content and return from an action. Use the remote alone to find clipped labels, moving targets and lost focus. Check disconnected and failed loads separately. See [AI for UI prompts](https://aiforui.dev/prompts) and [[repo/writing#Interface copy]].
 
 After launch, use the screenshot command below to locate focus if the starting state is unknown. For a predictable path, send several key codes in one command and inspect one fresh screenshot at the destination. For example, with Home focused in the top bar, `adb -s "$tv" shell input keyevent 22 22 22 21` moves Right three times and Left once to Videos. For a path that calls for Down, Right, Down, Down, use the following command.
 

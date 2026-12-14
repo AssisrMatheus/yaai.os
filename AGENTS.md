@@ -92,6 +92,7 @@ These checkouts are gitignored. The research page links to upstream sources and 
 | `yaai-validate`    | Independently checking a task against its acceptance criteria                       |
 | `yaai-doc-change`  | Creating or changing anything under `docs/`                                         |
 | `yaai-screen`      | Adding, changing or implementing a screen or subview                                |
+| `stop-slop`        | Drafting or editing prose, including viewer-facing copy                             |
 | `yaai-tooling`     | Before a one-off script, or adding or changing a tool or `bin/` entry point         |
 | `yaai-delegate`    | Splitting work across sub-agents or asking for black-box verification               |
 | `graphify`         | Questions about the codebase, its structure or relationships                        |

@@ -54,8 +54,8 @@ Each runtime requires one manual step after cloning. Project files do nothing un
 | A role        | Put the file in `.agents/agents/`. Claude uses Markdown roles, Codex uses TOML roles, so each loader's own format must be satisfied.                             | Each runtime's role listing shows it.                               |
 | An MCP server | Add it to `.mcp.json` and `.codex/config.toml`. T3 inherits the provider's config.                                                                               | `graphify` shows how both are kept in step ([[repo/graphify]]).     |
 
-Do not copy a definition into a runtime folder (INV-AGENTS-001). The only third-party skill here is
-`.agents/skills/graphify/`; other skills are project skills.
+Do not copy a definition into a runtime folder (INV-AGENTS-001). Shared third-party skills include
+`graphify`, the Emil skills and `stop-slop`. Keep their licences with the upstream files.
 
 ## What was not verified live
 

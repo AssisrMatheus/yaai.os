@@ -32,6 +32,10 @@ Every `apps/*` and `packages/*` workspace gets its own `README.md` when it is cr
 
 Size: the root README fits on one screen (about 60 lines); a workspace README stays under 40 lines.
 
+## Interface copy
+
+Use the project’s `stop-slop` skill for viewer-facing prose. Read the heading, explanation and action together. Cut repeated service names and slogans. Keep the result of the action, recovery instructions, accessible names and exact provider terms. Check each translation in context.
+
 ## Agent documents
 
 Rules, distilled from writing-for-agents:

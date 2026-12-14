@@ -38,3 +38,9 @@ skill for the general doc steps (index, `.old/`, check).
    citations and the covered paths match.
 3. **Test the behaviours.** Each test names the behaviour or cites the doc heading it pins. Done when every Behaviours
    entry has a test, or the final reply names the untested entry and why.
+
+## Polish a screen
+
+- Compare the original screen and the change with the same data and focus. Check the layout against the theme’s type, spacing and colour roles.
+- Review visible copy with `stop-slop` and `docs/repo/writing.md#interface-copy`. Read the result in each supported locale.
+- Follow `docs/repo/android-tv-testing.md#drive-the-remote-and-check-the-result` on TV. Record the inputs and the observed focus after dismissal. Check again after delayed results arrive.

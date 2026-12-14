@@ -339,3 +339,9 @@ mod twitch;
 
 #[cfg(any(test, target_os = "android"))]
 mod update;
+
+#[cfg(any(test, target_os = "android"))]
+mod remote;
+
+#[cfg(any(test, target_os = "android"))]
+mod pairing;

@@ -71,6 +71,9 @@ internal class ViewerSettings(
     private val worker: java.util.concurrent.Executor,
     private val labelsContext: android.content.Context = host,
     private val renameViewer: (String, (Boolean) -> Unit) -> Unit,
+    private val youtube: (Boolean) -> Unit = {},
+    private val twitch: (Boolean) -> Unit = {},
+    private val remote: LanRemote? = null,
     private val save: (JSONObject, (Boolean) -> Unit) -> Unit
 ) {
     private var sheet: AlertDialog? = null
@@ -88,6 +91,7 @@ internal class ViewerSettings(
 
     fun close() {
         generation++
+        remote?.onChange = null
         saving = false
         sheet?.dismiss()
         sheet = null
@@ -124,6 +128,8 @@ internal class ViewerSettings(
         PROFILE(R.string.switch_profile, R.drawable.player_queue),
         PROJECTOR(R.string.projector, R.drawable.player_tv),
         HOME_APP(R.string.home_app, R.drawable.player_tv),
+        DEVELOPER(R.string.developer_options, R.drawable.player_equalizer),
+        REMOTE(R.string.lan_remote, R.drawable.player_server),
         DEVICE(R.string.device_settings, R.drawable.player_equalizer)
     }
 
@@ -131,6 +137,7 @@ internal class ViewerSettings(
                         checked: Int? = null, viewer: String? = null, caption: ((Int) -> SubtitleLook)? = null,
                         face: Int? = null, activate: (Int) -> Unit) {
         generation++
+        remote?.onChange = null
         saving = false
         sheet?.dismiss()
         sheet = null
@@ -195,12 +202,16 @@ internal class ViewerSettings(
         val groups = Group.entries.filter {
             when (it) {
                 Group.PROJECTOR -> projector
-                Group.DEVICE, Group.HOME_APP -> true
+                Group.DEVICE, Group.HOME_APP, Group.DEVELOPER -> true
+                Group.REMOTE -> remote != null
                 else -> prefs != null
             }
         }
         val rows = groups.map { group ->
-            SettingRow(labelsContext.getString(group.title), icon = group.icon, opens = group != Group.DEVICE && group != Group.HOME_APP)
+            val value = if (group == Group.REMOTE) labelsContext.getString(
+                if (remote?.enabled == true) R.string.setting_on else R.string.setting_off) else null
+            SettingRow(labelsContext.getString(group.title), value, icon = group.icon,
+                opens = group !in listOf(Group.DEVICE, Group.HOME_APP, Group.DEVELOPER, Group.REMOTE))
         }
         display(labelsContext.getString(R.string.settings), rows, focus, ::close, viewer = viewer, face = prefs?.optInt("avatar", 0)) { index ->
             when (val group = groups[index]) {
@@ -208,6 +219,8 @@ internal class ViewerSettings(
                 Group.PROJECTOR -> projection(viewer, prefs, index)
                 Group.HOME_APP -> host.chooseHome()
                 Group.DEVICE -> device()
+                Group.DEVELOPER -> host.openSystem(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+                Group.REMOTE -> remote?.toggle()
                 Group.EDIT -> if (prefs != null) edit(viewer, prefs, 0)
                 Group.PROFILE -> { close(); profile() }
                 Group.SERVICES -> connections(viewer, prefs, index)
@@ -215,24 +228,35 @@ internal class ViewerSettings(
                 else -> if (prefs != null) options(viewer, prefs, group, 0)
             }
         }
+        remote?.onChange = { show(viewer, prefs, groups.indexOf(Group.REMOTE)) }
     }
 
     // screen: docs/screens/tv-settings.screen.md
     fun connections(viewer: String, prefs: JSONObject?, focus: Int = Group.SERVICES.ordinal, selected: Int = 0) {
         primary = ViewerColor.from(prefs)
         scale = (prefs?.optInt("scale", 100) ?: 100) / 100f
-        val names = listOf(R.string.plex, R.string.jellyfin)
+        val names = listOf(R.string.plex, R.string.jellyfin, R.string.youtube, R.string.streams_twitch)
         val rows = names.map { SettingRow(labelsContext.getString(it), icon = R.drawable.player_server, opens = true) }
         display(labelsContext.getString(R.string.connected_services), rows, selected, { show(viewer, prefs, focus) }) { index ->
-            val actions = listOf(R.string.libraries, R.string.disconnect).map { SettingRow(labelsContext.getString(it), opens = true) }
+            // screen: docs/screens/youtube-library.screen.md#tv-connection
+            val videos = names[index] == R.string.youtube || names[index] == R.string.streams_twitch
+            val entry = if (videos) R.string.connect else R.string.pair_manage
+            val actions = listOf(entry, R.string.disconnect).map { SettingRow(labelsContext.getString(it), opens = true) }
+            fun choose(disconnect: Boolean) {
+                close()
+                when (names[index]) {
+                    R.string.youtube -> youtube(disconnect)
+                    R.string.streams_twitch -> twitch(disconnect)
+                    else -> services(index == 0, disconnect)
+                }
+            }
             display(rows[index].title, actions, 0, { connections(viewer, prefs, focus, index) }) { action ->
                 if (action == 0) {
-                    close()
-                    services(index == 0, false)
+                    choose(false)
                 } else {
                     sheet = android.app.AlertDialog.Builder(host).setTitle(rows[index].title)
                         .setMessage(R.string.disconnect).setNegativeButton(R.string.cancel, null)
-                        .setPositiveButton(R.string.disconnect) { _, _ -> close(); services(index == 0, true) }.show()
+                        .setPositiveButton(R.string.disconnect) { _, _ -> choose(true) }.show()
                 }
             }
         }

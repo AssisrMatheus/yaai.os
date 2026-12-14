@@ -239,6 +239,7 @@ class HomeActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        twitchAccount.cancel()
         settings.close()
         cancelQueue()
         closeVideo()
@@ -252,8 +253,18 @@ class HomeActivity : Activity() {
         enterHome()
     }
 
+    // screen: docs/screens/tv-settings.screen.md#device-controls
+    private val remote = LanRemote(this)
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == LanRemote.PICK_APK && resultCode == RESULT_OK) remote.install(data)
+        if (requestCode == pairingPicker) importPairing(if (resultCode == RESULT_OK) data?.data else null)
+    }
+
     override fun onResume() {
         super.onResume()
+        remote.resume()
         updates.check()
         settings.detectProjector()
         starts.resume()
@@ -265,6 +276,7 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/tv-home.screen.md#lifecycle
     override fun onPause() {
+        remote.pause()
         historyPrompt?.dismiss()
         starts.pause()
         liveTv.pause()
@@ -281,6 +293,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onDestroy() {
+        remote.close()
         updates.close()
         cancelCategoryPreview()
         request++
@@ -1185,7 +1198,108 @@ class HomeActivity : Activity() {
         }
     }
 
+    // screen: docs/screens/youtube-library.screen.md#tv-connection
+    private var serviceRequest: Long? = null
+
+    private fun youtubeService(disconnect: Boolean) {
+        setupReturn = null
+        if (disconnect) {
+            request++
+            active = 1
+            resetGrid()
+            leaveSidebar(false)
+            startAccount()
+            status.text = message(R.string.yt_check)
+            submit(13, 0)
+        } else openFeed()
+        serviceRequest = request
+    }
+
+    private fun returnToYouTubeService() {
+        serviceRequest = null
+        settings.connections(viewer, preferences, selected = 2)
+    }
+
+    private fun youtubeFailure(action: Action, result: JSONObject) {
+        val unpaired = result.optBoolean("unpaired") && action.kind != 13
+        val notice = when {
+            result.optBoolean("unpaired") -> R.string.yt_unpaired
+            result.optBoolean("expired") -> R.string.library_expired
+            else -> R.string.yt_connection_failed
+        }
+        status.text = message(notice)
+        dialog = AlertDialog.Builder(this).setTitle(R.string.youtube).setMessage(notice)
+            .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
+            .setOnCancelListener { if (request == action.generation) returnToYouTubeService() }
+            .setPositiveButton(if (unpaired) R.string.yt_pair_file else R.string.retry) { _, _ ->
+                if (request == action.generation) {
+                    if (unpaired) choosePairing() else youtubeService(action.kind == 13)
+                }
+            }.show()
+    }
+
+    // spec: docs/specs/television-oauth.spec.md#device
+    private val pairingPicker = 103
+    private external fun validPairing(config: ByteArray): Int
+
+    private fun choosePairing() {
+        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+        runCatching { startActivityForResult(picker, pairingPicker) }.onFailure {
+            notifyViewer(R.string.unavailable)
+            returnToYouTubeService()
+        }
+    }
+
+    private fun importPairing(uri: android.net.Uri?) {
+        val ticket = serviceRequest ?: return
+        if (ticket != request) return
+        if (uri?.scheme != "content") {
+            returnToYouTubeService()
+            return
+        }
+        status.text = message(R.string.yt_check)
+        libraryThread.execute {
+            val installed = runCatching {
+                val target = File(filesDir, "exchange.json")
+                check(!target.exists())
+                val bytes = ByteArray(65537)
+                val size = requireNotNull(contentResolver.openInputStream(uri)).use { input ->
+                    var count = 0
+                    while (count < bytes.size) {
+                        val read = input.read(bytes, count, bytes.size - count)
+                        if (read < 0) break
+                        check(read > 0)
+                        count += read
+                    }
+                    count
+                }
+                check(size in 1..65536 && validPairing(bytes.copyOf(size)) == 1)
+                val pending = File.createTempFile("pairing", ".tmp", filesDir)
+                try {
+                    pending.writeBytes(bytes.copyOf(size))
+                    check(ticket == request)
+                    java.nio.file.Files.createLink(target.toPath(), pending.toPath())
+                } finally {
+                    pending.delete()
+                }
+            }.isSuccess
+            runOnUiThread {
+                if (ticket != request || isDestroyed) return@runOnUiThread
+                if (installed) youtubeService(false) else {
+                    notifyViewer(R.string.yt_pair_invalid)
+                    returnToYouTubeService()
+                }
+            }
+        }
+    }
+
     private fun connectYouTube() {
+        if (serviceRequest == request) {
+            status.text = message(R.string.yt_check)
+            submit(10, 0)
+            return
+        }
         status.text = message(R.string.yt_account)
         dialog = AlertDialog.Builder(this).setTitle(R.string.youtube).setMessage(R.string.yt_account)
             .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
@@ -1202,21 +1316,25 @@ class HomeActivity : Activity() {
             .setPositiveButton(R.string.disconnect) { _, _ -> submit(13, 0) }.show()
     }
 
+    // screen: docs/screens/youtube-library.screen.md#tv-connection
     private fun youtubePairing(action: Action, result: JSONObject) {
         val ticket = action.generation
         if (result.has("delay")) {
             if (result.has("code")) {
-                val body = getString(R.string.link_youtube, result.getString("url"), result.getString("code"))
-                dialog = AlertDialog.Builder(this).setTitle(R.string.youtube).setMessage(body)
-                    .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
-                    .setOnCancelListener {
-                        if (request == ticket) {
-                            request++
-                            busy = false
-                            actions.offer(Action(12, 0, request, viewerId = owner))
-                            if (active == 7) refreshStreams() else if (setupReturn != null) enterHome(category) else status.text = message(R.string.yt_account)
+                val offer = PairingOffer.youtube(result.getString("code"), result.getString("url"))
+                dialog = ServicePairing(this, offer, libraryThread) {
+                    if (request == ticket) {
+                        request++
+                        busy = false
+                        actions.offer(Action(12, 0, ticket, viewerId = owner))
+                        status.text = message(R.string.yt_account)
+                        when {
+                            serviceRequest == ticket -> returnToYouTubeService()
+                            active == 7 -> refreshStreams()
+                            setupReturn != null -> enterHome(category)
                         }
-                    }.show()
+                    }
+                }.also { it.show() }
             }
             status.postDelayed({
                 if (ticket == request && (active == 1 || active == 7) && dialog?.isShowing == true && !isDestroyed) submit(11, 0)
@@ -1232,7 +1350,9 @@ class HomeActivity : Activity() {
                 request++
                 resetGrid()
                 status.text = message(R.string.yt_account)
+                if (serviceRequest == ticket) returnToYouTubeService()
             }
+            serviceRequest == ticket -> youtubeFailure(action, result)
             result.optBoolean("cancelled") -> status.text = message(R.string.yt_account)
             result.optBoolean("expired") -> status.text = message(R.string.library_expired)
             else -> status.text = message(R.string.yt_failed)
@@ -1337,6 +1457,7 @@ class HomeActivity : Activity() {
             }
             if (action.generation != request || isDestroyed) return@runOnUiThread
             if (action.kind == 0) signedIn = result.has("videos")
+            if (action.kind == 0 && signedIn) serviceRequest = null
             if (action.kind in listOf(0, 5, 36, 39, 40) && result.has("videos")) {
                 if (usesShelves) {
                     status.postOnAnimation { presentVideos(action, result, 0) }
@@ -1392,6 +1513,11 @@ class HomeActivity : Activity() {
                     connectYouTube()
                 }
                 action.kind in 7..9 || action.kind in 29..33 || action.kind == 38 -> accountResult(action, result)
+                action.kind == 0 && serviceRequest == request && result.optBoolean("error") -> {
+                    sidebar.hide()
+                    leaveSidebar(false)
+                    youtubeFailure(action, result)
+                }
                 result.optBoolean("error") && action.kind == 5 -> status.text = message(R.string.yt_more_failed)
                 result.optBoolean("error") -> status.text = message(if (action.kind == 0) R.string.yt_failed else R.string.yt_error)
                 action.kind == 0 || action.kind == 5 || action.kind == 36 -> bindVideos(result, action.kind != 0)
@@ -4399,7 +4525,7 @@ class HomeActivity : Activity() {
     private var preferences: JSONObject? = null
     private val settings = ViewerSettings(this, { openSystem(Intent(Settings.ACTION_SETTINGS)) },
         { profilePicker() }, { plex, forget -> openLibrary(plex, forget = forget) }, { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
-        renameViewer = ::renameViewer, save = ::storePreferences)
+        renameViewer = ::renameViewer, youtube = ::youtubeService, twitch = ::twitchService, remote = remote, save = ::storePreferences)
 
     // screen: docs/screens/tv-settings.screen.md#edit-profile
     private fun renameViewer(name: String, done: (Boolean) -> Unit) {
@@ -4498,7 +4624,7 @@ class HomeActivity : Activity() {
     private var owner = 0L
     private var viewer = ""
     private var provider = ""
-    private var pairing: AlertDialog? = null
+    private var pairing: ServicePairing? = null
 
     private fun focusLibrary() {
         controls.getOrNull(selected)?.isSelected = false
@@ -4730,6 +4856,61 @@ class HomeActivity : Activity() {
         connectYouTube()
     }
 
+    // screen: docs/screens/service-pairing.screen.md
+    private fun twitchService(disconnect: Boolean) {
+        if (disconnect) {
+            twitchAccount.disconnect(owner) { success ->
+                if (success) {
+                    twitchConnected = false
+                    rememberStream(forget = "twitch:")
+                } else notifyViewer(R.string.streams_denied)
+                if (active == 7) refreshStreams()
+                settings.connections(viewer, preferences, selected = 3)
+            }
+        } else startTwitchPairing(true)
+    }
+
+    private fun startTwitchPairing(fromSettings: Boolean) {
+        val profile = owner
+        fun finish(connected: Boolean) {
+            if (isDestroyed || owner != profile) return
+            if (!fromSettings) refreshStreams()
+            else if (connected) enterStreams()
+            else settings.connections(viewer, preferences, selected = 3)
+        }
+        fun cancel() {
+            twitchAccount.cancel()
+            finish(false)
+        }
+        val prompt = AlertDialog.Builder(this).setTitle(R.string.streams_connect)
+            .setMessage(if (twitchAccount.configured) R.string.loading else R.string.streams_client)
+            .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
+            .setOnCancelListener { cancel() }.show()
+        dialog = prompt
+        if (!twitchAccount.configured) return
+        fun connect() {
+            twitchAccount.connect(profile, { code, link ->
+                if (prompt.isShowing && profile == owner) {
+                    prompt.dismiss()
+                    val offer = PairingOffer(R.string.streams_twitch, code, "twitch.tv/activate", link)
+                    dialog = ServicePairing(this, offer, libraryThread, ::cancel).also { it.show() }
+                }
+            }) { connected ->
+                dialog?.dismiss()
+                if (!connected) notifyViewer(R.string.streams_denied)
+                finish(connected)
+            }
+        }
+        if (!fromSettings) connect() else twitchAccount.restore(profile) { state ->
+            if (!prompt.isShowing || owner != profile) return@restore
+            if (state == TwitchStatus.DISCONNECTED) connect() else {
+                prompt.dismiss()
+                if (state != TwitchStatus.CONNECTED) notifyViewer(R.string.streams_denied)
+                finish(state == TwitchStatus.CONNECTED)
+            }
+        }
+    }
+
     private fun pairTwitch() {
         if (!twitchAccount.configured) {
             dialog = AlertDialog.Builder(this).setTitle(R.string.streams_twitch)
@@ -4747,18 +4928,7 @@ class HomeActivity : Activity() {
                 }.show()
             return
         }
-        val prompt = AlertDialog.Builder(this).setTitle(R.string.streams_connect)
-            .setMessage(message(R.string.loading))
-            .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
-            .setOnCancelListener { twitchAccount.cancel(); refreshStreams() }.show()
-        dialog = prompt
-        twitchAccount.connect(owner, { code ->
-            prompt.setMessage(message(R.string.streams_pair) + "\n\n" + code)
-        }) { connected ->
-            prompt.dismiss()
-            if (!connected) notifyViewer(R.string.streams_denied)
-            refreshStreams()
-        }
+        startTwitchPairing(false)
     }
 
     // screen: docs/screens/livestreams.screen.md#data
@@ -5320,15 +5490,12 @@ class HomeActivity : Activity() {
                     }
                     "code", "pending" -> {
                         if (kind == "code") {
-                            val title = if (provider == "plex") R.string.link_plex else R.string.link_jellyfin
-                            val sheet = AlertDialog.Builder(this).setTitle(title).setMessage(reply.getString("code"))
-                                .setNegativeButton(R.string.cancel) { d, _ -> d.cancel() }
-                                .setOnCancelListener {
-                                    request++
-                                    libraryBusy = false
-                                    libraryRequest("cancel")
-                                }.create()
-                            sheet.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                            val offer = PairingOffer.library(provider == "plex", reply.getString("code"), term)
+                            val sheet = ServicePairing(this, offer, libraryThread) {
+                                request++
+                                libraryBusy = false
+                                libraryRequest("cancel")
+                            }
                             pairing = sheet
                             dialog = sheet
                             sheet.show()

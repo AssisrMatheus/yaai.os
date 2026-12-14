@@ -110,7 +110,7 @@ internal class TwitchAccount(private val directory: () -> String, private val cl
         }
     }
 
-    fun connect(viewer: Long, showCode: (String) -> Unit, done: (Boolean) -> Unit) {
+    fun connect(viewer: Long, showCode: (String, String) -> Unit, done: (Boolean) -> Unit) {
         val ticket = ++generation
         fun finish(success: Boolean) = main.post { if (ticket == generation) done(success) }
         worker.execute {
@@ -123,7 +123,7 @@ internal class TwitchAccount(private val directory: () -> String, private val cl
             }
             val code = grant.getString("user_code")
             val expiry = SystemClock.elapsedRealtime() + grant.getLong("expires_in") * 1000
-            main.post { if (ticket == generation) showCode(code) }
+            main.post { if (ticket == generation) showCode(code, grant.getString("verification_uri")) }
             fun poll(interval: Long) {
                 worker.schedule({
                     if (ticket != generation) return@schedule

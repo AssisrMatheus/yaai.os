@@ -1,0 +1,27 @@
+<!-- screen: docs/screens/service-pairing.screen.md -->
+<resources>
+    <style name="PairBody">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:fontFamily">@font/allo</item>
+        <item name="android:textColor">@color/credit</item>
+        <item name="android:textSize">18sp</item>
+        <item name="android:lineSpacingExtra">2dp</item>
+    </style>
+    <style name="PairStep" parent="PairBody">
+        <item name="android:letterSpacing">0.12</item>
+        <item name="android:textSize">14sp</item>
+    </style>
+    <style name="PairTitle" parent="VisionDisplay">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">10dp</item>
+        <item name="android:layout_marginBottom">18dp</item>
+        <item name="android:textSize">31sp</item>
+    </style>
+    <style name="PairButton" parent="Control">
+        <item name="android:background">@drawable/sheet_action</item>
+        <item name="android:textColor">@color/sheet_action</item>
+        <item name="android:focusable">true</item>
+    </style>
+</resources>

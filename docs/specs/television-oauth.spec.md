@@ -23,6 +23,8 @@ Require TLS 1.3. Replace the entire OpenSSL certificate store before connecting.
 
 The TV uses a dedicated client with only the paired trust root, verifies the server name, disables redirects and proxies, and authenticates with the installation certificate. Only the two exchange operations use it. Keep grants in [[specs/profile-store.spec]] by viewer and client. Never send an account access token to the listener. Retain grants on transient failure. Only definitive revocation or explicit disconnect removes them.
 
+A new TV can import the dedicated client pairing through the system document picker. Accept only a local user selection and at most 64 KiB. Validate the HTTPS origin and certificate material with the same client constructor before atomic installation. Never replace an existing pairing from this screen.
+
 ## Covers
 
 - `apps/exchange/`

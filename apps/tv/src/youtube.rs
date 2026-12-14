@@ -529,3 +529,23 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_caption<'local>(
         })
         .resolve::<ThrowRuntimeExAndDefault>()
 }
+
+/// Validate the selected installation identity on the Android storage worker.
+/// The JVM owns the bounded byte array for this call. No credential leaves this worker.
+/// spec: docs/specs/television-oauth.spec.md#device
+#[expect(unsafe_code, reason = "JNI entry point for the system document picker")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_os_yaai_tv_HomeActivity_validPairing<'local>(
+    mut unowned: EnvUnowned<'local>,
+    _host: JObject<'local>,
+    config: jni::objects::JByteArray<'local>,
+) -> i32 {
+    unowned
+        .with_env(|env| -> jni::errors::Result<i32> {
+            let bytes = env.convert_byte_array(config)?;
+            Ok(i32::from(
+                bytes.len() <= 65_536 && YouTubeClient::paired(&bytes).is_ok(),
+            ))
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}

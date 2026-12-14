@@ -55,6 +55,8 @@ Settings → Shelf order lists Home, Library, Videos and Live. Select a shelf an
 Open Appearance for scale, density, material, motion and primary color. Preview each color while browsing. Confirm to save for this viewer alone or go Back to discard the preview. Open Playback for speed. Open Subtitles for everything about subtitles.
 YouTube has separate community choices. Home categories retains ordering, visibility and naming.
 Offer Switch profile and Connected services. Choose a service to connect, manage library shortcuts or confirm disconnection for this viewer only.
+Connected services lists Plex, Jellyfin, YouTube and Twitch. Open a saved service or connect it through [[screens/service-pairing.screen]]. Confirm disconnection for the active viewer.
+Connected services → YouTube → Connect opens Videos with a saved grant or shows the Google activation address and code. Cancel returns to YouTube in the services list. Confirm Disconnect to forget only this viewer’s grant. See [[screens/youtube-library.screen]].
 Reach common switches in one activation within their group. Show a choice list for other values.
 
 ### Edit profile
@@ -78,6 +80,14 @@ it is chosen. Confirm saves for this viewer; Back keeps the saved look.
 - Position: Low by default, or Raised for pictures with text or detail near the bottom edge.
 - Timing is not a preference. It belongs to one playback and lives in [[screens/tv-subtitle-controls.screen]].
 
+### Device controls
+
+Developer options opens Android’s development settings. Keep Settings available and report unavailable actions when firmware refuses them.
+
+Local network remote is device-wide and off at startup. OK toggles it and shows the address and a fresh private key on enable. Keep the key only for this launcher session. Pause control outside the foreground, discard pending input on exit or disable and revoke the key on disable. Only accept authenticated commands on the directly connected private Wi-Fi or Ethernet subnet. Reject VPN and public connections.
+
+Accept TV keys in this window, explicit Android settings actions, installed application launches and requests to choose an APK in the system picker. Leave file choice, install permission and confirmation to Android and the person holding the remote. Never run shell text or inject global input. See the TV README for the protocol.
+
 ### Projector and inputs
 
 Device settings opens Android settings. Default Home app requests the Android Home role for a result so the system knows which package is applying. Fall back to the system Home settings screen. Neither requires a viewer. Keep the stock launcher enabled because it can own projection, calibration and remote controls.
@@ -87,6 +97,8 @@ On projector hardware or devices with HDMI input, offer Projector and inputs. Re
 The [HY450 Control project](https://github.com/visorcraft/HY450-Control) documents a retail H713 build, its native source and focus activities, and the calibration reset. [HDMI Launcher](https://github.com/vipluk/HDMI-Launcher) documents another Allwinner input path. [Clean Your TV](https://github.com/Gathin23/cleanyourtv/tree/main/examples/hotack-l018) documents the LuminaOS settings activity. Treat [M800](https://www.magcubic.com/products/magcubic-projector-m800) and [HY450 Max](https://www.magcubic.com/products/home-projector-hy450max) as separate device candidates. Detect capabilities at runtime. Verify the actual firmware, Home after reboot, remote return, HDMI signal changes, input delay and correction retention on hardware before claiming compatibility.
 
 ## Navigation
+
+Open [[screens/service-pairing.screen]] when a service issues a TV code.
 
 Enter from Settings in [[screens/tv-home.screen]]. Back returns from a choice to its preference,
 then to the originating group, then to the calling screen. Device settings opens the system destination.
@@ -98,6 +110,9 @@ Pointer input invokes the same action. Announce section changes, names, values a
 Keep underlying content out of focus and accessibility traversal.
 
 ## Covers
+
+- `apps/tv/src/remote.rs`
+- `apps/tv/src/main/kotlin/os/yaai/tv/LanRemote.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/ProfileAvatar.kt`

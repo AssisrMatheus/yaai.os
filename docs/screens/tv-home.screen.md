@@ -129,6 +129,8 @@ OK on an application opens it. Settings always offers device settings, even with
 
 ## Navigation
 
+Open [[screens/service-pairing.screen]] when a service issues a TV code.
+
 Open [[screens/livestreams.screen]] from Live beside TV.
 
 Open [[screens/live-tv.screen]] from TV between Live and Apps. Keep the same navbar mounted as it scrolls offscreen on OK or Down. Back from guide content restores focus to TV.

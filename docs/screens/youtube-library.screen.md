@@ -8,6 +8,7 @@ tags: [screens, youtube]
 ## Name
 
 YouTube sign-in, the entry screen of the standalone YouTube proof of concept.
+The TV also exposes sign-in in [[screens/tv-settings.screen]] under Connected services → YouTube.
 
 ## Description
 
@@ -52,6 +53,14 @@ Open the verification address only when the viewer activates it. Schedule networ
 
 Activate Sign in, then enter the code at the verification address. The address can also be opened on this device. Retry after a failure or an expired code.
 
+### TV connection
+
+Use [[screens/service-pairing.screen]] for SmartTube’s TV activation flow. Show a large user code, the manual address yt.be/activate, and a locally generated QR for https://youtube.com/qr/activate/ followed by the hyphenated code. Scanning pre-fills the code. Offer to open the same link in a browser. Keep polling until approval, cancellation, failure or expiry. Never send the code to an external QR service.
+
+On a new TV, offer to choose a trusted household pairing file with the system picker. Validate it before storing it privately, then retry Connect. Cancellation returns to the service list. Reject invalid files and never replace an installed pairing.
+
+Connect restores this viewer’s account and opens Videos. When there is no valid grant, show the verification address and code directly. Enter the code on a second device. Continue automatically after approval. Cancel or Back stops polling and returns to the YouTube row. Offer retry after failure, denial or expiry. Explain when the installation needs [[specs/television-oauth.spec]] pairing. Disconnect requires confirmation and removes only this viewer’s grant.
+
 ## Navigation
 
 The standalone launch opens sign-in. Approval opens [[screens/youtube-home.screen]]. Back exits.
@@ -64,3 +73,5 @@ Focus starts on the available action. OK, Enter or a click activates it. Escape 
 
 - `packages/ui-gpui/src/youtube.rs`
 - `packages/ui-gpui/src/youtube/state.rs`
+- `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/ViewerSettings.kt`

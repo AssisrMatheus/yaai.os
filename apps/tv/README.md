@@ -95,3 +95,64 @@ and projector credential in `~/.config/yaai.os/tv-release.env` with mode 0600. U
 ```
 
 Repeat after rotation on each device. Revoking this credential stops private release checks on both devices.
+
+## Connect a service
+
+Choose Settings → Connected services and select YouTube, Plex, Jellyfin or Twitch. Scan the QR code or
+follow the manual instructions. Show step-by-step keeps the same code. Back returns to the code, then
+cancels. For Jellyfin, enter your server address first and approve through Quick Connect.
+
+### YouTube
+
+Choose a viewer, then Settings → Connected services → YouTube → Connect. Scan the QR code with your phone, or
+open `yt.be/activate` and enter the TV code. Back cancels. An existing connection opens Videos.
+Disconnect only removes the selected viewer’s account.
+
+A fresh installation first needs the [household exchange](../exchange/README.md). Choose the trusted
+pairing file issued for this TV from local storage or USB. It contains the HTTPS origin, public client ID,
+installation CA and this TV’s client certificate and private key. Keep it private and remove the USB
+drive after importing. Never use a file supplied by a stranger. The app refuses to overwrite an existing
+pairing. Keep the exchange running for authorization and token refresh.
+
+## Control the TV on your LAN
+
+Settings → Developer options asks Android to open its development settings. The firmware decides
+which screens are available. Opening the page does not enable debugging.
+
+Turn on Settings → Local network remote and note the address and temporary key. Dismiss the dialog
+with the TV remote. Use a trusted device on the same private IPv4 Wi-Fi or Ethernet subnet. Control
+pauses outside yaai.os. Switching off revokes the key. A new launcher session starts with control off.
+
+With Python 3.13 or newer built with TLS-PSK support, run this in an interactive Python console.
+The pre-shared key authenticates both ends of this dedicated connection. No certificates are involved.
+
+```python
+import getpass, socket, ssl
+
+address = input("TV IPv4 address without port: ")
+key = bytes.fromhex(getpass.getpass("TV key: "))
+context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+context.check_hostname = False
+context.verify_mode = ssl.CERT_NONE
+context.maximum_version = ssl.TLSVersion.TLSv1_2
+context.set_ciphers("ECDHE-PSK-CHACHA20-POLY1305")
+context.set_psk_client_callback(lambda hint: ("yaai", key))
+
+def send(command):
+    with socket.create_connection((address, 8765), timeout=3) as raw:
+        with context.wrap_socket(raw) as client:
+            client.sendall(command.encode("ascii") + b"\n")
+            return client.recv(32)
+
+send("android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
+```
+
+Send one line of up to 191 ASCII bytes per connection. An `accepted` reply means the command passed
+validation. The TV must still have focus and Android can decline a request.
+
+- Use `up`, `down`, `left`, `right`, `ok`, `back`, `menu` or `playpause` in the launcher.
+- Send an Android settings action such as `android.settings.WIFI_SETTINGS` or `launch com.example.tv`.
+- Send `install` to choose an APK already on the device or USB. Use the physical remote for the Android
+  picker, any installation permission prompt and confirmation. Some firmware omits the picker.
+
+This interface cannot run shell commands, send global keys, install silently or restore ADB.

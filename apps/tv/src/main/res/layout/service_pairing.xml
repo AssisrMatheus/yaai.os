@@ -1,0 +1,49 @@
+<!-- screen: docs/screens/service-pairing.screen.md -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@color/background" android:orientation="vertical"
+    android:paddingHorizontal="54dp" android:paddingTop="46dp" android:paddingBottom="28dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="horizontal">
+        <LinearLayout android:id="@+id/pair_left" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:orientation="vertical" android:paddingEnd="38dp">
+            <TextView android:id="@+id/pair_first" style="@style/PairStep" android:text="@string/pair_step_one"/>
+            <TextView android:id="@+id/pair_title" style="@style/PairTitle" android:accessibilityHeading="true"/>
+            <TextView android:id="@+id/pair_scan" style="@style/PairBody" android:text="@string/pair_scan"/>
+            <LinearLayout android:id="@+id/pair_link" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:layout_marginTop="24dp"
+                android:orientation="horizontal" android:gravity="center_vertical">
+                <ImageView android:id="@+id/pair_qr" android:layout_width="154dp"
+                    android:layout_height="154dp" android:importantForAccessibility="no"/>
+                <TextView android:id="@+id/pair_url" style="@style/PairBody" android:layout_width="0dp"
+                    android:layout_weight="1" android:layout_marginStart="20dp" android:textColor="@color/sea_glass"
+                    android:fontVariationSettings="'wght' 570" android:maxLines="5" android:ellipsize="middle"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/pair_guide" android:layout_width="match_parent"
+                android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone"/>
+        </LinearLayout>
+        <View android:layout_width="1dp" android:layout_height="match_parent" android:background="@color/sheet_glint"/>
+        <LinearLayout android:id="@+id/pair_right" android:layout_width="0dp" android:layout_weight="1"
+            android:layout_height="match_parent" android:orientation="vertical" android:paddingStart="38dp">
+            <TextView android:id="@+id/pair_second" style="@style/PairStep" android:text="@string/pair_step_two"/>
+            <TextView android:id="@+id/pair_device" style="@style/PairTitle" android:text="@string/pair_device"/>
+            <TextView android:id="@+id/pair_code" style="@style/VisionDisplay"
+                android:layout_width="match_parent" android:layout_height="68dp" android:maxLines="1"
+                android:letterSpacing="0.045" android:fontFeatureSettings="tnum"
+                android:autoSizeTextType="uniform" android:autoSizeMinTextSize="18sp"
+                android:autoSizeMaxTextSize="48sp" android:autoSizeStepGranularity="1sp"/>
+            <TextView android:id="@+id/pair_approve" style="@style/PairBody" android:layout_marginTop="16dp"/>
+            <TextView android:id="@+id/pair_wait" style="@style/PairBody" android:text="@string/pair_wait"
+                android:layout_marginTop="24dp" android:textColor="@color/sea_glass" android:accessibilityLiveRegion="polite"/>
+        </LinearLayout>
+    </LinearLayout>
+    <View android:layout_width="match_parent" android:layout_height="1dp"
+        android:layout_marginTop="24dp" android:background="@color/sheet_glint"/>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginTop="18dp" android:orientation="horizontal" android:gravity="center_vertical">
+        <Button android:id="@+id/pair_cancel" style="@style/PairButton" android:text="@string/cancel"/>
+        <Space android:layout_width="0dp" android:layout_weight="1" android:layout_height="1dp"/>
+        <Button android:id="@+id/pair_browser" style="@style/PairButton" android:text="@string/pair_browser"/>
+        <Button android:id="@+id/pair_steps" style="@style/PairButton" android:text="@string/pair_steps"/>
+    </LinearLayout>
+</LinearLayout>

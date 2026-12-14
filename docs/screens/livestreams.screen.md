@@ -102,6 +102,8 @@ and navigation. A failed connection leaves the other source available.
 
 ## Navigation
 
+Open [[screens/service-pairing.screen]] when a service issues a TV code.
+
 - Reached from and parent: [[screens/tv-home.screen]] via Live.
 - Leads to: [[screens/youtube-home.screen]] for setup and [[screens/youtube-playback-controls.screen]] for playback.
 - Child subviews: category detail within the same collection.

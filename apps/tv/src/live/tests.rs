@@ -196,3 +196,80 @@ fn home_shares_the_cold_lineup_job_and_publishes_once() {
     assert_eq!(tv.handle("tick", 2)["groups"][0]["name"], "News");
     assert!(tv.handle("tick", 15).get("groups").is_none());
 }
+
+#[test]
+fn private_edits_keep_omitted_values_only_for_the_same_account() {
+    let mut tv = fixture();
+    tv.source = Source {
+        url: "https://original.invalid".into(),
+        username: "viewer".into(),
+        password: "saved".into(),
+        epg: "https://schedule.invalid".into(),
+    };
+    assert_eq!(
+        tv.handle("source-info", 0),
+        json!({"source":"xtream", "guide":true})
+    );
+    let mut form = json!({"url":"","username":"","password":"updated","epg":""});
+    let edited = tv.edited_source(&form.to_string()).unwrap();
+    assert_eq!(edited.password, "updated");
+    assert_eq!(edited.epg, tv.source.epg);
+    assert_eq!(edited.username, tv.source.username);
+    form["password"] = json!("");
+    form["url"] = json!("https://different.invalid");
+    assert!(tv.edited_source(&form.to_string()).is_none());
+    form["username"] = json!("viewer");
+    assert_eq!(
+        tv.handle(&format!("edit-source:{form}"), 0)["effect"],
+        "invalid"
+    );
+    assert!(tv.candidate.is_none());
+}
+
+#[test]
+fn cancel_and_delete_ignore_late_lineups_and_leave_other_viewers_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut tv = fixture();
+    tv.file = dir.path().join("tv-1.json");
+    tv.source.url = "https://original.invalid".into();
+    assert!(tv.save());
+    let other = dir.path().join("tv-2.json");
+    std::fs::write(&other, "other").unwrap();
+    for event in ["source-cancel", "source-delete"] {
+        tv.candidate = Some(Source::default());
+        let (sender, receiver) = mpsc::sync_channel(1);
+        tv.jobs.push(Job {
+            kind: Kind::Live,
+            generation: tv.generation,
+            receiver,
+        });
+        let _ = tv.handle(event, 0);
+        sender
+            .send(Ok(Loaded::Live(vec![Channel::default()])))
+            .unwrap();
+        assert!(tv.receive(1).is_none());
+        let mut reopened = Session::default();
+        reopened.select(&tv.file);
+        if event == "source-cancel" {
+            assert_eq!(reopened.source.url, "https://original.invalid");
+            assert_eq!(tv.guide.live[0].name, "Nine");
+        } else {
+            assert!(!tv.file.exists());
+            assert!(tv.guide.live.is_empty());
+            assert_eq!(reopened.guide.prefs.reminders.len(), 0);
+            assert_eq!(reopened.handle("source-info", 0)["source"], "none");
+        }
+    }
+    assert_eq!(std::fs::read_to_string(other).unwrap(), "other");
+}
+
+#[test]
+fn failed_delete_preserves_the_guide() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut tv = fixture();
+    tv.file = dir.path().join("tv.json");
+    std::fs::create_dir(&tv.file).unwrap();
+    assert_eq!(tv.handle("source-delete", 0)["effect"], "storage");
+    assert_eq!(tv.guide.live[0].name, "Nine");
+    assert_eq!(tv.guide.prefs.reminders.len(), 1);
+}

@@ -62,6 +62,27 @@ internal enum class ViewerColor(val key: String, val label: Int, val color: Int,
     }
 }
 
+// screen: docs/screens/tv-settings.screen.md#behaviours
+internal enum class Service(val title: Int, val key: String, val icon: Int) {
+    PLEX(R.string.plex, "plex", R.drawable.player_server),
+    JELLYFIN(R.string.jellyfin, "jellyfin", R.drawable.player_server),
+    YOUTUBE(R.string.youtube, "youtube", R.drawable.player_playlist),
+    TWITCH(R.string.streams_twitch, "twitch", R.drawable.player_live),
+    TV(R.string.service_tv, "source", R.drawable.player_tv);
+
+    fun actions(state: JSONObject): List<Int> = when {
+        this == TV -> when (state.optString(key)) {
+            "none" -> listOf(R.string.source_add)
+            "xtream", "m3u" -> listOf(R.string.source_guide, R.string.source_edit,
+                R.string.source_replace, R.string.source_delete)
+            else -> listOf(R.string.retry)
+        }
+        state.isNull(key) -> listOf(R.string.retry, R.string.disconnect)
+        state.optBoolean(key) -> listOf(R.string.open_item, R.string.disconnect)
+        else -> listOf(R.string.connect)
+    }
+}
+
 internal class ViewerSettings(
     private val host: Activity,
     private val updates: () -> Unit,
@@ -73,8 +94,13 @@ internal class ViewerSettings(
     private val labelsContext: android.content.Context = host,
     private val renameViewer: (String, (Boolean) -> Unit) -> Unit,
     private val youtube: (Boolean) -> Unit = {},
-    private val twitch: (Boolean) -> Unit = {},
+    private val twitch: (Int) -> Unit = {},
     private val remote: LanRemote? = null,
+    private val readServices: ((JSONObject) -> Unit) -> Unit = { done ->
+        done(JSONObject().put("source", "none").put("plex", false).put("jellyfin", false)
+            .put("youtube", false).put("twitch", false))
+    },
+    private val manageTv: (Int, Boolean, () -> Unit) -> Unit = { _, _, _ -> },
     private val save: (JSONObject, (Boolean) -> Unit) -> Unit
 ) {
     private var sheet: AlertDialog? = null
@@ -253,28 +279,59 @@ internal class ViewerSettings(
     fun connections(viewer: String, prefs: JSONObject?, focus: Int = Group.SERVICES.ordinal, selected: Int = 0) {
         primary = ViewerColor.from(prefs)
         scale = (prefs?.optInt("scale", 100) ?: 100) / 100f
-        val names = listOf(R.string.plex, R.string.jellyfin, R.string.youtube, R.string.streams_twitch)
-        val rows = names.map { SettingRow(labelsContext.getString(it), icon = R.drawable.player_server, opens = true) }
-        display(labelsContext.getString(R.string.connected_services), rows, selected, { show(viewer, prefs, focus) }) { index ->
-            // screen: docs/screens/youtube-library.screen.md#tv-connection
-            val videos = names[index] == R.string.youtube || names[index] == R.string.streams_twitch
-            val entry = if (videos) R.string.connect else R.string.pair_manage
-            val actions = listOf(entry, R.string.disconnect).map { SettingRow(labelsContext.getString(it), opens = true) }
-            fun choose(disconnect: Boolean) {
-                close()
-                when (names[index]) {
-                    R.string.youtube -> youtube(disconnect)
-                    R.string.streams_twitch -> twitch(disconnect)
-                    else -> services(index == 0, disconnect)
+        val title = labelsContext.getString(R.string.connected_services)
+        val back = { show(viewer, prefs, focus) }
+        display(title, listOf(SettingRow(labelsContext.getString(R.string.loading))), 0, back) {}
+        val ticket = generation
+        readServices { state ->
+            if (ticket != generation || host.isDestroyed) return@readServices
+            val rows = Service.entries.map { service ->
+                val value = when {
+                    service == Service.TV -> when (state.optString("source")) {
+                        "xtream" -> R.string.source_xtream
+                        "m3u" -> R.string.source_m3u
+                        "none" -> R.string.service_offline
+                        else -> R.string.service_unknown
+                    }
+                    state.isNull(service.key) -> R.string.service_unknown
+                    state.optBoolean(service.key) -> R.string.service_connected
+                    else -> R.string.service_offline
                 }
+                SettingRow(labelsContext.getString(service.title), labelsContext.getString(value), service.icon, opens = true)
             }
-            display(rows[index].title, actions, 0, { connections(viewer, prefs, focus, index) }) { action ->
-                if (action == 0) {
-                    choose(false)
-                } else {
-                    sheet = android.app.AlertDialog.Builder(host).setTitle(rows[index].title)
-                        .setMessage(R.string.disconnect).setNegativeButton(R.string.cancel, null)
-                        .setPositiveButton(R.string.disconnect) { _, _ -> choose(true) }.show()
+            display(title, rows, selected, back) { index ->
+                val service = Service.entries[index]
+                val actions = service.actions(state)
+                val choices = actions.map { SettingRow(labelsContext.getString(it), icon = service.icon, opens = true) }
+                fun restore() = connections(viewer, prefs, focus, index)
+                fun choose(action: Int) {
+                    if (service == Service.TV && action != R.string.source_guide) {
+                        val current = generation
+                        manageTv(action, state.optBoolean("guide")) {
+                            if (current == generation && !host.isDestroyed) restore()
+                        }
+                        return
+                    }
+                    close()
+                    val disconnect = action == R.string.disconnect
+                    when (service) {
+                        Service.TV -> manageTv(action, false) {}
+                        Service.YOUTUBE -> youtube(disconnect)
+                        Service.TWITCH -> twitch(action)
+                        Service.PLEX, Service.JELLYFIN -> services(service == Service.PLEX, disconnect)
+                    }
+                }
+                display(rows[index].title, choices, 0, ::restore) { position ->
+                    val action = actions[position]
+                    if (action == R.string.retry) restore()
+                    else if (action != R.string.disconnect && action != R.string.source_delete) choose(action)
+                    else {
+                        sheet = AlertDialog.Builder(host).setTitle(rows[index].title)
+                            .setMessage(if (service == Service.TV) R.string.source_remove else R.string.service_disconnect)
+                            .setNegativeButton(R.string.cancel, null)
+                            .setPositiveButton(action) { _, _ -> choose(action) }.show()
+                            .also { it.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus() }
+                    }
                 }
             }
         }

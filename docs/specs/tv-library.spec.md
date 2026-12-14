@@ -14,6 +14,8 @@ Carry the audio track kind on library rows for both sources. Do not infer track 
 
 ### Sessions
 
+For Connected services return only the presence of the active viewer’s Plex and Jellyfin grants and the matching YouTube and Twitch client grants. Keep credentials on the worker. Report a storage failure separately from absence.
+
 List picker rows with only `id`, `name`, `avatar` and `primary_color` in creation order. If saved preferences are invalid, return null for both appearance fields on that row and still reject selection. Accept `rename` only for the active owner. Validate `term` under [[specs/profile-store.spec#Device storage]] and return `renamed` with the trimmed `name` after saving. Keep the current session and all other profile data intact.
 
 Return the active viewer’s validated preferences with selection. Save a whole replacement only for the current owner on the library worker. On storage failure keep the prior settings and let the viewer retry.

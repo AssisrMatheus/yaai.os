@@ -194,6 +194,8 @@ internal class LiveTv(
     }
 
     fun exit() {
+        if (sourceResult != null) send("source-cancel")
+        sourceResult = null
         generation++
         prompt?.dismiss()
         prompt = null
@@ -253,11 +255,46 @@ internal class LiveTv(
         }
     }
 
+    // screen: docs/screens/tv-settings.screen.md#behaviours
+    private var sourceResult: ((String) -> Unit)? = null
+
+    fun sourceInfo(done: (JSONObject) -> Unit) = sourceCommand("source-info", done)
+
+    private fun sourceCommand(event: String, done: (JSONObject) -> Unit) {
+        val id = viewer
+        if (id == 0L) return done(JSONObject())
+        worker.execute {
+            val file = host.noBackupFilesDir.resolve("tv-$id.json")
+            val reply = JSONObject(dispatch(file.absolutePath, event, System.currentTimeMillis() / 1000))
+            main.post { if (id == viewer && !host.isDestroyed) done(reply) }
+        }
+    }
+
+    fun manageSource(action: Int, customGuide: Boolean, changed: () -> Unit) {
+        if (action == R.string.source_delete) {
+            sourceCommand("source-delete") { reply ->
+                if (reply.optString("effect") == "deleted") {
+                    stop()
+                    reminder?.dismiss()
+                    reminder = null
+                    homeGroups?.invoke(emptyList())
+                    changed()
+                } else notice(R.string.live_storage)
+            }
+        } else form(false, action = action, customGuide = customGuide, changed = changed)
+    }
+
     private fun notice(id: Int) = Toast.makeText(host, id, Toast.LENGTH_SHORT).show()
 
     private fun apply(reply: JSONObject) {
         val model = reply.optJSONObject("model")
         val effect = reply.optString("effect")
+        if (sourceResult != null && effect in listOf("invalid", "denied", "failed", "storage", "replaced")) {
+            val finish = sourceResult
+            sourceResult = null
+            finish?.invoke(effect)
+            if (effect != "replaced") return
+        }
         if (effect == "replaced") {
             prompt?.dismiss()
             val reopen = playback != null && guide == null
@@ -267,6 +304,7 @@ internal class LiveTv(
             reminder?.dismiss()
             reminder = null
             if (reopen) open()
+            if (homeGroups != null) send("home")
         }
         if (model != null) guide?.let { view ->
             view.hasPicture = playback?.showing == true || effect == "preview"
@@ -390,7 +428,9 @@ internal class LiveTv(
             }
     }
 
-    private fun form(search: Boolean, initial: Boolean = false) {
+    private fun form(search: Boolean, initial: Boolean = false, action: Int = R.string.live_setup,
+                     customGuide: Boolean = false, changed: (() -> Unit)? = null) {
+        val edit = action == R.string.source_edit
         val box = LinearLayout(host).apply { orientation = LinearLayout.VERTICAL }
         val pad = (24 * host.resources.displayMetrics.density).toInt()
         box.setPadding(pad, 0, pad, 0)
@@ -401,21 +441,35 @@ internal class LiveTv(
                 else InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_NEXT
             importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            isSaveEnabled = false
             box.addView(this, -1, -2)
         }
-        val label = if (search) R.string.live_search else R.string.live_setup
+        val label = if (search) R.string.live_search else action
+        if (edit) box.addView(TextView(host).apply { setText(R.string.source_keep) })
+        if (edit || action == R.string.source_replace) box.addView(TextView(host).apply { setText(R.string.source_change) })
         val value = field(if (search) label else R.string.live_address)
         val credentials = if (search) emptyList() else listOf(
             field(R.string.live_user), field(R.string.live_password, true), field(R.string.live_epg)
         )
+        val clearGuide = if (edit && customGuide) android.widget.CheckBox(host).apply {
+            setText(R.string.source_clear)
+            setOnCheckedChangeListener { _, checked -> credentials.last().isEnabled = !checked }
+            box.addView(this)
+        } else null
         if (!search) box.addView(TextView(host).apply { setText(R.string.live_warning) })
         val last = credentials.lastOrNull() ?: value
         last.imeOptions = EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_DONE
         val sheet = AlertDialog.Builder(host).apply { if (!search) setTitle(label) }
             .setView(ScrollView(host).apply { addView(box) })
             .setNegativeButton(R.string.cancel) { dialog, _ -> dialog.cancel() }
-            .setOnCancelListener { if (initial) toNavbar() }
-            .setPositiveButton(if (search) label else R.string.live_connect, null).create()
+            .setOnCancelListener {
+                if (sourceResult != null) {
+                    sourceResult = null
+                    send("source-cancel")
+                }
+                if (initial) toNavbar()
+            }
+            .setPositiveButton(if (search) label else if (edit) R.string.save else R.string.live_connect, null).create()
         if (!search) sheet.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         sheet.show()
         prompt = sheet
@@ -424,10 +478,39 @@ internal class LiveTv(
             val text = value.text.toString().trim()
             if (search) send("query:$text")
             else {
-                if (text.isBlank()) { value.requestFocus(); return@setOnClickListener }
+                if (!edit && text.isBlank()) {
+                    value.error = host.getString(R.string.live_address)
+                    value.requestFocus()
+                    return@setOnClickListener
+                }
                 val source = JSONObject().put("url", text).put("username", credentials[0].text.toString().trim())
                     .put("password", credentials[1].text.toString()).put("epg", credentials[2].text.toString().trim())
-                send("source:$source")
+                val operation = when {
+                    clearGuide?.isChecked == true -> "clear-guide"
+                    edit -> "edit-source"
+                    else -> "source"
+                }
+                if (changed != null) {
+                    if (sourceResult != null) return@setOnClickListener
+                    confirm.isEnabled = false
+                    sheet.setTitle(R.string.live_loading)
+                    sourceResult = { effect ->
+                        if (effect == "replaced") {
+                            sheet.dismiss()
+                            changed()
+                        } else {
+                            confirm.isEnabled = true
+                            sheet.setTitle(when (effect) {
+                                "storage" -> R.string.live_storage
+                                "denied" -> R.string.live_expired
+                                else -> R.string.live_failed
+                            })
+                            value.requestFocus()
+                        }
+                    }
+                }
+                send("$operation:$source")
+                if (changed != null) return@setOnClickListener
             }
             sheet.dismiss()
         }

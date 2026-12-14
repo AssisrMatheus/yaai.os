@@ -260,6 +260,24 @@ impl Worker {
         }
         let viewer = self.active.as_mut().filter(|v| v.id == owner)?;
         match action {
+            // screen: docs/screens/tv-settings.screen.md#behaviours
+            "services" => {
+                use yaai_profile_store::grants::{ClientId, Provider};
+                let youtube = ClientId(input.get("youtube")?.as_str()?.to_owned());
+                let twitch = ClientId(input.get("twitch")?.as_str()?.to_owned());
+                let mut saved = |provider| {
+                    self.store
+                        .load_grant(owner, provider)
+                        .ok()
+                        .map(|grant| grant.is_some())
+                };
+                return Some(json!({
+                    "plex": saved(Provider::Plex),
+                    "jellyfin": saved(Provider::Jellyfin),
+                    "youtube": if youtube.0.is_empty() { Some(false) } else { saved(Provider::YouTube(&youtube)) },
+                    "twitch": if twitch.0.is_empty() { Some(false) } else { saved(Provider::Twitch(&twitch)) }
+                }));
+            }
             "rename" => {
                 self.store.rename(owner, term).ok()?;
                 return Some(json!({"kind":"renamed","name":term.trim()}));

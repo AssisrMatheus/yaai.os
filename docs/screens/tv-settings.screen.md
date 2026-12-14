@@ -57,8 +57,9 @@ Settings → Shelf order lists Home, Library, Videos and Live. Select a shelf an
 Open Appearance for scale, density, material, motion and primary color. Preview each color while browsing. Confirm to save for this viewer alone or go Back to discard the preview. Open Playback for speed. Open Subtitles for everything about subtitles.
 YouTube has separate community choices. Home categories retains ordering, visibility and naming.
 Offer Switch profile and Connected services. Choose a service to connect, manage library shortcuts or confirm disconnection for this viewer only.
-Connected services lists Plex, Jellyfin, YouTube and Twitch. Open a saved service or connect it through [[screens/service-pairing.screen]]. Confirm disconnection for the active viewer.
-Connected services → YouTube → Connect opens Videos with a saved grant or shows the Google activation address and code. Cancel returns to YouTube in the services list. Confirm Disconnect to forget only this viewer’s grant. See [[screens/youtube-library.screen]].
+Connected services lists Plex, Jellyfin, YouTube, Twitch and Live TV. Show the active viewer’s saved connection status without contacting providers. Offer Connect through the same [[screens/service-pairing.screen]] flows, or Open and confirmed Disconnect for saved accounts. Retain library shortcut management. Return focus to the service on cancellation or disconnect. Background updates cannot move focus outside Settings. See [[screens/youtube-library.screen]].
+
+For Live TV offer Add source when empty. With a saved source, show M3U or Xtream, Open guide, Edit source, Replace source and Delete source. Reuse the private [[screens/live-tv.screen]] form. Confirm deletion with the effect on channels and saved choices. Default to Cancel. Refresh after changes.
 Reach common switches in one activation within their group. Show a choice list for other values.
 
 ### Edit profile
@@ -114,6 +115,10 @@ Pointer input invokes the same action. Announce section changes, names, values a
 Keep underlying content out of focus and accessibility traversal.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/LiveTv.kt`
+- `apps/tv/src/library/bridge.rs`
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/BrowseCheck.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/TvUpdate.kt`
 - `apps/tv/src/test/kotlin/os/yaai/tv/TvUpdateTest.kt`

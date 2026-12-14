@@ -24,7 +24,7 @@ internal class ServiceSetup(val view: View, private val art: ImageView, private 
             worker.execute {
                 val lake = BitmapFactory.decodeResource(resources, R.drawable.setup_lake)
                 view.post {
-                    if (view.isShown) art.setImageBitmap(lake)
+                    if (view.isAttachedToWindow && view.visibility == View.VISIBLE) art.setImageBitmap(lake)
                 }
             }
         }

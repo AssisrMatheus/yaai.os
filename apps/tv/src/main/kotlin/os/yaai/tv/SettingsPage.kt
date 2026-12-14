@@ -17,7 +17,8 @@ internal class SettingsPage(private val host: Activity) {
     private val heading = root.findViewById<TextView>(R.id.setting_heading)
     private val art = root.findViewById<ImageView>(R.id.setting_art)
     private val list = root.findViewById<ListView>(R.id.setting_rows)
-    private val home = host.findViewById<View>(R.id.home_root)
+    private val home = host.findViewById<ViewGroup>(R.id.home_root)
+    private val previousFocusPolicy = home.descendantFocusability
     // spec: docs/screens/tv-settings.screen.md#subtitles
     private var sample: SubtitleSample? = null
     private fun captionSample(): SubtitleSample = sample ?: SubtitleSample(host).also { view ->
@@ -29,11 +30,13 @@ internal class SettingsPage(private val host: Activity) {
     private var back: () -> Unit = {}
 
     init {
+        home.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         home.visibility = View.INVISIBLE
         host.addContentView(root, root.layoutParams)
     }
 
     fun close() {
+        home.descendantFocusability = previousFocusPolicy
         home.visibility = View.VISIBLE
         (root.parent as? ViewGroup)?.removeView(root)
     }

@@ -23,6 +23,8 @@ Use [[specs/live-tv.spec]] for the lineup, listings and saved choices.
 
 ## States
 
+Use the same secure source form from [[screens/tv-settings.screen]]. During editing keep saved secrets out of the fields. Explain how to keep or replace values. Keep the form available on failed validation.
+
 Offer source entry when disconnected. Distinguish loading, empty results, missing listings, failed playback and expired access. Allow refresh and replacement.
 
 ## Lifecycle

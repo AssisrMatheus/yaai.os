@@ -11,6 +11,8 @@ Connect a viewer to one playlist or account. Preserve the current picture while 
 
 ### Sources
 
+Settings manages the current viewer’s one source. Return only the source type and whether it has an XMLTV override. Edit keeps blank fields, allows clearing the override and requires fresh Xtream credentials for another server. Replacement starts with blank fields. Cancel invalidates pending validation. Delete after confirmation removes the persisted source, guide choices, groups and reminders, stops playback, clears Home stations and rejects late jobs. On storage failure retain the current source.
+
 Treat names enclosed in at least three hash marks on each side as section headings even if they carry an EPG ID. Carry the heading into following rows of the same provider category as searchable context. Keep single hash names. Normalize uppercase display titles while preserving network acronyms, region codes, resolution labels and authored mixed case. Keep provider identifiers stable. Validate replacement sources before changing persisted selections.
 Xtream and signed M3U links require credentials in provider-defined paths or queries. Restrict this exception to the private transport and saved source. Never include them in diagnostics, reminder data or the guide.
 

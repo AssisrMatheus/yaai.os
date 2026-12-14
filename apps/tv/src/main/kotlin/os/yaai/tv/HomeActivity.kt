@@ -1230,7 +1230,8 @@ class HomeActivity : Activity() {
 
     private fun returnToYouTubeService() {
         serviceRequest = null
-        settings.connections(viewer, preferences, selected = 2)
+        enterHome()
+        settings.connections(viewer, preferences, selected = Service.YOUTUBE.ordinal)
     }
 
     private fun youtubeFailure(action: Action, result: JSONObject) {
@@ -4507,8 +4508,37 @@ class HomeActivity : Activity() {
     private var libraryBusy = false
     // screen: docs/screens/tv-home.screen.md#preferences
     private var preferences: JSONObject? = null
-    private val settings = ViewerSettings(this, { updates.manual() }, { openSystem(Intent(Settings.ACTION_SETTINGS)) },
-        { profilePicker() }, { plex, forget -> openLibrary(plex, forget = forget) }, { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
+    // screen: docs/screens/tv-settings.screen.md#behaviours
+    private fun readServices(done: (JSONObject) -> Unit) {
+        val profile = owner
+        val twitch = message(R.string.twitch_client_id)
+        libraryThread.execute {
+            val youtube = runCatching {
+                assets.open("tv-client.json").bufferedReader().use { JSONObject(it.readText()).getString("clientId") }
+            }.getOrDefault("")
+            val payload = JSONObject().put("action", "services").put("term", "").put("owner", profile)
+                .put("youtube", youtube).put("twitch", twitch)
+            val state = JSONObject(library(filesDir.absolutePath, "", payload.toString()))
+            runOnUiThread {
+                if (owner == profile && !isDestroyed) liveTv.sourceInfo { tv ->
+                    done(state.put("source", tv.optString("source")).put("guide", tv.optBoolean("guide")))
+                }
+            }
+        }
+    }
+
+    private fun manageTv(action: Int, customGuide: Boolean, done: () -> Unit) {
+        if (action == R.string.source_guide) enterTv()
+        else liveTv.manageSource(action, customGuide) {
+            if (active == 6) enterHome()
+            done()
+        }
+    }
+
+    private val settings: ViewerSettings = ViewerSettings(this, { updates.manual() }, { openSystem(Intent(Settings.ACTION_SETTINGS)) },
+        { profilePicker() }, { plex, forget -> openLibrary(plex, forget = forget, fromSettings = true) },
+        { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
+        readServices = ::readServices, manageTv = ::manageTv,
         renameViewer = ::renameViewer, youtube = ::youtubeService, twitch = ::twitchService, remote = remote, save = ::storePreferences)
 
     // screen: docs/screens/tv-settings.screen.md#edit-profile
@@ -4842,15 +4872,18 @@ class HomeActivity : Activity() {
     }
 
     // screen: docs/screens/service-pairing.screen.md
-    private fun twitchService(disconnect: Boolean) {
-        if (disconnect) {
-            twitchAccount.disconnect(owner) { success ->
+    private fun twitchService(action: Int) {
+        if (action == R.string.open_item) return enterStreams()
+        if (action == R.string.disconnect) {
+            val profile = owner
+            twitchAccount.disconnect(profile) { success ->
+                if (profile != owner || isDestroyed) return@disconnect
                 if (success) {
                     twitchConnected = false
                     rememberStream(forget = "twitch:")
                 } else notifyViewer(R.string.streams_denied)
-                if (active == 7) refreshStreams()
-                settings.connections(viewer, preferences, selected = 3)
+                if (active == 7) refreshStreams() else if (active == 0) enterHome()
+                settings.connections(viewer, preferences, selected = Service.TWITCH.ordinal)
             }
         } else startTwitchPairing(true)
     }
@@ -4861,7 +4894,7 @@ class HomeActivity : Activity() {
             if (isDestroyed || owner != profile) return
             if (!fromSettings) refreshStreams()
             else if (connected) enterStreams()
-            else settings.connections(viewer, preferences, selected = 3)
+            else settings.connections(viewer, preferences, selected = Service.TWITCH.ordinal)
         }
         fun cancel() {
             twitchAccount.cancel()
@@ -5040,8 +5073,20 @@ class HomeActivity : Activity() {
 
     private var setupReturn: HomeAction? = null
 
-    private fun openLibrary(plex: Boolean, shortcut: String? = null, forget: Boolean = false) {
-        setupReturn = controls.getOrNull(selected)?.tag as? HomeAction
+    private var libraryService: Service? = null
+
+    private fun returnFromLibrarySetup() {
+        val service = libraryService
+        libraryService = null
+        if (service != null) {
+            enterHome()
+            settings.connections(viewer, preferences, selected = service.ordinal)
+        } else if (setupReturn != null) enterHome(category) else libraryMenu()
+    }
+
+    private fun openLibrary(plex: Boolean, shortcut: String? = null, forget: Boolean = false, fromSettings: Boolean = false) {
+        libraryService = if (!fromSettings) null else if (plex) Service.PLEX else Service.JELLYFIN
+        setupReturn = if (fromSettings) null else controls.getOrNull(selected)?.tag as? HomeAction
         request++
         libraryBusy = false
         focusLibrary()
@@ -5355,7 +5400,7 @@ class HomeActivity : Activity() {
         }
         val surface = AlertDialog.Builder(this).setView(field)
             .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
-            .setOnCancelListener { if (label == R.string.address && setupReturn != null) enterHome(category) }
+            .setOnCancelListener { if (label == R.string.address) returnFromLibrarySetup() }
             .setPositiveButton(submit, null).show()
         dialog = surface
         val confirm = {
@@ -5416,12 +5461,8 @@ class HomeActivity : Activity() {
                     provider.isEmpty() -> message(R.string.library)
                     else -> providerTitle()
                 }
-                if (action == "forget" && kind == "connect") {
-                    enterHome()
-                    return@runOnUiThread
-                }
-                if (action == "cancel" && setupReturn != null) {
-                    enterHome(category)
+                if ((action == "forget" && kind == "connect") || action == "cancel") {
+                    returnFromLibrarySetup()
                     return@runOnUiThread
                 }
                 when (kind) {
@@ -5463,15 +5504,20 @@ class HomeActivity : Activity() {
                     "connect", "expired" -> {
                         focusLibrary()
                         resetGrid()
+                        fun connect() {
+                            if (provider == "plex") libraryRequest("pair")
+                            else prompt(R.string.address, R.string.connect) { libraryRequest("pair", term = it) }
+                        }
+                        if (action == "restore" && kind == "connect" && libraryService != null) {
+                            connect()
+                            return@runOnUiThread
+                        }
                         val title = if (provider == "plex") R.string.plex else R.string.jellyfin
                         val builder = AlertDialog.Builder(this).setTitle(title)
                         if (kind == "expired") builder.setMessage(R.string.library_expired)
                         dialog = builder.setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
-                            .setOnCancelListener { if (setupReturn != null) enterHome(category) else libraryMenu() }
-                            .setPositiveButton(R.string.connect) { _, _ ->
-                                if (provider == "plex") libraryRequest("pair")
-                                else prompt(R.string.address, R.string.connect) { libraryRequest("pair", term = it) }
-                            }.show()
+                            .setOnCancelListener { returnFromLibrarySetup() }
+                            .setPositiveButton(R.string.connect) { _, _ -> connect() }.show()
                     }
                     "code", "pending" -> {
                         if (kind == "code") {
@@ -5493,9 +5539,11 @@ class HomeActivity : Activity() {
                         val names = reply.getJSONArray("servers")
                         if (names.length() == 0) status.text = message(R.string.library_empty)
                         else dialog = AlertDialog.Builder(this).setTitle(R.string.server)
+                            .setOnCancelListener { returnFromLibrarySetup() }
                             .choices(Array(names.length()) { names.getString(it) }) { _, choice -> libraryRequest("server", choice) }.show()
                     }
                     "page" -> {
+                        libraryService = null
                         setupReturn = null
                         val previous = if (action == "more") selected - tabs else -1
                         val backdrop = when (action) {
@@ -5517,7 +5565,8 @@ class HomeActivity : Activity() {
                             else -> R.string.library_error
                         })
                         dialog = AlertDialog.Builder(this).setMessage(status.text)
-                            .setNegativeButton(R.string.cancel, null)
+                            .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
+                            .setOnCancelListener { if (libraryService != null || setupReturn != null) returnFromLibrarySetup() }
                             .setPositiveButton(R.string.retry) { _, _ -> libraryRequest(retry, index, term, profile) }.show()
                     }
                 }

@@ -18,6 +18,17 @@ import org.json.JSONObject
 internal fun Instrumentation.checkBrowse() {
     runOnMainSync {
         val context = targetContext
+        // screen: docs/screens/tv-settings.screen.md#behaviours
+        val services = JSONObject().put("source", "none")
+        check(Service.TV.actions(services) == listOf(R.string.source_add))
+        for (kind in listOf("xtream", "m3u")) {
+            check(Service.TV.actions(services.put("source", kind)) == listOf(R.string.source_guide,
+                R.string.source_edit, R.string.source_replace, R.string.source_delete))
+        }
+        for (service in Service.entries.filterNot { it == Service.TV }) {
+            check(service.actions(services.put(service.key, false)) == listOf(R.string.connect))
+            check(service.actions(services.put(service.key, true)) == listOf(R.string.open_item, R.string.disconnect))
+        }
         // screen: docs/screens/tv-home.screen.md#getting-started-and-recovery
         val firstRun = SearchPage(1, "", libraryEnabled = false)
         firstRun.account(JSONObject().put("error", true).put("unpaired", true))

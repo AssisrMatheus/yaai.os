@@ -277,8 +277,73 @@ impl Session {
         model
     }
 
+    /// Remove this viewer's source before dropping the working guide. Old jobs drain without publishing.
+    /// spec: docs/specs/live-tv.spec.md#sources
+    fn delete_source(&mut self) -> Value {
+        for path in [self.file.with_extension("tmp"), self.file.clone()] {
+            if let Err(error) = std::fs::remove_file(path)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                return json!({"effect":"storage"});
+            }
+        }
+        *self = Self {
+            file: std::mem::take(&mut self.file),
+            jobs: std::mem::take(&mut self.jobs),
+            generation: self.generation.wrapping_add(1),
+            ..Self::default()
+        };
+        json!({"effect":"deleted","groups":[]})
+    }
+
+    /// Never forward saved credentials to a newly supplied address or account.
+    /// spec: docs/specs/live-tv.spec.md#sources
+    fn edited_source(&self, data: &str) -> Option<Source> {
+        let mut next = serde_json::from_str::<Source>(data).ok()?;
+        if self.source.url.is_empty() {
+            return None;
+        }
+        if next.url.is_empty() {
+            next.url.clone_from(&self.source.url);
+        }
+        if next.url == self.source.url
+            && (next.username.is_empty() || next.username == self.source.username)
+        {
+            next.username.clone_from(&self.source.username);
+            if next.password.is_empty() {
+                next.password.clone_from(&self.source.password);
+            }
+        } else if !self.source.username.is_empty() && next.username.is_empty() {
+            return None;
+        }
+        if next.epg.is_empty() {
+            next.epg.clone_from(&self.source.epg);
+        }
+        Some(next)
+    }
+
     /// screen: docs/screens/tv-home.screen.md#for-you
     fn handle(&mut self, event: &str, now: i64) -> Value {
+        match event {
+            "source-info" => {
+                let kind = if self.source.url.is_empty() {
+                    "none"
+                } else if self.source.username.is_empty() {
+                    "m3u"
+                } else {
+                    "xtream"
+                };
+                return json!({"source":kind,"guide":!self.source.epg.is_empty()});
+            }
+            "source-delete" => return self.delete_source(),
+            "source-cancel" => {
+                if self.candidate.take().is_some() {
+                    self.generation = self.generation.wrapping_add(1);
+                }
+                return Value::Null;
+            }
+            _ => {}
+        }
         if event == "home" {
             if !self.guide.prefs.has_members() {
                 return json!({"groups":[]});
@@ -315,18 +380,35 @@ impl Session {
         reply
     }
 
+    fn begin_source(&mut self, action: &str, data: &str) -> bool {
+        let candidate = if action == "source" {
+            serde_json::from_str::<Source>(data).ok()
+        } else {
+            self.edited_source(data)
+        };
+        let Some(mut source) = candidate else {
+            return false;
+        };
+        if action == "clear-guide" {
+            source.epg.clear();
+        }
+        if source.url.is_empty() || source.username.is_empty() != source.password.is_empty() {
+            return false;
+        }
+        self.candidate = Some(source);
+        self.generation = self.generation.wrapping_add(1);
+        true
+    }
+
     /// Run guide input, playback notifications and background completions.
     fn guide_event(&mut self, event: &str, now: i64) -> Value {
         let mut effect = String::new();
-        if let Some(data) = event.strip_prefix("source:") {
-            let Ok(source) = serde_json::from_str::<Source>(data) else {
-                return json!({"effect":"invalid"});
-            };
-            if source.url.is_empty() || source.username.is_empty() != source.password.is_empty() {
+        if let Some((action @ ("source" | "edit-source" | "clear-guide"), data)) =
+            event.split_once(':')
+        {
+            if !self.begin_source(action, data) {
                 return json!({"effect":"invalid"});
             }
-            self.candidate = Some(source);
-            self.generation = self.generation.wrapping_add(1);
             effect = "refresh".into();
         } else if event == "tick" {
             let completion = self.receive(now);

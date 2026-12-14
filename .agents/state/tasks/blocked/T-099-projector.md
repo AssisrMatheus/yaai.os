@@ -3,7 +3,7 @@
 - Goal: G3
 - Agent: Codex orchestrator
 - Oracle: Verify Android tests and native destinations against firmware evidence.
-- Attempts: 1/3
+- Attempts: 2/3
 - Depends on: none
 - Children: none
 
@@ -27,6 +27,12 @@ Provide projector Home settings, native inputs and keystone control based on exp
 Append dated questions, options, recommendations and answers.
 
 ## Attempt log
+
+2026-12-14 Codex attempt 2. Investigate HY450 Max firmware and the missing Settings handler. Check native Settings fallback and read-only projection discovery on Android TV. Main owns TV platform code, docs, tests and records. Read-only Android API and firmware research delegated. Preserve vendor Home and calibration. Hardware acceptance still requires the projector.
+
+Owner photo identifies Projector_20261201.110743. Authenticated status returned Android 14 SDK 34, rk3566_rgo, enabled com.android.tv.settings and com.htc.magcubicos, no general Settings handler, TV development handler and Magcubic Wi-Fi handler. Owner confirmed MANAGE_APPLICATIONS_SETTINGS opened Apps. Owner wants only the native main drawer. No separate panel added. Acknowledgement alone did not establish that launching the TV package opened the drawer.
+
+8d9f907 preserves the default horizontal layout to unblock Android lint. b802855 adds native fallback and read-only diagnostics. Android testDebugUnitTest, lintDebug, assembleDebug, assembleDebugAndroidTest, bin/tv-release, bin/lint apps/tv and bin/doc-links check passed. TV 36 Browse passed and explicit MainSettings opened the full Android drawer. See work/t099-access. Independent review passed the incremental fallback and diagnostics. Removed the separate Apps action after review and reran tests. No open self-review findings against BP-SEC-020, BP-TEST-002, BP-TEST-005, BP-TEST-007 and BP-MOD-008. Debug 20537056 KiB retained. Physical main drawer and optics remain unverified.
 
 2026-12-13 Codex attempt 1. Update governing docs, implement and verify in TV and associated packages.
 

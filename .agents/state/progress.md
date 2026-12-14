@@ -1,5 +1,7 @@
 # Progress
 
+- T-099 remains blocked on physical checks. [HY450 Max Settings](handoff/2026-12-14-hy450-settings.md) records live status and the private test build. Open 2, blocked 1, done 119.
+
 - T-122 accepted. [TV 0.1.5](handoff/2026-12-14-tv-015.md) published 78fc6fc privately. Open 2, blocked 1, done 119.
 - T-121 accepted at a213f31. [Connected services](handoff/2026-12-14-connected-services.md) covers Settings and emulator verification. Open 2, blocked 1, done 118.
 - T-120 accepted at a540fd4. Open 2, blocked 1, done 117.

@@ -2,7 +2,7 @@
 description: Adjust the active viewer’s preferences in a dedicated Settings destination.
 tags: [screens, tv, old]
 superseded_by: '[[screens/tv-settings.screen#Behaviours]]'
-commit: pending
+commit: a213f31
 ---
 
 Connected services lists Plex, Jellyfin, YouTube and Twitch. Open a saved service or connect it through [[screens/service-pairing.screen]]. Confirm disconnection for the active viewer.

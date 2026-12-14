@@ -1,5 +1,6 @@
 # Progress
 
+- T-121 accepted at a213f31. [Connected services](handoff/2026-12-14-connected-services.md) covers Settings and emulator verification. Open 2, blocked 1, done 118.
 - T-120 accepted at a540fd4. Open 2, blocked 1, done 117.
 - T-119 accepted. [Vision setup](handoff/2026-12-14-vision-setup.md) records the emulator reset. Open 2, blocked 1, done 116.
 - T-118 accepted. [Projector release](handoff/2026-12-14-projector-release.md) published tv-v0.1.4. Open 2, blocked 1, done 115.

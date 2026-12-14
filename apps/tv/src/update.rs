@@ -113,10 +113,11 @@ mod android {
             .ok()?;
         let api = |suffix: &str| client.get(format!("{API}/{suffix}")).bearer_auth(token);
         let mut bytes = Vec::new();
-        let _ = api("latest")
-            .timeout(Duration::from_secs(15))
-            .send()
-            .ok()?
+        let response = api("latest").timeout(Duration::from_secs(15)).send().ok()?;
+        if matches!(response.status().as_u16(), 401 | 403 | 404) {
+            return Some(-1);
+        }
+        let _ = response
             .error_for_status()
             .ok()?
             .take(512 * 1024)
@@ -144,7 +145,8 @@ mod android {
         Some(code)
     }
 
-    /// Called on the Android worker. Zero indicates no usable release.
+    /// A metadata probe passes zero as the installed code to distinguish current from failure.
+    /// Return -1 for denied access, zero for failure or the verified release code.
     #[expect(unsafe_code, reason = "JVM entry point")]
     #[unsafe(no_mangle)]
     extern "system" fn Java_os_yaai_tv_TvUpdate_release<'local>(

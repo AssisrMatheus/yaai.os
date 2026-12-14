@@ -31,18 +31,6 @@ internal class LanRemote(private val host: Activity) {
 
     private external fun listen(address: String, prefix: Int, secret: String, ticket: Long)
 
-    private fun network(): LinkAddress? {
-        val manager = host.getSystemService(ConnectivityManager::class.java) ?: return null
-        val active = manager.activeNetwork ?: return null
-        val caps = manager.getNetworkCapabilities(active) ?: return null
-        if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
-            !(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) return null
-        return manager.getLinkProperties(active)?.linkAddresses?.firstOrNull {
-            it.address is Inet4Address && it.address.isSiteLocalAddress && it.prefixLength in 8..30
-        }
-    }
-
     fun toggle() {
         if (enabled) {
             enabled = false
@@ -67,7 +55,7 @@ internal class LanRemote(private val host: Activity) {
             ready = false
             val secret = saved ?: ByteArray(16).also { SecureRandom().nextBytes(it) }
                 .joinToString("") { "%02x".format(it) }
-            route = network()
+            route = host.privateNetwork()
             val link = route
             if (link != null) {
                 onReady = {
@@ -107,7 +95,7 @@ internal class LanRemote(private val host: Activity) {
         if (ticket != generation) return false
         val now = android.os.SystemClock.elapsedRealtime()
         if (!ready || now >= nextCheck) {
-            if (route != network()) return false
+            if (route != host.privateNetwork()) return false
             nextCheck = now + 1000
         }
         if (!ready) {
@@ -119,7 +107,7 @@ internal class LanRemote(private val host: Activity) {
     }
 
     private fun dispatch(ticket: Long, command: String) {
-        if (ticket != generation || network() != route) return
+        if (ticket != generation || host.privateNetwork() != route) return
         val launch = if (command.startsWith("launch ")) {
             val name = command.substringAfter(' ')
             host.packageManager.getLeanbackLaunchIntentForPackage(name)
@@ -186,5 +174,18 @@ internal class LanRemote(private val host: Activity) {
     companion object {
         const val PICK_APK = 102
         private const val APK = "application/vnd.android.package-archive"
+    }
+}
+
+// screen: docs/screens/tv-settings.screen.md#device-controls
+internal fun Activity.privateNetwork(): LinkAddress? {
+    val manager = getSystemService(ConnectivityManager::class.java) ?: return null
+    val active = manager.activeNetwork ?: return null
+    val caps = manager.getNetworkCapabilities(active) ?: return null
+    if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) ||
+        !(caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) return null
+    return manager.getLinkProperties(active)?.linkAddresses?.firstOrNull {
+        it.address is Inet4Address && it.address.isSiteLocalAddress && it.prefixLength in 8..30
     }
 }

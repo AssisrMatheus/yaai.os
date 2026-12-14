@@ -158,7 +158,7 @@ internal class VisionGallery : Activity() {
         for (key in listOf("resume", "youtube", "subscriptions", "later", "recent", "watched", "music")) {
             prefs.getJSONArray("categories").put(org.json.JSONObject().put("key", key).put("visible", key != "watched"))
         }
-        stack = ViewerSettings(this, {}, {}, { _, _ -> }, ::finish, worker, specimen, { _, done -> done(true) }) { _, done -> done(true) }
+        stack = ViewerSettings(this, {}, {}, {}, { _, _ -> }, ::finish, worker, specimen, { _, done -> done(true) }) { _, done -> done(true) }
         stack?.show("Nara", prefs)
     }
 

@@ -1,4 +1,18 @@
 {
+  "check-updates": "Rechercher des mises à jour",
+  "update-checking": "Recherche de mises à jour…",
+  "update-current": "Ce téléviseur est à jour.",
+  "update-available": "Une mise à jour est disponible.",
+  "update-network": "Accès à GitHub impossible. Vérifiez la connexion et réessayez.",
+  "update-access": "Configurer l’accès",
+  "update-source": "Ouvrir GitHub",
+  "update-scan": "Balayez le code sur votre réseau Wi-Fi de confiance. La page se ferme dans 5 minutes.",
+  "update-link": "Vérifiez le code",
+  "update-paste": "Vérifiez le code sur votre téléphone et collez-y le jeton GitHub.",
+  "update-token": "Jeton GitHub",
+  "update-denied": "Accès refusé. Vérifiez le dépôt et le jeton.",
+  "update-verify": "Envoyer au téléviseur",
+  "update-version": "Version installée · {value}",
   "tv-update": "Mettre à jour yaai.os",
   "update-downloading": "Téléchargement de la mise à jour…",
   "update-failed": "Mise à jour impossible. Réessayez.",
@@ -379,5 +393,10 @@
   "yt-unlike": "Retirer le J’aime",
   "yt-unsubscribe": "Se désabonner",
   "yt-unsubscribed": "Désabonné",
-  "yt-wait-list": "En attente de la mise à jour de la liste par YouTube…"
+  "yt-wait-list": "En attente de la mise à jour de la liste par YouTube…",
+  "update-expired": "Sur le téléviseur, recherchez les mises à jour et balayez un nouveau code QR.",
+  "update-instructions": "Vérifiez le code du téléviseur. Sur GitHub, choisissez seulement yaai.os, gardez Contents en lecture seule et générez un jeton. Revenez ici pour le coller.",
+  "update-sent": "Envoi terminé. Consultez le résultat sur le téléviseur.",
+  "update-lan": "Configuration fermée. Connectez-vous au Wi-Fi ou à Ethernet et réessayez.",
+  "update-phone": "Balayez le code"
 }

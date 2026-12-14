@@ -64,7 +64,7 @@ Add a changeset for `@yaai/tv` with `pnpm changeset`. Run `bin/tv-release --publ
 
 Commit the Changesets version and changelog locally. Verify the signer and both ABIs before pushing main and publishing `yaai-tv.apk` with the changelog entry to the private repository. Verify the uploaded digest. If interrupted after the version commit, retry from that commit with `bin/tv-release --resume`. Never overwrite a published version.
 
-Keep a fine-grained Contents read token for this repository in private, backup-excluded device storage. Only the Android shell may provision or clear it. The Shield and HY450 Max share the same read-only credential, provisioned separately after installation from an owner-only environment file outside the repository. Refresh both devices when rotating it. Fetch metadata and the asset from the GitHub API over HTTPS. Follow a signed release asset redirect without credentials. Require the published SHA-256 digest and bound the APK to 128 MiB.
+Keep a fine-grained Contents read token for this repository in private, backup-excluded device storage. Provision through the Android shell or [[screens/tv-settings.screen#Behaviours]]. Use a separate read-only token per device for QR setup. Validate the private release before saving a replacement. Never include credentials in QR codes, logs or the APK. Fetch metadata and the asset from the GitHub API over HTTPS. Follow a signed release asset redirect without credentials. Require the published SHA-256 digest and bound the APK to 128 MiB.
 
 ## Covers
 

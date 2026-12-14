@@ -341,6 +341,8 @@ mod twitch;
 mod update;
 
 #[cfg(any(test, target_os = "android"))]
+mod phone;
+#[cfg(any(test, target_os = "android"))]
 mod remote;
 
 #[cfg(any(test, target_os = "android"))]

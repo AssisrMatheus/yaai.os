@@ -7851,6 +7851,7 @@ name = "yaai-tv"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "httparse",
  "jiff",
  "jni",
  "jni-sys 0.4.1",

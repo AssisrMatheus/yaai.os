@@ -2,11 +2,14 @@
   "name": "@yaai/tv",
   "version": "0.1.2",
   "private": true,
+  "browser": "./src/phone.ts",
   "scripts": {
+    "build:phone": "bun build src/phone.ts --target=browser --minify --outfile build/generated/phone/phone.js",
     "test": "cargo test --locked -p yaai-tv",
     "lint": "../../bin/lint apps/tv"
   },
   "dependencies": {
+    "@noble/ciphers": "2.5.0",
     "@yaai/jellyfin-source": "workspace:*",
     "@yaai/player": "workspace:*",
     "@yaai/plex-source": "workspace:*",
@@ -15,6 +18,7 @@
     "@yaai/services": "workspace:*",
     "@yaai/ui-behaviours": "workspace:*",
     "@yaai/ui-kernel": "workspace:*",
-    "@yaai/youtube-source": "workspace:*"
+    "@yaai/youtube-source": "workspace:*",
+    "htmx.org": "2.0.11"
   }
 }

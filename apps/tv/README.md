@@ -63,6 +63,8 @@ The gallery never opens a viewer session. Back exits a specimen.
 
 Build locally with `bin/tv-release`. Run `bin/tv-release --publish` to consume the TV changeset, push the version and publish the signed APK. See [local release setup](../../tooling/tv-release/README.md).
 
+From 0.1.3 choose **Settings → Check for updates**. Scan the QR with a phone on trusted home Wi-Fi and check the matching code. Open the GitHub link, choose only yaai.os and read-only Contents, generate the token and return to the phone page. Paste it there and send. The TV hosts the HTTP form for five minutes without enabling LAN remote. The QR fragment key encrypts the token against passive capture. HTTP cannot prevent an active attacker from replacing the page. Never share the QR. Older builds need one manual APK upgrade.
+
 Use a fine-grained GitHub token restricted to this repository with read-only Contents access. With the device
 connected over trusted ADB, supply it through standard input and restart Home. Replace the serial first.
 

@@ -239,6 +239,7 @@ class HomeActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        updates.dismiss()
         twitchAccount.cancel()
         settings.close()
         cancelQueue()
@@ -276,6 +277,7 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/tv-home.screen.md#lifecycle
     override fun onPause() {
+        updates.dismiss()
         remote.pause()
         historyPrompt?.dismiss()
         starts.pause()
@@ -287,6 +289,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onStop() {
+        updates.dismiss()
         settings.close()
         discussion.close()
         super.onStop()
@@ -4523,7 +4526,7 @@ class HomeActivity : Activity() {
     private var libraryBusy = false
     // screen: docs/screens/tv-home.screen.md#preferences
     private var preferences: JSONObject? = null
-    private val settings = ViewerSettings(this, { openSystem(Intent(Settings.ACTION_SETTINGS)) },
+    private val settings = ViewerSettings(this, { updates.manual() }, { openSystem(Intent(Settings.ACTION_SETTINGS)) },
         { profilePicker() }, { plex, forget -> openLibrary(plex, forget = forget) }, { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
         renameViewer = ::renameViewer, youtube = ::youtubeService, twitch = ::twitchService, remote = remote, save = ::storePreferences)
 

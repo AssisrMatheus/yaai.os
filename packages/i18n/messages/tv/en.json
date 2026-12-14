@@ -1,4 +1,18 @@
 {
+  "check-updates": "Check for updates",
+  "update-checking": "Checking for updates…",
+  "update-current": "This TV is up to date.",
+  "update-available": "An update is ready to install.",
+  "update-network": "Couldn’t check GitHub. Check your connection and try again.",
+  "update-access": "Set up access",
+  "update-source": "Open GitHub",
+  "update-scan": "Scan with your phone on trusted home Wi-Fi. This page closes in 5 minutes.",
+  "update-link": "Check the code",
+  "update-paste": "Match this code on your phone, then paste the GitHub token there.",
+  "update-token": "GitHub token",
+  "update-denied": "Access denied. Check the repository and token.",
+  "update-verify": "Send to TV",
+  "update-version": "Installed version · {value}",
   "tv-update": "Update yaai.os",
   "update-downloading": "Downloading update…",
   "update-failed": "Couldn’t update yaai.os. Try again.",
@@ -379,5 +393,10 @@
   "yt-unlike": "Remove like",
   "yt-unsubscribe": "Unsubscribe",
   "yt-unsubscribed": "Unsubscribed",
-  "yt-wait-list": "Waiting for YouTube to update the playlist…"
+  "yt-wait-list": "Waiting for YouTube to update the playlist…",
+  "update-expired": "Open Check for updates on the TV and scan a new QR code.",
+  "update-instructions": "Match the code on your TV. On GitHub, choose only yaai.os, keep Contents read-only and generate a token. Come back here to paste it.",
+  "update-sent": "Sent. Check your TV for the result.",
+  "update-lan": "Setup closed. Connect to home Wi-Fi or Ethernet and try again.",
+  "update-phone": "Scan to connect"
 }

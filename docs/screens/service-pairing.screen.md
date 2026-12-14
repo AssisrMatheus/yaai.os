@@ -27,6 +27,8 @@ Phone instructions                  | LARGE CODE
 
 ## Data
 
+For private TV updates the QR opens a temporary HTTP page on the TV, only on trusted home Wi-Fi or Ethernet. Send an ephemeral AES-256 key only in the QR fragment, remove it from history before requests and show the same short identifier on both devices. On the phone, link to GitHub’s fine-grained token form with read-only Contents and the repository owner prefilled. Ask for only yaai.os and a masked token. Use bundled htmx to POST only AES-GCM ciphertext with a fresh random nonce. Never enter a token on TV. HTTP cannot protect the served page from active tampering. Close after one accepted submission, five failed attempts, five minutes, cancellation or leaving the foreground. Discard late responses.
+
 Use the pending viewer, service, public code and activation address. Render the QR locally. Never include a polling credential. YouTube uses [[screens/youtube-library.screen#TV connection]]. Plex uses plex.tv/link. Twitch uses its verified activation URL. Jellyfin uses the selected server’s web Quick Connect page and the issued code.
 
 ## States
@@ -55,7 +57,7 @@ Changing views keeps the code, remaining lifetime and focused action. New servic
 
 ## Navigation
 
-Enter from Connected services, Videos, Library or Live. Approval returns to the provider. Back from guidance returns to the overview. Back from the overview cancels.
+Enter from Check for updates, Connected services, Videos, Library or Live. Approval returns to the provider. Back from guidance returns to the overview. Back from the overview cancels.
 
 ## Input and accessibility
 
@@ -64,6 +66,8 @@ Left and Right move between actions. OK and pointer activation perform the focus
 ## Covers
 
 - `apps/tv/src/pairing.rs`
+- `apps/tv/src/phone.rs`
+- `apps/tv/src/main/assets/phone.html`
 - `apps/tv/src/main/kotlin/os/yaai/tv/ServicePairing.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/TwitchAccount.kt`
@@ -72,3 +76,4 @@ Left and Right move between actions. OK and pointer activation perform the focus
 - `apps/tv/src/main/res/drawable/pair_number.xml`
 - `apps/tv/src/test/kotlin/os/yaai/tv/ServicePairingTest.kt`
 - `apps/tv/src/main/res/values/pairing.xml`
+- `apps/tv/src/phone.ts`

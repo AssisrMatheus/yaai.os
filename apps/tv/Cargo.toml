@@ -12,6 +12,8 @@ crate-type = ["cdylib", "rlib"]
 workspace = true
 
 [dependencies]
+# screen: docs/screens/service-pairing.screen.md#data
+httparse = "1"
 # spec: docs/specs/live-tv.spec.md#sources
 # Reuse the workspace transport and wire codecs. Stream gzip XMLTV with explicit UTC offsets.
 jiff = { version = "0.2", default-features = false, features = ["std"] }

@@ -41,6 +41,7 @@ android {
     }
     sourceSets["household"].kotlin.srcDir("src/release/kotlin")
     sourceSets["main"].res.srcDirs("build/generated/tvResources", "build/generated/visionRoles")
+    sourceSets["main"].assets.srcDir("build/generated/phone")
     sourceSets["main"].jniLibs.srcDir("build/native")
 }
 
@@ -91,7 +92,15 @@ val visionRoles = tasks.register<Exec>("visionRoles") {
     commandLine("cargo", "run", "--locked", "--quiet", "-p", "theme-vision", "--example", "android_roles", "--", output)
 }
 
-tasks.named("preBuild") { dependsOn(stageRust, tvResources, visionRoles) }
+// screen: docs/screens/service-pairing.screen.md#data
+val phonePage = tasks.register<Exec>("phonePage") {
+    val output = layout.buildDirectory.file("generated/phone/phone.js").get().asFile
+    inputs.files("package.json", "src/phone.ts", "../../pnpm-lock.yaml")
+    outputs.file(output)
+    commandLine("bun", "run", "build:phone")
+}
+
+tasks.named("preBuild") { dependsOn(stageRust, tvResources, visionRoles, phonePage) }
 
 dependencies {
     implementation("androidx.core:core:1.8.0")

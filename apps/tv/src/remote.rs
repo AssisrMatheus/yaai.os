@@ -28,7 +28,7 @@ fn context(key: [u8; 16]) -> Result<SslContext, openssl::error::ErrorStack> {
 }
 
 /// Never admit routed private networks, the device itself or a public address.
-fn nearby(local: Ipv4Addr, prefix: u8, peer: Ipv4Addr) -> bool {
+pub(super) fn nearby(local: Ipv4Addr, prefix: u8, peer: Ipv4Addr) -> bool {
     local.is_private()
         && peer.is_private()
         && local != peer
@@ -37,11 +37,11 @@ fn nearby(local: Ipv4Addr, prefix: u8, peer: Ipv4Addr) -> bool {
 }
 
 /// One absolute deadline covers even a peer that trickles handshake bytes.
-struct Connection {
+pub(super) struct Connection {
     /// Accepted on the explicitly selected interface.
-    socket: TcpStream,
+    pub(super) socket: TcpStream,
     /// Monotonic deadline, including the TLS handshake.
-    deadline: Instant,
+    pub(super) deadline: Instant,
 }
 
 #[expect(

@@ -64,6 +64,7 @@ internal enum class ViewerColor(val key: String, val label: Int, val color: Int,
 
 internal class ViewerSettings(
     private val host: Activity,
+    private val updates: () -> Unit,
     private val device: () -> Unit,
     private val profile: () -> Unit,
     private val services: (Boolean, Boolean) -> Unit,
@@ -128,6 +129,7 @@ internal class ViewerSettings(
         PROFILE(R.string.switch_profile, R.drawable.player_queue),
         PROJECTOR(R.string.projector, R.drawable.player_tv),
         HOME_APP(R.string.home_app, R.drawable.player_tv),
+        UPDATES(R.string.check_updates, R.drawable.tv_update),
         DEVELOPER(R.string.developer_options, R.drawable.player_equalizer),
         REMOTE(R.string.lan_remote, R.drawable.player_server),
         DEVICE(R.string.device_settings, R.drawable.player_equalizer)
@@ -202,7 +204,7 @@ internal class ViewerSettings(
         val groups = Group.entries.filter {
             when (it) {
                 Group.PROJECTOR -> projector
-                Group.DEVICE, Group.HOME_APP, Group.DEVELOPER -> true
+                Group.DEVICE, Group.HOME_APP, Group.DEVELOPER, Group.UPDATES -> true
                 Group.REMOTE -> remote != null
                 else -> prefs != null
             }
@@ -218,6 +220,7 @@ internal class ViewerSettings(
                 Group.SHELVES -> if (prefs != null) scopes(viewer, prefs, 0)
                 Group.PROJECTOR -> projection(viewer, prefs, index)
                 Group.HOME_APP -> host.chooseHome()
+                Group.UPDATES -> updates()
                 Group.DEVICE -> device()
                 Group.DEVELOPER -> host.openSystem(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
                 Group.REMOTE -> remote?.toggle()

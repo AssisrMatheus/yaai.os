@@ -50,6 +50,8 @@ edited row focused. Cancelling a choice leaves the saved value intact.
 
 ## Behaviours
 
+Always offer Check for updates, even without viewer preferences. Bypass the hourly timer. Show the installed version and distinguish checking, current, available, connection failure and missing or denied access. Offer retry, explicit installation and access replacement. Use the same verified installer as Home. Missing or denied access opens [[screens/service-pairing.screen]] for GitHub. The temporary setup listener is separate from the remote. Bind only to the active private Wi-Fi or Ethernet address and accept only direct private subnet peers. Back cancels without replacing a credential or starting an install.
+
 Settings → Shelf order lists Home, Library, Videos and Live. Select a shelf and move it up or down, or reset the scope. Available service and TV rows appear after browsing them. Orders belong to the viewer. Unlisted shelves follow in provider order.
 
 Open Appearance for scale, density, material, motion and primary color. Preview each color while browsing. Confirm to save for this viewer alone or go Back to discard the preview. Open Playback for speed. Open Subtitles for everything about subtitles.
@@ -111,6 +113,8 @@ Keep underlying content out of focus and accessibility traversal.
 
 ## Covers
 
+- `apps/tv/src/main/kotlin/os/yaai/tv/TvUpdate.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/TvUpdateTest.kt`
 - `apps/tv/src/remote.rs`
 - `apps/tv/src/main/kotlin/os/yaai/tv/LanRemote.kt`
 

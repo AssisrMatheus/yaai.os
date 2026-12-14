@@ -2,7 +2,7 @@
 description: Start a TV session, open installed applications and recover access to the system.
 tags: [screens, tv, old]
 superseded_by: '[[screens/tv-home.screen#Getting started and recovery]]'
-commit: pending
+commit: a540fd4
 ---
 
 ### Getting started and recovery

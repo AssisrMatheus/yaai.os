@@ -1,5 +1,6 @@
 # Progress
 
+- T-120 accepted at a540fd4. Open 2, blocked 1, done 117.
 - T-119 accepted. [Vision setup](handoff/2026-12-14-vision-setup.md) records the emulator reset. Open 2, blocked 1, done 116.
 - T-118 accepted. [Projector release](handoff/2026-12-14-projector-release.md) published tv-v0.1.4. Open 2, blocked 1, done 115.
 - T-117 accepted. [Phone update setup](handoff/2026-12-13-phone-updates.md) published tv-v0.1.3. Open 2, blocked 1, done 114.

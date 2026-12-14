@@ -1,5 +1,6 @@
 # Progress
 
+- T-125 active, main owns default NASA backdrop. Open 3, blocked 1, done 121.
 - T-124 accepted. [NASA screensaver and backdrop](handoff/2026-12-14-screensaver.md) covers checks and limitations. Open 2, blocked 1, done 121.
 - T-123 accepted. [TV shuffle](handoff/2026-12-14-shuffle.md) covers playback and verification. Open 2, blocked 1, done 120.
 

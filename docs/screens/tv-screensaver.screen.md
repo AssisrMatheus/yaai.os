@@ -19,7 +19,7 @@ A photograph against black. Set the clock, title and state in Allo. Local time i
 
 ## Data
 
-Only after selecting a delay, enabling the app backdrop or requesting a preview, sample the whole NASA Image and Video Library at runtime. Include every subject, mission, centre and creator. Require both source dimensions to meet or exceed the active TV output mode, including when the interface renders at a lower resolution. Check decoded bounds even if the catalogue omits dimensions. Never send viewer information.
+Sample the whole NASA Image and Video Library at runtime. Include every subject, mission, centre and creator. Require both source dimensions to meet or exceed the active TV output mode, including when the interface renders at a lower resolution. Check decoded bounds even if the catalogue omits dimensions. Never send viewer information.
 
 ## States
 

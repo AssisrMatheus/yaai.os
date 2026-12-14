@@ -39,13 +39,13 @@ On For you, show Come back to using the same viewer history, dismissals and live
 
 ### Getting started and recovery
 
-When disconnected, use the featured title layout on Home, Library, Videos and Live. Align the heading, one short line of context and compact service choices to the leading content inset. Place an original landscape across the canvas with the light on the far side. Keep it decorative, local and exclusive to setup. Preserve legibility without the image. Use the normal paper focus fill. Missing YouTube registration counts as disconnected. In Videos offer connection inline and keep it available after cancellation.
+When disconnected, use the featured title layout on Home, Library, Videos and Live. Align the heading, one short line of context and compact service choices to the leading content inset. Use the shared NASA background. Preserve legibility without the image. Use the normal paper focus fill. Missing YouTube registration counts as disconnected. In Videos offer connection inline and keep it available after cancellation.
 
 On an empty Home wait for enabled services to settle. If disconnected, offer YouTube, Plex and Jellyfin directly. Start connection only on an explicit selection. Name the failed service when known. If loading failed, offer Try again for the same category. For an empty collection offer Search and a category choice. Preserve the top navigation and allow Back from every action. Never treat recovery actions as titles. Cancelling setup from Home returns to the selected service.
 
 ### Featured artwork
 
-With Use as app backdrop enabled, show the same [[screens/tv-screensaver.screen]] photographs and motion behind the app wherever no featured artwork is available. Dim the whole image and shade the title side. Omit the clock and media overlay. Keep the local setup landscape underneath until a photograph arrives. Stop background work while hidden, playing video, showing the screensaver or displaying media artwork. Honour reduced motion.
+Show the same [[screens/tv-screensaver.screen]] photographs and motion behind the app wherever no featured artwork is available. Dim the whole image and shade the title side. Omit the clock and media overlay. Use the dark canvas until a photograph arrives, including when offline. This background is automatic even when the idle timer is off. Stop background work while hidden, playing video, showing the screensaver or displaying media artwork. Honour reduced motion.
 
 Give the primary action a viewer tint, with a separate paper focus. For partially watched YouTube videos offer Continue watching, using a precise timestamp only when known. On return reflect the player’s last measured position on the matching card, without seeking or altering history. A pointer settling on artwork previews its title without activation. Remote input never waits for pointer dwell.
 
@@ -154,7 +154,6 @@ Use four directions, OK and Back as above. Pointer activation selects the same t
 
 - `apps/tv/src/main/res/layout/home.xml`
 - `apps/tv/src/main/res/layout/service_setup.xml`
-- `apps/tv/src/main/res/drawable/setup_shade.xml`
 - `apps/tv/src/main/res/layout/setup_action.xml`
 - `apps/tv/src/main/kotlin/os/yaai/tv/ServiceSetup.kt`
 

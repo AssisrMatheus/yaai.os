@@ -1,0 +1,150 @@
+---
+description: Adjust the active viewer’s preferences in a dedicated Settings destination.
+tags: [screens, tv, old]
+superseded_by: '[[screens/tv-settings.screen]]'
+commit: pending
+---
+
+# TV settings
+
+## Name
+
+Settings, a full-screen destination from [[screens/tv-home.screen]].
+
+## Description
+
+Review and change this viewer’s preferences. Keep device settings reachable without an account.
+
+## View
+
+```text
+Current section       Preference                 Current value
+                      Next preference            Current value
+                      Subsection
+```
+
+## Data
+
+Use the active viewer’s saved preferences. Keep device language and preferred subtitle language separate.
+
+## States
+
+At the root show the viewer and available sections. Inside a group expose current values.
+Inside a choice list mark the saved value separately from focus. Show slow saves in the current page. Back can leave while storage finishes. On failure offer retry or cancellation in the same column.
+
+## Lifecycle
+
+Retain the calling collection while inside Settings. Close the stack on a new Home request.
+Discard late completions for a closed page or a previous viewer.
+
+## Props
+
+Viewer, saved preferences, available destinations and return focus.
+
+## Events
+
+Open a group, choose a value, toggle a switch, edit a category, switch viewer or open device settings.
+
+## Hooks and callbacks
+
+Save one replacement for the active viewer. Apply a successful change immediately and keep the
+edited row focused. Cancelling a choice leaves the saved value intact.
+
+## Behaviours
+
+Always offer Check for updates, even without viewer preferences. Bypass the hourly timer. Show the installed version and distinguish checking, current, available, connection failure and missing or denied access. Offer retry, explicit installation and access replacement. Use the same verified installer as Home. Missing or denied access opens [[screens/service-pairing.screen]] for GitHub. The temporary setup listener is separate from the remote. Bind only to the active private Wi-Fi or Ethernet address and accept only direct private subnet peers. Back cancels without replacing a credential or starting an install.
+
+Settings → Shelf order lists Home, Library, Videos and Live. Select a shelf and move it up or down, or reset the scope. Available service and TV rows appear after browsing them. Orders belong to the viewer. Unlisted shelves follow in provider order.
+
+Open Appearance for scale, density, material, motion and primary color. Preview each color while browsing. Confirm to save for this viewer alone or go Back to discard the preview. Open Playback for speed. Open Subtitles for everything about subtitles.
+YouTube has separate community choices. Home categories retains ordering, visibility and naming.
+Offer Switch profile and Connected services. Choose a service to connect, manage library shortcuts or confirm disconnection for this viewer only.
+Connected services lists Plex, Jellyfin, YouTube, Twitch and Live TV. Show the active viewer’s saved connection status without contacting providers. Offer Connect through the same [[screens/service-pairing.screen]] flows, or Open and confirmed Disconnect for saved accounts. Retain library shortcut management. Return focus to the service on cancellation or disconnect. Background updates cannot move focus outside Settings. See [[screens/youtube-library.screen]].
+
+For Live TV offer Add source when empty. With a saved source, show M3U or Xtream, Open guide, Edit source, Replace source and Delete source. Reuse the private [[screens/live-tv.screen]] form. Confirm deletion with the effect on channels and saved choices. Default to Cancel. Refresh after changes.
+Reach common switches in one activation within their group. Show a choice list for other values.
+
+### Edit profile
+
+Open Edit profile to see the active viewer’s avatar and name. Rename shows the current name as a placeholder in an empty field so typing replaces it even on keyboards that collapse selections. Cancelling leaves the current name unchanged. Trim and validate as in [[specs/profile-store.spec#Device storage]]. Save by profile ID without switching sessions. Offer Avatar and the same Primary color choices as Appearance. Preview the emoji on each color. Saving updates Home, Settings and the profile picker.
+
+Avatar opens a six-column grid of 24 emoji on the viewer’s primary color. Start on the saved choice and distinguish its check from the focus ring. Directions move in the grid, OK or a pointer saves and Back cancels. Return to the edited row. Use the first emoji for existing profiles without a choice.
+
+### Subtitles
+
+Subtitles lists, in order: Show subtitles, Language, Size, Style, Text color and Position. The panel during playback
+uses the same names.
+Beside the list show a sample frame: a dark picture with one subtitle line drawn exactly as playback draws it. In the
+list it shows the saved look. In a choice list it follows focus, so each style, color, size or position is seen before
+it is chosen. Confirm saves for this viewer; Back keeps the saved look.
+
+- Style: Clear is the default, white text with a soft shadow and no box. Outline draws a solid dark edge for bright
+  pictures. Shaded draws a translucent dark box behind each line.
+- Text color: White by default, or Yellow.
+- Size: 80, 100 or 120 percent of the base size.
+- Position: Low by default, or Raised for pictures with text or detail near the bottom edge.
+- Timing is not a preference. It belongs to one playback and lives in [[screens/tv-subtitle-controls.screen]].
+
+### Device controls
+
+Open NASA screensaver to choose Off (default), 1, 2, 5, 10 or 15 minutes of inactivity, toggle dimming before it starts, or preview now. Save on this TV across profiles. Preview works even when disabled. Use as app backdrop independently enables the dimmed NASA rotation in [[screens/tv-home.screen#Featured artwork]]. Leave it off until selected. Back returns to the same row.
+
+Sleep timer is device-wide. Offer Off and every whole hour from 1 through 10. Show remaining time. Replace or cancel the prior alarm when selected. At expiry request full shutdown from Android once. Never simulate shutdown with standby, open Settings or replay an expired alarm after reboot. Explain that firmware can refuse the request. Report rejection when Android returns an error.
+
+Remote commands are independent of the system Settings app. Do not offer a Developer options shortcut. An explicit remote intent may ask Android to open a panel. Report package visibility, enabled state, Android version and resolvable Settings handlers through authenticated read-only status without opening anything.
+
+Local network remote is device-wide and off at startup. OK toggles it and shows the address and a fresh private key on enable. Keep the key only for this launcher session. Pause control outside the foreground, discard pending input on exit or disable and revoke the key on disable. Only accept authenticated commands on the directly connected private Wi-Fi or Ethernet subnet. Reject VPN and public connections.
+
+Accept TV keys in this window, explicit Android settings actions, installed application launches and requests to choose an APK in the system picker. Leave file choice, install permission and confirmation to Android and the person holding the remote. Never run shell text or inject global input. See the TV README for the protocol.
+
+### Projector and inputs
+
+Keep one Device settings entry for the native Android drawer. Leave individual network, Bluetooth and application panels inside Android.
+
+Some HY450 Max builds omit the standard Settings action but keep Android TV Settings. If the general Settings action fails, try the exported system activity `com.android.tv.settings/.MainSettings`, then `com.android.settings/.Settings` when available. Apply this fallback only to general Settings. Keep specific panel requests separate.
+
+Authenticated remote status includes the build display ID, board, hardware, reported chip model when available, known projection and input package states, accessible firmware activities and accessible native Settings destinations. Omit serial numbers, account data and unrelated installed apps. Discovery must leave the picture and input unchanged.
+
+Device settings opens Android settings. Default Home app requests the Android Home role for a result so the system knows which package is applying. Fall back to the system Home settings screen. Neither requires a viewer. Keep the stock launcher enabled because it can own projection, calibration and remote controls.
+
+On projector hardware or devices with HDMI input, offer Projector and inputs. Recheck connected HDMI passthrough inputs when opening the list and before switching. Route them to the native TV handler or, when no handler is exposed, a fullscreen Android TvView passthrough session. Never capture or decode HDMI frames in the launcher. Release the session on leaving the screen. Also expose available firmware input, projection, correction and focus tools. Warn before starting focus because it can clear a calibrated image. If Android blocks a destination, report the failure and retain Settings. Firmware can restrict individual tools to privileged apps.
+
+The [HY450 Control project](https://github.com/visorcraft/HY450-Control) documents a retail H713 build, its native source and focus activities, and the calibration reset. [HDMI Launcher](https://github.com/vipluk/HDMI-Launcher) documents another Allwinner input path. [Clean Your TV](https://github.com/Gathin23/cleanyourtv/tree/main/examples/hotack-l018) documents the LuminaOS settings activity. Treat [M800](https://www.magcubic.com/products/magcubic-projector-m800) and [HY450 Max](https://www.magcubic.com/products/home-projector-hy450max) as separate device candidates. Detect capabilities at runtime. Verify the actual firmware, Home after reboot, remote return, HDMI signal changes, input delay and correction retention on hardware before claiming compatibility.
+
+## Navigation
+
+Preview opens [[screens/tv-screensaver.screen]].
+
+Open [[screens/service-pairing.screen]] when a service issues a TV code.
+
+Enter from Settings in [[screens/tv-home.screen]]. Back returns from a choice to its preference,
+then to the originating group, then to the calling screen. Device settings opens the system destination.
+
+## Input and accessibility
+
+Up and Down move within the current list. OK activates the focused row. Back or Left returns one level.
+Pointer input invokes the same action. Announce section changes, names, values and checked state.
+Keep underlying content out of focus and accessibility traversal.
+
+## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/LiveTv.kt`
+- `apps/tv/src/library/bridge.rs`
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/BrowseCheck.kt`
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/TvUpdate.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/TvUpdateTest.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/SleepTimer.kt`
+- `apps/tv/src/remote.rs`
+- `apps/tv/src/main/kotlin/os/yaai/tv/LanRemote.kt`
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/ProfileAvatar.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/Projector.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/SettingsPage.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/SubtitleLook.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/SubtitleSample.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/ViewerSettings.kt`
+- `apps/tv/src/main/res/layout/settings_page.xml`
+- `apps/tv/src/main/res/layout/setting.xml`
+- `apps/tv/src/main/res/drawable/orbit_icon.xml`

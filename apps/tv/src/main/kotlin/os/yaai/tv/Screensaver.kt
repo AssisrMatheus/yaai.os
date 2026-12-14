@@ -35,9 +35,6 @@ internal class Screensaver(
         get() = preferences.getBoolean("dim", true)
         set(value) { preferences.edit().putBoolean("dim", value).apply(); reset() }
 
-    var backdrop: Boolean
-        get() = preferences.getBoolean("backdrop", false)
-        set(value) { preferences.edit().putBoolean("backdrop", value).apply() }
     val visible get() = scene != null
     var onVisibilityChanged: () -> Unit = {}
 

@@ -193,8 +193,6 @@ internal class ViewerSettings(
                 R.drawable.orbit_icon, opens = true),
             SettingRow(labelsContext.getString(R.string.saver_dim),
                 labelsContext.getString(if (idle.dim) R.string.setting_on else R.string.setting_off)),
-            SettingRow(labelsContext.getString(R.string.saver_backdrop),
-                labelsContext.getString(if (idle.backdrop) R.string.setting_on else R.string.setting_off)),
             SettingRow(labelsContext.getString(R.string.saver_preview), icon = R.drawable.player_play)
         )
         display(labelsContext.getString(R.string.screensaver), rows, focus, { show(viewer, prefs, parent) }) { row ->
@@ -205,8 +203,7 @@ internal class ViewerSettings(
                     restore()
                 }
                 1 -> { idle.dim = !idle.dim; restore() }
-                2 -> { idle.backdrop = !idle.backdrop; restore() }
-                3 -> idle.preview()
+                2 -> idle.preview()
             }
         }
     }

@@ -177,7 +177,7 @@ class HomeActivity : Activity() {
         setContentView(R.layout.home)
         val art = findViewById<HomeBackdrop>(R.id.backdrop)
         orbit.requestedMotion = {
-            if (active == 6 || videoLayer != null || saver.visible || art.hasArtwork || !saver.backdrop) null
+            if (active == 6 || videoLayer != null || saver.visible || art.hasArtwork) null
             else motion && android.animation.ValueAnimator.areAnimatorsEnabled()
         }
         art.artworkChanged = orbit::refresh
@@ -1108,7 +1108,7 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-home.screen.md#featured-artwork
     private val orbit by lazy { findViewById<OrbitBackdrop>(R.id.orbit_backdrop) }
 
-    private val setup by lazy { ServiceSetup(findViewById(R.id.service_setup), findViewById(R.id.setup_art), libraryThread) }
+    private val setup by lazy { ServiceSetup(findViewById(R.id.service_setup)) }
 
     private fun resetGrid(keepSidebar: Boolean = false) {
         setup.hide()

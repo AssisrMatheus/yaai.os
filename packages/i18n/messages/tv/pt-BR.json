@@ -422,6 +422,7 @@
   "screensaver": "Protetor de tela da NASA",
   "saver-delay": "Iniciar após",
   "saver-dim": "Escurecer antes de iniciar",
+  "saver-backdrop": "Usar como fundo do app",
   "saver-preview": "Visualizar agora",
   "saver-minutes": "{number} min",
   "saver-paused": "Em pausa",

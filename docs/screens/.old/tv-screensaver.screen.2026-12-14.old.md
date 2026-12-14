@@ -2,7 +2,7 @@
 description: Show Earth from orbit while the TV is idle.
 tags: [screens, tv, old]
 superseded_by: '[[screens/tv-screensaver.screen]]'
-commit: pending
+commit: 950c276
 ---
 
 # TV screensaver

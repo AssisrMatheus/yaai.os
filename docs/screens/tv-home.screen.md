@@ -177,3 +177,7 @@ Use four directions, OK and Back as above. Pointer activation selects the same t
 - `apps/tv/src/main/`
 - `apps/tv/src/test/kotlin/os/yaai/tv/PlaybackStartsTest.kt`
 - `apps/tv/src/androidTest/kotlin/os/yaai/tv/DetailsCheck.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/HomeBackdrop.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/OrbitPhotos.kt`
+- `apps/tv/src/main/res/drawable/orbit_dim.xml`

@@ -175,6 +175,13 @@ class HomeActivity : Activity() {
         super.onCreate(state)
         System.loadLibrary("yaai_tv")
         setContentView(R.layout.home)
+        val art = findViewById<HomeBackdrop>(R.id.backdrop)
+        orbit.requestedMotion = {
+            if (active == 6 || videoLayer != null || saver.visible || art.hasArtwork || !saver.backdrop) null
+            else motion && android.animation.ValueAnimator.areAnimatorsEnabled()
+        }
+        art.artworkChanged = orbit::refresh
+        saver.onVisibilityChanged = orbit::refresh
         updates = TvUpdate(this)
         controls = listOf(R.id.find, R.id.queue, R.id.feed, R.id.library, R.id.youtube, R.id.streams, R.id.live_tv, R.id.apps, R.id.settings)
             .map { findViewById<Button>(it) }
@@ -981,6 +988,7 @@ class HomeActivity : Activity() {
             controls.take(tabs).forEach { it.isActivated = false }
             field = value
             controls[tabFor(value)].isActivated = true
+            orbit.refresh()
         }
     private var started = false
     private var signedIn = false
@@ -1096,6 +1104,9 @@ class HomeActivity : Activity() {
         creditAction = null
         actions.removeIf { it.kind >= 0 && it.kind != 6 && it.kind != 12 && it.kind != 45 }
     }
+
+    // screen: docs/screens/tv-home.screen.md#featured-artwork
+    private val orbit by lazy { findViewById<OrbitBackdrop>(R.id.orbit_backdrop) }
 
     private val setup by lazy { ServiceSetup(findViewById(R.id.service_setup), findViewById(R.id.setup_art), libraryThread) }
 
@@ -2247,6 +2258,7 @@ class HomeActivity : Activity() {
         playbackState = "opening"
         val layer = layoutInflater.inflate(R.layout.playback, findViewById<ViewGroup>(android.R.id.content), false)
         videoLayer = layer
+        orbit.refresh()
         channelRow = channel
         channelIndex = channel.indexOf(queued)
         addContentView(layer, ViewGroup.LayoutParams(-1, -1))
@@ -2848,6 +2860,7 @@ class HomeActivity : Activity() {
         lastTransport = ""
         playbackGeneration++
         videoLayer = null
+        orbit.refresh()
         layer.removeCallbacks(audienceCheck)
         layer.removeCallbacks(tick)
         surface?.release()
@@ -4644,6 +4657,7 @@ class HomeActivity : Activity() {
 
     private fun applyPreferences(value: JSONObject) {
         preferences = value
+        orbit.refresh()
         val accent = ViewerColor.from(value)
         theme.applyStyle(accent.style, true)
         val palette = VisionAccent(this)

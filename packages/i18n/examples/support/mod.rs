@@ -168,6 +168,7 @@ pub(crate) const TV: &[Message<'static>] = &[
     Message::TvScreensaver,
     Message::TvSaverDelay,
     Message::TvSaverDim,
+    Message::TvSaverBackdrop,
     Message::TvSaverPreview,
     Message::TvSaverMinutes { number: "%1$d" },
     Message::TvSaverPaused,

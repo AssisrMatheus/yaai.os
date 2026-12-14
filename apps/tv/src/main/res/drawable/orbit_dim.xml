@@ -1,0 +1,5 @@
+<!-- screen: docs/screens/tv-home.screen.md#featured-artwork -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <gradient android:angle="0" android:startColor="#EB090E16"
+        android:centerColor="#BA090E16" android:endColor="#99090E16"/>
+</shape>

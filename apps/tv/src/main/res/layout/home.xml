@@ -4,6 +4,8 @@
     <ImageView android:id="@+id/setup_art" android:layout_width="match_parent" android:layout_height="match_parent"
         android:visibility="gone" android:scaleType="centerCrop" android:importantForAccessibility="no"
         android:foreground="@drawable/setup_shade"/>
+    <os.yaai.tv.OrbitBackdrop android:id="@+id/orbit_backdrop" android:layout_width="match_parent"
+        android:layout_height="match_parent" android:importantForAccessibility="noHideDescendants"/>
     <os.yaai.tv.HomeBackdrop android:id="@+id/backdrop" android:layout_width="match_parent"
         android:layout_height="@dimen/media_height" android:importantForAccessibility="no"/>
 <LinearLayout android:id="@+id/home_content" android:clipToPadding="false" android:orientation="vertical"

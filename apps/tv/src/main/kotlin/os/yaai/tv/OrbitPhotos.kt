@@ -230,7 +230,7 @@ private class NasaArchive(private val context: Context) {
 }
 
 // screen: docs/screens/tv-screensaver.screen.md#behaviours
-internal class OrbitPhotos(context: Context, attrs: AttributeSet) : View(context, attrs) {
+internal class OrbitPhotos(context: Context, attrs: AttributeSet?) : View(context, attrs) {
     private data class Frame(val bitmap: Bitmap, val move: OrbitMove, val start: Long, val focus: Pair<Float, Float>?)
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
@@ -240,9 +240,11 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet) : View(context
     private var previous: Frame? = null
     private var current: Frame? = null
     private var moving = true
+    private var ready: (() -> Unit)? = null
     private var index = OrbitMove.IN.ordinal
 
-    fun start(animate: Boolean) {
+    fun start(animate: Boolean, loaded: (() -> Unit)? = null) {
+        ready = loaded
         moving = animate
         post { if (isAttachedToWindow) fetch() }
     }
@@ -265,6 +267,8 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet) : View(context
                     previous = current
                     index = (index + 1) % OrbitMove.entries.size
                     current = Frame(photo, move, SystemClock.uptimeMillis(), focus)
+                    ready?.invoke()
+                    ready = null
                     invalidate()
                     if (moving) handler.postDelayed(::fetch, DISSOLVE_MS)
                 }, if (current == null) 0L else delay.coerceAtLeast(0L))
@@ -274,6 +278,7 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet) : View(context
 
     override fun onDetachedFromWindow() {
         handler.removeCallbacksAndMessages(null)
+        animate().cancel()
         worker.shutdownNow()
         archive.stop()
         super.onDetachedFromWindow()
@@ -304,5 +309,45 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet) : View(context
         }
         paint.alpha = opacity
         canvas.drawBitmap(bitmap, null, bounds, paint)
+    }
+}
+
+// screen: docs/screens/tv-home.screen.md#featured-artwork
+internal class OrbitBackdrop(context: Context, attrs: AttributeSet) : android.widget.FrameLayout(context, attrs) {
+    var requestedMotion: () -> Boolean? = { null }
+    private var animation: Boolean? = null
+    private var showing = false
+    private val begin = Runnable {
+        val moving = animation ?: return@Runnable
+        val photos = OrbitPhotos(context, null)
+        photos.background = android.graphics.drawable.ColorDrawable(context.getColor(R.color.background))
+        photos.foreground = context.getDrawable(R.drawable.orbit_dim)
+        photos.alpha = 0f
+        addView(photos, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        photos.start(moving) {
+            if (moving) photos.animate().alpha(1f).setDuration(DISSOLVE_MS).start()
+            else photos.alpha = 1f
+        }
+    }
+
+    // Let transient gaps between selections settle before starting a network request.
+    fun refresh() {
+        val next = if (showing && hasWindowFocus()) requestedMotion() else null
+        if (next == animation) return
+        animation = next
+        removeCallbacks(begin)
+        removeAllViews()
+        if (next != null) postDelayed(begin, resources.getInteger(R.integer.collection_slide).toLong())
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        showing = isVisible
+        refresh()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        refresh()
     }
 }

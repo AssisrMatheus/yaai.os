@@ -35,6 +35,12 @@ internal class Screensaver(
         get() = preferences.getBoolean("dim", true)
         set(value) { preferences.edit().putBoolean("dim", value).apply(); reset() }
 
+    var backdrop: Boolean
+        get() = preferences.getBoolean("backdrop", false)
+        set(value) { preferences.edit().putBoolean("backdrop", value).apply() }
+    val visible get() = scene != null
+    var onVisibilityChanged: () -> Unit = {}
+
     private val handler = Handler(Looper.getMainLooper())
     private var active = false
     private var since = 0L
@@ -118,6 +124,7 @@ internal class Screensaver(
         val parent = host.findViewById<ViewGroup>(android.R.id.content)
         val view = host.layoutInflater.inflate(R.layout.screensaver, parent, false)
         scene = view
+        onVisibilityChanged()
         parent.addView(view)
         val moving = motion() && android.animation.ValueAnimator.areAnimatorsEnabled()
         if (moving) {
@@ -144,10 +151,12 @@ internal class Screensaver(
 
     private fun clear() {
         shade?.let(::remove)
+        val wasVisible = visible
         scene?.let(::remove)
         shade = null
         scene = null
         shown = null
+        if (wasVisible) onVisibilityChanged()
     }
 
     private fun remove(view: View) {

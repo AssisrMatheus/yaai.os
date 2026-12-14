@@ -70,6 +70,8 @@ Run at most one search per server at a time. The library worker lends the sessio
 
 ### Queue
 
+For Shuffle, read every page of the chosen catalog folder and its descendants on the provider workers. Check cancellation before each read. Visit each server item once and reconcile copies before choosing a random order. Bind that order to the current catalog generation. Leave the saved queue untouched. On mixed Home without a folder, use the available playable rows.
+
 For direct video playback return the first available queue occurrence to a head request without selecting it. If absent, allow a session-bound neighbors request on the library worker. Return previous and next availability only. An explicit step resolves the requested neighbor to a fresh playback plan. Follow numbered episodes across seasons or authenticated movie collection order, verify membership and stop at boundaries without wrapping. Never use unrelated recommendations. Preserve the existing manual sibling shelf.
 
 During library playback allow a read-only season or album lookup on the active source. Require a matching viewer and playback session. Keep at most twelve other items of the same kind from the verified parent, starting after the current item and wrapping once. Keep keys private to the worker. Resolve artwork and activation only by a position in that session’s list. Activation uses fresh direct playback resolution without changing the queue or browse stack. Ignore stale and out-of-bounds selections.

@@ -45,7 +45,7 @@ Only the current request may publish a page or start shuffled playback.
 
 From Recently added and recommended shows on Home, open the episode list directly. Sort by numeric season and episode across sources, with specials after regular seasons. Focus an unfinished episode with progress, otherwise the first unwatched episode. When all are watched, start at the first episode. Keep an explicit returning selection. Use series artwork for the Home card and episode stills for individual episodes.
 
-Open a season to see its episodes. Play a matched episode from the preferred source. Hold OK to inspect a child, queue a playable item or shuffle. Shuffle picks a playable item from the loaded collection, descending through season folders when needed. Offer watched and unwatched actions for the selected episode or whole season as in [[screens/tv-home.screen#Library]].
+Open a season to see its episodes. Play a matched episode from the preferred source. Hold OK to inspect a child, queue a playable item or shuffle. Shuffle plays the selected folder or, from a playable title, its current collection. Mix all playable members once, including later pages and nested folders. Keep seasons within their own boundaries. Previous retraces the same order. Next and automatic playback stop at the end. Offer watched and unwatched actions for the selected episode or whole season as in [[screens/tv-home.screen#Library]].
 
 ## Navigation
 

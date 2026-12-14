@@ -84,7 +84,9 @@ it is chosen. Confirm saves for this viewer; Back keeps the saved look.
 
 ### Device controls
 
-Developer options opens Android’s development settings. Keep Settings available and report unavailable actions when firmware refuses them.
+Sleep timer is device-wide. Offer Off and every whole hour from 1 through 10. Show remaining time. Replace or cancel the prior alarm when selected. At expiry request full shutdown from Android once. Never simulate shutdown with standby, open Settings or replay an expired alarm after reboot. Explain that firmware can refuse the request. Report rejection when Android returns an error.
+
+Remote commands are independent of the system Settings app. Do not offer a Developer options shortcut. An explicit remote intent may ask Android to open a panel. Report package visibility, enabled state, Android version and resolvable Settings handlers through authenticated read-only status without opening anything.
 
 Local network remote is device-wide and off at startup. OK toggles it and shows the address and a fresh private key on enable. Keep the key only for this launcher session. Pause control outside the foreground, discard pending input on exit or disable and revoke the key on disable. Only accept authenticated commands on the directly connected private Wi-Fi or Ethernet subnet. Reject VPN and public connections.
 
@@ -115,6 +117,7 @@ Keep underlying content out of focus and accessibility traversal.
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/TvUpdate.kt`
 - `apps/tv/src/test/kotlin/os/yaai/tv/TvUpdateTest.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/SleepTimer.kt`
 - `apps/tv/src/remote.rs`
 - `apps/tv/src/main/kotlin/os/yaai/tv/LanRemote.kt`
 

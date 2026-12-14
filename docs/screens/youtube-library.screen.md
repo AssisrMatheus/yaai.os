@@ -57,9 +57,9 @@ Activate Sign in, then enter the code at the verification address. The address c
 
 Use [[screens/service-pairing.screen]] for SmartTube’s TV activation flow. Show a large user code, the manual address yt.be/activate, and a locally generated QR for https://youtube.com/qr/activate/ followed by the hyphenated code. Scanning pre-fills the code. Offer to open the same link in a browser. Keep polling until approval, cancellation, failure or expiry. Never send the code to an external QR service.
 
-On a new TV, offer to choose a trusted household pairing file with the system picker. Validate it before storing it privately, then retry Connect. Cancellation returns to the service list. Reject invalid files and never replace an installed pairing.
+Connect goes directly to Google using [[specs/youtube-source.spec#Device authorization]]. Never ask for files or enrollment, even on a fresh TV.
 
-Connect restores this viewer’s account and opens Videos. When there is no valid grant, show the verification address and code directly. Enter the code on a second device. Continue automatically after approval. Cancel or Back stops polling and returns to the YouTube row. Offer retry after failure, denial or expiry. Explain when the installation needs [[specs/television-oauth.spec]] pairing. Disconnect requires confirmation and removes only this viewer’s grant.
+Connect restores this viewer’s account and opens Videos. When there is no valid grant, show the verification address and code directly. Enter the code on a second device. Continue automatically after approval. Cancel or Back stops polling and returns to the YouTube row. Offer retry after failure, denial or expiry. Disconnect requires confirmation and removes only this viewer’s grant.
 
 ## Navigation
 

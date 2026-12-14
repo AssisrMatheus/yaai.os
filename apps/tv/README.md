@@ -112,16 +112,16 @@ Choose a viewer, then Settings → Connected services → YouTube → Connect. S
 open `yt.be/activate` and enter the TV code. Back cancels. An existing connection opens Videos.
 Disconnect only removes the selected viewer’s account.
 
-A fresh installation first needs the [household exchange](../exchange/README.md). Choose the trusted
-pairing file issued for this TV from local storage or USB. It contains the HTTPS origin, public client ID,
-installation CA and this TV’s client certificate and private key. Keep it private and remove the USB
-drive after importing. Never use a file supplied by a stranger. The app refuses to overwrite an existing
-pairing. Keep the exchange running for authorization and token refresh.
+The private APK talks directly to Google. Keep the signing machine’s tv-signing/youtube/tv-client.json
+outside Git with only the clientId and clientSecret fields. Never redistribute the APK. Anyone holding
+it can recover the TV registration. A new TV requires no household service or pairing file.
+
+## Sleep timer
+
+Choose Off or 1–10 hours in Settings. At expiry the app requests full device shutdown. Some Android
+firmware restricts this to system apps or asks for confirmation. The timer does not substitute standby.
 
 ## Control the TV on your LAN
-
-Settings → Developer options asks Android to open its development settings. The firmware decides
-which screens are available. Opening the page does not enable debugging.
 
 Turn on Settings → Local network remote and note the address and temporary key. Dismiss the dialog
 with the TV remote. Use a trusted device on the same private IPv4 Wi-Fi or Ethernet subnet. Control
@@ -148,7 +148,7 @@ def send(command):
             client.sendall(command.encode("ascii") + b"\n")
             return client.recv(32)
 
-send("android.settings.APPLICATION_DEVELOPMENT_SETTINGS")
+send("status")
 ```
 
 Send one line of up to 191 ASCII bytes per connection. An `accepted` reply means the command passed
@@ -160,3 +160,9 @@ validation. The TV must still have focus and Android can decline a request.
   picker, any installation permission prompt and confirmation. Some firmware omits the picker.
 
 This interface cannot run shell commands, send global keys, install silently or restore ADB.
+
+Use `bin/tv-remote` for authenticated commands with the session key on stdin. Examples include
+`status`, `shell am start -a android.settings.WIFI_SETTINGS`, `shell input keyevent 22` and
+`launch com.android.settings`. The client maps the supported subset to protocol commands.
+Status lists the firmware’s visible Settings packages, handlers and shutdown permission at connection startup.
+An unavailable package may be absent or hidden by the firmware. Acknowledgement does not prove an activity opened.

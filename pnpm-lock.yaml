@@ -455,6 +455,8 @@ importers:
 
   tooling/tv-release: {}
 
+  tooling/tv-remote: {}
+
   tooling/ui-bench:
     dependencies:
       '@yaai/ui-primitives':

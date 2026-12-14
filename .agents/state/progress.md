@@ -1,5 +1,6 @@
 # Progress
 
+- T-118 projector sign-in and remote commands in progress.
 - T-117 accepted. [Phone update setup](handoff/2026-12-13-phone-updates.md) published tv-v0.1.3. Open 2, blocked 1, done 114.
 - T-116 accepted. [Local TV releases](handoff/2026-12-13-local-tv-release.md) published tv-v0.1.2 at 55ba4dc. Open 2, blocked 1, done 113.
 - T-112 through T-115 accepted. Shared service pairing, Developer options and opt-in LAN remote installed on Shield.

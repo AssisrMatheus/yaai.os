@@ -1,12 +1,12 @@
 ---
 description: Keep the YouTube OAuth client secret off the television using a paired household service.
 tags: [adr, tv, youtube]
-status: accepted
+status: superseded
 ---
 
 # Exchange YouTube grants on a paired host
 
-On 2026-12-12 the Shield implementation adopted a stateless household token exchange for [[specs/youtube-source.spec]]. Google rejected refresh without a client secret. A trusted host supplies that value only when forwarding a device poll or refresh to Google. The TV owns the profile grant and initiates all account actions.
+Superseded for TV builds by [[adr/0023-private-tv-registration.adr]]. On 2026-12-12 the Shield implementation adopted a stateless household token exchange for [[specs/youtube-source.spec]]. Google rejected refresh without a client secret. A trusted host supplies that value only when forwarding a device poll or refresh to Google. The TV owns the profile grant and initiates all account actions.
 
 ## Considered options
 

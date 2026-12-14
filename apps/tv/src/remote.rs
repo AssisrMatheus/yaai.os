@@ -103,7 +103,7 @@ fn allowed(line: &str) -> bool {
     clippy::disallowed_methods,
     reason = "The socket adapter starts the absolute I/O deadline"
 )]
-fn receive(context: &SslContext, socket: TcpStream) -> Option<String> {
+fn receive(context: &SslContext, socket: TcpStream, status: &str) -> Option<String> {
     let connection = Connection {
         socket,
         deadline: Instant::now().checked_add(Duration::from_secs(2))?,
@@ -114,6 +114,10 @@ fn receive(context: &SslContext, socket: TcpStream) -> Option<String> {
         stream.read_exact(bytes.get_mut(index..=index)?).ok()?;
         if bytes.get(index) == Some(&b'\n') {
             let line = std::str::from_utf8(bytes.get(..index)?).ok()?;
+            if line == "status" {
+                writeln!(stream, "{status}").ok()?;
+                return None;
+            }
             if allowed(line) {
                 stream.write_all(b"accepted\n").ok()?;
                 return Some(line.to_owned());
@@ -148,9 +152,11 @@ mod android {
         prefix: i32,
         secret: JString<'local>,
         ticket: i64,
+        status: JString<'local>,
     ) {
         unowned
             .with_env(|env| -> jni::errors::Result<()> {
+                let status = status.to_string();
                 let Ok(local) = address.to_string().parse::<Ipv4Addr>() else {
                     return Ok(());
                 };
@@ -186,7 +192,7 @@ mod android {
                             if socket.set_nonblocking(false).is_err() {
                                 continue;
                             }
-                            if let Some(line) = receive(&tls, socket) {
+                            if let Some(line) = receive(&tls, socket, &status) {
                                 env.with_local_frame(4, |frame| -> jni::errors::Result<()> {
                                     let command = JString::from_str(frame, line)?;
                                     let _ = frame.call_method(
@@ -262,7 +268,8 @@ mod tests {
             let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
             let address = listener.local_addr()?;
             let server = context([1; 16])?;
-            let worker = std::thread::spawn(move || receive(&server, listener.accept().ok()?.0));
+            let worker =
+                std::thread::spawn(move || receive(&server, listener.accept().ok()?.0, "{}"));
             let mut client = SslContext::builder(SslMethod::tls_client())?;
             client.set_max_proto_version(Some(SslVersion::TLS1_2))?;
             client.set_cipher_list("ECDHE-PSK-CHACHA20-POLY1305")?;

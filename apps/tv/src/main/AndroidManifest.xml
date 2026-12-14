@@ -5,6 +5,10 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <queries>
+        <package android:name="com.android.settings" />
+        <package android:name="com.android.tv.settings" />
+        <intent><action android:name="android.settings.SETTINGS" /></intent>
+        <intent><action android:name="com.android.internal.intent.action.REQUEST_SHUTDOWN" /></intent>
         <package android:name="com.softwinner.awlivetv" />
         <package android:name="com.softwinner.awsource" />
         <package android:name="com.hysd.vafocus" />
@@ -36,6 +40,7 @@
         <provider android:name="androidx.core.content.FileProvider" android:authorities="os.yaai.tv.updates" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/updates"/>
         </provider>
+        <receiver android:name=".SleepAlarm" android:exported="false" />
         <activity android:name=".HdmiActivity" android:exported="false" android:screenOrientation="landscape" />
         <activity android:name=".HomeActivity" android:exported="true"
             android:launchMode="singleTask" android:screenOrientation="landscape">

@@ -133,7 +133,6 @@
   "delivery-retry": "Retour à la qualité précédente…",
   "device-language": "Langue de l’appareil",
   "device-settings": "Paramètres de l’appareil",
-  "developer-options": "Options pour les développeurs",
   "lan-remote": "Télécommande sur le réseau local",
   "lan-key": "Clé privée pour cette session. Réservée aux appareils de confiance.",
   "lan-failed": "Télécommande indisponible. Vérifiez le Wi-Fi ou Ethernet et réessayez.",
@@ -353,9 +352,7 @@
   "yt-channel": "Chaîne",
   "yt-check": "Vérification auprès de YouTube…",
   "yt-connection-failed": "Impossible de se connecter à YouTube. Vérifiez votre connexion et réessayez.",
-  "yt-unpaired": "Jumelez d’abord ce téléviseur au service de connexion YouTube de votre foyer.",
-  "yt-pair-file": "Choisir un fichier de jumelage fiable",
-  "yt-pair-invalid": "Importation impossible. Utilisez le fichier de jumelage de ce téléviseur.",
+  "yt-unpaired": "La configuration YouTube TV manque dans cette version.",
   "yt-collections": "Collections YouTube",
   "yt-confirm-unsubscribe": "Se désabonner de {value} ?",
   "yt-disconnect": "Déconnecter YouTube",
@@ -398,5 +395,10 @@
   "update-instructions": "Vérifiez le code du téléviseur. Sur GitHub, choisissez seulement yaai.os, gardez Contents en lecture seule et générez un jeton. Revenez ici pour le coller.",
   "update-sent": "Envoi terminé. Consultez le résultat sur le téléviseur.",
   "update-lan": "Configuration fermée. Connectez-vous au Wi-Fi ou à Ethernet et réessayez.",
-  "update-phone": "Balayez le code"
+  "update-phone": "Balayez le code",
+  "sleep-timer": "Minuterie de veille",
+  "sleep-hour": "1 heure",
+  "sleep-hours": "{number} heures",
+  "sleep-notice": "Minuterie réglée. Android peut bloquer l’arrêt automatique.",
+  "sleep-denied": "Android n’a pas pu éteindre cet appareil."
 }

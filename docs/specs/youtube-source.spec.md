@@ -11,7 +11,7 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 
 ### Device authorization
 
-- Accept a configured Google TV and Limited Input device OAuth client identifier and secret. Never embed credentials or expose credentials, device codes, or tokens in diagnostics.
+- Use the owner’s Google TV and Limited Input registration directly for code requests, polling and token refresh. Private builds may package this registration under [[adr/0023-private-tv-registration.adr]]. Never log credentials or codes. No household exchange, document import or device enrollment is required.
 - Request only the YouTube account scope, which rating, Watch later and history writes need. Return the provider's user code, verification URL, polling interval and expiration; perform one HTTP request per poll with caller-owned cancellation and scheduling. Distinguish pending, slow down, denied and expired from authorization success and request failure.
 - Persist refresh credentials through the device store ([[specs/device-store.spec]]). Keep short-lived access tokens on the worker only. Refresh with the provider on restore and when requested; retain the previous refresh token if the response omits a replacement. Distinguish revoked grants from transient provider failures. When Google reports a grant without the requested account scope, require fresh sign-in.
 

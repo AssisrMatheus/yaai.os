@@ -306,9 +306,11 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
     host: JObject<'local>,
     directory: JString<'local>,
     data: JString<'local>,
+    registration: jni::objects::JByteArray<'local>,
 ) {
     unowned.with_env(|env| -> jni::errors::Result<()> {
         let directory = std::path::PathBuf::from(directory.to_string());
+        let registration = env.convert_byte_array(registration)?;
         let data = data.to_string();
         let mut handoff = (!data.is_empty()).then_some(data);
         let mut active: Option<Viewer> = None;
@@ -331,7 +333,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
             let reply = (|| {
                 if !active.as_ref().is_some_and(|session|session.matches(owner)) {
                     active = None;
-                    active = Some(Viewer::open(&directory,owner)?);
+                    active = Some(Viewer::open(&directory,owner, &registration)?);
                 }
                 let viewer = active.as_mut().ok_or(SourceError::InvalidResponse)?;
                 if matches!(action, 0 | 5 | 36 | 41..=43 | 46) {
@@ -526,26 +528,6 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_caption<'local>(
                 None
             };
             env.byte_array_from_slice(bytes.as_deref().unwrap_or_default())
-        })
-        .resolve::<ThrowRuntimeExAndDefault>()
-}
-
-/// Validate the selected installation identity on the Android storage worker.
-/// The JVM owns the bounded byte array for this call. No credential leaves this worker.
-/// spec: docs/specs/television-oauth.spec.md#device
-#[expect(unsafe_code, reason = "JNI entry point for the system document picker")]
-#[unsafe(no_mangle)]
-extern "system" fn Java_os_yaai_tv_HomeActivity_validPairing<'local>(
-    mut unowned: EnvUnowned<'local>,
-    _host: JObject<'local>,
-    config: jni::objects::JByteArray<'local>,
-) -> i32 {
-    unowned
-        .with_env(|env| -> jni::errors::Result<i32> {
-            let bytes = env.convert_byte_array(config)?;
-            Ok(i32::from(
-                bytes.len() <= 65_536 && YouTubeClient::paired(&bytes).is_ok(),
-            ))
         })
         .resolve::<ThrowRuntimeExAndDefault>()
 }

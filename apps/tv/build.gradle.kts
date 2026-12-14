@@ -39,6 +39,16 @@ android {
         versionCode = parts[0] * 1_000_000 + parts[1] * 1_000 + parts[2]
         versionName = version
     }
+    // spec: docs/specs/youtube-source.spec.md#device-authorization
+    val registration = file(System.getProperty("user.home") + "/.config/yaai.os/tv-signing/youtube")
+    if (registration.exists() || providers.gradleProperty("tvPublication").isPresent) {
+        val client = registration.resolve("tv-client.json")
+        require(registration.listFiles()?.singleOrNull() == client && client.isFile && client.length() in 1..4096)
+        val fields = JsonSlurper().parse(client) as Map<*, *>
+        require(fields.keys == setOf("clientId", "clientSecret") && fields.values.all { it is String && it.isNotBlank() })
+        for (variant in listOf("release", "household")) sourceSets[variant].assets.srcDir(registration)
+        if (providers.gradleProperty("privateTvTest").isPresent) sourceSets["debug"].assets.srcDir(registration)
+    }
     sourceSets["household"].kotlin.srcDir("src/release/kotlin")
     sourceSets["main"].res.srcDirs("build/generated/tvResources", "build/generated/visionRoles")
     sourceSets["main"].assets.srcDir("build/generated/phone")

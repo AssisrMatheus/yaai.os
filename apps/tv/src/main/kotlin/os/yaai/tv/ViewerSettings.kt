@@ -129,8 +129,8 @@ internal class ViewerSettings(
         PROFILE(R.string.switch_profile, R.drawable.player_queue),
         PROJECTOR(R.string.projector, R.drawable.player_tv),
         HOME_APP(R.string.home_app, R.drawable.player_tv),
+        SLEEP(R.string.sleep_timer, R.drawable.vision_icon_watch_later),
         UPDATES(R.string.check_updates, R.drawable.tv_update),
-        DEVELOPER(R.string.developer_options, R.drawable.player_equalizer),
         REMOTE(R.string.lan_remote, R.drawable.player_server),
         DEVICE(R.string.device_settings, R.drawable.player_equalizer)
     }
@@ -204,25 +204,40 @@ internal class ViewerSettings(
         val groups = Group.entries.filter {
             when (it) {
                 Group.PROJECTOR -> projector
-                Group.DEVICE, Group.HOME_APP, Group.DEVELOPER, Group.UPDATES -> true
+                Group.DEVICE, Group.HOME_APP, Group.UPDATES, Group.SLEEP -> true
                 Group.REMOTE -> remote != null
                 else -> prefs != null
             }
         }
         val rows = groups.map { group ->
-            val value = if (group == Group.REMOTE) labelsContext.getString(
+            val value = if (group == Group.SLEEP) SleepTimer.label(labelsContext) else if (group == Group.REMOTE) labelsContext.getString(
                 if (remote?.enabled == true) R.string.setting_on else R.string.setting_off) else null
             SettingRow(labelsContext.getString(group.title), value, icon = group.icon,
-                opens = group !in listOf(Group.DEVICE, Group.HOME_APP, Group.DEVELOPER, Group.REMOTE))
+                opens = group !in listOf(Group.DEVICE, Group.HOME_APP, Group.REMOTE))
         }
         display(labelsContext.getString(R.string.settings), rows, focus, ::close, viewer = viewer, face = prefs?.optInt("avatar", 0)) { index ->
             when (val group = groups[index]) {
                 Group.SHELVES -> if (prefs != null) scopes(viewer, prefs, 0)
                 Group.PROJECTOR -> projection(viewer, prefs, index)
                 Group.HOME_APP -> host.chooseHome()
+                Group.SLEEP -> {
+                    val selected = SleepTimer.selected(host)
+                    val times = (0..10).map { hours ->
+                        SettingRow(when (hours) {
+                            0 -> labelsContext.getString(R.string.setting_off)
+                            1 -> labelsContext.getString(R.string.sleep_hour)
+                            else -> labelsContext.getString(R.string.sleep_hours, hours)
+                        })
+                    }
+                    display(labelsContext.getString(R.string.sleep_timer), times, selected,
+                        { show(viewer, prefs, index) }, selected) { hours ->
+                        SleepTimer.set(host, hours)
+                        show(viewer, prefs, index)
+                        if (hours != 0) android.widget.Toast.makeText(host, R.string.sleep_notice, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
                 Group.UPDATES -> updates()
                 Group.DEVICE -> device()
-                Group.DEVELOPER -> host.openSystem(android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
                 Group.REMOTE -> remote?.toggle()
                 Group.EDIT -> if (prefs != null) edit(viewer, prefs, 0)
                 Group.PROFILE -> { close(); profile() }

@@ -29,7 +29,31 @@ internal class LanRemote(private val host: Activity) {
     var enabled = false
         private set
 
-    private external fun listen(address: String, prefix: Int, secret: String, ticket: Long)
+    private external fun listen(address: String, prefix: Int, secret: String, ticket: Long, status: String)
+
+    // Snapshot at bind time. Never start a system screen during discovery.
+    private fun capabilities(): String {
+        val manager = host.packageManager
+        val report = org.json.JSONObject().put("android", android.os.Build.VERSION.RELEASE)
+            .put("sdk", android.os.Build.VERSION.SDK_INT).put("model", android.os.Build.MODEL)
+        for (pkg in listOf("com.android.settings", "com.android.tv.settings", "com.htc.magcubicos",
+                "com.htc.luminaos", "com.htc.htcsettings")) {
+            val state = runCatching {
+                val info = manager.getApplicationInfo(pkg, android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS)
+                if (info.enabled) "enabled" else "disabled"
+            }.getOrDefault("not visible")
+            report.put(pkg, state)
+        }
+        for (action in listOf(android.provider.Settings.ACTION_SETTINGS, android.provider.Settings.ACTION_WIFI_SETTINGS,
+                android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, SleepTimer.ACTION)) {
+            val info = manager.resolveActivity(Intent(action), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
+            val permitted = info != null && info.exported && (info.permission == null ||
+                host.checkSelfPermission(info.permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)
+            report.put(action, org.json.JSONObject().put("package", info?.packageName ?: "unavailable")
+                .put("permitted", permitted))
+        }
+        return report.toString()
+    }
 
     fun toggle() {
         if (enabled) {
@@ -65,7 +89,7 @@ internal class LanRemote(private val host: Activity) {
                         showKey(link, secret)
                     }
                 }
-                listen(link.address.hostAddress ?: "", link.prefixLength, secret, ticket)
+                listen(link.address.hostAddress ?: "", link.prefixLength, secret, ticket, capabilities())
                 onReady = null
             }
             main.post {

@@ -1,0 +1,7 @@
+#!/bin/sh
+# spec: docs/tooling/tv-remote.tool.md#synopsis
+set -eu
+root=$(CDPATH='' cd -P -- "$(dirname -- "$0")/.." && pwd)
+cargo build --manifest-path "$root/Cargo.toml" --locked --quiet -p tv-remote --target-dir "$root/target" || exit 1
+cd "$root"
+exec "$root/target/debug/tv-remote" "$@"

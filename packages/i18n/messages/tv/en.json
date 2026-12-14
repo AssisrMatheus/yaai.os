@@ -133,7 +133,6 @@
   "delivery-retry": "Restoring previous quality…",
   "device-language": "Device language",
   "device-settings": "Device settings",
-  "developer-options": "Developer options",
   "lan-remote": "Local network remote",
   "lan-key": "Private key for this session. Share only with trusted devices.",
   "lan-failed": "Remote unavailable. Check Wi-Fi or Ethernet and try again.",
@@ -353,9 +352,7 @@
   "yt-channel": "Channel",
   "yt-check": "Checking YouTube…",
   "yt-connection-failed": "Couldn’t connect to YouTube. Check your connection and try again.",
-  "yt-unpaired": "Pair this TV with your household YouTube sign-in service first.",
-  "yt-pair-file": "Choose trusted pairing file",
-  "yt-pair-invalid": "Couldn’t import the pairing file. Use the file issued for this TV.",
+  "yt-unpaired": "This build is missing the YouTube TV registration.",
   "yt-collections": "YouTube collections",
   "yt-confirm-unsubscribe": "Unsubscribe from {value}?",
   "yt-disconnect": "Disconnect YouTube",
@@ -398,5 +395,10 @@
   "update-instructions": "Match the code on your TV. On GitHub, choose only yaai.os, keep Contents read-only and generate a token. Come back here to paste it.",
   "update-sent": "Sent. Check your TV for the result.",
   "update-lan": "Setup closed. Connect to home Wi-Fi or Ethernet and try again.",
-  "update-phone": "Scan to connect"
+  "update-phone": "Scan to connect",
+  "sleep-timer": "Sleep timer",
+  "sleep-hour": "1 hour",
+  "sleep-hours": "{number} hours",
+  "sleep-notice": "Timer set. Android may block automatic power off.",
+  "sleep-denied": "Android couldn’t power off this device."
 }

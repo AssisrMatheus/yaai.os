@@ -1,0 +1,11 @@
+{
+  "name": "@yaai/tv-remote",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p tv-remote",
+    "test": "cargo test --locked -p tv-remote",
+    "lint": "../../bin/lint tooling/tv-remote",
+    "start": "../../bin/tv-remote"
+  }
+}

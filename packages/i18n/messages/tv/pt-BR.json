@@ -133,7 +133,6 @@
   "delivery-retry": "Voltando à qualidade anterior…",
   "device-language": "Idioma do dispositivo",
   "device-settings": "Ajustes do dispositivo",
-  "developer-options": "Opções do desenvolvedor",
   "lan-remote": "Controle pela rede local",
   "lan-key": "Chave privada desta sessão. Compartilhe apenas com dispositivos confiáveis.",
   "lan-failed": "Controle indisponível. Verifique o Wi-Fi ou a Ethernet e tente novamente.",
@@ -353,9 +352,7 @@
   "yt-channel": "Canal",
   "yt-check": "Verificando no YouTube…",
   "yt-connection-failed": "Não foi possível conectar ao YouTube. Verifique a conexão e tente novamente.",
-  "yt-unpaired": "Primeiro, pareie a TV com o serviço de login do YouTube da sua casa.",
-  "yt-pair-file": "Escolher arquivo de pareamento confiável",
-  "yt-pair-invalid": "Falha na importação. Use o arquivo de pareamento desta TV.",
+  "yt-unpaired": "Esta versão não tem o registro do YouTube para TV.",
   "yt-collections": "Coleções do YouTube",
   "yt-confirm-unsubscribe": "Cancelar inscrição em {value}?",
   "yt-disconnect": "Desconectar YouTube",
@@ -398,5 +395,10 @@
   "update-instructions": "Confira o código na TV. No GitHub, selecione apenas yaai.os, mantenha Contents como somente leitura e gere um token. Volte aqui para colar.",
   "update-sent": "Enviado. Confira o resultado na TV.",
   "update-lan": "Configuração encerrada. Conecte ao Wi-Fi de casa ou à Ethernet e tente novamente.",
-  "update-phone": "Escaneie para conectar"
+  "update-phone": "Escaneie para conectar",
+  "sleep-timer": "Temporizador",
+  "sleep-hour": "1 hora",
+  "sleep-hours": "{number} horas",
+  "sleep-notice": "Temporizador ativado. O Android pode bloquear o desligamento automático.",
+  "sleep-denied": "O Android não conseguiu desligar este dispositivo."
 }

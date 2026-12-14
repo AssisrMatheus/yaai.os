@@ -32,6 +32,7 @@ members = [
   "tooling/playback-runtime",
   "tooling/test-shard",
   "tooling/tv-release",
+  "tooling/tv-remote",
   "tooling/ui-bench"
 ]
 resolver = "3"

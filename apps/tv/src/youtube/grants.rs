@@ -1,5 +1,5 @@
 //! Viewer-scoped OAuth lifetime on the serial account worker.
-//! spec: docs/specs/television-oauth.spec.md#device
+//! spec: docs/specs/youtube-source.spec.md#device-authorization
 use super::{Account, worker_time};
 use serde_json::{Value, json};
 use std::{path::Path, time::Instant};
@@ -27,11 +27,21 @@ pub(super) struct Viewer {
 }
 
 impl Viewer {
-    /// Load only the installation pairing at startup.
-    pub(super) fn open(directory: &Path, owner: ProfileId) -> Result<Self, SourceError> {
-        let config = std::fs::read(directory.join("exchange.json"))
-            .map_err(|_| SourceError::MissingConfiguration)?;
-        let client = YouTubeClient::paired(&config)?;
+    /// Use only the private build registration, preserving viewer grants for the same client.
+    pub(super) fn open(
+        directory: &Path,
+        owner: ProfileId,
+        registration: &[u8],
+    ) -> Result<Self, SourceError> {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "camelCase", deny_unknown_fields)]
+        struct Registration {
+            client_id: String,
+            client_secret: String,
+        }
+        let config: Registration =
+            serde_json::from_slice(registration).map_err(|_| SourceError::MissingConfiguration)?;
+        let client = YouTubeClient::new(config.client_id, config.client_secret)?;
         let store = ProfileStore::open(directory).map_err(|_| SourceError::InvalidResponse)?;
         Ok(Self {
             owner,

@@ -260,11 +260,11 @@ class HomeActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode == LanRemote.PICK_APK && resultCode == RESULT_OK) remote.install(data)
-        if (requestCode == pairingPicker) importPairing(if (resultCode == RESULT_OK) data?.data else null)
     }
 
     override fun onResume() {
         super.onResume()
+        SleepTimer.resume(this)
         remote.resume()
         updates.check()
         settings.detectProjector()
@@ -942,7 +942,7 @@ class HomeActivity : Activity() {
     }
 
     // screen: docs/screens/youtube-home.screen.md
-    private external fun account(directory: String, data: String)
+    private external fun account(directory: String, data: String, registration: ByteArray)
     private external fun thumbnail(url: String): ByteArray?
     private val accountWorker = Executors.newSingleThreadExecutor()
     private val community = Community()
@@ -1196,7 +1196,12 @@ class HomeActivity : Activity() {
                     val pipe = File(filesDir, "youtube-in")
                     if (pipe.exists()) runCatching { pipe.bufferedReader().use { it.readLine() } }.getOrNull() else null
                 } else null
-                account(filesDir.absolutePath, data.orEmpty())
+                val registration = runCatching { assets.open("tv-client.json").use { it.readBytes() } }.getOrDefault(byteArrayOf())
+                try {
+                    account(filesDir.absolutePath, data.orEmpty(), registration)
+                } finally {
+                    registration.fill(0)
+                }
             }
         }
     }
@@ -1224,7 +1229,6 @@ class HomeActivity : Activity() {
     }
 
     private fun youtubeFailure(action: Action, result: JSONObject) {
-        val unpaired = result.optBoolean("unpaired") && action.kind != 13
         val notice = when {
             result.optBoolean("unpaired") -> R.string.yt_unpaired
             result.optBoolean("expired") -> R.string.library_expired
@@ -1234,67 +1238,9 @@ class HomeActivity : Activity() {
         dialog = AlertDialog.Builder(this).setTitle(R.string.youtube).setMessage(notice)
             .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
             .setOnCancelListener { if (request == action.generation) returnToYouTubeService() }
-            .setPositiveButton(if (unpaired) R.string.yt_pair_file else R.string.retry) { _, _ ->
-                if (request == action.generation) {
-                    if (unpaired) choosePairing() else youtubeService(action.kind == 13)
-                }
+            .setPositiveButton(R.string.retry) { _, _ ->
+                if (request == action.generation) youtubeService(action.kind == 13)
             }.show()
-    }
-
-    // spec: docs/specs/television-oauth.spec.md#device
-    private val pairingPicker = 103
-    private external fun validPairing(config: ByteArray): Int
-
-    private fun choosePairing() {
-        val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("*/*").putExtra(Intent.EXTRA_LOCAL_ONLY, true)
-        runCatching { startActivityForResult(picker, pairingPicker) }.onFailure {
-            notifyViewer(R.string.unavailable)
-            returnToYouTubeService()
-        }
-    }
-
-    private fun importPairing(uri: android.net.Uri?) {
-        val ticket = serviceRequest ?: return
-        if (ticket != request) return
-        if (uri?.scheme != "content") {
-            returnToYouTubeService()
-            return
-        }
-        status.text = message(R.string.yt_check)
-        libraryThread.execute {
-            val installed = runCatching {
-                val target = File(filesDir, "exchange.json")
-                check(!target.exists())
-                val bytes = ByteArray(65537)
-                val size = requireNotNull(contentResolver.openInputStream(uri)).use { input ->
-                    var count = 0
-                    while (count < bytes.size) {
-                        val read = input.read(bytes, count, bytes.size - count)
-                        if (read < 0) break
-                        check(read > 0)
-                        count += read
-                    }
-                    count
-                }
-                check(size in 1..65536 && validPairing(bytes.copyOf(size)) == 1)
-                val pending = File.createTempFile("pairing", ".tmp", filesDir)
-                try {
-                    pending.writeBytes(bytes.copyOf(size))
-                    check(ticket == request)
-                    java.nio.file.Files.createLink(target.toPath(), pending.toPath())
-                } finally {
-                    pending.delete()
-                }
-            }.isSuccess
-            runOnUiThread {
-                if (ticket != request || isDestroyed) return@runOnUiThread
-                if (installed) youtubeService(false) else {
-                    notifyViewer(R.string.yt_pair_invalid)
-                    returnToYouTubeService()
-                }
-            }
-        }
     }
 
     private fun connectYouTube() {
@@ -1509,7 +1455,7 @@ class HomeActivity : Activity() {
             busy = false
             when {
                 action.kind in 10..13 -> youtubePairing(action, result)
-                result.optBoolean("signIn") -> {
+                result.optBoolean("signIn") || (action.kind == 0 && result.optBoolean("unpaired")) -> {
                     signedIn = false
                     sidebar.hide()
                     leaveSidebar(false)

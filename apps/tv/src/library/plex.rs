@@ -508,8 +508,10 @@ impl<T: Transport + Clone> Worker<T> {
                 self.state = State::Idle;
                 Reply::Connect
             }
-            Request::Poll if matches!(self.state, State::Discovering) => self.restore(store, owner),
-            Request::Poll => self.poll(store, owner),
+            Request::Poll(_) if matches!(self.state, State::Discovering) => {
+                self.restore(store, owner)
+            }
+            Request::Poll(current) => self.poll(store, owner, *current),
             Request::Server(index) => self.choose(store, owner, *index),
             Request::Back
             | Request::Root
@@ -557,7 +559,12 @@ impl<T: Transport + Clone> Worker<T> {
     }
 
     /// Poll once. A transport failure leaves the challenge retryable.
-    fn poll(&mut self, store: &mut ProfileStore, owner: ProfileId) -> Reply {
+    fn poll(
+        &mut self,
+        store: &mut ProfileStore,
+        owner: ProfileId,
+        current: &dyn Fn() -> bool,
+    ) -> Reply {
         let State::Pairing(pin) = &self.state else {
             return Reply::Failed;
         };
@@ -569,6 +576,10 @@ impl<T: Transport + Clone> Worker<T> {
             }
             Err(_) => Reply::Failed,
             Ok(PinOutcome::Authorized(token)) => {
+                if !current() {
+                    self.state = State::Idle;
+                    return Reply::Connect;
+                }
                 let grant = grant_for(&token, None);
                 if store.save_grant(owner, &grant).is_err() {
                     self.state = State::Saving(grant);
@@ -1067,7 +1078,7 @@ impl<T: Transport> Browser<T> {
             }
             Request::Restore
             | Request::Pair(_)
-            | Request::Poll
+            | Request::Poll(_)
             | Request::Cancel
             | Request::RetrySave
             | Request::Forget
@@ -1438,6 +1449,29 @@ mod tests {
         }
     }
 
+    /// spec: docs/specs/tv-library.spec.md#sessions
+    #[test]
+    fn a_late_pin_approval_cannot_connect_a_cancelled_viewer() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProfileStore::open(dir.path()).unwrap();
+        let owner = store.create("One").unwrap().id;
+        let script = Script(RefCell::new(VecDeque::from([
+            ("/api/v2/pins", 200, PIN),
+            ("/api/v2/pins/7", 200, AUTH),
+        ])));
+        let mut worker = Worker::new("tv-test", &script).unwrap();
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Pair("")),
+            Reply::Code(_)
+        ));
+        let current = || !script.0.borrow().is_empty();
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Poll(&current)),
+            Reply::Connect
+        ));
+        assert!(store.load_grant(owner, Provider::Plex).unwrap().is_none());
+    }
+
     /// Pending, expired, denied and cancelled challenges cannot issue stale grants.
     #[test]
     fn cancellation_expiry_and_denial_stop_polling() {
@@ -1456,13 +1490,13 @@ mod tests {
         let mut run = |action| worker.request(&mut store, owner, action);
         assert!(matches!(run(&Request::Restore), Reply::Connect));
         assert!(matches!(run(&Request::Pair("")),Reply::Code(code) if code=="TEST"));
-        assert!(matches!(run(&Request::Poll), Reply::Pending));
+        assert!(matches!(run(&Request::Poll(&|| true)), Reply::Pending));
         assert!(matches!(run(&Request::Cancel), Reply::Connect));
-        assert!(matches!(run(&Request::Poll), Reply::Failed));
+        assert!(matches!(run(&Request::Poll(&|| true)), Reply::Failed));
         for _ in 0..2 {
             assert!(matches!(run(&Request::Pair("")), Reply::Code(_)));
-            assert!(matches!(run(&Request::Poll), Reply::Expired));
-            assert!(matches!(run(&Request::Poll), Reply::Failed));
+            assert!(matches!(run(&Request::Poll(&|| true)), Reply::Expired));
+            assert!(matches!(run(&Request::Poll(&|| true)), Reply::Failed));
         }
         assert!(script.0.borrow().is_empty());
         assert!(store.load_grant(owner, Provider::Plex).unwrap().is_none());
@@ -1489,7 +1523,7 @@ mod tests {
             Reply::Code(_)
         ));
         assert!(matches!(
-            worker.request(&mut store, owner, &Request::Poll),
+            worker.request(&mut store, owner, &Request::Poll(&|| true)),
             Reply::Storage
         ));
         assert!(matches!(
@@ -1788,8 +1822,8 @@ mod tests {
         let mut worker = Worker::new("tv-test", &script).unwrap();
         let mut run = |action| worker.request(&mut store, owner, action);
         assert!(matches!(run(&Request::Pair("")), Reply::Code(_)));
-        assert!(matches!(run(&Request::Poll), Reply::Failed));
-        assert!(matches!(run(&Request::Poll), Reply::Servers(_)));
+        assert!(matches!(run(&Request::Poll(&|| true)), Reply::Failed));
+        assert!(matches!(run(&Request::Poll(&|| true)), Reply::Servers(_)));
         assert!(script.0.borrow().is_empty());
     }
 

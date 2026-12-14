@@ -88,8 +88,8 @@ pub enum Request<'a> {
     Restore,
     /// Start pairing. Only Jellyfin takes an origin.
     Pair(&'a str),
-    /// Query an existing challenge.
-    Poll,
+    /// Recheck the active request after a blocking approval poll, before persistence.
+    Poll(&'a dyn Fn() -> bool),
     /// Drop pending sign-in.
     Cancel,
     /// Retry a failed grant save.

@@ -585,7 +585,7 @@ impl<B: Backend> Core<B> {
         match *request {
             Request::Restore => self.restore(store),
             Request::Pair(origin) => self.pair(origin),
-            Request::Poll => self.poll(store),
+            Request::Poll(current) => self.poll(store, current),
             Request::Cancel => self.cancel(),
             Request::RetrySave => self.retry_save(store),
             Request::Forget => self.forget(store),
@@ -659,7 +659,7 @@ impl<B: Backend> Core<B> {
     /// Poll an active Quick Connect challenge with elapsed monotonic time.
     /// spec: docs/specs/tv-library.spec.md#sessions
     /// spec: docs/specs/jellyfin-source.spec.md#quick-connect
-    fn poll(&mut self, store: &mut ProfileStore) -> Reply {
+    fn poll(&mut self, store: &mut ProfileStore, current: &dyn Fn() -> bool) -> Reply {
         let pending = match &self.state {
             State::Pairing(pending) => pending,
             State::Disconnected => return Reply::Connect,
@@ -672,6 +672,7 @@ impl<B: Backend> Core<B> {
             return Reply::Expired;
         }
         match self.backend.poll(&pending.challenge, elapsed) {
+            Ok(Some(_)) if !current() => self.cancel(),
             Ok(None) => Reply::Pending,
             Ok(Some(client)) => {
                 let server = match std::mem::replace(&mut self.state, State::Disconnected) {
@@ -2475,6 +2476,40 @@ mod tests {
     /// spec: docs/specs/tv-library.spec.md#sessions
     /// spec: docs/specs/jellyfin-source.spec.md#quick-connect
     #[test]
+    fn late_quick_connect_approval_does_not_save_a_grant() {
+        let (_dir, mut store, owner) = store_with_profile("late", "Alice");
+        let (mut session, harness) = fake_session(owner, "device-alice");
+        harness.initiate.borrow_mut().push_back(Ok(FakeChallenge {
+            code: "654321".to_owned(),
+        }));
+        assert!(matches!(
+            send(
+                &mut session,
+                &mut store,
+                &Request::Pair("https://media.invalid/jf")
+            ),
+            Reply::Code(_)
+        ));
+        harness.poll.borrow_mut().push_back(Ok(Some(FakeClient::new(
+            &harness,
+            "alice-id",
+            "alice-token",
+        ))));
+        let current = || !harness.poll.borrow().is_empty();
+        assert!(matches!(
+            send(&mut session, &mut store, &Request::Poll(&current)),
+            Reply::Connect
+        ));
+        assert!(
+            store
+                .load_grant(owner, Provider::Jellyfin)
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#sessions
+    #[test]
     fn quick_connect_handles_pending_retry_approval_persistence_and_redaction() {
         let (_dir, mut store, owner) = store_with_profile("pair", "Alice");
         let (mut session, harness) = fake_session(owner, "device-alice");
@@ -2505,7 +2540,7 @@ mod tests {
         harness.advance(Duration::from_secs(5));
         harness.poll.borrow_mut().push_back(Ok(None));
         assert!(matches!(
-            send(&mut session, &mut store, &Request::Poll),
+            send(&mut session, &mut store, &Request::Poll(&|| true)),
             Reply::Pending
         ));
 
@@ -2516,7 +2551,7 @@ mod tests {
             .borrow_mut()
             .push_back(Err(SourceError::Transport));
         assert!(matches!(
-            send(&mut session, &mut store, &Request::Poll),
+            send(&mut session, &mut store, &Request::Poll(&|| true)),
             Reply::Failed
         ));
 
@@ -2532,7 +2567,7 @@ mod tests {
             .push_back(Ok(vec![item("lib-1", "Films", Kind::Folder)]));
 
         let Reply::Page(page_rows, has_more, focus) =
-            send(&mut session, &mut store, &Request::Poll)
+            send(&mut session, &mut store, &Request::Poll(&|| true))
         else {
             panic!("EXPECTED_PAGE: approved poll should persist grant and load root");
         };
@@ -2587,11 +2622,11 @@ mod tests {
         ));
         harness.advance(Duration::from_mins(10));
         assert!(matches!(
-            send(&mut session, &mut store, &Request::Poll),
+            send(&mut session, &mut store, &Request::Poll(&|| true)),
             Reply::Expired
         ));
         assert!(matches!(
-            send(&mut session, &mut store, &Request::Poll),
+            send(&mut session, &mut store, &Request::Poll(&|| true)),
             Reply::Connect
         ));
 
@@ -2613,11 +2648,11 @@ mod tests {
             .borrow_mut()
             .push_back(Err(SourceError::Unauthorized));
         assert!(matches!(
-            send(&mut session, &mut store, &Request::Poll),
+            send(&mut session, &mut store, &Request::Poll(&|| true)),
             Reply::Connect
         ));
         assert!(matches!(
-            send(&mut session, &mut store, &Request::Poll),
+            send(&mut session, &mut store, &Request::Poll(&|| true)),
             Reply::Connect
         ));
 
@@ -2638,7 +2673,7 @@ mod tests {
             Reply::Connect
         ));
         assert!(matches!(
-            send(&mut session, &mut store, &Request::Poll),
+            send(&mut session, &mut store, &Request::Poll(&|| true)),
             Reply::Connect
         ));
 
@@ -2685,7 +2720,7 @@ mod tests {
             "carol-token",
         ))));
         assert!(matches!(
-            send(&mut session, &mut store, &Request::Poll),
+            send(&mut session, &mut store, &Request::Poll(&|| true)),
             Reply::Storage
         ));
 

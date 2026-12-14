@@ -5217,6 +5217,9 @@ class HomeActivity : Activity() {
         field.requestFocus()
     }
 
+    // spec: docs/specs/tv-library.spec.md#sessions
+    private fun pairingCurrent(ticket: Long) = ticket == request
+
     private fun libraryRequest(action: String, index: Int = 0, term: String = "", profile: Long = owner) {
         if (libraryBusy || active != 2 || catalog != null) return
         val playbackRequest = starts.generation
@@ -5227,6 +5230,7 @@ class HomeActivity : Activity() {
             loading(LoadingScene.Layout.GRID)
         }
         val payload = JSONObject().put("action", action).put("owner", profile).put("provider", provider)
+            .put("pairingTicket", ticket)
             .put("index", index).put("term", term).toString()
         libraryThread.execute {
             if (request != ticket) return@execute

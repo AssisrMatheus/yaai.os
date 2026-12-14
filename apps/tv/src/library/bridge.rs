@@ -74,11 +74,16 @@ fn home_collection(input: &Value) -> Option<Shelf> {
 }
 
 /// Restrict service requests to known commands and bounded row indices.
-fn command<'a>(action: &str, term: &'a str, index: Option<usize>) -> Option<Request<'a>> {
+fn command<'a>(
+    action: &str,
+    term: &'a str,
+    index: Option<usize>,
+    current: &'a dyn Fn() -> bool,
+) -> Option<Request<'a>> {
     Some(match action {
         "restore" => Request::Restore,
         "pair" => Request::Pair(term),
-        "poll" => Request::Poll,
+        "poll" => Request::Poll(current),
         "cancel" => Request::Cancel,
         "save" => Request::RetrySave,
         "forget" => Request::Forget,
@@ -240,7 +245,7 @@ impl Worker {
 
     /// Serialize profile changes, grant saves and catalogue requests.
     /// spec: docs/specs/tv-library.spec.md#sessions
-    fn handle(&mut self, input: &Value) -> Option<Value> {
+    fn handle(&mut self, input: &Value, current: &dyn Fn() -> bool) -> Option<Value> {
         let action = input.get("action")?.as_str()?;
         let term = input.get("term")?.as_str()?;
         let owner = ProfileId(input.get("owner")?.as_u64()?);
@@ -319,7 +324,7 @@ impl Worker {
         if query.is_some() && (action != "open" || viewer.query.as_ref().map(|q| q.0) != query) {
             return None;
         }
-        let request = command(action, term, index)?;
+        let request = command(action, term, index, current)?;
         let provider = input.get("provider")?.as_str()?;
         if matches!(
             request,
@@ -909,7 +914,7 @@ fn report(viewer: &mut Viewer, input: &Value) -> Option<Value> {
 #[unsafe(no_mangle)]
 extern "system" fn Java_os_yaai_tv_HomeActivity_library<'local>(
     mut unowned: EnvUnowned<'local>,
-    _host: JObject<'local>,
+    host: JObject<'local>,
     directory: JString<'local>,
     device: JString<'local>,
     message: JString<'local>,
@@ -929,7 +934,22 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_library<'local>(
                         });
                     }
                     let input: Value = serde_json::from_str(&message.to_string()).ok()?;
-                    slot.as_mut()?.handle(&input)
+                    let ticket = input.get("pairingTicket").and_then(Value::as_i64);
+                    slot.as_mut()?.handle(&input, &|| {
+                        ticket.is_some_and(|id| {
+                            env.with_local_frame(2, |frame| {
+                                frame
+                                    .call_method(
+                                        &host,
+                                        jni::jni_str!("pairingCurrent"),
+                                        jni::jni_sig!("(J)Z"),
+                                        &[jni::JValue::Long(id)],
+                                    )?
+                                    .z()
+                            })
+                            .unwrap_or(false)
+                        })
+                    })
                 })
                 .unwrap_or_else(|| encode(Reply::Storage));
             JString::from_str(env, result.to_string())

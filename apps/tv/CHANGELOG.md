@@ -1,5 +1,11 @@
 # @yaai/tv
 
+## 0.1.3
+
+### Patch Changes
+
+- 18f5550: Check for updates from Settings and scan a QR code to set up private releases from your phone on the same home network, without ADB.
+
 ## 0.1.2
 
 ### Patch Changes

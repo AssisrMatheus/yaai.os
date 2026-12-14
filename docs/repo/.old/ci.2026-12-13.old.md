@@ -2,7 +2,7 @@
 description: Run the pull request and main checks, reproduce their selection and maintain test timings.
 tags: [repo, ci, testing, old]
 superseded_by: '[[repo/ci#TV releases]]'
-commit: pending
+commit: c36da61
 ---
 
 ## TV releases

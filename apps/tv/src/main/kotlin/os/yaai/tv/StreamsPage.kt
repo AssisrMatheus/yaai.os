@@ -154,7 +154,7 @@ internal class StreamsPage(
             position = it
         }, ::activate, ::returnMenu)
         paneBody.addView(board.list, -1, -1)
-        setup = ServiceSetup(host.layoutInflater.inflate(R.layout.service_setup, body, false))
+        setup = ServiceSetup(host.layoutInflater.inflate(R.layout.service_setup, body, false), host.findViewById(R.id.setup_art), parser)
         body.addView(setup.view)
         host.findViewById<View>(R.id.browse_content).visibility = View.GONE
         content.addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = host.streamPx(12) })
@@ -266,7 +266,7 @@ internal class StreamsPage(
             if (child !== setup.view) child.visibility = if (show) View.GONE else View.VISIBLE
         }
         if (show) {
-            services = setup.show(R.drawable.player_live, R.string.setup_live, R.string.setup_channels,
+            services = setup.show(R.string.setup_live, R.string.setup_channels,
                 listOf(R.string.streams_twitch, R.string.youtube), scale())
             services.forEachIndexed { index, button ->
                 button.setOnFocusChangeListener { target, focused ->
@@ -450,6 +450,7 @@ internal class StreamsPage(
         cancelPress()
         generation++
         page?.let {
+            if (services.isNotEmpty()) setup.hide()
             page = null
             picker?.dismiss()
             content.removeView(it)

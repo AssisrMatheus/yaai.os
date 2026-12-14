@@ -39,7 +39,7 @@ On For you, show Come back to using the same viewer history, dismissals and live
 
 ### Getting started and recovery
 
-When disconnected, center a small viewer-coloured symbol, a short title, a line of context and compact actions in the available pane. Use the same arrangement in Library and Videos. Keep setup separate from media tiles and use the normal paper focus fill. Missing YouTube registration counts as disconnected. In Videos offer connection inline and keep it available after cancellation.
+When disconnected, use the featured title layout on Home, Library, Videos and Live. Align the heading, one short line of context and compact service choices to the leading content inset. Place an original landscape across the canvas with the light on the far side. Keep it decorative, local and exclusive to setup. Preserve legibility without the image. Use the normal paper focus fill. Missing YouTube registration counts as disconnected. In Videos offer connection inline and keep it available after cancellation.
 
 On an empty Home wait for enabled services to settle. If disconnected, offer YouTube, Plex and Jellyfin directly. Start connection only on an explicit selection. Name the failed service when known. If loading failed, offer Try again for the same category. For an empty collection offer Search and a category choice. Preserve the top navigation and allow Back from every action. Never treat recovery actions as titles. Cancelling setup from Home returns to the selected service.
 
@@ -152,6 +152,7 @@ Use four directions, OK and Back as above. Pointer activation selects the same t
 
 - `apps/tv/src/main/res/layout/home.xml`
 - `apps/tv/src/main/res/layout/service_setup.xml`
+- `apps/tv/src/main/res/drawable/setup_shade.xml`
 - `apps/tv/src/main/res/layout/setup_action.xml`
 - `apps/tv/src/main/kotlin/os/yaai/tv/ServiceSetup.kt`
 

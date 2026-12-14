@@ -1080,7 +1080,7 @@ class HomeActivity : Activity() {
         actions.removeIf { it.kind >= 0 && it.kind != 6 && it.kind != 12 && it.kind != 45 }
     }
 
-    private val setup by lazy { ServiceSetup(findViewById(R.id.service_setup)) }
+    private val setup by lazy { ServiceSetup(findViewById(R.id.service_setup), findViewById(R.id.setup_art), libraryThread) }
 
     private fun resetGrid(keepSidebar: Boolean = false) {
         setup.hide()
@@ -1254,7 +1254,7 @@ class HomeActivity : Activity() {
             return
         }
         if (controls.size > tabs) resetGrid()
-        showSetup(R.drawable.player_tv, R.string.youtube, R.string.setup_youtube, listOf(HomeAction.YOUTUBE))
+        showSetup(R.string.youtube, R.string.setup_youtube, listOf(HomeAction.YOUTUBE))
         send(-4, tabs)
     }
 
@@ -3900,10 +3900,10 @@ class HomeActivity : Activity() {
         JELLYFIN(R.string.jellyfin), SEARCH(R.string.find), CATEGORIES(R.string.categories)
     }
 
-    private fun showSetup(icon: Int, title: Int, detail: Int, choices: List<HomeAction>) {
+    private fun showSetup(title: Int, detail: Int, choices: List<HomeAction>) {
         status.text = ""
         val labels = choices.map { if (active == 1) R.string.connect else it.label }
-        val buttons = setup.show(icon, title, detail, labels, scale)
+        val buttons = setup.show(title, detail, labels, scale)
         buttons.forEachIndexed { index, button ->
             button.tag = choices[index]
             button.setOnClickListener { send(-1, tabs + index) }
@@ -3915,9 +3915,9 @@ class HomeActivity : Activity() {
         val choices = when (feedback) {
             R.string.find_failed -> listOf(HomeAction.RETRY)
             R.string.find_offline -> return if (catalog != null) {
-                showSetup(R.drawable.vision_icon_library, R.string.setup_library, R.string.setup_servers, listOf(HomeAction.SERVICES))
+                showSetup(R.string.setup_library, R.string.setup_servers, listOf(HomeAction.SERVICES))
             } else {
-                showSetup(R.drawable.vision_icon_home, R.string.setup_home, R.string.setup_media,
+                showSetup(R.string.setup_home, R.string.setup_media,
                     listOf(HomeAction.YOUTUBE, HomeAction.PLEX, HomeAction.JELLYFIN))
             }
             R.string.find_empty -> listOf(HomeAction.SEARCH, HomeAction.CATEGORIES)
@@ -4243,6 +4243,8 @@ class HomeActivity : Activity() {
         if (catalog != null) return
         if (videoLayer != null || libraryBusy || search.ticket != request || !combined) return
         val liveCards = homeLive?.cards(search.videos?.optJSONArray("videos")).orEmpty()
+        if (boundPage === search && setup.view.visibility == View.VISIBLE && liveCards.isEmpty() &&
+            search.feedback() == R.string.find_offline) return
         val covered = liveCards.filterNot { it.station }.flatMap { listOf(it.record) + it.alternatives }
             .mapNotNull { it.opt("video") as? String }.toSet()
         if (liveCards.isNotEmpty() || search.rows.isNotEmpty() || (search.videos?.optJSONArray("videos")?.length() ?: 0) > 0 ||

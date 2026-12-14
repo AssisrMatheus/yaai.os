@@ -3,17 +3,15 @@
     android:layout_width="match_parent" android:layout_height="match_parent" android:visibility="gone"
     android:fillViewport="true" android:scrollbars="none" android:focusable="false">
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:orientation="vertical" android:gravity="center" android:paddingBottom="64dp">
-        <ImageView android:id="@+id/setup_symbol" android:layout_width="52dp" android:layout_height="52dp"
-            android:importantForAccessibility="no"/>
-        <TextView android:id="@+id/setup_title" style="@style/VisionDisplay" android:gravity="center"
-            android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="14dp"
+        android:orientation="vertical" android:gravity="start|center_vertical" android:paddingBottom="36dp">
+        <TextView android:id="@+id/setup_title" style="@style/VisionDisplay" android:gravity="start"
+            android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="@dimen/cinema_title"
             android:accessibilityHeading="true"/>
         <TextView android:id="@+id/setup_detail" android:layout_width="wrap_content" android:layout_height="wrap_content"
-            android:layout_marginTop="6dp" android:maxWidth="540dp" android:gravity="center" android:breakStrategy="balanced"
+            android:layout_marginTop="10dp" android:maxWidth="456dp" android:gravity="start" android:breakStrategy="balanced"
             android:fontFamily="@font/allo" android:textColor="@color/credit" android:textSize="18sp"
             android:accessibilityLiveRegion="polite"/>
         <LinearLayout android:id="@+id/setup_actions" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:layout_marginTop="26dp" android:gravity="center"/>
+            android:layout_height="wrap_content" android:layout_marginTop="24dp" android:gravity="start"/>
     </LinearLayout>
 </ScrollView>

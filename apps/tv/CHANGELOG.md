@@ -1,5 +1,11 @@
 # @yaai/tv
 
+## 0.1.4
+
+### Patch Changes
+
+- 0f849f2: Go directly to the YouTube activation code without a pairing file or server. Set a 1–10 hour sleep timer to request full shutdown. Check native Settings availability from a paired LAN client without opening Developer options.
+
 ## 0.1.3
 
 ### Patch Changes

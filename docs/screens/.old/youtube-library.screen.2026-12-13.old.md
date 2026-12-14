@@ -2,7 +2,7 @@
 description: Previous television setup behaviour.
 tags: [tv, old]
 superseded_by: '[[screens/youtube-library.screen#TV connection]]'
-commit: pending
+commit: 0f849f2
 ---
 
 ## TV connection

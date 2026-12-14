@@ -2,7 +2,7 @@
 description: Previous television setup behaviour.
 tags: [tv, old]
 superseded_by: '[[screens/tv-settings.screen#Device controls]]'
-commit: pending
+commit: 0f849f2
 ---
 
 ## Device controls

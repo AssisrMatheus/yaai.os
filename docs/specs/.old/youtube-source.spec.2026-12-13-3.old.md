@@ -2,7 +2,7 @@
 description: Earlier TV registration rule.
 tags: [tv, old]
 superseded_by: '[[specs/youtube-source.spec#Device authorization]]'
-commit: pending
+commit: 0f849f2
 ---
 
 ## Device authorization

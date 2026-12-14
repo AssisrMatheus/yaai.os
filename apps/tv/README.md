@@ -146,9 +146,9 @@ def send(command):
     with socket.create_connection((address, 8765), timeout=3) as raw:
         with context.wrap_socket(raw) as client:
             client.sendall(command.encode("ascii") + b"\n")
-            return client.recv(32)
+            return client.makefile("rb").readline(4096).decode("utf-8").strip()
 
-send("status")
+print(send("status"))
 ```
 
 Send one line of up to 191 ASCII bytes per connection. An `accepted` reply means the command passed
@@ -160,6 +160,7 @@ validation. The TV must still have focus and Android can decline a request.
   picker, any installation permission prompt and confirmation. Some firmware omits the picker.
 
 This interface cannot run shell commands, send global keys, install silently or restore ADB.
+Android 14 Settings is a privileged firmware component. Sideloading a normal APK cannot restore the OEM platform signature, shared system identity or privileged permissions. A failed intent alone cannot establish whether the package was removed.
 
 Use `bin/tv-remote` for authenticated commands with the session key on stdin. Examples include
 `status`, `shell am start -a android.settings.WIFI_SETTINGS`, `shell input keyevent 22` and

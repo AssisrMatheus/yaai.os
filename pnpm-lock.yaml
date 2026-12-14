@@ -447,6 +447,8 @@ importers:
 
   tooling/test-shard: {}
 
+  tooling/tv-release: {}
+
   tooling/ui-bench:
     dependencies:
       '@yaai/ui-primitives':

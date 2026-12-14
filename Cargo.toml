@@ -31,6 +31,7 @@ members = [
   "tooling/lint",
   "tooling/playback-runtime",
   "tooling/test-shard",
+  "tooling/tv-release",
   "tooling/ui-bench"
 ]
 resolver = "3"

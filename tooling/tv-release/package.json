@@ -1,0 +1,11 @@
+{
+  "name": "@yaai/tv-release",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "cargo build --release --locked -p tv-release",
+    "test": "cargo test --locked -p tv-release",
+    "lint": "../../bin/lint tooling/tv-release",
+    "start": "../../bin/tv-release"
+  }
+}

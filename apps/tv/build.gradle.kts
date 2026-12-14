@@ -24,6 +24,9 @@ android {
         if (local.isFile) local.inputStream().use { installation.load(it) }
         val twitchId = providers.gradleProperty("twitchClientId").orNull ?: installation.getProperty("twitchClientId", "")
         require(twitchId.matches(Regex("[a-zA-Z0-9]{0,128}")))
+        if (providers.gradleProperty("tvPublication").isPresent) {
+            require(twitchId.isNotBlank()) { "Configure twitchClientId before publishing TV" }
+        }
         resValue("string", "twitch_client_id", twitchId)
         minSdk = 30
         testInstrumentationRunner = "os.yaai.tv.DialogueCheck"

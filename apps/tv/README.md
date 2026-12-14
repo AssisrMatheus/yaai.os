@@ -61,6 +61,8 @@ The gallery never opens a viewer session. Back exits a specimen.
 
 ## Private release updates
 
+Build locally with `bin/tv-release`. Run `bin/tv-release --publish` to consume the TV changeset, push the version and publish the signed APK. See [local release setup](../../tooling/tv-release/README.md).
+
 Use a fine-grained GitHub token restricted to this repository with read-only Contents access. With the device
 connected over trusted ADB, supply it through standard input and restart Home. Replace the serial first.
 

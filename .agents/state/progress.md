@@ -1,5 +1,6 @@
 # Progress
 
+- T-116 main owns local TV publication. Hosted release cancelled before versioning main.
 - T-112 through T-115 accepted. Shared service pairing, Developer options and opt-in LAN remote installed on Shield.
 - T-111 signed 0.1.1 installed from private GitHub Releases on Shield. See the TV README for HY450 Max provisioning.
 - T-110 Shield removed one test video from History and another from recommendations.

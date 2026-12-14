@@ -39,6 +39,8 @@ Never include scheduled streams, recordings or promoted rows.
 
 ## States
 
+When both services are disconnected and checks have settled, replace empty collections with the setup view from [[screens/tv-home.screen#Getting started and recovery]]. Offer Twitch and YouTube side by side. Left and Right choose a service, Up or Back returns to navigation.
+
 | State   | When             | What the user sees                 |
 | ------- | ---------------- | ---------------------------------- |
 | Loading | Requests pending | Navigation and loading feedback    |
@@ -125,6 +127,8 @@ Start on Home in the sidebar. Name focused actions and distinguish active choice
 - [S0undTV](https://github.com/S0und/S0undTV)
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/ServiceSetup.kt`
 
 - `apps/tv/src/androidTest/kotlin/os/yaai/tv/StreamsCheck.kt`
 - `apps/tv/src/broadcasts.rs`

@@ -18,6 +18,12 @@ import org.json.JSONObject
 internal fun Instrumentation.checkBrowse() {
     runOnMainSync {
         val context = targetContext
+        // screen: docs/screens/tv-home.screen.md#getting-started-and-recovery
+        val firstRun = SearchPage(1, "", libraryEnabled = false)
+        firstRun.account(JSONObject().put("error", true).put("unpaired", true))
+        check(firstRun.feedback() == R.string.find_offline && firstRun.failedServices().isEmpty())
+        firstRun.account(JSONObject().put("error", true))
+        check(firstRun.feedback() == R.string.find_failed && firstRun.failedServices() == listOf(R.string.youtube))
         // screen: docs/screens/tv-settings.screen.md#projector-and-inputs
         check(firmwareTools { false }.isEmpty())
         val tools = firmwareTools { it.packageName in setOf("com.hysd.vafocus", "com.softwinner.awsource") }

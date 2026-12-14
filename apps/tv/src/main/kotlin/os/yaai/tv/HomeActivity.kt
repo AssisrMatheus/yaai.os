@@ -102,7 +102,7 @@ class HomeActivity : Activity() {
         shelves.detach()
         grid.removeAllViews()
         grid.columnCount = columns
-        controls.drop(tabs).forEach { addCard(grid, it, !grouped) }
+        if (setup.view.visibility != View.VISIBLE) controls.drop(tabs).forEach { addCard(grid, it, !grouped) }
         if (grouped) mountShelves()
         // Row alignment can cancel the grid animator while the sidebar is sliding.
         val viewport = grid.parent as View
@@ -754,7 +754,7 @@ class HomeActivity : Activity() {
         if (key in 19..22 || key == -4) pageNear(selected - tabs)
         val command = (result ushr 32).toInt()
         if (command != 0) findViewById<NavigationBar>(R.id.navigation).dismissTip()
-        if (command != 0 && active != 0) setupReturn = null
+        if (command != 0 && active != 0 && !(command == 4 && controls[selected].tag == HomeAction.YOUTUBE)) setupReturn = null
         when (command) {
             1 -> { if (active != 5) resetGrid(); active = 5; discover() }
             2 -> settings.show(viewer, preferences)
@@ -769,7 +769,9 @@ class HomeActivity : Activity() {
             7 -> enterSearch()
             8 -> showQueue()
             9 -> if (catalog == null && active == 0 && preferences != null) homeMenu() else enterHome()
-            4 -> if (combined) activateSearch(selected - tabs) else if (active == 2) {
+            4 -> if (active == 1 && controls[selected].tag == HomeAction.YOUTUBE) {
+                beginYouTube()
+            } else if (combined) activateSearch(selected - tabs) else if (active == 2) {
                 libraryRequest("open", selected - tabs)
             } else if (active == 1) {
                 val card = controls[selected]
@@ -1078,7 +1080,10 @@ class HomeActivity : Activity() {
         actions.removeIf { it.kind >= 0 && it.kind != 6 && it.kind != 12 && it.kind != 45 }
     }
 
+    private val setup by lazy { ServiceSetup(findViewById(R.id.service_setup)) }
+
     private fun resetGrid(keepSidebar: Boolean = false) {
+        setup.hide()
         historyPrompt?.dismiss()
         managingHistory = false
         showReturn = null
@@ -1244,19 +1249,20 @@ class HomeActivity : Activity() {
     }
 
     private fun connectYouTube() {
-        if (serviceRequest == request) {
-            status.text = message(R.string.yt_check)
-            submit(10, 0)
+        if (serviceRequest == request || active == 7) {
+            beginYouTube()
             return
         }
-        status.text = message(R.string.yt_account)
-        dialog = AlertDialog.Builder(this).setTitle(R.string.youtube).setMessage(R.string.yt_account)
-            .setNegativeButton(R.string.cancel) { sheet, _ -> sheet.cancel() }
-            .setOnCancelListener { if (setupReturn != null) enterHome(category) }
-            .setPositiveButton(R.string.connect) { _, _ ->
-                status.text = message(R.string.yt_check)
-                submit(10, 0)
-            }.show()
+        if (controls.size > tabs) resetGrid()
+        showSetup(R.drawable.player_tv, R.string.youtube, R.string.setup_youtube, listOf(HomeAction.YOUTUBE))
+        send(-4, tabs)
+    }
+
+    private fun beginYouTube() {
+        if (busy) return
+        if (setup.view.isShown) setup.describe(R.string.yt_check)
+        else if (active != 7) status.text = message(R.string.yt_check)
+        submit(10, 0)
     }
 
     private fun disconnectYouTube() {
@@ -1276,7 +1282,7 @@ class HomeActivity : Activity() {
                         request++
                         busy = false
                         actions.offer(Action(12, 0, ticket, viewerId = owner))
-                        status.text = message(R.string.yt_account)
+                        if (active == 1 && setupReturn == null && serviceRequest != ticket) connectYouTube()
                         when {
                             serviceRequest == ticket -> returnToYouTubeService()
                             active == 7 -> refreshStreams()
@@ -1298,10 +1304,18 @@ class HomeActivity : Activity() {
                 signedIn = false
                 request++
                 resetGrid()
-                status.text = message(R.string.yt_account)
-                if (serviceRequest == ticket) returnToYouTubeService()
+                if (serviceRequest == ticket) returnToYouTubeService() else connectYouTube()
             }
             serviceRequest == ticket -> youtubeFailure(action, result)
+            active == 1 && setup.view.isShown -> {
+                val notice = when {
+                    result.optBoolean("cancelled") -> R.string.setup_youtube
+                    result.optBoolean("unpaired") -> R.string.yt_unpaired
+                    result.optBoolean("expired") -> R.string.library_expired
+                    else -> R.string.yt_connection_failed
+                }
+                setup.describe(notice)
+            }
             result.optBoolean("cancelled") -> status.text = message(R.string.yt_account)
             result.optBoolean("expired") -> status.text = message(R.string.library_expired)
             else -> status.text = message(R.string.yt_failed)
@@ -3886,10 +3900,26 @@ class HomeActivity : Activity() {
         JELLYFIN(R.string.jellyfin), SEARCH(R.string.find), CATEGORIES(R.string.categories)
     }
 
+    private fun showSetup(icon: Int, title: Int, detail: Int, choices: List<HomeAction>) {
+        status.text = ""
+        val labels = choices.map { if (active == 1) R.string.connect else it.label }
+        val buttons = setup.show(icon, title, detail, labels, scale)
+        buttons.forEachIndexed { index, button ->
+            button.tag = choices[index]
+            button.setOnClickListener { send(-1, tabs + index) }
+        }
+        controls = controls.take(tabs) + buttons
+    }
+
     private fun showHomeActions(grid: GridLayout, feedback: Int?) {
         val choices = when (feedback) {
             R.string.find_failed -> listOf(HomeAction.RETRY)
-            R.string.find_offline -> if (catalog != null) listOf(HomeAction.SERVICES) else listOf(HomeAction.YOUTUBE, HomeAction.PLEX, HomeAction.JELLYFIN)
+            R.string.find_offline -> return if (catalog != null) {
+                showSetup(R.drawable.vision_icon_library, R.string.setup_library, R.string.setup_servers, listOf(HomeAction.SERVICES))
+            } else {
+                showSetup(R.drawable.vision_icon_home, R.string.setup_home, R.string.setup_media,
+                    listOf(HomeAction.YOUTUBE, HomeAction.PLEX, HomeAction.JELLYFIN))
+            }
             R.string.find_empty -> listOf(HomeAction.SEARCH, HomeAction.CATEGORIES)
             else -> return
         }
@@ -3953,7 +3983,7 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/tv-home.screen.md#for-you
     private fun attachHomeBatch(grid: GridLayout, anchor: Int) {
-        if (shelves.enabled) return
+        if (shelves.enabled || setup.view.visibility == View.VISIBLE) return
         val end = homeBatch(controls.size - tabs, grid.columnCount, grid.childCount, anchor)
         for (i in grid.childCount until end) grid.addView(controls[tabs + i])
     }
@@ -4225,6 +4255,7 @@ class HomeActivity : Activity() {
         val old = rendered.getOrNull(selected - tabs)?.firstOrNull()
         val held = pressedCard?.takeIf { it === controls.getOrNull(selected) }
         val previousTicket = boundPage?.ticket
+        val previousAction = controls.getOrNull(selected)?.tag as? HomeAction
         val video = controls.getOrNull(selected)?.tag as? String
         val videoShelf = shelves.key(selected - tabs)
         val liveFocus = controls.getOrNull(selected)?.tag as? HomeLiveCard
@@ -4234,6 +4265,7 @@ class HomeActivity : Activity() {
         rail.clear()
         shelves.detach()
         grid.removeAllViews()
+        setup.hide()
         rendered = search.rows.indices.map { search.choices(it) }
         controls = controls.take(tabs) + search.rows.mapIndexed { i, row ->
             reusable[rendered[i]]?.let { card ->
@@ -4300,6 +4332,7 @@ class HomeActivity : Activity() {
             showHomeActions(grid, R.string.find_failed)
         }
         selected = when {
+            previousAction != null -> controls.indexOfFirst { it.tag == previousAction }.takeIf { it >= tabs } ?: activeTab
             liveFocus != null -> controls.indexOfFirst { button ->
                 val card = button.tag as? HomeLiveCard
                 if (liveFocus.station) card?.identity == liveFocus.identity
@@ -4354,7 +4387,7 @@ class HomeActivity : Activity() {
             status.text = if (liveCards.isNotEmpty()) heading else when (search.feedback()) {
                 R.string.find_empty -> message(R.string.home_empty)
                 R.string.find_pending -> if (controls.size == tabs) message(R.string.home_pending) else heading
-                R.string.find_offline -> message(R.string.home_connect)
+                R.string.find_offline -> ""
                 R.string.find_failed -> if (rendered.isEmpty()) message(R.string.find_failed) else heading
                 else -> heading
             }
@@ -4519,7 +4552,7 @@ class HomeActivity : Activity() {
                     if (active == 6) liveTv.preferences()
                     if (refresh) enterHome()
                     else {
-                        if (resize) {
+                        if (resize && setup.view.visibility != View.VISIBLE) {
                             val grouped = controls.getOrNull(tabs)?.getTag(R.id.browse_shelf) != null
                             controls.drop(tabs).forEachIndexed { index, card -> addCard(grid, card, !grouped && index < attached) }
                             if (grouped) mountShelves()
@@ -4544,6 +4577,7 @@ class HomeActivity : Activity() {
         val accent = ViewerColor.from(value)
         theme.applyStyle(accent.style, true)
         val palette = VisionAccent(this)
+        setup.refresh(scale)
         findViewById<HomeBackdrop>(R.id.backdrop).accent(palette)
         findViewById<NavigationBar>(R.id.navigation).accent(palette)
         findViewById<TextView>(R.id.viewer_name).apply {

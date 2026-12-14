@@ -63,3 +63,8 @@ Hold OK or use Info for household details as in [[screens/tv-home.screen]]. Down
 ## Input and accessibility
 
 Expose source names and titles, visible focus, progress and an accessible text field. Keep Back available even when a service is slow.
+
+## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/SearchPage.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/SearchPageTest.kt`

@@ -45,6 +45,8 @@ internal class StreamsPage(
     private var position = StreamSpot(0, 0)
     private var picker: AlertDialog? = null
     private var menu = emptyList<Button>()
+    private lateinit var setup: ServiceSetup
+    private var services = emptyList<Button>()
     private lateinit var board: StreamsRows
     private lateinit var title: TextView
     private lateinit var status: TextView
@@ -152,6 +154,8 @@ internal class StreamsPage(
             position = it
         }, ::activate, ::returnMenu)
         paneBody.addView(board.list, -1, -1)
+        setup = ServiceSetup(host.layoutInflater.inflate(R.layout.service_setup, body, false))
+        body.addView(setup.view)
         host.findViewById<View>(R.id.browse_content).visibility = View.GONE
         content.addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = host.streamPx(12) })
         render(StreamsState())
@@ -251,6 +255,34 @@ internal class StreamsPage(
         }
         status.visibility = if (message != null) View.VISIBLE else View.GONE
         if (message != null) status.setText(message)
+        val disconnected = !connected && !signedIn && !next.pending && !next.error && rows.isEmpty()
+        if (disconnected != services.isNotEmpty()) showServices(disconnected)
+    }
+
+    private fun showServices(show: Boolean) {
+        val body = page ?: return
+        for (index in 0 until body.childCount) {
+            val child = body.getChildAt(index)
+            if (child !== setup.view) child.visibility = if (show) View.GONE else View.VISIBLE
+        }
+        if (show) {
+            services = setup.show(R.drawable.player_live, R.string.setup_live, R.string.setup_channels,
+                listOf(R.string.streams_twitch, R.string.youtube), scale())
+            services.forEachIndexed { index, button ->
+                button.setOnFocusChangeListener { target, focused ->
+                    target.isSelected = focused
+                    if (focused) takeFocus()
+                }
+                button.setOnClickListener {
+                    it.requestFocusFromTouch()
+                    if (index == 0) connect() else youtube?.invoke()
+                }
+            }
+        } else {
+            setup.hide()
+            services = emptyList()
+        }
+        if (!navbar) enter()
     }
 
     private fun activate(spot: StreamSpot) {
@@ -334,7 +366,7 @@ internal class StreamsPage(
         if (!visible) return
         focusNav(false)
         navbar = false
-        menu[state.section.ordinal].requestFocusFromTouch()
+        (services.firstOrNull() ?: menu[state.section.ordinal]).requestFocusFromTouch()
     }
 
     fun restore() {
@@ -376,6 +408,15 @@ internal class StreamsPage(
             }
         } else if (event.action == KeyEvent.ACTION_DOWN) cancelPress()
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount > 0 && key !in 19..22) return true
+        if (services.isNotEmpty()) {
+            when (key) {
+                4, 19 -> leave()
+                21 -> services.first().requestFocusFromTouch()
+                22 -> services.last().requestFocusFromTouch()
+                23, 66 -> page?.findFocus()?.performClick()
+            }
+            return true
+        }
         val index = menu.indexOfFirst { it.hasFocus() }
         val filter = language.hasFocus() || order.hasFocus()
         val detail = state.detail
@@ -416,6 +457,7 @@ internal class StreamsPage(
             board.cancelFocus()
             art.clear()
         }
+        services = emptyList()
         recordsByFeed.clear()
         state = StreamsState()
         position = StreamSpot(0, 0)

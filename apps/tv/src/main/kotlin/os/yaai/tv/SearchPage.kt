@@ -33,7 +33,7 @@ internal class SearchPage(
 
     fun account(result: JSONObject?) {
         youtube = when {
-            result == null || result.optBoolean("signIn") -> "offline"
+            result == null || result.optBoolean("signIn") || result.optBoolean("unpaired") -> "offline"
             result.optJSONArray("videos") == null -> "failed"
             else -> "ready"
         }

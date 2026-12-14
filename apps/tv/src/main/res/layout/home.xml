@@ -90,6 +90,7 @@
         <GridLayout android:id="@+id/grid" android:columnCount="5" android:alignmentMode="alignBounds"
             android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingBottom="24dp"/>
     </ScrollView>
+    <include layout="@layout/service_setup"/>
     <LinearLayout android:id="@+id/rail_caption" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:visibility="gone" android:orientation="vertical" android:importantForAccessibility="noHideDescendants"
         android:paddingHorizontal="5dp">

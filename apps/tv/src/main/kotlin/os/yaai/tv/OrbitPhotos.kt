@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Handler
@@ -11,10 +12,14 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.AttributeSet
 import android.view.View
+import java.io.File
 import java.io.IOException
+import java.time.Year
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import kotlin.random.Random
 import okhttp3.Call
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONException
@@ -23,8 +28,8 @@ import org.json.JSONObject
 private const val HOLD_MS = 30_000L
 private const val DISSOLVE_MS = 4_000L
 private const val RETRY_MS = 8_000L
-private const val PHOTO_LIMIT = 6L * 1024 * 1024
-private const val SEARCH_LIMIT = 1024L * 1024
+private const val PHOTO_LIMIT = 96L * 1024 * 1024
+private const val SEARCH_LIMIT = 2L * 1024L * 1024
 private const val DRIFT = .045f
 
 // screen: docs/screens/tv-screensaver.screen.md#behaviours
@@ -82,14 +87,19 @@ private fun Bitmap.lightCentre(): Pair<Float, Float> {
 }
 
 // screen: docs/screens/tv-screensaver.screen.md#data
-private class EarthArchive {
-    private val client by lazy { OkHttpClient.Builder().followRedirects(false).callTimeout(15, TimeUnit.SECONDS).build() }
-    private val ids = ArrayDeque<String>()
-    private val missions = Regex("iss[0-9]{3}e[0-9]{5,7}", RegexOption.IGNORE_CASE)
-    private val astronauts = setOf("Matthew Dominick", "Reid Wiseman", "Rick Mastracchio", "Mike Fossum",
-        "Scott Kelly", "Karen Nyberg", "Steve Swanson", "Terry Virts", "Don Pettit", "Jonny Kim", "Zena Cardman")
-    private val topics = listOf("aurora", "earth%20at%20night", "sunrise").shuffled()
-    private var topic = 0
+internal data class TvOutput(val width: Int, val height: Int) {
+    fun accepts(w: Int, h: Int) = w >= width && h >= height
+}
+
+private const val PAGE_SIZE = 100
+private const val SEARCH_WINDOW = 10_000
+private const val SEARCH = "https://images-api.nasa.gov/search?media_type=image"
+
+// screen: docs/screens/tv-screensaver.screen.md#data
+private class NasaArchive(private val context: Context) {
+    private val client by lazy { OkHttpClient.Builder().followRedirects(false).callTimeout(30, TimeUnit.SECONDS).build() }
+    private val images = ArrayDeque<String>()
+    private val years = ArrayDeque<Int>()
     @Volatile private var pending: Call? = null
     @Volatile private var stopped = false
 
@@ -98,48 +108,124 @@ private class EarthArchive {
         pending?.cancel()
     }
 
-    private fun read(url: String, limit: Long): ByteArray? {
+    private fun <T> request(url: String, limit: Long, read: (okhttp3.ResponseBody) -> T?): T? {
         val call = client.newCall(Request.Builder().url(url).build())
         pending = call
         if (stopped) return null
         return call.execute().use { response ->
             val body = response.body ?: return null
             if (!response.isSuccessful || body.contentLength() > limit) return null
-            val source = body.source()
-            if (source.request(limit + 1)) return null
-            source.readByteArray().takeIf { it.isNotEmpty() }
+            read(body)
         }
     }
 
-    private fun search() {
-        val query = topics[topic]
-        topic = (topic + 1) % topics.size
-        val bytes = read("https://images-api.nasa.gov/search?q=$query&media_type=image&center=JSC", SEARCH_LIMIT) ?: return
-        val items = JSONObject(bytes.decodeToString()).getJSONObject("collection").getJSONArray("items")
-        val matches = (0 until items.length()).mapNotNull { index ->
-            val data = items.optJSONObject(index)?.optJSONArray("data")?.optJSONObject(0) ?: return@mapNotNull null
-            data.optString("nasa_id").takeIf {
-                missions.matches(it) && data.optString("center") == "JSC" &&
-                    data.optString("photographer") in astronauts && data.optString("secondary_creator").isBlank()
+    private fun collection(url: String) = request(url, SEARCH_LIMIT) { body ->
+        val source = body.source()
+        if (source.request(SEARCH_LIMIT + 1)) null
+        else JSONObject(source.readUtf8()).getJSONObject("collection")
+    }
+
+    // A global search only exposes the first 10,000 results. Rotate through the archive by
+    // year as well, including the entire early collection and an open-ended latest bucket.
+    private fun page(): JSONObject? {
+        if (years.isEmpty()) {
+            val allYears = (1959..Year.now().value).toList() + 0
+            years.addAll(allYears.shuffled())
+        }
+        val year = years.removeFirst()
+        val range = when (year) {
+            0 -> ""
+            1959 -> "&year_end=1959"
+            Year.now().value -> "&year_start=$year"
+            else -> "&year_start=$year&year_end=$year"
+        }
+        val url = SEARCH + range
+        val total = collection("$url&page_size=1")?.getJSONObject("metadata")?.getInt("total_hits") ?: return null
+        if (total <= 0) return null
+        val page = 1 + Random.nextInt(minOf(SEARCH_WINDOW, total)) / PAGE_SIZE
+        return collection("$url&page=$page&page_size=$PAGE_SIZE")
+    }
+
+    private fun rendition(item: JSONObject, output: TvOutput): String? {
+        val links = item.optJSONArray("links") ?: return null
+        var best: String? = null
+        var area = Long.MAX_VALUE
+        var original: String? = null
+        for (i in 0 until links.length()) {
+            val link = links.optJSONObject(i) ?: continue
+            val url = link.optString("href").toHttpUrlOrNull() ?: continue
+            if (url.host != "images-assets.nasa.gov" || (url.port != 80 && url.port != 443) ||
+                !url.encodedPath.startsWith("/image/") || url.username.isNotEmpty() || url.password.isNotEmpty()) continue
+            val secure = url.newBuilder().scheme("https").port(443).build().toString()
+            val w = link.optInt("width")
+            val h = link.optInt("height")
+            if (link.optString("rel") == "canonical" && (w == 0 || h == 0)) original = secure
+            if (output.accepts(w, h) && w.toLong() * h < area) {
+                best = secure
+                area = w.toLong() * h
             }
         }
-        ids.addAll(matches.distinct().shuffled().take(4))
+        return best ?: original
     }
 
-    fun next(limit: Int): Bitmap? {
+    private fun search(output: TvOutput) {
+        val items = page()?.getJSONArray("items") ?: return
+        val matches = (0 until items.length()).mapNotNull { index ->
+            items.optJSONObject(index)?.let { rendition(it, output) }
+        }
+        images.addAll(matches.distinct().shuffled().take(4))
+    }
+
+    // Stream potentially large originals to private scratch space. Check actual dimensions
+    // before allocating pixels, then decode only the resolution the display can use.
+    private fun download(url: String, output: TvOutput): Bitmap? = request(url, PHOTO_LIMIT) { body ->
+        val file = File.createTempFile("orbit", null, context.cacheDir)
         try {
-            if (ids.isEmpty()) search()
-            val id = ids.removeFirstOrNull() ?: return null
-            val size = if (limit > 1920) "orig" else "large"
-            val base = "https://images-assets.nasa.gov/image/$id/$id~"
-            val data = read("$base$size.jpg", PHOTO_LIMIT)
-                ?: (if (size == "orig") read("${base}large.jpg", PHOTO_LIMIT) else null) ?: return null
-            return cardBitmap(data, limit)
+            file.outputStream().use { out ->
+                val input = body.byteStream()
+                val buffer = ByteArray(64 * 1024)
+                var remaining = PHOTO_LIMIT
+                while (!stopped) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    remaining -= count
+                    if (remaining < 0) return@request null
+                    out.write(buffer, 0, count)
+                }
+            }
+            if (stopped || file.length() == 0L) return@request null
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
+                val w = info.size.width
+                val h = info.size.height
+                if (!output.accepts(w, h)) throw IOException("Image smaller than TV output")
+                val cover = maxOf(output.width.toDouble() / w, output.height.toDouble() / h)
+                val scale = minOf(1.0, cover * (1 + 2 * DRIFT),
+                    2.0 * maxOf(output.width, output.height) / maxOf(w, h))
+                decoder.setTargetSize(kotlin.math.ceil(w * scale).toInt(), kotlin.math.ceil(h * scale).toInt())
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+        } finally {
+            file.delete()
+        }
+    }
+
+    fun next(output: TvOutput): Bitmap? {
+        try {
+            if (images.isEmpty()) search(output)
+            while (images.isNotEmpty() && !stopped) {
+                val url = images.removeFirst()
+                try {
+                    download(url, output)?.let { return it }
+                } catch (_: IOException) {
+                    // A missing rendition must not interrupt the current picture.
+                }
+            }
         } catch (_: IOException) {
             return null
         } catch (_: JSONException) {
             return null
         }
+        return null
     }
 }
 
@@ -148,7 +234,7 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet) : View(context
     private data class Frame(val bitmap: Bitmap, val move: OrbitMove, val start: Long, val focus: Pair<Float, Float>?)
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
-    private val archive = EarthArchive()
+    private val archive = NasaArchive(context)
     private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val bounds = RectF()
     private var previous: Frame? = null
@@ -162,10 +248,11 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet) : View(context
     }
 
     private fun fetch() {
-        val limit = maxOf(width, height).coerceIn(1920, 3840)
+        val mode = display?.mode
+        val output = TvOutput(maxOf(width, mode?.physicalWidth ?: 0), maxOf(height, mode?.physicalHeight ?: 0))
         val move = if (moving) OrbitMove.entries[index] else OrbitMove.FIT
         worker.execute {
-            val photo = archive.next(limit)
+            val photo = archive.next(output)
             val focus = if (move == OrbitMove.DETAIL) photo?.lightCentre() else null
             handler.post {
                 if (!isAttachedToWindow) return@post

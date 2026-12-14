@@ -7,6 +7,15 @@ import org.junit.Test
 
 // screen: docs/screens/tv-screensaver.screen.md#behaviours
 class ScreensaverTest {
+    @Test fun requireBothSourceDimensionsAtOutputResolution() {
+        val tv = TvOutput(3840, 2160)
+        assertTrue(tv.accepts(3840, 2160))
+        assertTrue(tv.accepts(5500, 4000))
+        assertFalse(tv.accepts(3839, 5000))
+        assertFalse(tv.accepts(4096, 2159))
+        assertFalse(tv.accepts(1920, 1080))
+    }
+
     @Test fun neverEnlargeOrLoseTheFrame() {
         for ((w, h) in listOf(640 to 480, 1920 to 1280, 3840 to 2160, 1080 to 1920)) {
             for (move in OrbitMove.entries) for (step in 0..100) {

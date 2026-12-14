@@ -1,5 +1,5 @@
 ---
-description: Show Earth from orbit while the TV is idle.
+description: Show NASA images while the TV is idle.
 tags: [screens, tv]
 ---
 
@@ -15,11 +15,11 @@ Let the viewer glance at the time and current playback without leaving their pla
 
 ## View
 
-A photograph against black. Local time in the upper right. At lower left, show a music or TV symbol and the current title, with Paused underneath only while paused. Omit absent media.
+A photograph against black. Set the clock, title and state in Allo. Local time in the upper right. At lower left, show a music or TV symbol and the current title, with Paused underneath only while paused. Omit absent media.
 
 ## Data
 
-Only after selecting a delay or requesting a preview, fetch Earth views from the NASA Image and Video Library at runtime. Restrict to public domain NASA astronaut photographs from the ISS. Never send viewer information.
+Only after selecting a delay, enabling the app backdrop or requesting a preview, sample the whole NASA Image and Video Library at runtime. Include every subject, mission, centre and creator. Require both source dimensions to meet or exceed the active TV output mode, including when the interface renders at a lower resolution. Check decoded bounds even if the catalogue omits dimensions. Never send viewer information.
 
 ## States
 

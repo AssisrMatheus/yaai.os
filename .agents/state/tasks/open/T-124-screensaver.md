@@ -9,7 +9,7 @@
 
 ## Objective
 
-Device settings, idle dimming and a NASA slideshow with current playback.
+Device settings, idle dimming and a full NASA library slideshow at TV resolution or higher with current playback.
 
 ## Done when
 
@@ -29,3 +29,7 @@ None.
 
 1. Independent review found muted Live TV preview and Off timer edge cases.
 2. Treat muted playback as video and stop the timer after dismissing a manual preview. Repeat emulator checks.
+
+Owner update during attempt 2: sample all NASA library images, with only a minimum TV source resolution filter. Recheck the new archive and playback fixes together.
+
+Owner added Allo and a dim app fallback backdrop using the same photos and animation. Verify the independent switch, media precedence and legibility.

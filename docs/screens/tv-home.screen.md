@@ -45,6 +45,8 @@ On an empty Home wait for enabled services to settle. If disconnected, offer You
 
 ### Featured artwork
 
+With Use as app backdrop enabled, show the same [[screens/tv-screensaver.screen]] photographs and motion behind the app wherever no featured artwork is available. Dim the whole image and shade the title side. Omit the clock and media overlay. Keep the local setup landscape underneath until a photograph arrives. Stop background work while hidden, playing video, showing the screensaver or displaying media artwork. Honour reduced motion.
+
 Give the primary action a viewer tint, with a separate paper focus. For partially watched YouTube videos offer Continue watching, using a precise timestamp only when known. On return reflect the player’s last measured position on the matching card, without seeking or altering history. A pointer settling on artwork previews its title without activation. Remote input never waits for pointer dwell.
 
 After focus settles on a film or series, prefer a legible transparent title logo in the headline space. Keep text as the accessible name and as the visible fallback for dark, opaque, narrow or unavailable artwork. Do not move the surrounding labels when a logo arrives. Never replace episode titles with a series logo.

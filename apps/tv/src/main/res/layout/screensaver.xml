@@ -6,18 +6,18 @@
         android:layout_width="match_parent" android:layout_height="match_parent"/>
     <View android:layout_width="match_parent" android:layout_height="match_parent"
         android:background="@drawable/orbit_shade"/>
-    <TextClock style="@style/VisionDisplay"
+    <TextClock style="@style/VisionDisplay" android:fontFamily="@font/allo"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
         android:layout_gravity="top|end" android:layout_marginHorizontal="44dp" android:layout_marginTop="28dp"
         android:fontFeatureSettings="tnum" android:fontVariationSettings="'wght' 480"/>
     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
         android:layout_gravity="bottom" android:layout_marginHorizontal="44dp" android:layout_marginBottom="32dp"
         android:orientation="vertical">
-        <TextView android:id="@+id/saver_title" style="@style/Heading" android:visibility="gone"
+        <TextView android:id="@+id/saver_title" style="@style/Heading" android:visibility="gone" android:fontFamily="@font/allo"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:textColor="@color/foreground" android:textSize="22sp" android:drawablePadding="10dp"
             android:gravity="center_vertical" android:maxLines="1" android:ellipsize="end"/>
-        <TextView android:id="@+id/saver_state" android:visibility="gone"
+        <TextView android:id="@+id/saver_state" android:visibility="gone" android:fontFamily="@font/allo"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginStart="34dp" android:layout_marginTop="3dp"
             android:textColor="@color/foreground" android:textSize="@dimen/credit_size" android:text="@string/saver_paused"/>

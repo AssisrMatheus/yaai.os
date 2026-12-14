@@ -51,7 +51,55 @@ pub(super) trait Source: Session {
     /// Replace names from the authenticated root, checking for collections.
     fn refresh(&mut self, rows: Vec<super::Row>);
     /// Read a folder and install the returned page for subsequent actions.
-    fn folder(&mut self, store: &mut ProfileStore, target: Target) -> Reply;
+    fn folder(
+        &mut self,
+        store: &mut ProfileStore,
+        target: Target,
+        shuffle: Option<&AtomicBool>,
+    ) -> Reply;
+}
+
+/// Follow raw cursors even through empty pages. Server keys also break folder cycles.
+/// spec: docs/specs/tv-library.spec.md#queue
+pub(super) fn shuffle_members<F, I, C, E>(
+    root: &F,
+    stop: &AtomicBool,
+    mut fetch: impl FnMut(&F, Option<C>) -> Result<(Vec<I>, Option<C>), E>,
+    classify: impl Fn(&I) -> Option<(String, Option<F>)>,
+) -> Result<Option<Vec<I>>, E> {
+    let mut seen = std::collections::HashSet::new();
+    let mut pending = Vec::new();
+    let mut members = Vec::new();
+    let mut folder = None;
+    loop {
+        let mut cursor = None;
+        loop {
+            if stop.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
+            let (items, next) = fetch(folder.as_ref().unwrap_or(root), cursor)?;
+            for item in items {
+                let Some((key, child)) = classify(&item) else {
+                    continue;
+                };
+                if seen.insert(key) {
+                    if let Some(child) = child {
+                        pending.push(child);
+                    } else {
+                        members.push(item);
+                    }
+                }
+            }
+            if next.is_none() {
+                break;
+            }
+            cursor = next;
+        }
+        folder = pending.pop();
+        if folder.is_none() {
+            return Ok(Some(members));
+        }
+    }
 }
 
 /// Build a provider's directory, preserving real category labels.
@@ -175,6 +223,8 @@ pub(super) enum Read {
     Home,
     /// One matched directory.
     Folder(Route),
+    /// Exhaust this route before publishing its playable members.
+    Shuffle(Route),
     /// Append each source with a remaining cursor.
     More(u64),
 }
@@ -209,7 +259,7 @@ pub(super) fn poll<S: Source + Send + 'static>(
     }
     let target = match read {
         Read::Home => None,
-        Read::Folder(route) => {
+        Read::Folder(route) | Read::Shuffle(route) => {
             let Some(target) = branch(route) else {
                 slot.absent(generation);
                 return;
@@ -219,12 +269,13 @@ pub(super) fn poll<S: Source + Send + 'static>(
         Read::More(_) => return,
     };
     let stop = Arc::clone(cancelled);
+    let shuffle = matches!(read, Read::Shuffle(_));
     slot.start(generation, directory, None, move |session, store, root| {
         if stop.load(Ordering::Relaxed) {
             return Reply::Exit;
         }
         if let Some(folder) = target {
-            return session.folder(store, folder);
+            return session.folder(store, folder, shuffle.then_some(&stop));
         }
         let roots = root.unwrap_or_else(|| session.request(store, Request::Root));
         if stop.load(Ordering::Relaxed) {
@@ -304,6 +355,19 @@ impl Browser {
                     .push((path.to_owned(), self.links.get(path)?.clone()));
             }
             self.read = Some(Read::Folder(self.parents.last()?.1.clone()));
+        }
+        if input.get("shuffle").and_then(serde_json::Value::as_bool) == Some(true)
+            && let Some(Read::Folder(route)) = &self.read
+        {
+            // Home episode shortcuts collect pages internally. Shuffle checks cancellation between reads.
+            let mut members = route.clone();
+            if let Some(Target::PlexEpisodes(id)) = members.plex {
+                members.plex = Some(Target::Media(id));
+            }
+            if let Some(Target::JellyfinEpisodes(id)) = members.jellyfin {
+                members.jellyfin = Some(Target::Children(id));
+            }
+            self.read = Some(Read::Shuffle(members));
         }
         term.clone_into(&mut self.section);
         self.cancelled.store(true, Ordering::Relaxed);
@@ -579,6 +643,72 @@ mod tests {
     use serde_json::json;
     use yaai_services::queue::ProfileId;
 
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[test]
+    fn home_show_shuffle_walks_both_servers_without_replacing_the_normal_show_route() {
+        let mut browser = Browser::default();
+        let route = Route {
+            plex: Some(Target::PlexEpisodes(ItemKey::new("42").unwrap())),
+            jellyfin: Some(Target::JellyfinEpisodes("show".parse().unwrap())),
+        };
+        assert!(browser.links.insert("show".into(), route.clone()).is_none());
+        browser
+            .begin("", &json!({"path":"show","shuffle":true}), Some(1))
+            .unwrap();
+        assert!(matches!(
+            browser.read,
+            Some(Read::Shuffle(Route {
+                plex: Some(Target::Media(_)),
+                jellyfin: Some(Target::Children(_))
+            }))
+        ));
+        browser.begin("", &json!({"path":"show"}), Some(2)).unwrap();
+        assert!(matches!(browser.read, Some(Read::Folder(ref original)) if original == &route));
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[test]
+    fn shuffle_includes_nested_and_later_titles_once_even_with_cycles() {
+        let members = shuffle_members(
+            &"collection",
+            &AtomicBool::new(false),
+            |folder, cursor| {
+                Ok::<_, ()>(match (*folder, cursor) {
+                    ("collection", None) => (vec!["movie", "show"], Some(1)),
+                    ("collection", Some(1)) => (vec![], Some(2)),
+                    ("collection", Some(2)) => (vec!["second", "movie"], None),
+                    ("show", None) => (vec!["season", "show"], None),
+                    ("season", None) => (vec!["episode", "movie"], None),
+                    _ => panic!("unexpected read"),
+                })
+            },
+            |&item| {
+                Some((
+                    item.to_owned(),
+                    matches!(item, "show" | "season").then_some(item),
+                ))
+            },
+        );
+        assert_eq!(members, Ok(Some(vec!["movie", "second", "episode"])));
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[test]
+    fn cancelled_shuffle_never_reads_a_continuation_or_publishes_partial_members() {
+        let stop = AtomicBool::new(false);
+        let result = shuffle_members(
+            &(),
+            &stop,
+            |(), cursor| {
+                assert_eq!(cursor, None);
+                stop.store(true, Ordering::Relaxed);
+                Ok::<_, ()>((vec![1], Some(1)))
+            },
+            |item| Some((item.to_string(), None)),
+        );
+        assert_eq!(result, Ok(None));
+    }
+
     /// spec: docs/specs/tv-library.spec.md#unified-library
     #[test]
     fn watched_targets_expire_before_the_next_page_arrives() {
@@ -638,7 +768,7 @@ mod tests {
         fn refresh(&mut self, _: Vec<Row>) {
             panic!("unexpected refresh")
         }
-        fn folder(&mut self, _: &mut ProfileStore, _: Target) -> Reply {
+        fn folder(&mut self, _: &mut ProfileStore, _: Target, _: Option<&AtomicBool>) -> Reply {
             panic!("unexpected folder lookup")
         }
     }

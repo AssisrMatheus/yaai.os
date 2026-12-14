@@ -2,7 +2,7 @@
 description: Previous direct playback order.
 tags: [screens, tv, old]
 superseded_by: '[[screens/youtube-playback-controls.screen#Android TV]]'
-commit: pending
+commit: 945b42ee
 ---
 
 # Previous playback order

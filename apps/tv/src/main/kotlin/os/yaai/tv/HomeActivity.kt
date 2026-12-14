@@ -522,10 +522,14 @@ class HomeActivity : Activity() {
             if (full) return openFolder(row, show = true)
             extras[R.string.go_to_show] = { if (ticket == request) openFolder(row, show = true) }
         }
-        if (row != null && catalog != null && (row.optBoolean("playable") || row.optString("path").isNotBlank())) extras[R.string.shuffle_play] = {
+        if (row != null && (row.optString("path").isNotBlank() || catalog != null && row.optBoolean("playable"))) extras[R.string.shuffle_play] = {
             if (ticket == request) {
-                if (row.optString("path").isNotBlank()) openFolder(row, shuffle = 5)
-                else if (!shuffleCatalog(5)) notifyViewer(R.string.library_empty)
+                val current = catalog
+                when {
+                    row.optString("path").isNotBlank() -> openFolder(row, shuffle = true)
+                    current != null && !current.home -> browseCatalog(current, shuffle = true)
+                    else -> shuffleCatalog()
+                }
             }
         }
         if (catalog != null && row?.optBoolean("watchable") == true && !catalogLoading) {
@@ -2042,6 +2046,7 @@ class HomeActivity : Activity() {
     private var channelRow = emptyList<JSONObject>()
     private var channelIndex = -1
     private var directSteps: DirectSteps? = null
+    private var shuffleOrder: CatalogShuffle? = null
     private var stepRevision = 0L
     private var stepping = false
 
@@ -2072,6 +2077,7 @@ class HomeActivity : Activity() {
     // spec: docs/specs/tv-library.spec.md#queue
     private fun loadSteps(layer: View) {
         if (occurrence != 0L || stepping) return
+        shuffleOrder?.let { return publishSteps(layer, it.steps) }
         val youtube = reportingProvider == "youtube"
         if (musicView != null || reportingProvider == "twitch") {
             publishSteps(layer, DirectSteps())
@@ -2121,6 +2127,11 @@ class HomeActivity : Activity() {
         if (occurrence != 0L) return queueAction(verb, occurrence)
         val steps = directSteps ?: return
         if (!steps.available(forward)) return
+        shuffleOrder?.let { order ->
+            val target = order.step(forward) ?: return
+            closeVideo()
+            return openShuffled(target)
+        }
         steps.entry?.let { return queueAction("play", it) }
         if (reportingProvider == "youtube") {
             val target = videoNeighbor(forward) ?: return closeVideo()
@@ -2194,9 +2205,10 @@ class HomeActivity : Activity() {
     private var playbackPreferences: PlaybackPreferences? = null
 
     private fun playVideo(index: Int, local: JSONObject? = null, queued: JSONObject? = null, prior: SourceTracks? = null,
-                          channel: List<JSONObject> = emptyList()) {
+                          channel: List<JSONObject> = emptyList(), shuffle: CatalogShuffle? = null) {
         if (!starts.resumed) return
         closeVideo()
+        shuffleOrder = shuffle
         val item = if (index >= 0) controls.getOrNull(index + tabs) else null
         val twitch = queued?.takeIf { it.optString("source") == "twitch" }
         val youtube = local == null && twitch == null
@@ -2777,6 +2789,7 @@ class HomeActivity : Activity() {
     }
 
     private fun closeVideo() {
+        shuffleOrder = null
         playingLabels = null
         playbackPreferences = null
         completion.clear()
@@ -2926,6 +2939,7 @@ class HomeActivity : Activity() {
             }
             -1L -> { closeVideo(); if (combined) page?.let { renderSearch(it) } }
             -2L -> if (retryDirect != null) retryDirect?.invoke()
+                else if (shuffleOrder != null) shuffleOrder?.let { closeVideo(); openShuffled(it) }
                 else if (channelIndex >= 0) playVideo(-1, queued = channelRow[channelIndex], channel = channelRow)
                 else if (occurrence != 0L) queueAction("play", occurrence)
                 else if (streamRetry != null) playVideo(-1, queued = streamRetry)
@@ -3316,9 +3330,10 @@ class HomeActivity : Activity() {
                     val autoplay = player.autoplay
                     val speed = player.ratePercent
                     val prior = SourceTracks(player, delivery?.currentFile())
+                    val shuffle = shuffleOrder
                     beginChange()
                     closeVideo()
-                    openChoice(choices[index], position, autoplay, speed, prior)
+                    openChoice(choices[index], position, autoplay, speed, prior, shuffle)
                 }
             })
         } else if (title == R.string.speed) {
@@ -4466,7 +4481,8 @@ class HomeActivity : Activity() {
             .choices(choices.map { sourceName(it) }.toTypedArray()) { _, choice -> openChoice(choices[choice]) }.show()
     }
 
-    private fun openChoice(choice: SearchChoice, position: Long? = null, autoplay: Boolean = true, speed: Int = 100, prior: SourceTracks? = null) {
+    private fun openChoice(choice: SearchChoice, position: Long? = null, autoplay: Boolean = true, speed: Int = 100,
+                           prior: SourceTracks? = null, shuffle: CatalogShuffle? = null) {
         if (page == null) return
         val session = java.util.UUID.randomUUID().toString()
         starts.invalidate()
@@ -4496,7 +4512,7 @@ class HomeActivity : Activity() {
                 "page" -> { request++; page = null; resetGrid(); bindLibrary(result) }
                 "play" -> {
                     if (position != null) result.put("position", position).put("autoplay", autoplay).put("speed", speed)
-                    playVideo(index, result.put("session", session), prior = prior)
+                    playVideo(index, result.put("session", session), prior = prior, shuffle = shuffle)
                 }
                 else -> status.text = message(R.string.library_error)
             }
@@ -5172,7 +5188,7 @@ class HomeActivity : Activity() {
     }
 
     private fun browseCatalog(destination: CatalogLocation, preview: Boolean = false, more: Boolean = false,
-                              shuffle: Int = 0, refresh: Boolean = false, loadedRows: Int = 0) {
+                              shuffle: Boolean = false, refresh: Boolean = false, loadedRows: Int = 0) {
         cancelCategoryPreview()
         val prior = page?.ticket
         val keep = catalog != null && sidebar.visible && destination.path.isEmpty() && sectionsByName.isNotEmpty()
@@ -5202,7 +5218,8 @@ class HomeActivity : Activity() {
         catalogLoading = true
         enterResults = !preview
         if (!more && !refresh) status.text = ""
-        val data = JSONObject().put("path", destination.path)
+        val shuffleRequest = if (shuffle) starts.generation else null
+        val data = JSONObject().put("path", destination.path).put("shuffle", shuffle)
         if (more) data.put("previous", prior).put("more", true)
         fun read(action: String) {
             if (isDestroyed || search.ticket != request || catalog == null) return
@@ -5241,7 +5258,7 @@ class HomeActivity : Activity() {
                     if (more) reloadCollection() else focusCatalog()
                     return@searchRequest
                 }
-                publishCatalog(destination, search, more || refresh, result.optBoolean("more"), shuffle)
+                publishCatalog(destination, search, more || refresh, result.optBoolean("more"), shuffleRequest)
             }
         }
         read("catalog")
@@ -5250,7 +5267,7 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-home.screen.md#library
     // Preserve the caller's selection while rebuilding a reconciled page in frame-sized groups.
     private fun publishCatalog(destination: CatalogLocation, search: SearchPage, more: Boolean,
-                               hasNext: Boolean, shuffle: Int) {
+                               hasNext: Boolean, shuffleRequest: Long?) {
         if (destination.home) configureShelves()
         val focus = if (destination.home && !more && destination.focus < 0)
             search.rows.indices.minByOrNull { shelves.order.rank("library:" + search.rows[it].optString("shelf")) } ?: 0
@@ -5328,7 +5345,7 @@ class HomeActivity : Activity() {
                     addCard(grid, button)
                     controls = controls + button
                 }
-                if (shuffle > 0 && starts.resumed && !sidebar.focused && !shuffleCatalog(shuffle)) notifyViewer(R.string.library_empty)
+                if (shuffleRequest != null && starts.accepts(shuffleRequest) && !sidebar.focused && videoLayer == null && !libraryBusy && !queueBusy) shuffleCatalog()
             }
         }
         append(0)
@@ -5342,7 +5359,7 @@ class HomeActivity : Activity() {
     }
 
     // screen: docs/screens/tv-show.screen.md
-    private fun openFolder(row: JSONObject, show: Boolean = false, shuffle: Int = 0) {
+    private fun openFolder(row: JSONObject, show: Boolean = false, shuffle: Boolean = false) {
         val path = row.optString(if (show) "showPath" else "path")
         if (path.isBlank()) return
         val name = row.optString(if (show) "showTitle" else "title")
@@ -5374,21 +5391,19 @@ class HomeActivity : Activity() {
         showReturn = request to caller
     }
 
-    private fun shuffleCatalog(depth: Int): Boolean {
-        val rows = page?.rows ?: return false
-        val playable = rows.indices.filter { rows[it].optBoolean("playable") }.randomOrNull()
-        if (playable != null) {
-            val choice = page?.choices(playable)?.firstOrNull() ?: return false
-            val index = rendered.indexOfFirst { choice in it }
-            if (index !in 0 until controls.size - tabs) return false
-            send(-4, tabs + index)
-            openChoice(choice)
-            return true
-        }
-        if (depth <= 1) return false
-        val folder = rows.filter { it.optString("path").isNotEmpty() }.randomOrNull() ?: return false
-        openFolder(folder, shuffle = depth - 1)
-        return true
+    // screen: docs/screens/tv-show.screen.md#behaviours
+    private fun shuffleCatalog() {
+        val search = page ?: return
+        val playable = search.rows.indices.filter { search.rows[it].optBoolean("playable") && rendered[it].isNotEmpty() }
+        val order = CatalogShuffle.start(search.ticket, playable)
+        if (order == null) notifyViewer(R.string.library_empty) else openShuffled(order)
+    }
+
+    private fun openShuffled(order: CatalogShuffle) {
+        if (order.ticket != request || page?.ticket != order.ticket || !starts.resumed) return
+        val choice = rendered.getOrNull(order.row)?.firstOrNull() ?: return
+        send(-4, tabs + order.row)
+        openChoice(choice, shuffle = order)
     }
 
     private fun prompt(label: Int, submit: Int, accept: (String) -> Unit) {

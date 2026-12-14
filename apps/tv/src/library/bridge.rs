@@ -608,7 +608,7 @@ fn artwork(viewer: &mut Viewer, provider: &str, index: usize, query: Option<u64>
     let primary = query.is_none()
         || matches!(
             viewer.catalog.read,
-            Some(catalog::Read::Folder(_) | catalog::Read::More(_))
+            Some(catalog::Read::Folder(_) | catalog::Read::Shuffle(_) | catalog::Read::More(_))
         );
     match provider {
         "plex" => match query {

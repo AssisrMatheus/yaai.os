@@ -6,6 +6,29 @@ import org.junit.Test
 
 // screen: docs/screens/tv-show.screen.md#navigation
 class CatalogLocationTest {
+    // screen: docs/screens/tv-show.screen.md#behaviours
+    @Test fun shufflePlaysEveryMatchedRowOnceAndPreviousRetracesTheSameOrder() {
+        val playable = listOf(1, 3, 4, 8, 12)
+        val start = requireNotNull(CatalogShuffle.start(42, playable, kotlin.random.Random(7)))
+        val run = generateSequence(start) { it.step(true) }.take(playable.size + 1).toList()
+        assertEquals(playable, run.map { it.row }.sorted())
+        org.junit.Assert.assertNotEquals(playable, run.map { it.row })
+        assertNull(start.step(false))
+        run.zipWithNext().forEach { (current, next) ->
+            assertEquals(42L, next.ticket)
+            assertEquals(CompletionAction.NEXT, directCompletion(current.steps, false, false))
+            assertEquals(current.row, next.step(false)?.row)
+        }
+        assertEquals(CompletionAction.CLOSE, directCompletion(run.last().steps, false, false))
+    }
+
+    @Test fun emptyAndSingleTitleShufflesHaveNoSuccessor() {
+        assertNull(CatalogShuffle.start(1, emptyList()))
+        val only = requireNotNull(CatalogShuffle.start(1, listOf(8)))
+        assertEquals(8, only.row)
+        assertEquals(DirectSteps(), only.steps)
+    }
+
     @Test fun goToShowUsesTheSeriesHeadingAndReturnsToTheSelectedEpisode() {
         val show = CatalogLocation("Anime").child("a", "Series", "", 3, true, null)
         val season = show.child("b", "Season 2", "", 1, false, null)

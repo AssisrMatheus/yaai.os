@@ -52,7 +52,7 @@ Each play resolves the item afresh. Queue edits alone never start playback.
 
 For a YouTube occurrence, hold OK or use its action list for [[screens/youtube-home.screen#Watch history]]. This targets only YouTube watch history. Preserve every occurrence and the current selection.
 
-During direct playback, the first available queued entry takes priority over automatic shelf or library continuation. Refresh this choice after edits.
+During ordinary direct playback, the first available queued entry takes priority over automatic shelf or library continuation. Refresh this choice after edits. An explicit Shuffle keeps its own order until the viewer leaves playback or starts another title.
 
 **Add**  
 Hold OK on a result or use the playback icon row. On household items choose Add to queue in the details view. Choose the source for a matched result. Adding an occurrence keeps the current selection.

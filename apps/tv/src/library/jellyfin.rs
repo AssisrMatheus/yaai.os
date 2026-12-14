@@ -1583,7 +1583,12 @@ impl catalog::Source for Jellyfin {
         self.roots = catalog::roots(rows, collections);
     }
 
-    fn folder(&mut self, store: &mut ProfileStore, target: Target) -> Reply {
+    fn folder(
+        &mut self,
+        store: &mut ProfileStore,
+        target: Target,
+        shuffle: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Reply {
         let State::Connected(Connected { client, browse }) = &mut self.core.state else {
             return Reply::Connect;
         };
@@ -1603,6 +1608,44 @@ impl catalog::Source for Jellyfin {
             | Target::Section(_)
             | Target::Media(_)
             | Target::Members(_) => return Reply::Failed,
+        };
+        let result = if let Some(stop) = shuffle {
+            let mut initial = Some(result);
+            let members = catalog::shuffle_members(
+                &query,
+                stop,
+                |branch, cursor| {
+                    let page = if let Some(page) = initial.take() {
+                        page?
+                    } else {
+                        match branch {
+                            Query::Children(id) => client.children(id, cursor)?,
+                            Query::Collections => client.collections(cursor)?,
+                            Query::Mixed(_)
+                            | Query::Root
+                            | Query::Collection(_)
+                            | Query::Search(_) => return Err(SourceError::InvalidInput),
+                        }
+                    };
+                    Ok((page.items, page.next))
+                },
+                |item| {
+                    if item.kind == Kind::Other && !item.collection {
+                        return None;
+                    }
+                    Some((
+                        item.id.as_ref().to_owned(),
+                        (!is_playable(item.kind)).then(|| Query::Children(item.id.clone())),
+                    ))
+                },
+            );
+            match members {
+                Ok(Some(items)) => Ok(yaai_jellyfin_source::catalogue::Page { items, next: None }),
+                Ok(None) => return Reply::Exit,
+                Err(error) => Err(error),
+            }
+        } else {
+            result
         };
         match result {
             Ok(page) => {

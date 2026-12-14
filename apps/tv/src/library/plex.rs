@@ -326,7 +326,12 @@ impl catalog::Source for Plex {
         self.roots = catalog::roots(rows, collections);
     }
 
-    fn folder(&mut self, _store: &mut ProfileStore, target: Target) -> Reply {
+    fn folder(
+        &mut self,
+        _store: &mut ProfileStore,
+        target: Target,
+        shuffle: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Reply {
         let Some(browser) = self.worker.as_mut().ok().and_then(Worker::browser_mut) else {
             return Reply::Connect;
         };
@@ -344,6 +349,16 @@ impl catalog::Source for Plex {
             }
             Target::Children(_) | Target::JellyfinEpisodes(_) => return Reply::Failed,
         };
+        if let Some(stop) = shuffle {
+            let result = folder.shuffle_members(&browser.client, stop);
+            let items = match result {
+                Ok(Some(items)) => items,
+                Ok(None) => return Reply::Exit,
+                Err(_) => return Reply::Failed,
+            };
+            browser.pages = vec![Collection::items(items)];
+            return browser.current();
+        }
         let Ok(page) = folder.fetch(&browser.client, 0) else {
             return Reply::Failed;
         };
@@ -729,6 +744,36 @@ enum Folder {
 }
 
 impl Folder {
+    /// Preserve the distinct Plex routes for collection members and ordinary children.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[cfg(any(target_os = "android", test))]
+    fn shuffle_members(
+        &self,
+        client: &PlexServerClient<impl Transport>,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> Result<Option<Vec<Item>>, PlexError> {
+        catalog::shuffle_members(
+            self,
+            stop,
+            |branch, offset| {
+                let page = branch.fetch(client, offset.unwrap_or(0))?;
+                Ok((page.items, page.next_offset))
+            },
+            |item| {
+                let child = if playable(item.kind) {
+                    None
+                } else if item.collection {
+                    Some(Self::Members(item.key.clone()))
+                } else if item.kind == ItemKind::Other {
+                    return None;
+                } else {
+                    Some(Self::Children(item.key.clone()))
+                };
+                Some((item.key.as_str().to_owned(), child))
+            },
+        )
+    }
+
     /// Fetch one page using the adapter's raw offset.
     fn fetch(
         &self,
@@ -1566,6 +1611,68 @@ mod tests {
             worker.request(&mut store, owner, &Request::Open(0)),
             Reply::Failed
         ));
+        assert!(script.0.borrow().is_empty());
+    }
+
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[test]
+    fn plex_collection_shuffle_includes_movies_and_episodes_but_season_stays_local() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProfileStore::open(dir.path()).unwrap();
+        let owner = store.create("One").unwrap().id;
+        store.save_grant(owner, &saved()).unwrap();
+        let season = (
+            "/library/metadata/3/children",
+            200,
+            r#"{"MediaContainer":{"totalSize":1,"Metadata":[{"ratingKey":"4","title":"Episode","type":"episode"}]}}"#,
+        );
+        let script = Script(RefCell::new(VecDeque::from([
+            ("/api/v2/resources", 200, RESOURCES),
+            ("/identity", 200, HOME),
+            ("/library/sections", 200, ROOT),
+            (
+                "/library/collections/9/children",
+                200,
+                r#"{"MediaContainer":{"offset":0,"totalSize":2,"Metadata":[{"ratingKey":"1","title":"Film","type":"movie"}]}}"#,
+            ),
+            (
+                "/library/collections/9/children",
+                200,
+                r#"{"MediaContainer":{"offset":1,"totalSize":2,"Metadata":[{"ratingKey":"2","title":"Show","type":"show"}]}}"#,
+            ),
+            (
+                "/library/metadata/2/children",
+                200,
+                r#"{"MediaContainer":{"totalSize":1,"Metadata":[{"ratingKey":"3","title":"Season","type":"season"}]}}"#,
+            ),
+            season,
+            season,
+        ])));
+        let mut worker = Worker::new("tv-test", &script).unwrap();
+        assert!(matches!(
+            worker.request(&mut store, owner, &Request::Restore),
+            Reply::Page(..)
+        ));
+        let titles = |folder: super::Folder| {
+            folder
+                .shuffle_members(
+                    &worker.browser().unwrap().client,
+                    &std::sync::atomic::AtomicBool::new(false),
+                )
+                .unwrap()
+                .unwrap()
+                .into_iter()
+                .map(|item| item.title)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            titles(super::Folder::Members(super::ItemKey::new("9").unwrap())),
+            ["Film", "Episode"]
+        );
+        assert_eq!(
+            titles(super::Folder::Children(super::ItemKey::new("3").unwrap())),
+            ["Episode"]
+        );
         assert!(script.0.borrow().is_empty());
     }
 

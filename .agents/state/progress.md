@@ -1,6 +1,6 @@
 # Progress
 
-- T-126 active, main owns TV publication and Shield. Open 3, blocked 1, done 122.
+- T-126 accepted. [TV 0.1.6](handoff/2026-12-14-tv-016.md) published and installed on Shield. Open 2, blocked 1, done 123.
 - T-125 accepted. [Automatic NASA background](handoff/2026-12-14-default-backdrop.md) replaces the T-124 backdrop switch. Open 2, blocked 1, done 122.
 - T-124 accepted. [NASA screensaver and backdrop](handoff/2026-12-14-screensaver.md) covers checks and limitations. Open 2, blocked 1, done 121.
 - T-123 accepted. [TV shuffle](handoff/2026-12-14-shuffle.md) covers playback and verification. Open 2, blocked 1, done 120.

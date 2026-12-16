@@ -15,7 +15,9 @@ Let the viewer glance at the time and current playback without leaving their pla
 
 ## View
 
-A NASA image or a locally rendered [[screens/dusk.screen]] scene against black. Set the clock, title and state in Allo. Local time in the upper right. At lower left, show a music or TV symbol and the current title, with Paused underneath only while paused. Omit absent media.
+Show a NASA image or a locally rendered [[screens/dusk.screen]] scene against black. Use Allo for the overlays. Show local time at 95% opacity. Start at the top right. With each new picture or scene, move to the top left, bottom left, bottom right, then repeat from the top right. Keep the clock in place while a replacement loads or fails.
+
+Show the music or TV symbol and title at the bottom left, with Paused underneath only while paused. Omit absent media. Below playback details, show the NASA photo’s photographer and any distinct creator credit when available. Hide the credit for other scenes and uncredited photos. When the clock occupies the bottom left, move the details and credit together to the bottom right.
 
 ## Data
 

@@ -1,5 +1,5 @@
 ---
-description: Show NASA images while the TV is idle.
+description: Show NASA images and Dusk scenes while the TV is idle.
 tags: [screens, tv]
 ---
 
@@ -15,11 +15,15 @@ Let the viewer glance at the time and current playback without leaving their pla
 
 ## View
 
-A photograph against black. Set the clock, title and state in Allo. Local time in the upper right. At lower left, show a music or TV symbol and the current title, with Paused underneath only while paused. Omit absent media.
+A NASA image or a locally rendered [[screens/dusk.screen]] scene against black. Set the clock, title and state in Allo. Local time in the upper right. At lower left, show a music or TV symbol and the current title, with Paused underneath only while paused. Omit absent media.
 
 ## Data
 
-Prefer photographs of planets, moons, stars, galaxies, nebulae and black holes from the NASA Image and Video Library. Rotate subjects across and beyond the Solar System, including Earth. Fetch current renditions directly from the NASA API using visually reviewed astronomy IDs. Exclude people, interiors and laboratories. Allow scientific visualizations of black holes. Keep the previous frame or dark canvas if no image qualifies. Skip images with visible black bars baked into the frame. Require both source dimensions to meet or exceed the active TV output mode, including when the interface renders at a lower resolution. Check decoded bounds even if the catalogue omits dimensions. Never send viewer information.
+Choose NASA or Dusk with equal probability on each appearance and each rotation. Either can repeat. For each Dusk scene pick a fresh seed and one of Flow, Orbit, Dunes, Facets or Nebula. Use the active viewer’s primary colour from Settings as the main palette colour. On the picker follow the hovered or focused profile without resetting the scene. For Add, use the active colour or theme default. Keep the seed fixed through the dissolve. Vary Bend and Whirl slowly. With reduced motion show one still frame. If the renderer fails, use NASA. If NASA fails, retry the draw after a delay.
+
+Draw whole percentages within these inclusive ranges. Film grain 12–19, grain size 1–8, contrast 25–70, warmth 30–85, saturation 35–80, exposure 30–60 (30–40 for Dunes), vignette 10–55 and black point 40–70. Master speed ranges from 10 to 20, or 35 to 60 for Facets.
+
+For NASA, prefer photographs of planets, moons, stars, galaxies, nebulae and black holes from the NASA Image and Video Library. Rotate subjects across and beyond the Solar System, including Earth. Fetch current renditions directly from the NASA API using visually reviewed astronomy IDs. Exclude people, interiors and laboratories. Allow scientific visualizations of black holes. Keep the previous frame or dark canvas if no image qualifies. Skip images with visible black bars baked into the frame. Require both source dimensions to meet or exceed the active TV output mode, including when the interface renders at a lower resolution. Check decoded bounds even if the catalogue omits dimensions. Never send viewer information.
 
 ## States
 

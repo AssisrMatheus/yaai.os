@@ -1,5 +1,6 @@
 # Progress
 
+- T-131 accepted. [Dusk nebula and camera](handoff/2026-12-16-dusk-nebula.md). Open 2, blocked 1, done 128.
 - T-130 accepted. [Dusk Metal](handoff/2026-12-16-dusk-metal.md) verified on Mac. Open 2, blocked 1, done 127.
 - T-129 accepted. [Dusk shader inspector](handoff/2026-12-16-dusk.md) running on Mac. Open 2, blocked 1, done 126.
 - T-128 accepted. [Shield deployment](handoff/2026-12-16-shield.md) verified. Open 2, blocked 1, done 125.

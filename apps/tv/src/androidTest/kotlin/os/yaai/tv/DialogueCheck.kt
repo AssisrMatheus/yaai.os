@@ -184,7 +184,8 @@ class DialogueCheck : Instrumentation() {
                 check(nasaCredit(data) == "Ada · NASA")
                 check(nasaCredit(data.put("photographer", "NASA")) == "NASA")
                 check(nasaCredit(data.put("photographer", " ").put("secondary_creator", org.json.JSONObject.NULL)) == null)
-                check(clock.alpha == .95f && !credit.isShown)
+                check(clock.alpha == .9f && !credit.isShown)
+                check(credit.textSize == host.resources.getDimension(R.dimen.duration_size))
                 val corners = listOf(Gravity.TOP or Gravity.RIGHT, Gravity.TOP or Gravity.LEFT,
                     Gravity.BOTTOM or Gravity.LEFT, Gravity.BOTTOM or Gravity.RIGHT, Gravity.TOP or Gravity.RIGHT)
                 for ((index, corner) in corners.withIndex()) {
@@ -195,7 +196,7 @@ class DialogueCheck : Instrumentation() {
                     check(credit.text.toString() == name.orEmpty())
                     val details = host.findViewById<android.widget.LinearLayout>(R.id.saver_details)
                     val side = if (index == 2) Gravity.RIGHT else Gravity.LEFT
-                    check(details.alpha == .95f)
+                    check(details.alpha == .9f)
                     check(details.gravity and Gravity.HORIZONTAL_GRAVITY_MASK ==
                         if (index % 2 == 0) Gravity.RIGHT else Gravity.LEFT)
                     check(credit.gravity and Gravity.HORIZONTAL_GRAVITY_MASK == side)

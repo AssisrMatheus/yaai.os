@@ -24,7 +24,7 @@ import org.json.JSONException
 import org.json.JSONObject
 
 private const val HOLD_MS = 30_000L
-private const val DISSOLVE_MS = 4_000L
+internal const val DISSOLVE_MS = 4_000L
 private const val RETRY_MS = 8_000L
 private const val PHOTO_LIMIT = 96L * 1024 * 1024
 private const val SEARCH_LIMIT = 2L * 1024L * 1024

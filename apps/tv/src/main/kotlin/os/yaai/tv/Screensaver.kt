@@ -1,5 +1,6 @@
 package os.yaai.tv
 
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Context
 import android.os.Handler
@@ -32,7 +33,7 @@ internal class SaverRotation(private val restartTimer: (Long) -> Unit) {
 
 // screen: docs/screens/tv-screensaver.screen.md#view
 @android.annotation.SuppressLint("RtlHardcoded") // The clock visits physical corners in the same order in every locale.
-private class SaverOverlay(view: View) {
+private class SaverOverlay(view: View, private val moving: Boolean) {
     private val clock = view.findViewById<View>(R.id.saver_clock)
     private val details = view.findViewById<LinearLayout>(R.id.saver_details)
     private val credit = view.findViewById<TextView>(R.id.saver_credit)
@@ -40,7 +41,9 @@ private class SaverOverlay(view: View) {
         Gravity.TOP or Gravity.RIGHT, Gravity.TOP or Gravity.LEFT,
         Gravity.BOTTOM or Gravity.LEFT, Gravity.BOTTOM or Gravity.RIGHT,
     )
-    private val stalled = Runnable { advance(stalled = true) }
+    private val opacity = clock.alpha
+    private var fade: ValueAnimator? = null
+    private val stalled = Runnable { advance(stalled = true, attribution = credit.text) }
     private val rotation = SaverRotation { delay ->
         clock.removeCallbacks(stalled)
         clock.postDelayed(stalled, delay)
@@ -50,20 +53,54 @@ private class SaverOverlay(view: View) {
         place(0)
         clock.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
             override fun onViewAttachedToWindow(view: View) = Unit
-            override fun onViewDetachedFromWindow(view: View) { clock.removeCallbacks(stalled) }
+            override fun onViewDetachedFromWindow(view: View) {
+                clock.removeCallbacks(stalled)
+                fade?.cancel()
+            }
         })
         clock.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> reserveClockSpace() }
     }
 
     fun present(attribution: String?) {
-        credit.text = attribution
-        credit.visibility = if (attribution == null) View.GONE else View.VISIBLE
-        advance(stalled = false)
+        advance(stalled = false, attribution = attribution)
     }
 
-    private fun advance(stalled: Boolean) {
+    // screen: docs/screens/tv-screensaver.screen.md#behaviours
+    private fun advance(stalled: Boolean, attribution: CharSequence?) {
+        val previous = rotation.position
         rotation.update(stalled)
-        place(rotation.position)
+        val position = rotation.position
+        fun replace() {
+            credit.text = attribution
+            credit.visibility = if (attribution.isNullOrEmpty()) View.GONE else View.VISIBLE
+            place(position)
+        }
+        fade?.cancel()
+        if (!moving || previous == position || !ValueAnimator.areAnimatorsEnabled()) {
+            replace()
+            setOpacity(opacity)
+            return
+        }
+        // One timeline keeps both corners and the credit in sync, even across a dropped frame.
+        var swapped = false
+        fade = ValueAnimator.ofFloat(clock.alpha, 0f, opacity).apply {
+            duration = DISSOLVE_MS
+            addUpdateListener { animation ->
+                if (!swapped && animation.animatedFraction >= .5f) {
+                    setOpacity(if (animation.animatedFraction == 1f) opacity else 0f)
+                    replace()
+                    swapped = true
+                } else {
+                    setOpacity(animation.animatedValue as Float)
+                }
+            }
+            start()
+        }
+    }
+
+    private fun setOpacity(alpha: Float) {
+        clock.alpha = alpha
+        details.alpha = alpha
     }
 
     private fun place(position: Int) {
@@ -196,14 +233,14 @@ internal class Screensaver(
         scene = view
         onVisibilityChanged()
         parent.addView(view)
-        val moving = motion() && android.animation.ValueAnimator.areAnimatorsEnabled()
+        val moving = motion() && ValueAnimator.areAnimatorsEnabled()
         if (moving) {
             view.alpha = 0f
             view.animate().alpha(1f).setDuration(host.resources.getInteger(R.integer.collection_slide).toLong()).start()
         }
         val background = view.findViewById<OrbitPhotos>(R.id.orbit)
         background.primary = primary()
-        background.onPresented = SaverOverlay(view)::present
+        background.onPresented = SaverOverlay(view, moving)::present
         background.start(moving)
         describe(current)
     }

@@ -1,5 +1,6 @@
 # Progress
 
+- T-139 accepted. [Shield README tour](handoff/2026-12-16-readme.md) ready for owner review. Open 2, blocked 1, done 136.
 - T-099 [HY450 timer investigation](handoff/2026-12-16-hy450-timer.md) confirmed Android denies shutdown. Open 2, blocked 1, done 135.
 - T-138 accepted. [Shield TV 0.1.10](handoff/2026-12-16-shield-0110.md) published and verified. Open 2, blocked 1, done 135.
 - T-137 accepted on Shield. T-138 screensaver fade and 0.1.10 underway. Open 3, blocked 1, done 134.

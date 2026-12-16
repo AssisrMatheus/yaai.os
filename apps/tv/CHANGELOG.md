@@ -1,5 +1,11 @@
 # @yaai/tv
 
+## 0.1.8
+
+### Patch Changes
+
+- Dusk now pairs your profile colour with two to five random accent colours. Stars twinkle gently. With reduced motion enabled, the scene stays still.
+
 ## 0.1.7
 
 ### Patch Changes

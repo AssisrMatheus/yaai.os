@@ -18,7 +18,7 @@ Use the Rust toolchain in `rust-toolchain.toml`, Node from `.nvmrc`, pnpm from `
 
 ## Linux renderer prerequisites
 
-The build job also prepares [[tooling/playback-runtime.tool]]. Read Bun from the root `.bun-version` so the packager and CI use the same executable version. Ubuntu 26.04 ships mpv 0.41.0. For the headless build, verify source archives by SHA-256 and build libplacebo 7.387.0 and mpv 0.42.0 with ALSA and the libmpv OpenGL interface. Install patchelf for library relocation. Only the build job needs these dependencies.
+The build job also prepares [[tooling/playback-runtime.tool]]. Read Bun from the root `.bun-version` so the packager and CI use the same executable version. Ubuntu 26.04 ships mpv 0.41.0. For the headless build, verify source archives by SHA-256 and build libplacebo 7.387.0 and mpv 0.42.0 with ALSA and the libmpv OpenGL interface. Include the Vulkan headers for libplacebo’s stub functions and LuaJIT for mpv. Install patchelf for library relocation. Only the build job needs these dependencies.
 
 The shared Ubuntu setup checks for Fontconfig, FreeType, XCB, xkbcommon and xkbcommon-x11 using `pkg-config`. When any are missing, it installs `pkg-config`, `libfontconfig-dev` and `libxkbcommon-x11-dev`, then repeats the check. The latter two packages pull in the FreeType, XCB and xkbcommon development files on Ubuntu 24.04. [Fontconfig package dependencies](https://packages.ubuntu.com/noble/libfontconfig-dev), [xkbcommon X11 package dependencies](https://packages.ubuntu.com/noble/libxkbcommon-x11-dev).
 

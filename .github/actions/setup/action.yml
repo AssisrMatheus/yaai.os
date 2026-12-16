@@ -49,7 +49,7 @@ runs:
         sudo apt-get update
         sudo apt-get install -y --no-install-recommends meson ninja-build patchelf python3-jinja2 \
           libass-dev libasound2-dev libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev \
-          libswresample-dev libswscale-dev libfast-float-dev
+          libswresample-dev libswscale-dev libfast-float-dev libvulkan-dev libluajit-5.1-dev
         build_library() {
           local source=$1 revision=$2 digest=$3
           shift 3

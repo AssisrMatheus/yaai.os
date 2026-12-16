@@ -359,6 +359,37 @@ mod tests {
 
     #[test]
     #[ignore = "requires a compute adapter"]
+    fn nebula_replays_drifts_and_bypasses() -> Result<()> {
+        let mut gpu = pollster::block_on(Renderer::new(&wgpu::Instance::default(), None))?;
+        gpu.resize([621, 357])?;
+        let mut model = Model::default();
+        let flow = gpu.render(&model.inputs())?;
+        let clouds = model.index(20);
+        model.update(Edit::Toggle(clouds));
+        assert!(flow != gpu.render(&model.inputs())?);
+        model.update(Edit::Toggle(clouds));
+        assert!(flow == gpu.render(&model.inputs())?);
+        model.update(Edit::Style(4));
+        let baseline = gpu.render(&model.inputs())?;
+        assert!(baseline.pixels().any(|p| p.0 == [0, 0, 0, 255]));
+        for row in 20..=22 {
+            let control = model.index(row);
+            model.update(Edit::Toggle(control));
+            assert!(baseline != gpu.render(&model.inputs())?, "row {row}");
+            model.update(Edit::Toggle(control));
+        }
+        let mut moving = model.inputs();
+        *moving.get_mut(32).ok_or("current phase")? = 0.7;
+        assert!(baseline != gpu.render(&moving)?);
+        model.update(Edit::Generate);
+        assert!(baseline != gpu.render(&model.inputs())?);
+        model.update(Edit::Previous);
+        assert!(baseline == gpu.render(&model.inputs())?);
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a compute adapter"]
     fn repeatable_until_regenerated() -> Result<()> {
         let mut gpu = pollster::block_on(Renderer::new(&wgpu::Instance::default(), None))?;
         let mut model = Model::default();
@@ -379,7 +410,7 @@ mod tests {
         assert!(first == gpu.render(&model.inputs())?);
         model.update(Edit::Generate);
         assert!(first != gpu.render(&model.inputs())?);
-        for style in 0..4 {
+        for style in 0..5 {
             model.update(Edit::Style(style));
             let baseline = gpu.render(&model.inputs())?;
             for stop in 0..model.colors.len() {

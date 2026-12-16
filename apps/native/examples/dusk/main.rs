@@ -73,6 +73,9 @@ fn labels() -> Result<Vec<SharedString>, yaai_i18n::RenderError> {
         Message::CoreDuskBending,
         Message::CoreDuskCurrent,
         Message::CoreDuskIllumination,
+        Message::CoreDuskNebula,
+        Message::CoreDuskCloudScale,
+        Message::CoreDuskFilaments,
     ]
     .iter()
     .map(|m| m.render(Locale::En, &mut formatters).map(Into::into))
@@ -436,8 +439,9 @@ impl Lab {
                     ),
             )
             .child(div().flex().gap_1().my_2().children(
-                [11, 34, 12, 35].into_iter().enumerate().map(|(i, n)| {
+                [11, 34, 12, 35, 48].into_iter().enumerate().map(|(i, n)| {
                     self.button(16, Edit::Style(i), model.style == i, cx)
+                        .px_1()
                         .flex_1()
                         .child(self.label(n))
                 }),
@@ -483,7 +487,7 @@ impl Lab {
             .fold(controls, |panel, (i, e)| {
                 panel.child(self.slider(
                     i.saturating_add(17),
-                    self.label(i.saturating_add(36)),
+                    self.label(i.saturating_add(if i < 3 { 36 } else { 45 })),
                     e.amount,
                     e.enabled,
                     cx,
@@ -600,7 +604,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let _ = gpu::run(target, &requests, &frames);
             }
         })?;
-    let model = Model::default();
+    let mut model = Model::default();
+    model.update(Edit::Style(4));
     let inputs = model.inputs();
 
     platform::application().run(move |cx| {

@@ -15,8 +15,8 @@ pub(super) struct Effect {
 pub(super) struct Model {
     /// Successive compositions.
     pub(super) seed: u16,
-    /// Playback rate and shadow threshold stay independent of presets.
-    pub(super) playback: [Effect; 3],
+    /// Persistent playback, black point and camera followed by three cloud controls.
+    pub(super) playback: [Effect; 6],
     /// Independent clock rates. The midpoint means normal speed.
     pub(super) rates: [Effect; 8],
     /// Active composition.
@@ -42,9 +42,9 @@ impl Default for Model {
             }; 8],
             style: 0,
             seed: 0,
-            playback: [28, 48, 62].map(|amount| Effect {
-                amount,
-                enabled: true,
+            playback: [28, 48, 62, 0, 52, 68].map(|amount| Effect {
+                amount: if amount == 0 { 80 } else { amount },
+                enabled: amount != 0,
             }),
             colors: vec![
                 [39, 85, 243],
@@ -97,7 +97,21 @@ impl Model {
     pub(super) fn update(&mut self, edit: Edit) {
         match edit {
             Edit::Style(i) => {
+                let [_, _, _, brightness, scale, filaments] = &mut self.playback;
+                brightness.enabled = i == 4;
+                if i == 4 {
+                    for (control, amount) in [(brightness, 80), (scale, 52), (filaments, 68)] {
+                        *control = Effect {
+                            amount,
+                            enabled: true,
+                        };
+                    }
+                }
                 let values = match i {
+                    4 => [
+                        38, 23, 12, 50, 50, 50, 0, 0, 0, 36, 9, 0, 56, 32, 27, 0, 22, 6, 12, 54,
+                        50, 56, 50, 37,
+                    ],
                     1 => [
                         24, 18, 10, 50, 50, 44, 0, 56, 30, 42, 14, 85, 38, 66, 34, 96, 44, 8, 29,
                         55, 50, 50, 50, 48,
@@ -136,7 +150,7 @@ impl Model {
             }
             Edit::Select(i) => self.selected = i.checked_rem(self.colors.len()).unwrap_or_default(),
             Edit::Group(i) => self.group = i % 4,
-            Edit::Focus(i) => self.row = i % 20,
+            Edit::Focus(i) => self.row = i % 23,
             Edit::Toggle(i) => {
                 if let Some(effect) = self
                     .effects
@@ -178,7 +192,7 @@ impl Model {
             return row.saturating_add(7);
         }
         if self.group == 3 {
-            return row.saturating_add(19);
+            return row.saturating_add(22);
         }
         self.group
             .saturating_mul(8)
@@ -188,7 +202,7 @@ impl Model {
     /// Translate arrows and OK into the same messages as clicks.
     pub(super) fn key(&self, key: &str) -> Option<Edit> {
         let step = match key {
-            "up" => return Some(Edit::Focus(self.row.saturating_add(19) % 20)),
+            "up" => return Some(Edit::Focus(self.row.saturating_add(22) % 23)),
             "down" => return Some(Edit::Focus(self.row.saturating_add(1))),
             "left" => -1,
             "right" => 1,
@@ -230,7 +244,7 @@ impl Model {
                 ),
             ),
             7 => Edit::Group(cycle(self.group, 4)),
-            16 => Edit::Style(cycle(self.style, 4)),
+            16 => Edit::Style(cycle(self.style, 5)),
             8.. if step == 0 => Edit::Toggle(self.index(self.row)),
             8.. => Edit::Set(
                 self.row,
@@ -277,21 +291,16 @@ impl Model {
             }
         }));
         data.push(f32::from(u8::try_from(self.style).unwrap_or_default()));
-        let [_, black, camera] = self.playback;
+        let [_, black, camera, brightness, scale, filaments] = self.playback;
         data.extend([0.; 8]);
-        data.extend([
-            0.,
-            if black.enabled {
-                f32::from(black.amount) / 100.
+        data.push(0.);
+        data.extend([black, camera, brightness, scale, filaments].map(|e| {
+            if e.enabled {
+                f32::from(e.amount) / 100.
             } else {
                 0.
-            },
-        ]);
-        data.push(if camera.enabled {
-            f32::from(camera.amount) / 100.
-        } else {
-            0.
-        });
+            }
+        }));
         for color in &self.colors {
             data.extend(color.map(|c| f32::from(c) / 255.));
         }
@@ -355,6 +364,6 @@ mod tests {
             model.update(Edit::Add);
         }
         assert_eq!(model.colors.len(), 33);
-        assert_eq!(model.inputs().len(), 37 + 33 * 3);
+        assert_eq!(model.inputs().len(), 40 + 33 * 3);
     }
 }

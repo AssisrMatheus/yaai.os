@@ -8,6 +8,7 @@ use yaai_i18n::{Bundle, Formatters, Locale, Message, Negotiation, Owner, negotia
 
 /// Keys whose text is intentionally the same as English in a locale: names, and true cognates.
 const COGNATES: &[(Locale, &str)] = &[
+    (Locale::FrCa, "core.dusk-filaments"),
     (Locale::FrCa, "core.dusk-dusk"),
     (Locale::FrCa, "core.dusk-palette"),
     (Locale::FrCa, "core.dusk-rotation"),
@@ -118,6 +119,9 @@ const DUSK: &[Message<'static>] = &[
     Message::CoreDuskBending,
     Message::CoreDuskCurrent,
     Message::CoreDuskIllumination,
+    Message::CoreDuskNebula,
+    Message::CoreDuskCloudScale,
+    Message::CoreDuskFilaments,
     Message::CoreDuskBlue,
     Message::CoreDuskCamera,
     Message::CoreDuskContrast,

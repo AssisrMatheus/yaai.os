@@ -1,5 +1,5 @@
 // screen: docs/screens/dusk.screen.md
-// Seed, 24 base values, style, 8 phases, cache flag, black point, camera, RGB stops and pixel dimensions.
+// Seed, 24 base values, style, 8 phases, cache flag, black point, camera, 3 nebula controls, RGB stops and pixel dimensions.
 @group(0) @binding(0) var<storage,read> s: array<f32>;
 @group(0) @binding(1) var pixels: texture_storage_2d<bgra8unorm,write>;
 
@@ -16,12 +16,12 @@ fn hash(p:vec2f)->f32 {
 }
 
 fn stop(i:u32)->vec3f {
-    let j=37u+3u*i;
+    let j=40u+3u*i;
     return vec3f(s[j],s[j+1u],s[j+2u]);
 }
 
 fn palette(t:f32)->vec3f {
-    let last=(arrayLength(&s)-39u)/3u-1u;
+    let last=(arrayLength(&s)-42u)/3u-1u;
     let x=saturate(t)*f32(last);
     return mix(stop(u32(x)),stop(min(last,u32(x)+1u)),smoothstep(0.,1.,fract(x)));
 }
@@ -70,8 +70,56 @@ fn motes(p:vec2f,scale:f32,frequency:f32)->f32 {
     return energy*(.12+.82*pow(weight,4.));
 }
 
+// Smooth lattice noise over the sky, independent of the pixel grid and film.
+fn gas(p:vec2f)->f32 {
+    let cell=floor(p);
+    let t=fract(p);
+    let w=t*t*(3.-2.*t);
+    let a=mix(hash(cell),hash(cell+vec2f(1.,0.)),w.x);
+    let b=mix(hash(cell+vec2f(0.,1.)),hash(cell+1.),w.x);
+    return 2.*mix(a,b,w.y)-1.;
+}
+
+// A warped sheet of luminous gas with narrow folds and absorbing dust lanes.
+// Sample once per pixel, shared across the three chromatic lens rays.
+fn nebula(uv:vec2f)->vec3f {
+    if s[37]==0. {return vec3f(0.);}
+    let seed=vec2f(s[0],12.);
+    let drift=vec2f(sin(s[32]),cos(s[32]));
+    let pan=s[36]*vec2f(.23*sin(2.*s[28]),.125*sin(3.*s[28]));
+    let zoom=exp2(1.-2.*s[5]+s[36]*.55*sin(2.*s[29]));
+    let sky=rotate(uv,.34*s[36]*sin(s[30]))*zoom+.7*pan;
+    let center=(vec2f(hash(seed+13.),hash(seed+14.))-.5)*vec2f(.42,.25);
+    let p=(sky-center)*exp2(1.-2.*s[38])*(1.+s[3]*dot(uv,uv));
+    let angle=(s[4]-.5)*6.283+(hash(seed+15.)-.5)*1.9;
+    let q=rotate(p,angle+s[2]*(2.6+.7*sin(s[26]))*exp(-3.*length(p))+.16*sin(s[27]));
+    let base=q*vec2f(2.6,3.3)+vec2f(23.,14.)+.32*drift;
+    let warp=vec2f(gas(base),gas(base.yx+37.));
+    var v=base+(.18+.58*s[1])*warp+.22*drift.yx;
+    let billow=gas(v);
+    v+=.24*vec2f(billow,gas(v+61.));
+    var detail=0.;
+    var weight=.54;
+    for(var i=0;i<6;i++){
+        v=vec2f(.8*v.x-.6*v.y,.6*v.x+.8*v.y)*2.12+13.7;
+        detail+=weight*gas(v);
+        weight*=.64;
+    }
+    let fold=warp.y*.36+billow*.48+detail*s[39];
+    let y=q.y+.11*warp.x+.09*fold;
+    let envelope=exp(-1.95*q.x*q.x-9.*y*y);
+    let density=smoothstep(-.48,.92,fold+.42*envelope);
+    let edge=light(fold-.24,.085+.08*(1.-s[39]));
+    let lane=smoothstep(.015,.21,abs(fold+.21));
+    let tint=palette(.5+.44*warp.x+.28*billow+.22*q.x);
+    let glow=palette(.5+.43*sin(4.*q.x+warp.y+fold));
+    let emission=tint*density*(.34+.73*lane)+(.16+glow)*edge*s[39]*.74;
+    let halo=s[10]*glow*(.16+.58*density);
+    return s[37]*envelope*(emission+halo)*(.24+.76*lane)*(1.08+.12*sin(3.*s[33]));
+}
+
 // A rotating field compresses the band near its turning point.
-fn scene(uv:vec2f)->vec3f {
+fn scene(uv:vec2f,cloud:vec3f)->vec3f {
     let seed=vec2f(s[0],12.);
     let clock=s[26]; // winding, revolution, pan, zoom, roll, bend, current, light
     let phase=hash(seed)*6.283+.8*sin(2.*s[31]);
@@ -126,6 +174,7 @@ fn scene(uv:vec2f)->vec3f {
     c+=s[6]*s[9]*palette(1.-t)*light(echo,.68*spread)*.64;
 
     if s[25]==3. { c=facets; }
+    c+=cloud;
     // Overlapping banks catch grazing light on the far side.
     for(var i=0.;i<3.;i+=1.){
         let ground=uv+(camera-uv)*(.28+i*.25);
@@ -170,13 +219,14 @@ fn main(@builtin(global_invocation_id) id:vec3u){
         return;
     }
     let shift=s[19]*.013*(uv+vec2f(.14,.07));
-    var c=scene(uv);
-    if s[19]>0. { c=vec3f(scene(uv+shift).r,c.g,scene(uv-shift).b); }
+    let cloud=nebula(uv);
+    var c=scene(uv,cloud);
+    if s[19]>0. { c=vec3f(scene(uv+shift,cloud).r,c.g,scene(uv-shift,cloud).b); }
     let staticLayer=film[index];
     c+=s[13]*(starlight(staticLayer.z)*2.2+starlight(staticLayer.w));
     let dust=unpack2x16unorm(staticLayer.y);
     c+=s[15]*dust.x*(.46+.54*palette(dust.y))*1.55;
-    let count=(arrayLength(&s)-39u)/3u;
+    let count=(arrayLength(&s)-42u)/3u;
     var ambient=vec3f(0.);
     for(var i=0u;i<count;i++){ambient+=stop(i);}
     c+=ambient*(.028/f32(count));

@@ -1,5 +1,6 @@
 # Progress
 
+- T-138 accepted. [Shield TV 0.1.10](handoff/2026-12-16-shield-0110.md) published and verified. Open 2, blocked 1, done 135.
 - T-137 accepted on Shield. T-138 screensaver fade and 0.1.10 underway. Open 3, blocked 1, done 134.
 - T-136 accepted in 26aaa82e. T-137 TV 0.1.9 release in progress on main. Open 3, blocked 1, done 133.
 - T-135 accepted. [TV 0.1.8](handoff/2026-12-16-shield-018.md) published and installed on Shield. T-133 superseded. Open 2, blocked 1, done 132.

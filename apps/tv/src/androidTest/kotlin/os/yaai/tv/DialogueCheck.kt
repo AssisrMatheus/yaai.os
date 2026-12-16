@@ -159,6 +159,16 @@ class DialogueCheck : Instrumentation() {
         waitForIdleSync()
         runOnMainSync {
             val original = host.currentFocus
+            // screen: docs/screens/tv-home.screen.md#featured-artwork
+            val home = host.layoutInflater.inflate(R.layout.home, null)
+            val backdrop = home.findViewById<OrbitBackdrop>(R.id.orbit_backdrop)
+            val setup = ServiceSetup(home.findViewById(R.id.service_setup), backdrop)
+            check(backdrop.visibility == android.view.View.GONE)
+            setup.show(R.string.setup_home, R.string.setup_media, listOf(R.string.youtube), 1.1f)
+            check(backdrop.visibility == android.view.View.VISIBLE)
+            setup.hide()
+            home.findViewById<HomeBackdrop>(R.id.backdrop).show(null, false, false)
+            check(backdrop.visibility == android.view.View.GONE)
             var sample: IdleMedia? = null
             val idle = Screensaver(host, { false }) { sample }
             for (item in listOf(null, IdleMedia("Film", false, true), IdleMedia("Track", true, false))) {

@@ -14,10 +14,8 @@ import android.util.AttributeSet
 import android.view.View
 import java.io.File
 import java.io.IOException
-import java.time.Year
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import kotlin.random.Random
 import okhttp3.Call
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -33,7 +31,7 @@ private const val SEARCH_LIMIT = 2L * 1024L * 1024
 private const val DRIFT = .045f
 
 // screen: docs/screens/tv-screensaver.screen.md#behaviours
-internal enum class OrbitMove { NATIVE, IN, LEFT, FIT, DIAGONAL, OUT, RIGHT, DETAIL }
+internal enum class OrbitMove { NATIVE, IN, LEFT, COVER, DIAGONAL, OUT, RIGHT, DETAIL }
 
 internal data class Framing(val scale: Float, val x: Float, val y: Float)
 
@@ -41,16 +39,15 @@ internal fun framing(move: OrbitMove, w: Int, h: Int, width: Int, height: Int, p
                      focusX: Float = 0f, focusY: Float = 0f): Framing {
     val sx = width.toFloat() / w
     val sy = height.toFloat() / h
-    val fit = minOf(sx, sy, 1f)
     val cover = maxOf(sx, sy).coerceAtMost(1f)
     val t = progress * progress * (3f - 2f * progress)
     val scale = when (move) {
         OrbitMove.NATIVE -> 1f
-        OrbitMove.FIT -> fit
-        OrbitMove.DETAIL -> cover * (1f - DRIFT * (1.5f - t))
-        OrbitMove.IN -> cover * (1f - DRIFT * (1f - t))
-        OrbitMove.OUT -> cover * (1f - DRIFT * t)
-        else -> if (sx >= 1f) 1f - DRIFT else (cover * (1f + DRIFT * 2)).coerceAtMost(1f)
+        OrbitMove.COVER -> cover
+        OrbitMove.DETAIL -> (cover * (1f + DRIFT * (1f + t))).coerceAtMost(1f)
+        OrbitMove.IN -> (cover * (1f + DRIFT * t)).coerceAtMost(1f)
+        OrbitMove.OUT -> (cover * (1f + DRIFT * (1f - t))).coerceAtMost(1f)
+        else -> (cover * (1f + DRIFT * 2)).coerceAtMost(1f)
     }
     val halfX = (width - w * scale) / 2f
     val halfY = (height - h * scale) / 2f
@@ -91,15 +88,46 @@ internal data class TvOutput(val width: Int, val height: Int) {
     fun accepts(w: Int, h: Int) = w >= width && h >= height
 }
 
-private const val PAGE_SIZE = 100
-private const val SEARCH_WINDOW = 10_000
-private const val SEARCH = "https://images-api.nasa.gov/search?media_type=image"
+private const val SEARCH = "https://images-api.nasa.gov/search?media_type=image&nasa_id="
+
+// screen: docs/screens/tv-screensaver.screen.md#data
+// Review the image itself before adding an ID. Even planet searches return people and labs.
+private val astronomyIds = listOf(
+    "a-sky-view-of-earth-from-suomi-npp_16611703184_o", "PIA18033", "PIA11066",
+    "art002e023710", "art002e023506", "iss043e010521", "PIA09235", "PIA15232", "PIA22946",
+    "PIA05036", "art002e004438", "PIA00340", "PIA07872", "PIA11141", "PIA03161",
+    "PIA07873", "PIA03162", "PIA03158", "PIA00481", "PIA00008", "PIA00271",
+    "PIA25440", "PIA23687", "PIA04921", "PIA09579", "PIA25165", "PIA14417",
+    "PIA03606", "PIA09178", "PIA25433", "PIA13014", "PIA15415", "PIA14415",
+    "PIA13118", "PIA15413", "PIA19821", "PIA14096", "PIA13123", "PIA16438",
+    "PIA13121", "PIA09263", "PIA20468", "PIA09262", "PIA13843", "PIA06909",
+    "PIA06908", "ctb1cgpsvla", "PIA14872", "PIA13119", "PIA15480", "PIA17563",
+    "PIA17566", "PIA14871",
+)
+
+// Look for a straight change from a black margin to image content. A planet's curved
+// limb or scattered stars should not turn a naturally dark sky into a rejected frame.
+internal fun hasBlackBorder(width: Int, height: Int, pixel: (Int, Int) -> Int): Boolean {
+    fun barred(depth: Int, length: Int, read: (Int, Int) -> Int): Boolean {
+        val samples = 32
+        for (offset in 0 until depth / 3 step maxOf(1, depth / 512)) {
+            var lit = 0
+            for (i in 0 until samples) {
+                val rgb = read(offset, (2 * i + 1) * length / (2 * samples))
+                if ((rgb and 255) > 16 || ((rgb shr 8) and 255) > 16 || ((rgb shr 16) and 255) > 16) lit++
+            }
+            if (lit > 1) return offset > 0 && lit >= samples / 2
+        }
+        return false
+    }
+    return barred(width, height, pixel) || barred(width, height) { x, y -> pixel(width - 1 - x, y) } ||
+        barred(height, width) { y, x -> pixel(x, y) } || barred(height, width) { y, x -> pixel(x, height - 1 - y) }
+}
 
 // screen: docs/screens/tv-screensaver.screen.md#data
 private class NasaArchive(private val context: Context) {
     private val client by lazy { OkHttpClient.Builder().followRedirects(false).callTimeout(30, TimeUnit.SECONDS).build() }
     private val images = ArrayDeque<String>()
-    private val years = ArrayDeque<Int>()
     @Volatile private var pending: Call? = null
     @Volatile private var stopped = false
 
@@ -125,55 +153,32 @@ private class NasaArchive(private val context: Context) {
         else JSONObject(source.readUtf8()).getJSONObject("collection")
     }
 
-    // A global search only exposes the first 10,000 results. Rotate through the archive by
-    // year as well, including the entire early collection and an open-ended latest bucket.
-    private fun page(): JSONObject? {
-        if (years.isEmpty()) {
-            val allYears = (1959..Year.now().value).toList() + 0
-            years.addAll(allYears.shuffled())
-        }
-        val year = years.removeFirst()
-        val range = when (year) {
-            0 -> ""
-            1959 -> "&year_end=1959"
-            Year.now().value -> "&year_start=$year"
-            else -> "&year_start=$year&year_end=$year"
-        }
-        val url = SEARCH + range
-        val total = collection("$url&page_size=1")?.getJSONObject("metadata")?.getInt("total_hits") ?: return null
-        if (total <= 0) return null
-        val page = 1 + Random.nextInt(minOf(SEARCH_WINDOW, total)) / PAGE_SIZE
-        return collection("$url&page=$page&page_size=$PAGE_SIZE")
-    }
-
-    private fun rendition(item: JSONObject, output: TvOutput): String? {
+    private fun rendition(id: String, output: TvOutput): String? {
+        val item = collection(SEARCH + id)?.getJSONArray("items")?.optJSONObject(0) ?: return null
+        if (item.optJSONArray("data")?.optJSONObject(0)?.optString("nasa_id") != id) return null
         val links = item.optJSONArray("links") ?: return null
         var best: String? = null
         var area = Long.MAX_VALUE
+        var hasRoom = false
         var original: String? = null
         for (i in 0 until links.length()) {
             val link = links.optJSONObject(i) ?: continue
             val url = link.optString("href").toHttpUrlOrNull() ?: continue
             if (url.host != "images-assets.nasa.gov" || (url.port != 80 && url.port != 443) ||
-                !url.encodedPath.startsWith("/image/") || url.username.isNotEmpty() || url.password.isNotEmpty()) continue
+                !url.encodedPath.startsWith("/image/$id/") || url.username.isNotEmpty() || url.password.isNotEmpty()) continue
             val secure = url.newBuilder().scheme("https").port(443).build().toString()
             val w = link.optInt("width")
             val h = link.optInt("height")
             if (link.optString("rel") == "canonical" && (w == 0 || h == 0)) original = secure
-            if (output.accepts(w, h) && w.toLong() * h < area) {
+            if (!output.accepts(w, h)) continue
+            val room = w >= output.width * (1 + 2 * DRIFT) && h >= output.height * (1 + 2 * DRIFT)
+            if ((room && !hasRoom) || (room == hasRoom && w.toLong() * h < area)) {
+                hasRoom = room
                 best = secure
                 area = w.toLong() * h
             }
         }
         return best ?: original
-    }
-
-    private fun search(output: TvOutput) {
-        val items = page()?.getJSONArray("items") ?: return
-        val matches = (0 until items.length()).mapNotNull { index ->
-            items.optJSONObject(index)?.let { rendition(it, output) }
-        }
-        images.addAll(matches.distinct().shuffled().take(4))
     }
 
     // Stream potentially large originals to private scratch space. Check actual dimensions
@@ -201,6 +206,7 @@ private class NasaArchive(private val context: Context) {
                 val cover = maxOf(output.width.toDouble() / w, output.height.toDouble() / h)
                 val scale = minOf(1.0, cover * (1 + 2 * DRIFT),
                     2.0 * maxOf(output.width, output.height) / maxOf(w, h))
+                if (scale < cover) throw IOException("Cover crop exceeds decode limit")
                 decoder.setTargetSize(kotlin.math.ceil(w * scale).toInt(), kotlin.math.ceil(h * scale).toInt())
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
@@ -210,20 +216,19 @@ private class NasaArchive(private val context: Context) {
     }
 
     fun next(output: TvOutput): Bitmap? {
-        try {
-            if (images.isEmpty()) search(output)
-            while (images.isNotEmpty() && !stopped) {
-                val url = images.removeFirst()
-                try {
-                    download(url, output)?.let { return it }
-                } catch (_: IOException) {
-                    // A missing rendition must not interrupt the current picture.
-                }
+        if (images.isEmpty()) images.addAll(astronomyIds.shuffled())
+        repeat(minOf(4, images.size)) {
+            if (stopped) return null
+            try {
+                val url = rendition(images.removeFirst(), output) ?: return@repeat
+                val photo = download(url, output) ?: return@repeat
+                if (!hasBlackBorder(photo.width, photo.height, photo::getPixel)) return photo
+                photo.recycle()
+            } catch (_: IOException) {
+                // Keep the current picture through a missing rendition or network failure.
+            } catch (_: JSONException) {
+                // Skip malformed catalogue entries.
             }
-        } catch (_: IOException) {
-            return null
-        } catch (_: JSONException) {
-            return null
         }
         return null
     }
@@ -252,7 +257,7 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet?) : View(contex
     private fun fetch() {
         val mode = display?.mode
         val output = TvOutput(maxOf(width, mode?.physicalWidth ?: 0), maxOf(height, mode?.physicalHeight ?: 0))
-        val move = if (moving) OrbitMove.entries[index] else OrbitMove.FIT
+        val move = if (moving) OrbitMove.entries[index] else OrbitMove.COVER
         worker.execute {
             val photo = archive.next(output)
             val focus = if (move == OrbitMove.DETAIL) photo?.lightCentre() else null
@@ -300,13 +305,6 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet?) : View(contex
         val pose = framing(frame.move, bitmap.width, bitmap.height, width, height, progress,
             frame.focus?.first ?: 0f, frame.focus?.second ?: 0f)
         bounds.set(pose.x, pose.y, pose.x + bitmap.width * pose.scale, pose.y + bitmap.height * pose.scale)
-        // Dissolve the letterbox too, so the outgoing photo never snaps out at the edges.
-        if (previous != null && opacity < 255) {
-            canvas.save()
-            canvas.clipOutRect(bounds)
-            canvas.drawColor(Color.argb(opacity, 0, 0, 0))
-            canvas.restore()
-        }
         paint.alpha = opacity
         canvas.drawBitmap(bitmap, null, bounds, paint)
     }
@@ -325,8 +323,9 @@ internal class OrbitBackdrop(context: Context, attrs: AttributeSet) : android.wi
         photos.alpha = 0f
         addView(photos, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         photos.start(moving) {
-            if (moving) photos.animate().alpha(1f).setDuration(DISSOLVE_MS).start()
-            else photos.alpha = 1f
+            val opacity = if (id == R.id.orbit_backdrop) 1f else .55f
+            if (moving) photos.animate().alpha(opacity).setDuration(DISSOLVE_MS).start()
+            else photos.alpha = opacity
         }
     }
 

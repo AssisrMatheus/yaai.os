@@ -7,9 +7,10 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 // screen: docs/screens/tv-home.screen.md#library
-internal fun Activity.profilePage(rows: org.json.JSONArray, current: Int, scale: Float, select: (Int) -> Unit): Dialog {
+internal fun Activity.profilePage(rows: org.json.JSONArray, current: Int, scale: Float, motion: () -> Boolean?, select: (Int) -> Unit): Dialog {
     val page = Dialog(this, R.style.vision)
     page.setContentView(R.layout.profiles)
+    page.findViewById<OrbitBackdrop>(R.id.profile_backdrop).requestedMotion = motion
     val row = page.findViewById<LinearLayout>(R.id.profile_row)
     VisionAccent(this).tintCanvas(page.findViewById(R.id.profile_canvas))
     val names = List(rows.length()) { rows.getJSONObject(it).getString("name") } + getString(R.string.add_profile)

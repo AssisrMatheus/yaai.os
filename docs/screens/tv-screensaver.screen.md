@@ -19,7 +19,7 @@ A photograph against black. Set the clock, title and state in Allo. Local time i
 
 ## Data
 
-Sample the whole NASA Image and Video Library at runtime. Include every subject, mission, centre and creator. Require both source dimensions to meet or exceed the active TV output mode, including when the interface renders at a lower resolution. Check decoded bounds even if the catalogue omits dimensions. Never send viewer information.
+Prefer photographs of planets, moons, stars, galaxies, nebulae and black holes from the NASA Image and Video Library. Rotate subjects across and beyond the Solar System, including Earth. Fetch current renditions directly from the NASA API using visually reviewed astronomy IDs. Exclude people, interiors and laboratories. Allow scientific visualizations of black holes. Keep the previous frame or dark canvas if no image qualifies. Skip images with visible black bars baked into the frame. Require both source dimensions to meet or exceed the active TV output mode, including when the interface renders at a lower resolution. Check decoded bounds even if the catalogue omits dimensions. Never send viewer information.
 
 ## States
 
@@ -43,7 +43,7 @@ Discard late photos on dismissal. Keep fetching and decoding off the interface t
 
 ## Behaviours
 
-When enabled, fade the interface down over the last ten seconds before the chosen delay. Dissolve between ready images over several seconds. Alternate native pixel crops and whole frames with gentle zooms, opposing pans, diagonal drift and moves toward an off-centre detail. Preserve proportions, never magnify past native size or blur. With reduced motion hold a still photograph and omit movement.
+When enabled, fade the interface down over the last ten seconds before the chosen delay. Dissolve between ready images over several seconds. Fill the display edge to edge throughout each move and dissolve, cropping excess without borders. Alternate native pixel crops and centred cover crops with gentle zooms, opposing pans, diagonal drift and moves toward an off-centre detail. Preserve proportions, never magnify past native size or blur. With reduced motion hold a still cover crop and omit movement.
 
 ## Navigation
 

@@ -175,13 +175,8 @@ class HomeActivity : Activity() {
         super.onCreate(state)
         System.loadLibrary("yaai_tv")
         setContentView(R.layout.home)
-        val art = findViewById<HomeBackdrop>(R.id.backdrop)
-        orbit.requestedMotion = {
-            if (active == 6 || videoLayer != null || saver.visible || art.hasArtwork) null
-            else motion && android.animation.ValueAnimator.areAnimatorsEnabled()
-        }
-        art.artworkChanged = orbit::refresh
-        saver.onVisibilityChanged = orbit::refresh
+        orbit.requestedMotion = ::backdropMotion
+        saver.onVisibilityChanged = ::refreshBackdrops
         updates = TvUpdate(this)
         controls = listOf(R.id.find, R.id.queue, R.id.feed, R.id.library, R.id.youtube, R.id.streams, R.id.live_tv, R.id.apps, R.id.settings)
             .map { findViewById<Button>(it) }
@@ -988,7 +983,6 @@ class HomeActivity : Activity() {
             controls.take(tabs).forEach { it.isActivated = false }
             field = value
             controls[tabFor(value)].isActivated = true
-            orbit.refresh()
         }
     private var started = false
     private var signedIn = false
@@ -1108,7 +1102,16 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-home.screen.md#featured-artwork
     private val orbit by lazy { findViewById<OrbitBackdrop>(R.id.orbit_backdrop) }
 
-    private val setup by lazy { ServiceSetup(findViewById(R.id.service_setup)) }
+    private fun backdropMotion(): Boolean? =
+        if (videoLayer != null || saver.visible) null
+        else motion && android.animation.ValueAnimator.areAnimatorsEnabled()
+
+    private fun refreshBackdrops() {
+        orbit.refresh()
+        findViewById<OrbitBackdrop>(R.id.settings_backdrop)?.refresh()
+    }
+
+    private val setup by lazy { ServiceSetup(findViewById(R.id.service_setup), orbit) }
 
     private fun resetGrid(keepSidebar: Boolean = false) {
         setup.hide()
@@ -2258,7 +2261,7 @@ class HomeActivity : Activity() {
         playbackState = "opening"
         val layer = layoutInflater.inflate(R.layout.playback, findViewById<ViewGroup>(android.R.id.content), false)
         videoLayer = layer
-        orbit.refresh()
+        refreshBackdrops()
         channelRow = channel
         channelIndex = channel.indexOf(queued)
         addContentView(layer, ViewGroup.LayoutParams(-1, -1))
@@ -2860,7 +2863,7 @@ class HomeActivity : Activity() {
         lastTransport = ""
         playbackGeneration++
         videoLayer = null
-        orbit.refresh()
+        refreshBackdrops()
         layer.removeCallbacks(audienceCheck)
         layer.removeCallbacks(tick)
         surface?.release()
@@ -4657,7 +4660,7 @@ class HomeActivity : Activity() {
 
     private fun applyPreferences(value: JSONObject) {
         preferences = value
-        orbit.refresh()
+        refreshBackdrops()
         val accent = ViewerColor.from(value)
         theme.applyStyle(accent.style, true)
         val palette = VisionAccent(this)
@@ -5524,7 +5527,7 @@ class HomeActivity : Activity() {
                             return@runOnUiThread
                         }
                         val current = (0 until rows.length()).indexOfFirst { rows.getJSONObject(it).getLong("id") == owner }
-                        dialog = profilePage(rows, current, scale) { choice ->
+                        dialog = profilePage(rows, current, scale, ::backdropMotion) { choice ->
                                 if (choice == rows.length()) prompt(R.string.profile_name, R.string.save) {
                                     libraryRequest("create", term = it)
                                 } else libraryRequest("select", profile = rows.getJSONObject(choice).getLong("id"))

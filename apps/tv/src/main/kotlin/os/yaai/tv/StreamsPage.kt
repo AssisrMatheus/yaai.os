@@ -154,7 +154,8 @@ internal class StreamsPage(
             position = it
         }, ::activate, ::returnMenu)
         paneBody.addView(board.list, -1, -1)
-        setup = ServiceSetup(host.layoutInflater.inflate(R.layout.service_setup, body, false))
+        setup = ServiceSetup(host.layoutInflater.inflate(R.layout.service_setup, body, false),
+            host.findViewById(R.id.orbit_backdrop))
         body.addView(setup.view)
         host.findViewById<View>(R.id.browse_content).visibility = View.GONE
         content.addView(body, LinearLayout.LayoutParams(-1, 0, 1f).apply { topMargin = host.streamPx(12) })

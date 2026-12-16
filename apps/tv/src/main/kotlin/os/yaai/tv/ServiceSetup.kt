@@ -9,7 +9,7 @@ import android.widget.TextView
 
 // screen: docs/screens/tv-home.screen.md#getting-started-and-recovery
 // screen: docs/screens/livestreams.screen.md#states
-internal class ServiceSetup(val view: View) {
+internal class ServiceSetup(val view: View, private val backdrop: OrbitBackdrop) {
     private val title = view.findViewById<TextView>(R.id.setup_title)
     private val detail = view.findViewById<TextView>(R.id.setup_detail)
     private val actions = view.findViewById<LinearLayout>(R.id.setup_actions)
@@ -25,6 +25,7 @@ internal class ServiceSetup(val view: View) {
             button
         }
         view.visibility = View.VISIBLE
+        backdrop.visibility = View.VISIBLE
         refresh(scale)
         return buttons
     }
@@ -40,6 +41,7 @@ internal class ServiceSetup(val view: View) {
 
     fun hide() {
         view.visibility = View.GONE
+        backdrop.visibility = View.GONE
         actions.removeAllViews()
     }
 }

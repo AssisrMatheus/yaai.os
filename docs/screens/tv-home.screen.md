@@ -45,7 +45,7 @@ On an empty Home wait for enabled services to settle. If disconnected, offer You
 
 ### Featured artwork
 
-Show the same [[screens/tv-screensaver.screen]] photographs and motion behind the app wherever no featured artwork is available. Dim the whole image and shade the title side. Omit the clock and media overlay. Use the dark canvas until a photograph arrives, including when offline. This background is automatic even when the idle timer is off. Stop background work while hidden, playing video, showing the screensaver or displaying media artwork. Honour reduced motion.
+Show [[screens/tv-screensaver.screen]] photographs only behind disconnected service setup on Home, Library, Videos and Live, in Settings and on the profile picker. Missing or loading media artwork never starts the rotation. Stop fetching and animating when leaving these views, losing focus, playing video or showing the screensaver. Fill the screen, dim the photograph and shade the title side. Keep Settings rows and profile names legible across the screen. Omit the clock and media overlay. Keep the dark canvas until a photo arrives. Honour reduced motion even when the idle timer is off.
 
 Give the primary action a viewer tint, with a separate paper focus. For partially watched YouTube videos offer Continue watching, using a precise timestamp only when known. On return reflect the player’s last measured position on the matching card, without seeking or altering history. A pointer settling on artwork previews its title without activation. Remote input never waits for pointer dwell.
 
@@ -156,6 +156,8 @@ Use four directions, OK and Back as above. Pointer activation selects the same t
 - `apps/tv/src/main/res/layout/service_setup.xml`
 - `apps/tv/src/main/res/layout/setup_action.xml`
 - `apps/tv/src/main/kotlin/os/yaai/tv/ServiceSetup.kt`
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/DialogueCheck.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/ProfilePage.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/TvUpdate.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/NavigationBar.kt`

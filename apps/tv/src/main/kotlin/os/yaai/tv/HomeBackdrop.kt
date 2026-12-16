@@ -24,8 +24,6 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
     private var image: Bitmap? = null
     private var full = false
     val currentStill: Bitmap? get() = if (full) image else null
-    val hasArtwork get() = image != null || underlay != null
-    var artworkChanged: () -> Unit = {}
     private var underlay: Bitmap? = null
     private val enlarged = RectF()
     private val soft = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -38,7 +36,6 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
         image = null
         full = false
         underlay = sample
-        artworkChanged()
         invalidate()
     }
 
@@ -48,7 +45,6 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
         animate().cancel()
         alpha = 1f
         image = still
-        artworkChanged()
         full = true
         frameArtwork()
         if (!motion || underlay == null) {
@@ -89,7 +85,6 @@ internal class HomeBackdrop(context: Context, attributes: AttributeSet) : View(c
         photo.alpha = 255
         animate().cancel()
         image = next
-        artworkChanged()
         full = wide
         frameArtwork()
         alpha = if (motion && next != null) 0.34f else 1f

@@ -30,6 +30,8 @@ internal class SettingsPage(private val host: Activity) {
     private var back: () -> Unit = {}
 
     init {
+        root.findViewById<OrbitBackdrop>(R.id.settings_backdrop).requestedMotion =
+            host.findViewById<OrbitBackdrop>(R.id.orbit_backdrop).requestedMotion
         home.descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         home.visibility = View.INVISIBLE
         host.addContentView(root, root.layoutParams)

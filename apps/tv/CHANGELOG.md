@@ -1,5 +1,11 @@
 # @yaai/tv
 
+## 0.1.7
+
+### Patch Changes
+
+- 18bc97a: Dusk now mixes slowly animated scenes with NASA photos in the screensaver and behind service setup, Settings and the profile picker. Each scene uses your profile colour. Highlight another viewer to preview their colour. Open Settings → Screensaver → Preview now to try it.
+
 ## 0.1.6
 
 ### Patch Changes

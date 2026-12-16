@@ -1,5 +1,6 @@
 # Progress
 
+- T-128 accepted. [Shield deployment](handoff/2026-12-16-shield.md) verified. Open 2, blocked 1, done 125.
 - T-127 accepted. [NASA placement and framing](handoff/2026-12-16-tv-backdrop.md) verified on the emulator. Open 2, blocked 1, done 124.
 - T-126 accepted. [TV 0.1.6](handoff/2026-12-14-tv-016.md) published and installed on Shield. Open 2, blocked 1, done 123.
 - T-125 accepted. [Automatic NASA background](handoff/2026-12-14-default-backdrop.md) replaces the T-124 backdrop switch. Open 2, blocked 1, done 122.

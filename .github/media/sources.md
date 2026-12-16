@@ -1,8 +1,8 @@
-# Shield tour image credits
+# Android TV tour image credits
 
-We recorded the interface and Dusk screensaver on NVIDIA Shield. Outside Live, the tour uses sample listings. For the sample programs we used photographs that [Openverse](https://openverse.org/) indexed as CC0 between 2018 and 2020, plus one public-domain print from [The Met](https://www.metmuseum.org/hubs/open-access).
+We captured the profile picker, Live, Settings and Dusk on NVIDIA Shield. For Home, Library, Videos, the TV guide and playback, we ran the Android TV app in an emulator with sample data. The program listings and schedules are illustrative. We used photographs that [Openverse](https://openverse.org/) indexed as CC0 between 2018 and 2020, plus one public-domain print from [The Met](https://www.metmuseum.org/hubs/open-access).
 
-The Live screen comes from one Shield frame, including the Following thumbnails and [Twitch](https://www.twitch.tv/directory) category covers. The row shows **Just Chatting**, **World of Warcraft**, **Animals, Aquariums, and Zoos**, **Path of Exile 2** and **ARK: Survival Ascended**. The public-domain credits below apply to the sample stills only.
+The Live screen comes from one Shield frame, including the Following thumbnails and [Twitch](https://www.twitch.tv/directory) category covers. The row shows **Just Chatting**, **World of Warcraft**, **Music**, **Path of Exile 2** and **ARK: Survival Ascended**. The public-domain credits below apply to the sample stills only.
 
 | Still                                                                                                                 | Creator              | Source terms  |
 | --------------------------------------------------------------------------------------------------------------------- | -------------------- | ------------- |

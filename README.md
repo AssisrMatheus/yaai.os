@@ -9,7 +9,7 @@ yaai.os brings YouTube, Twitch, live TV and your Plex or Jellyfin library to one
 
 [![Switch profiles, browse Home, Library, Videos and Live, open the TV guide and player, then see Settings and the Dusk screensaver](.github/media/yaai-tv.webp)](.github/media/yaai-tv.mp4?raw=true)
 
-[Watch the 20-second tour](.github/media/yaai-tv.mp4?raw=true) on NVIDIA Shield. We combined Shield recordings with recreated shelves, an example TV guide and original artwork.
+[Watch the 20-second tour](.github/media/yaai-tv.mp4?raw=true) on NVIDIA Shield. We combined Shield recordings with recreated shelves, an example TV guide and [public-domain stills](.github/media/sources.md).
 
 ## Pick up where you left off
 

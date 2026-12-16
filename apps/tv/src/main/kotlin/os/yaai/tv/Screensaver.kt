@@ -5,11 +5,83 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
+
+// screen: docs/screens/tv-screensaver.screen.md#view
+internal class SaverRotation(private val restartTimer: (Long) -> Unit) {
+    private val timeout = 60_000L
+    init { restartTimer(timeout) }
+
+    private var first = true
+    var position = 0
+        private set
+
+    fun update(stalled: Boolean = false) {
+        if (stalled || !first) position = (position + 1) % 4
+        first = false
+        restartTimer(timeout)
+    }
+}
+
+// screen: docs/screens/tv-screensaver.screen.md#view
+@android.annotation.SuppressLint("RtlHardcoded") // The clock visits physical corners in the same order in every locale.
+private class SaverOverlay(view: View) {
+    private val clock = view.findViewById<View>(R.id.saver_clock)
+    private val details = view.findViewById<LinearLayout>(R.id.saver_details)
+    private val credit = view.findViewById<TextView>(R.id.saver_credit)
+    private val corners = intArrayOf(
+        Gravity.TOP or Gravity.RIGHT, Gravity.TOP or Gravity.LEFT,
+        Gravity.BOTTOM or Gravity.LEFT, Gravity.BOTTOM or Gravity.RIGHT,
+    )
+    private val stalled = Runnable { advance(stalled = true) }
+    private val rotation = SaverRotation { delay ->
+        clock.removeCallbacks(stalled)
+        clock.postDelayed(stalled, delay)
+    }
+
+    init {
+        place(0)
+        clock.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) { clock.removeCallbacks(stalled) }
+        })
+        clock.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> reserveClockSpace() }
+    }
+
+    fun present(attribution: String?) {
+        credit.text = attribution
+        credit.visibility = if (attribution == null) View.GONE else View.VISIBLE
+        advance(stalled = false)
+    }
+
+    private fun advance(stalled: Boolean) {
+        rotation.update(stalled)
+        place(rotation.position)
+    }
+
+    private fun place(position: Int) {
+        val corner = corners[position]
+        clock.layoutParams = (clock.layoutParams as FrameLayout.LayoutParams).apply { gravity = corner }
+        details.gravity = if (position % 2 == 0) Gravity.RIGHT else Gravity.LEFT
+        credit.gravity = if (corner == (Gravity.BOTTOM or Gravity.LEFT)) Gravity.RIGHT else Gravity.LEFT
+        reserveClockSpace()
+    }
+
+    private fun reserveClockSpace() {
+        val params = clock.layoutParams as FrameLayout.LayoutParams
+        val gap = clock.width + params.leftMargin
+        val left = params.gravity == (Gravity.BOTTOM or Gravity.LEFT)
+        val right = params.gravity == (Gravity.BOTTOM or Gravity.RIGHT)
+        details.setPadding(if (left) gap else 0, 0, if (right) gap else 0, 0)
+    }
+}
 
 // screen: docs/screens/tv-screensaver.screen.md#lifecycle
 internal data class IdleMedia(val title: CharSequence, val music: Boolean, val paused: Boolean) {
@@ -131,6 +203,7 @@ internal class Screensaver(
         }
         val background = view.findViewById<OrbitPhotos>(R.id.orbit)
         background.primary = primary()
+        background.onPresented = SaverOverlay(view)::present
         background.start(moving)
         describe(current)
     }

@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.SystemClock
 import android.text.Spanned
 import android.text.style.UnderlineSpan
+import android.view.Gravity
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
@@ -175,7 +176,30 @@ class DialogueCheck : Instrumentation() {
             for (item in listOf(null, IdleMedia("Film", false, true), IdleMedia("Track", true, false))) {
                 sample = item
                 idle.preview()
-                check(host.findViewById<OrbitPhotos>(R.id.orbit).primary == primary)
+                val orbit = host.findViewById<OrbitPhotos>(R.id.orbit)
+                check(orbit.primary == primary)
+                val clock = host.findViewById<android.widget.TextClock>(R.id.saver_clock)
+                val credit = host.findViewById<android.widget.TextView>(R.id.saver_credit)
+                val data = org.json.JSONObject().put("photographer", " Ada ").put("secondary_creator", "NASA")
+                check(nasaCredit(data) == "Ada · NASA")
+                check(nasaCredit(data.put("photographer", "NASA")) == "NASA")
+                check(nasaCredit(data.put("photographer", " ").put("secondary_creator", org.json.JSONObject.NULL)) == null)
+                check(clock.alpha == .95f && !credit.isShown)
+                val corners = listOf(Gravity.TOP or Gravity.RIGHT, Gravity.TOP or Gravity.LEFT,
+                    Gravity.BOTTOM or Gravity.LEFT, Gravity.BOTTOM or Gravity.RIGHT, Gravity.TOP or Gravity.RIGHT)
+                for ((index, corner) in corners.withIndex()) {
+                    val name = if (index % 2 == 0) "Ada" else null
+                    checkNotNull(orbit.onPresented)(name)
+                    check((clock.layoutParams as android.widget.FrameLayout.LayoutParams).gravity == corner)
+                    check(credit.isShown == (name != null))
+                    check(credit.text.toString() == name.orEmpty())
+                    val details = host.findViewById<android.widget.LinearLayout>(R.id.saver_details)
+                    val side = if (index == 2) Gravity.RIGHT else Gravity.LEFT
+                    check(details.alpha == .95f)
+                    check(details.gravity and Gravity.HORIZONTAL_GRAVITY_MASK ==
+                        if (index % 2 == 0) Gravity.RIGHT else Gravity.LEFT)
+                    check(credit.gravity and Gravity.HORIZONTAL_GRAVITY_MASK == side)
+                }
                 val title = host.findViewById<android.widget.TextView>(R.id.saver_title)
                 val state = host.findViewById<android.widget.TextView>(R.id.saver_state)
                 check(title.isShown == (item != null))

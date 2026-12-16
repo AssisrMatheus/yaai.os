@@ -125,6 +125,17 @@ internal fun hasBlackBorder(width: Int, height: Int, pixel: (Int, Int) -> Int): 
 }
 
 // screen: docs/screens/tv-screensaver.screen.md#data
+internal fun nasaCredit(data: JSONObject): String? =
+    listOf("photographer", "secondary_creator")
+        .mapNotNull { (data.opt(it) as? String)?.trim()?.takeIf(String::isNotEmpty) }
+        .distinct()
+        .joinToString(" · ")
+        .ifEmpty { null }
+
+private data class Rendition(val url: String, val credit: String?)
+private data class NasaPhoto(val bitmap: Bitmap, val credit: String?)
+
+// screen: docs/screens/tv-screensaver.screen.md#data
 private class NasaArchive(private val context: Context) {
     private val client by lazy { OkHttpClient.Builder().followRedirects(false).callTimeout(30, TimeUnit.SECONDS).build() }
     private val images = ArrayDeque<String>()
@@ -153,9 +164,10 @@ private class NasaArchive(private val context: Context) {
         else JSONObject(source.readUtf8()).getJSONObject("collection")
     }
 
-    private fun rendition(id: String, output: TvOutput): String? {
+    private fun rendition(id: String, output: TvOutput): Rendition? {
         val item = collection(SEARCH + id)?.getJSONArray("items")?.optJSONObject(0) ?: return null
-        if (item.optJSONArray("data")?.optJSONObject(0)?.optString("nasa_id") != id) return null
+        val data = item.optJSONArray("data")?.optJSONObject(0) ?: return null
+        if (data.optString("nasa_id") != id) return null
         val links = item.optJSONArray("links") ?: return null
         var best: String? = null
         var area = Long.MAX_VALUE
@@ -178,7 +190,7 @@ private class NasaArchive(private val context: Context) {
                 area = w.toLong() * h
             }
         }
-        return best ?: original
+        return Rendition(best ?: original ?: return null, nasaCredit(data))
     }
 
     // Stream potentially large originals to private scratch space. Check actual dimensions
@@ -215,14 +227,14 @@ private class NasaArchive(private val context: Context) {
         }
     }
 
-    fun next(output: TvOutput): Bitmap? {
+    fun next(output: TvOutput): NasaPhoto? {
         if (images.isEmpty()) images.addAll(astronomyIds.shuffled())
         repeat(minOf(4, images.size)) {
             if (stopped) return null
             try {
-                val url = rendition(images.removeFirst(), output) ?: return@repeat
-                val photo = download(url, output) ?: return@repeat
-                if (!hasBlackBorder(photo.width, photo.height, photo::getPixel)) return photo
+                val source = rendition(images.removeFirst(), output) ?: return@repeat
+                val photo = download(source.url, output) ?: return@repeat
+                if (!hasBlackBorder(photo.width, photo.height, photo::getPixel)) return NasaPhoto(photo, source.credit)
                 photo.recycle()
             } catch (_: IOException) {
                 // Keep the current picture through a missing rendition or network failure.
@@ -241,6 +253,7 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet?) : android.wid
     private val archive = NasaArchive(context)
     private var moving = true
     private var ready: (() -> Unit)? = null
+    var onPresented: ((String?) -> Unit)? = null
     private var index = OrbitMove.IN.ordinal
     private var nextAt = 0L
     private var duskAvailable = true
@@ -268,15 +281,15 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet?) : android.wid
         val move = if (moving) OrbitMove.entries[index] else OrbitMove.COVER
         worker.execute {
             val photo = archive.next(output)
-            val focus = if (move == OrbitMove.DETAIL) photo?.lightCentre() else null
+            val focus = if (move == OrbitMove.DETAIL) photo?.bitmap?.lightCentre() else null
             handler.post {
                 if (!isAttachedToWindow) return@post
                 if (photo == null) handler.postDelayed(::fetch, RETRY_MS)
                 else handler.postAtTime({
                     index = (index + 1) % OrbitMove.entries.size
-                    val frame = PhotoView(context, photo, move, focus, moving)
+                    val frame = PhotoView(context, photo.bitmap, move, focus, moving)
                     addView(frame)
-                    present(frame)
+                    present(frame, photo.credit)
                 }, nextAt)
             }
         }
@@ -299,12 +312,15 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet?) : android.wid
         addView(frame)
     }
 
-    private fun present(frame: View) {
+    private fun present(frame: View, credit: String? = null) {
         nextAt = SystemClock.uptimeMillis() + HOLD_MS
+        onPresented?.invoke(credit)
         ready?.invoke()
         ready = null
         if (!moving) {
             frame.alpha = 1f
+            if (childCount > 1) removeViewAt(0)
+            if (onPresented != null) fetch()
             return
         }
         frame.alpha = 0f

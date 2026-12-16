@@ -7,6 +7,21 @@ import org.junit.Test
 
 // screen: docs/screens/tv-screensaver.screen.md#behaviours
 class ScreensaverTest {
+    @Test fun slowFirstSceneGetsAFullMinuteBeforeFallback() {
+        var now = 0L
+        var deadline = 0L
+        val rotation = SaverRotation { deadline = now + it }
+        assertEquals(60_000L, deadline)
+        now = 45_000L
+        rotation.update()
+        assertEquals(0, rotation.position)
+        assertEquals(105_000L, deadline)
+        now = deadline
+        rotation.update(stalled = true)
+        assertEquals(1, rotation.position)
+        assertEquals(165_000L, deadline)
+    }
+
     @Test fun rejectEmbeddedBarsButKeepDarkSkies() {
         for (edge in 0..3) {
             assertTrue(hasBlackBorder(320, 180) { x, y ->

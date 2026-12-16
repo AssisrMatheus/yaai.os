@@ -6,13 +6,14 @@
         android:layout_width="match_parent" android:layout_height="match_parent"/>
     <View android:layout_width="match_parent" android:layout_height="match_parent"
         android:background="@drawable/orbit_shade"/>
-    <TextClock style="@style/VisionDisplay" android:fontFamily="@font/allo"
+    <TextClock android:id="@+id/saver_clock" style="@style/VisionDisplay" android:fontFamily="@font/allo"
         android:layout_width="wrap_content" android:layout_height="wrap_content"
-        android:layout_gravity="top|end" android:layout_marginHorizontal="44dp" android:layout_marginTop="28dp"
+        android:layout_marginHorizontal="48dp" android:layout_marginVertical="28dp"
+        android:alpha="0.95"
         android:fontFeatureSettings="tnum" android:fontVariationSettings="'wght' 480"/>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:layout_gravity="bottom" android:layout_marginHorizontal="44dp" android:layout_marginBottom="32dp"
-        android:orientation="vertical">
+    <LinearLayout android:id="@+id/saver_details" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_gravity="bottom" android:layout_marginHorizontal="48dp" android:layout_marginBottom="32dp"
+        android:alpha="0.95" android:orientation="vertical">
         <TextView android:id="@+id/saver_title" style="@style/Heading" android:visibility="gone" android:fontFamily="@font/allo"
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:textColor="@color/foreground" android:textSize="22sp" android:drawablePadding="10dp"
@@ -21,5 +22,9 @@
             android:layout_width="wrap_content" android:layout_height="wrap_content"
             android:layout_marginStart="34dp" android:layout_marginTop="3dp"
             android:textColor="@color/foreground" android:textSize="@dimen/credit_size" android:text="@string/saver_paused"/>
+        <TextView android:id="@+id/saver_credit" android:visibility="gone" android:fontFamily="@font/allo"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="6dp"
+            android:textColor="@color/foreground" android:textSize="@dimen/credit_size"
+            android:maxLines="2" android:ellipsize="end"/>
     </LinearLayout>
 </FrameLayout>

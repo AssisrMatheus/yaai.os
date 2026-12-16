@@ -2,7 +2,7 @@
 description: Adjust the active viewer’s preferences in a dedicated Settings destination.
 tags: [screens, tv]
 superseded_by: '[[screens/tv-settings.screen]]'
-commit: pending
+commit: 2627774
 ---
 
 # TV settings

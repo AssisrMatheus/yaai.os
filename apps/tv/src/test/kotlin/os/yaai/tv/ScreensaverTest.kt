@@ -65,3 +65,37 @@ class ScreensaverTest {
         assertFalse(IdleMedia("Track", true, true).blocksSaver)
     }
 }
+
+// screen: docs/screens/tv-screensaver.screen.md#data
+class DuskTest {
+    @Test fun independentDrawsAllowBothRepeatsAndEveryPresetWithinBounds() {
+        val random = kotlin.random.Random(132)
+        val draws = List(10_000) { drawDusk(random) }
+        assertTrue(draws.zipWithNext().any { (a, b) -> a == null && b == null })
+        assertTrue(draws.zipWithNext().any { (a, b) -> a != null && b != null && a.seed != b.seed })
+        val scenes = draws.filterNotNull()
+        assertEquals(DuskStyle.entries.toSet(), scenes.map { it.style }.toSet())
+        for (scene in scenes) with(scene) {
+            assertTrue(grain in 12..19 && grainSize in 1..8)
+            assertTrue(contrast in 25..70 && warmth in 30..85 && saturation in 35..80)
+            assertTrue(exposure in 30..(if (style == DuskStyle.DUNES) 40 else 60))
+            assertTrue(vignette in 10..55 && black in 40..70)
+            assertTrue(speed in if (style == DuskStyle.FACETS) 35..60 else 10..20)
+            val frame = inputs()
+            advance(frame, 0f)
+            val initial = frame.copyOf()
+            advance(frame, 1f)
+            assertEquals(initial[0], frame[0])
+            for (i in 1..2) assertTrue(kotlin.math.abs(frame[i] - initial[i]) <= .0013f)
+            advance(frame, 30f)
+            for (i in 1..2) assertTrue(frame[i] != initial[i])
+            advance(frame, 0f)
+            assertTrue(initial.contentEquals(frame))
+        }
+    }
+
+    @Test fun viewerPrimaryIsTheMainPaletteStop() {
+        val colors = duskPalette(0xff31ab92.toInt())
+        assertEquals(listOf(49 / 255f, 171 / 255f, 146 / 255f), colors.slice(6..8))
+    }
+}

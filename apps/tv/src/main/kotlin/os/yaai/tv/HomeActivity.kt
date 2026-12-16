@@ -4660,9 +4660,9 @@ class HomeActivity : Activity() {
 
     private fun applyPreferences(value: JSONObject) {
         preferences = value
-        refreshBackdrops()
         val accent = ViewerColor.from(value)
         theme.applyStyle(accent.style, true)
+        refreshBackdrops()
         val palette = VisionAccent(this)
         setup.refresh(scale)
         findViewById<HomeBackdrop>(R.id.backdrop).accent(palette)

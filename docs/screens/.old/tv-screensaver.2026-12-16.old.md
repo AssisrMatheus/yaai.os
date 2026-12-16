@@ -2,7 +2,7 @@
 description: Show NASA images while the TV is idle.
 tags: [screens, tv]
 superseded_by: '[[screens/tv-screensaver.screen]]'
-commit: pending
+commit: 2627774
 ---
 
 # TV screensaver

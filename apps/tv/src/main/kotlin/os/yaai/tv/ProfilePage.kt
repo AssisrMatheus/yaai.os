@@ -10,7 +10,11 @@ import android.widget.TextView
 internal fun Activity.profilePage(rows: org.json.JSONArray, current: Int, scale: Float, motion: () -> Boolean?, select: (Int) -> Unit): Dialog {
     val page = Dialog(this, R.style.vision)
     page.setContentView(R.layout.profiles)
-    page.findViewById<OrbitBackdrop>(R.id.profile_backdrop).requestedMotion = motion
+    val backdrop = page.findViewById<OrbitBackdrop>(R.id.profile_backdrop)
+    backdrop.requestedMotion = motion
+    val active = viewerPrimary()
+    var focused = active
+    var hovered: Int? = null
     val row = page.findViewById<LinearLayout>(R.id.profile_row)
     VisionAccent(this).tintCanvas(page.findViewById(R.id.profile_canvas))
     val names = List(rows.length()) { rows.getJSONObject(it).getString("name") } + getString(R.string.add_profile)
@@ -46,6 +50,26 @@ internal fun Activity.profilePage(rows: org.json.JSONArray, current: Int, scale:
         target.findViewById<TextView>(R.id.profile_name).apply {
             text = name
             textSize = 18 * scale
+        }
+        val color = if (add) active else getColor(ViewerColor.from(rows.getJSONObject(index)).color)
+        target.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) {
+                focused = color
+                backdrop.primary = color
+            }
+        }
+        target.setOnHoverListener { _, event ->
+            when (event.actionMasked) {
+                android.view.MotionEvent.ACTION_HOVER_ENTER -> {
+                    hovered = index
+                    backdrop.primary = color
+                }
+                android.view.MotionEvent.ACTION_HOVER_EXIT -> if (hovered == index) {
+                    hovered = null
+                    backdrop.primary = focused
+                }
+            }
+            false
         }
         target.contentDescription = name
         target.isSelected = index == current

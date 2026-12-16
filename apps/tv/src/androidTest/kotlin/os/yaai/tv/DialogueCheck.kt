@@ -189,7 +189,35 @@ class DialogueCheck : Instrumentation() {
                 check(host.findViewById<android.view.View>(R.id.orbit) == null)
                 check(host.currentFocus === original)
             }
+            checkPickerColor(host)
         }
+    }
+
+    // screen: docs/screens/tv-home.screen.md#featured-artwork
+    private fun checkPickerColor(host: Activity) {
+        val profiles = org.json.JSONArray()
+        for (color in listOf(ViewerColor.ROSE, ViewerColor.SKY)) {
+            profiles.put(org.json.JSONObject().put("name", color.key).put("primary_color", color.key))
+        }
+        val page = host.profilePage(profiles, 0, 1.1f, { null }) { error("Hover selected a viewer") }
+        val backdrop = page.findViewById<OrbitBackdrop>(R.id.profile_backdrop)
+        val row = page.findViewById<android.view.ViewGroup>(R.id.profile_row)
+        val rose = host.getColor(ViewerColor.ROSE.color)
+        val sky = host.getColor(ViewerColor.SKY.color)
+        check(backdrop.primary == rose)
+        check(row.getChildAt(1).requestFocusFromTouch())
+        check(backdrop.primary == sky)
+        fun hover(action: Int) {
+            val event = android.view.MotionEvent.obtain(0, 0, action, 20f, 20f, 0)
+            event.source = android.view.InputDevice.SOURCE_MOUSE
+            row.getChildAt(0).dispatchGenericMotionEvent(event)
+            event.recycle()
+        }
+        hover(android.view.MotionEvent.ACTION_HOVER_ENTER)
+        check(backdrop.primary == rose)
+        hover(android.view.MotionEvent.ACTION_HOVER_EXIT)
+        check(backdrop.primary == sky)
+        page.dismiss()
     }
 
     private fun checkAttachments() {

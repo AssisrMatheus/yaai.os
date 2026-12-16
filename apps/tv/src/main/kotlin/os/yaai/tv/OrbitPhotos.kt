@@ -235,18 +235,20 @@ private class NasaArchive(private val context: Context) {
 }
 
 // screen: docs/screens/tv-screensaver.screen.md#behaviours
-internal class OrbitPhotos(context: Context, attrs: AttributeSet?) : View(context, attrs) {
-    private data class Frame(val bitmap: Bitmap, val move: OrbitMove, val start: Long, val focus: Pair<Float, Float>?)
+internal class OrbitPhotos(context: Context, attrs: AttributeSet?) : android.widget.FrameLayout(context, attrs) {
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private val archive = NasaArchive(context)
-    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
-    private val bounds = RectF()
-    private var previous: Frame? = null
-    private var current: Frame? = null
     private var moving = true
     private var ready: (() -> Unit)? = null
     private var index = OrbitMove.IN.ordinal
+    private var nextAt = 0L
+    private var duskAvailable = true
+    var primary = context.viewerPrimary()
+        set(value) {
+            field = value
+            for (i in 0 until childCount) (getChildAt(i) as? DuskView)?.primary = value
+        }
 
     fun start(animate: Boolean, loaded: (() -> Unit)? = null) {
         ready = loaded
@@ -255,6 +257,12 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet?) : View(contex
     }
 
     private fun fetch() {
+        val scene = if (duskAvailable) drawDusk(kotlin.random.Random.Default) else null
+        if (scene != null) {
+            // Prepare live frames just before presentation. Only photos need network lead time.
+            handler.postAtTime({ showDusk(scene) }, nextAt)
+            return
+        }
         val mode = display?.mode
         val output = TvOutput(maxOf(width, mode?.physicalWidth ?: 0), maxOf(height, mode?.physicalHeight ?: 0))
         val move = if (moving) OrbitMove.entries[index] else OrbitMove.COVER
@@ -263,22 +271,48 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet?) : View(contex
             val focus = if (move == OrbitMove.DETAIL) photo?.lightCentre() else null
             handler.post {
                 if (!isAttachedToWindow) return@post
-                if (photo == null) {
-                    handler.postDelayed(::fetch, RETRY_MS)
-                    return@post
-                }
-                val delay = (current?.start ?: 0L) + HOLD_MS - SystemClock.uptimeMillis()
-                handler.postDelayed({
-                    previous = current
+                if (photo == null) handler.postDelayed(::fetch, RETRY_MS)
+                else handler.postAtTime({
                     index = (index + 1) % OrbitMove.entries.size
-                    current = Frame(photo, move, SystemClock.uptimeMillis(), focus)
-                    ready?.invoke()
-                    ready = null
-                    invalidate()
-                    if (moving) handler.postDelayed(::fetch, DISSOLVE_MS)
-                }, if (current == null) 0L else delay.coerceAtLeast(0L))
+                    val frame = PhotoView(context, photo, move, focus, moving)
+                    addView(frame)
+                    present(frame)
+                }, nextAt)
             }
         }
+    }
+
+    private fun showDusk(scene: DuskScene) {
+        lateinit var frame: DuskView
+        var presented = false
+        frame = DuskView(context, scene, moving, primary, {
+            presented = true
+            present(frame)
+        }, {
+            duskAvailable = false
+            if (!presented) {
+                removeView(frame)
+                fetch()
+            }
+        })
+        frame.alpha = 0f
+        addView(frame)
+    }
+
+    private fun present(frame: View) {
+        nextAt = SystemClock.uptimeMillis() + HOLD_MS
+        ready?.invoke()
+        ready = null
+        if (!moving) {
+            frame.alpha = 1f
+            return
+        }
+        frame.alpha = 0f
+        frame.animate().alpha(1f).setDuration(DISSOLVE_MS).start()
+        handler.postDelayed({
+            if (childCount > 1) removeViewAt(0)
+            fetch()
+        }, DISSOLVE_MS)
     }
 
     override fun onDetachedFromWindow() {
@@ -288,31 +322,39 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet?) : View(contex
         archive.stop()
         super.onDetachedFromWindow()
     }
+}
+
+@android.annotation.SuppressLint("ViewConstructor") // Created only for a decoded photograph, never inflated.
+private class PhotoView(
+    context: Context, val bitmap: Bitmap, val move: OrbitMove,
+    val focus: Pair<Float, Float>?, val moving: Boolean
+) : View(context) {
+    private val start = SystemClock.uptimeMillis()
+    private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val bounds = RectF()
 
     override fun onDraw(canvas: Canvas) {
-        val frame = current ?: return
-        val now = SystemClock.uptimeMillis()
-        val age = now - frame.start
-        val t = if (moving) (age.toFloat() / DISSOLVE_MS).coerceAtMost(1f) else 1f
-        if (t < 1f) previous?.let { drawFrame(canvas, it, now, 255) } else previous = null
-        drawFrame(canvas, frame, now, (255 * t * t * (3f - 2f * t)).toInt())
-        if (moving && age < HOLD_MS + DISSOLVE_MS) postInvalidateOnAnimation()
-    }
-
-    private fun drawFrame(canvas: Canvas, frame: Frame, now: Long, opacity: Int) {
-        val bitmap = frame.bitmap
-        val progress = ((now - frame.start).toFloat() / (HOLD_MS + DISSOLVE_MS)).coerceAtMost(1f)
-        val pose = framing(frame.move, bitmap.width, bitmap.height, width, height, progress,
-            frame.focus?.first ?: 0f, frame.focus?.second ?: 0f)
+        val progress = ((SystemClock.uptimeMillis() - start).toFloat() / (HOLD_MS + DISSOLVE_MS)).coerceAtMost(1f)
+        val pose = framing(move, bitmap.width, bitmap.height, width, height, progress,
+            focus?.first ?: 0f, focus?.second ?: 0f)
         bounds.set(pose.x, pose.y, pose.x + bitmap.width * pose.scale, pose.y + bitmap.height * pose.scale)
-        paint.alpha = opacity
         canvas.drawBitmap(bitmap, null, bounds, paint)
+        if (moving && progress < 1f) postInvalidateOnAnimation()
     }
 }
 
 // screen: docs/screens/tv-home.screen.md#featured-artwork
 internal class OrbitBackdrop(context: Context, attrs: AttributeSet) : android.widget.FrameLayout(context, attrs) {
     var requestedMotion: () -> Boolean? = { null }
+    var primary: Int? = null
+        set(value) {
+            field = value
+            updatePalette()
+        }
+
+    private fun updatePalette() {
+        (getChildAt(0) as? OrbitPhotos)?.primary = primary ?: context.viewerPrimary()
+    }
     private var animation: Boolean? = null
     private var showing = false
     private val begin = Runnable {
@@ -322,6 +364,7 @@ internal class OrbitBackdrop(context: Context, attrs: AttributeSet) : android.wi
         photos.foreground = context.getDrawable(R.drawable.orbit_dim)
         photos.alpha = 0f
         addView(photos, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        updatePalette()
         photos.start(moving) {
             val opacity = if (id == R.id.orbit_backdrop) 1f else .55f
             if (moving) photos.animate().alpha(opacity).setDuration(DISSOLVE_MS).start()
@@ -331,6 +374,7 @@ internal class OrbitBackdrop(context: Context, attrs: AttributeSet) : android.wi
 
     // Let transient gaps between selections settle before starting a network request.
     fun refresh() {
+        updatePalette()
         val next = if (showing && hasWindowFocus()) requestedMotion() else null
         if (next == animation) return
         animation = next

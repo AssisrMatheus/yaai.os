@@ -1,5 +1,11 @@
 # @yaai/tv
 
+## 0.1.10
+
+### Patch Changes
+
+- a25afe4: The screensaver clock and playback details fade out before moving and fade back in at 90% opacity. NASA credits use smaller text and fade with the clock.
+
 ## 0.1.9
 
 ### Patch Changes

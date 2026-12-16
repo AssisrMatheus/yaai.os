@@ -4,6 +4,10 @@ Build with `pnpm --filter @yaai/native build` and run `target/release/yaai-nativ
 
 Use `--gallery` for component cases. Use `--disable <bundle-id>` or `--enable <bundle-id>` to change availability in argument order. The launcher reports an error if Vision is disabled. Set `YAAI_BENCH_TRACE=1` to report cumulative GPUI render counts.
 
+## Dusk shader inspector
+
+Run `cargo run --release -p yaai-native --example dusk` for full-speed playback. The inspector has no app route. Measure with the window focused. The counter tracks frames submitted for presentation, and GPUI slows updates in an inactive window. Disable Master speed to pause. With Regenerate focused, Left and Right replay adjacent seeds.
+
 ## YouTube proof of concept
 
 Enable YouTube Data API v3 in your Google Cloud project and create an OAuth client of type **TVs and Limited Input devices**. If your consent screen is in testing, add the Google account you plan to use as a test user. Set `YAAI_YOUTUBE_CLIENT_ID` and `YAAI_YOUTUBE_CLIENT_SECRET` in `apps/native/.env`, then launch:

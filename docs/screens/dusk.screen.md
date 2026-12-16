@@ -48,6 +48,7 @@ Control edits request a frame. Focus, selection and group changes only update th
 ## Hooks and callbacks
 
 Replace the preview when the current frame arrives. Release superseded images.
+On Mac keep full-colour frames on the GPU through presentation. The frame counter reports preview throughput, which can fall when the window loses focus.
 
 ## Behaviours
 
@@ -64,6 +65,7 @@ Focus starts on Regenerate. Up and Down cycle rows, Left and Right adjust values
 
 ## Covers
 
+- `apps/native/examples/dusk/metal.rs`
 - `apps/native/examples/dusk/main.rs`
 - `apps/native/examples/dusk/model.rs`
 - `apps/native/examples/dusk/gpu.rs`

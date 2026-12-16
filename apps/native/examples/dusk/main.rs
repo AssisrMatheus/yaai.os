@@ -3,6 +3,8 @@
 #[path = "../../src/environment.rs"]
 mod environment;
 mod gpu;
+#[cfg(target_os = "macos")]
+mod metal;
 mod model;
 
 use gpui::{
@@ -101,12 +103,15 @@ struct Lab {
     scheduled: bool,
     /// Previous display sample.
     tick: std::time::Instant,
-    /// Completed frame counter for measured throughput.
+    /// Submission counter for measured throughput.
     meter: (std::time::Instant, u32, u32),
     /// Coalescing mailbox.
     jobs: async_channel::Sender<gpu::Job>,
     /// Backing size of the preview, excluding the inspector.
     extent: gpu::Extent,
+    /// Native child layer stays on GPUI's main thread.
+    #[cfg(target_os = "macos")]
+    preview: Option<metal::Preview>,
     /// Last complete frame.
     image: Option<Arc<RenderImage>>,
     /// GPU worker stopped.
@@ -170,7 +175,33 @@ impl Lab {
         cx.on_next_frame(w, Self::animate);
     }
 
-    /// Report completed frames over a wall-clock second.
+    /// Count matching submissions and replace the image on image-backed platforms.
+    fn accept(
+        &mut self,
+        (size, data): gpu::Job,
+        picture: Option<Arc<RenderImage>>,
+        window: &mut Window,
+        cx: &mut Context<'_, Self>,
+    ) {
+        let mut identity = data;
+        if let Some(clocks) = identity.get_mut(26..34) {
+            clocks.fill(0.);
+        }
+        if self.extent == size && self.inputs == identity {
+            let previous = self.meter.2;
+            self.record_frame(cx.background_executor().now());
+            if let Some(picture) = picture {
+                if let Some(old) = self.image.replace(picture) {
+                    let _ = window.drop_image(old);
+                }
+                cx.notify();
+            } else if previous != self.meter.2 {
+                cx.notify();
+            }
+        }
+    }
+
+    /// Report submitted frames over a wall-clock second.
     fn record_frame(&mut self, now: std::time::Instant) {
         let (start, count, fps) = &mut self.meter;
         *count = count.saturating_add(1);
@@ -480,6 +511,10 @@ fn extent(window: &Window) -> gpu::Extent {
 
 impl Render for Lab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<'_, Self>) -> impl IntoElement {
+        #[cfg(target_os = "macos")]
+        if let Some(layer) = &self.preview {
+            layer.layout(window, self.failed);
+        }
         let size = extent(window);
         if size != self.extent {
             self.extent = size;
@@ -557,9 +592,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let output = results.clone();
     let failure = std::rc::Rc::new(std::cell::Cell::new(None));
     let window_failure = failure.clone();
+    let (attach, attached) = std::sync::mpsc::channel();
     let worker = std::thread::Builder::new()
         .name("dusk".into())
-        .spawn(move || gpu::run(&requests, &frames))?;
+        .spawn(move || {
+            if let Ok(target) = attached.recv() {
+                let _ = gpu::run(target, &requests, &frames);
+            }
+        })?;
     let model = Model::default();
     let inputs = model.inputs();
 
@@ -574,6 +614,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Err(error) = cx.open_window(options, move |window, cx| {
             window.activate_window();
             cx.new(|cx| {
+                #[cfg(target_os = "macos")]
+                let preview = metal::Preview::attach(window).map(|(layer, target)| {
+                    let _ = attach.send(target);
+                    layer
+                });
+                #[cfg(not(target_os = "macos"))]
+                let _ = attach.send(());
                 let focus = cx.focus_handle();
                 focus.focus(window, cx);
                 cx.on_next_frame(window, Lab::animate);
@@ -581,17 +628,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     while let Ok(((size, data), picture)) = results.recv().await {
                         if owner
                             .update_in(cx, |this: &mut Lab, window, cx| {
-                                let mut identity = data;
-                                if let Some(clocks) = identity.get_mut(26..34) {
-                                    clocks.fill(0.);
-                                }
-                                if this.extent == size && this.inputs == identity {
-                                    this.record_frame(cx.background_executor().now());
-                                    if let Some(old) = this.image.replace(picture) {
-                                        let _ = window.drop_image(old);
-                                    }
-                                    cx.notify();
-                                }
+                                this.accept((size, data), picture, window, cx);
                             })
                             .is_err()
                         {
@@ -605,6 +642,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 })
                 .detach();
                 Lab {
+                    #[cfg(target_os = "macos")]
+                    preview,
                     extent: [0, 0],
                     phase: [0.; 8],
                     scheduled: true,

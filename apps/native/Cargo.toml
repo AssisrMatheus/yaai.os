@@ -56,3 +56,16 @@ package = "gpui-pre-platform"
 version = "=0.3.14"
 default-features = false
 features = ["font-kit", "x11", "wayland"]
+
+# screen: docs/screens/dusk.screen.md
+# GPUI's existing MIT/Apache-2.0 bindings expose the preview's native layer.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+objc2 = "0.6.5"
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["NSView", "objc2-quartz-core"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = [
+  "CALayer",
+  "CAMetalLayer",
+  "CATransaction",
+  "objc2-core-foundation"
+] }
+raw-window-handle = "0.6.2"

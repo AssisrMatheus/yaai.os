@@ -1,7 +1,7 @@
 // screen: docs/screens/dusk.screen.md
 // Seed, 24 base values, style, 8 phases, cache flag, black point, camera, RGB stops and pixel dimensions.
 @group(0) @binding(0) var<storage,read> s: array<f32>;
-@group(0) @binding(1) var<storage,read_write> pixels: array<u32>;
+@group(0) @binding(1) var pixels: texture_storage_2d<bgra8unorm,write>;
 
 // One seed pass writes random fields. Animation passes only read them.
 @group(0) @binding(2) var<storage,read_write> film: array<vec4u>;
@@ -191,5 +191,5 @@ fn main(@builtin(global_invocation_id) id:vec3u){
     c=max(vec3f(0.),(c-cutoff)/(1.-cutoff));
     let mask=smoothstep(0.,.18,max(c.r,max(c.g,c.b)));
     c+=mask*s[17]*(sample.x*.62+sample.yzw*.15)*(.56+.72*sqrt(saturate(c.g)));
-    pixels[index]=pack4x8unorm(vec4f(c.bgr,1.));
+    textureStore(pixels,id.xy,vec4f(c,1.));
 }

@@ -25,7 +25,7 @@ runs:
         cache: pnpm
     - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
       with:
-        bun-version: 1.4.3
+        bun-version-file: .bun-version
     - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         path: |
@@ -40,3 +40,31 @@ runs:
       run: |
         rustc --version
         pnpm install --frozen-lockfile
+    # spec: docs/repo/ci.md#linux-renderer-prerequisites
+    - name: Prepare native playback libraries
+      if: inputs.key == 'build'
+      shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends meson ninja-build patchelf python3-jinja2 \
+          libass-dev libasound2-dev libavcodec-dev libavfilter-dev libavformat-dev libavutil-dev \
+          libswresample-dev libswscale-dev libfast-float-dev
+        build_library() {
+          local source=$1 revision=$2 digest=$3
+          shift 3
+          curl -fsSL --retry 3 "https://codeload.github.com/$source/tar.gz/$revision" -o "$revision.tar.gz"
+          echo "$digest  $revision.tar.gz" | sha256sum --check
+          tar -xzf "$revision.tar.gz"
+          meson setup "$revision-build" "${source##*/}-$revision" --prefix=/usr/local --libdir=lib \
+            --buildtype=release --wrap-mode=nodownload -Dauto_features=disabled "$@"
+          meson compile -C "$revision-build"
+          sudo meson install -C "$revision-build" --no-rebuild
+          sudo ldconfig
+        }
+        build_library haasn/libplacebo 275f7dea27924cdd34ab2e6c20e448b6bc4fab65 \
+          adbca47395410ada01414bc527e0103c716b9b758be857464c40e5ff0ec695be
+        build_library mpv-player/mpv b0841e8c4d156b8403dc1876c4cbd9011eb583f3 \
+          a4a79fa6ca728762ac407734b0f93dbcbba250c3bb3bf97b77a342042be802e4 \
+          -Dplain-gl=enabled -Dalsa=enabled
+        mpv --version

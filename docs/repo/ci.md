@@ -18,6 +18,8 @@ Use the Rust toolchain in `rust-toolchain.toml`, Node from `.nvmrc`, pnpm from `
 
 ## Linux renderer prerequisites
 
+The build job also prepares [[tooling/playback-runtime.tool]]. Read Bun from the root `.bun-version` so the packager and CI use the same executable version. Ubuntu 26.04 ships mpv 0.41.0. For the headless build, verify source archives by SHA-256 and build libplacebo 7.387.0 and mpv 0.42.0 with ALSA and the libmpv OpenGL interface. Install patchelf for library relocation. Only the build job needs these dependencies.
+
 The shared Ubuntu setup checks for Fontconfig, FreeType, XCB, xkbcommon and xkbcommon-x11 using `pkg-config`. When any are missing, it installs `pkg-config`, `libfontconfig-dev` and `libxkbcommon-x11-dev`, then repeats the check. The latter two packages pull in the FreeType, XCB and xkbcommon development files on Ubuntu 24.04. [Fontconfig package dependencies](https://packages.ubuntu.com/noble/libfontconfig-dev), [xkbcommon X11 package dependencies](https://packages.ubuntu.com/noble/libxkbcommon-x11-dev).
 
 On 2026-12-01 the published 0.3.14 platform archive forwarded the X11 and Wayland features to its Linux crate. The Linux crate enables the Wayland backend’s dynamic loading feature. **Inference.** Compiling this graph requires no Wayland development package. The sharded tests run the benchmark CLI’s Cargo correctness tests. Live presentation measurements require a separate compositor session as described in [[tooling/ui-bench.tool]]. [Platform manifest](https://docs.rs/crate/gpui-pre-platform/0.3.14/source/Cargo.toml), [Linux manifest](https://docs.rs/crate/gpui-pre-linux/0.3.14/source/Cargo.toml).

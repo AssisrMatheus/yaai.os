@@ -32,8 +32,27 @@ theme-vision = { version = "0.1.0", path = "../../packages/theme-vision" }
 yaai-youtube-source = { path = "../../packages/youtube-source", version = "0.1.0" }
 
 [dev-dependencies]
+wgpu = { version = "30.0.2", default-features = false, features = ["std", "metal", "vulkan", "wgsl"] }
+pollster = "0.4.0"
+bytemuck = "1.25.2"
+image = { version = "0.25.10", default-features = false }
+async-channel = "2.5.0"
+yaai-i18n = { path = "../../packages/i18n", version = "0.1.0" }
 tempfile = "3.27.0"
 
 [[test]]
 name = "environment"
 harness = false
+
+# screen: docs/screens/dusk.screen.md
+# Standalone development window. Reuse the GPUI stack and its locked MIT/Apache-2.0 GPU dependencies.
+[dev-dependencies.gpui]
+package = "gpui-pre"
+version = "=0.3.14"
+default-features = false
+
+[dev-dependencies.platform]
+package = "gpui-pre-platform"
+version = "=0.3.14"
+default-features = false
+features = ["font-kit", "x11", "wayland"]

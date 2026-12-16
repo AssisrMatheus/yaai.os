@@ -8,6 +8,18 @@ use yaai_i18n::{Bundle, Formatters, Locale, Message, Negotiation, Owner, negotia
 
 /// Keys whose text is intentionally the same as English in a locale: names, and true cognates.
 const COGNATES: &[(Locale, &str)] = &[
+    (Locale::FrCa, "core.dusk-dusk"),
+    (Locale::FrCa, "core.dusk-palette"),
+    (Locale::FrCa, "core.dusk-rotation"),
+    (Locale::FrCa, "core.dusk-zoom"),
+    (Locale::FrCa, "core.dusk-dunes"),
+    (Locale::FrCa, "core.dusk-fresnel"),
+    (Locale::FrCa, "core.dusk-aberration"),
+    (Locale::FrCa, "core.dusk-saturation"),
+    (Locale::PtBr, "core.dusk-dusk"),
+    (Locale::PtBr, "core.dusk-zoom"),
+    (Locale::PtBr, "core.dusk-fresnel"),
+    (Locale::PtBr, "core.dusk-eclipse"),
     (Locale::FrCa, "you-tube.resolution"),
     (Locale::PtBr, "you-tube.resolution"),
     (Locale::FrCa, "you-tube.resolution-check"),
@@ -90,6 +102,58 @@ fn text(message: Message<'_>, locale: Locale) -> String {
         .render(locale, &mut Formatters::new())
         .unwrap_or_else(|error| format!("<render failed: {error}>"))
 }
+
+/// Parameter-free shader inspector labels.
+const DUSK: &[Message<'static>] = &[
+    Message::CoreDuskAberration,
+    Message::CoreDuskBend,
+    Message::CoreDuskBlackPoint,
+    Message::CoreDuskBloom,
+    Message::CoreDuskSpeed,
+    Message::CoreDuskSwirl,
+    Message::CoreDuskRevolution,
+    Message::CoreDuskPan,
+    Message::CoreDuskZoomRate,
+    Message::CoreDuskRoll,
+    Message::CoreDuskBending,
+    Message::CoreDuskCurrent,
+    Message::CoreDuskIllumination,
+    Message::CoreDuskBlue,
+    Message::CoreDuskCamera,
+    Message::CoreDuskContrast,
+    Message::CoreDuskDunes,
+    Message::CoreDuskDusk,
+    Message::CoreDuskDust,
+    Message::CoreDuskEclipse,
+    Message::CoreDuskExposure,
+    Message::CoreDuskFacets,
+    Message::CoreDuskFilmGrain,
+    Message::CoreDuskFinish,
+    Message::CoreDuskFlares,
+    Message::CoreDuskFlow,
+    Message::CoreDuskFresnel,
+    Message::CoreDuskGrainSize,
+    Message::CoreDuskGreen,
+    Message::CoreDuskLensDistortion,
+    Message::CoreDuskLight,
+    Message::CoreDuskMotion,
+    Message::CoreDuskOrbit,
+    Message::CoreDuskPalette,
+    Message::CoreDuskRed,
+    Message::CoreDuskRegenerate,
+    Message::CoreDuskRenderFailed,
+    Message::CoreDuskRibbon,
+    Message::CoreDuskRotation,
+    Message::CoreDuskSaturation,
+    Message::CoreDuskScatter,
+    Message::CoreDuskShape,
+    Message::CoreDuskSphere,
+    Message::CoreDuskStars,
+    Message::CoreDuskVignette,
+    Message::CoreDuskWarmth,
+    Message::CoreDuskWhirl,
+    Message::CoreDuskZoom,
+];
 
 /// One value of every key, with sample arguments and `due` as the date.
 fn every_message(due: Date<Iso>) -> Vec<Message<'static>> {
@@ -189,6 +253,7 @@ fn every_message(due: Date<Iso>) -> Vec<Message<'static>> {
         Message::YouTubeWatchLaterVideo { title: "test" },
         Message::YouTubeWriteFailed,
     ];
+    messages.extend_from_slice(DUSK);
     messages.extend_from_slice(support::TV);
     messages.sort_by_key(Message::key);
     messages

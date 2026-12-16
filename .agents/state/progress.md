@@ -1,5 +1,6 @@
 # Progress
 
+- T-129 accepted. [Dusk shader inspector](handoff/2026-12-16-dusk.md) running on Mac. Open 2, blocked 1, done 126.
 - T-128 accepted. [Shield deployment](handoff/2026-12-16-shield.md) verified. Open 2, blocked 1, done 125.
 - T-127 accepted. [NASA placement and framing](handoff/2026-12-16-tv-backdrop.md) verified on the emulator. Open 2, blocked 1, done 124.
 - T-126 accepted. [TV 0.1.6](handoff/2026-12-14-tv-016.md) published and installed on Shield. Open 2, blocked 1, done 123.

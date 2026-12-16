@@ -1,5 +1,11 @@
 # @yaai/tv
 
+## 0.1.9
+
+### Patch Changes
+
+- 26aaa82: The screensaver moves the clock between corners and shows NASA photo credits when available. Text and icons are slightly transparent. With reduced motion on, still scenes change without a fade.
+
 ## 0.1.8
 
 ### Patch Changes

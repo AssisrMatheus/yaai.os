@@ -1,5 +1,6 @@
 # Progress
 
+- T-141 accepted. [Shield Live categories](handoff/2026-12-16-live-categories.md) ready for review. Open 2, blocked 1, done 138.
 - T-140 accepted. [Dusk loop](handoff/2026-12-16-loop.md) ready for review. Open 2, blocked 1, done 137.
 - T-139 accepted. [Shield README tour](handoff/2026-12-16-readme.md) ready for owner review. Open 2, blocked 1, done 136.
 - T-099 [HY450 timer investigation](handoff/2026-12-16-hy450-timer.md) confirmed Android denies shutdown. Open 2, blocked 1, done 135.

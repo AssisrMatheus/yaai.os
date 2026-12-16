@@ -1,5 +1,6 @@
 # Progress
 
+- T-132 accepted. [TV Dusk rotation](handoff/2026-12-16-dusk-tv.md) verified on emulator. Open 2, blocked 1, done 129.
 - T-131 [Dusk camera restart](handoff/2026-12-16-dusk-restart.md) complete. One updated Dusk process running. Open 2, blocked 1, done 128.
 - T-131 accepted. [Dusk nebula and camera](handoff/2026-12-16-dusk-nebula.md). Open 2, blocked 1, done 128.
 - T-130 accepted. [Dusk Metal](handoff/2026-12-16-dusk-metal.md) verified on Mac. Open 2, blocked 1, done 127.

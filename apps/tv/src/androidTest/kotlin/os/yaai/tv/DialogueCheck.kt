@@ -170,10 +170,12 @@ class DialogueCheck : Instrumentation() {
             home.findViewById<HomeBackdrop>(R.id.backdrop).show(null, false, false)
             check(backdrop.visibility == android.view.View.GONE)
             var sample: IdleMedia? = null
-            val idle = Screensaver(host, { false }) { sample }
+            val primary = host.getColor(ViewerColor.SKY.color)
+            val idle = Screensaver(host, { false }, { primary }) { sample }
             for (item in listOf(null, IdleMedia("Film", false, true), IdleMedia("Track", true, false))) {
                 sample = item
                 idle.preview()
+                check(host.findViewById<OrbitPhotos>(R.id.orbit).primary == primary)
                 val title = host.findViewById<android.widget.TextView>(R.id.saver_title)
                 val state = host.findViewById<android.widget.TextView>(R.id.saver_state)
                 check(title.isShown == (item != null))

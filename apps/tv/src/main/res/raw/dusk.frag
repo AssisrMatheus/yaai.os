@@ -5,7 +5,8 @@
 precision highp float;
 precision highp int;
 uniform float s[40];
-uniform vec3 colors[4];
+uniform vec3 colors[6];
+uniform int accentCount;
 uniform vec2 size;
 out vec4 pixel;
 
@@ -21,9 +22,15 @@ float hash(vec2 p) {
 }
 
 vec3 palette(float t) {
-    float x=saturate(t)*3.;
-    int i=min(2,int(x));
-    return mix(colors[i],colors[i+1],smoothstep(0.,1.,x-float(i)));
+    float u=saturate(t);
+    float x=u*float(accentCount-1);
+    int i=min(accentCount-2,int(x));
+    vec3 accent=mix(colors[i+1],colors[i+2],smoothstep(0.,1.,x-float(i)));
+    float warmth=(s[21]-.5)*.86;
+    accent*=vec3(1.+warmth,1.,1.-warmth);
+    // Keep the centre pure and let the accents emerge towards either end.
+    float weight=.48*smoothstep(0.,.5,abs(u-.5));
+    return mix(colors[0],accent,weight)*mix(.38,1.32,u);
 }
 
 vec2 rotate(vec2 p,float a) {
@@ -51,7 +58,8 @@ vec3 stars(vec2 p,float scale,float probability) {
 
 vec3 starlight(vec3 energy) {
     vec3 tint=palette(energy.z);
-    return (energy.x*(1.+tint)+energy.y*s[14]*(.7+tint)) * 2.;
+    float flicker=1.+.02*sin(energy.z*6.283+s[34]*(.8+energy.z));
+    return (energy.x*(1.+tint)+energy.y*s[14]*(.7+tint)) * (2.*flicker);
 }
 
 // Irregular clusters of dim motes, with a few larger highlights.
@@ -218,8 +226,8 @@ void main() {
     float density=.5+.25*sin(17.*uv.x+sin(11.*uv.y)+s[0])+.25*cos(14.*uv.y-5.*uv.x);
     float fleck=motes(uv+7.,149.,.024+.12*density)+.5*motes(rotate(uv,.72)+9.,233.,.07*density);
     c+=s[15]*fleck*(.46+.54*palette(hash(floor(xy/4.))))*1.55;
-    c+=(colors[0]+colors[1]+colors[2]+colors[3])*.007;
-    c*=exp2((s[23]-.5)*3.)*vec3(1.+(s[21]-.5)*.86,1.,1.-(s[21]-.5)*.86);
+    c+=colors[0]*.028;
+    c*=exp2((s[23]-.5)*3.);
     c=mix(vec3(dot(c,vec3(.213,.715,.072))),c,2.*s[22]);
     c=(c-.36)*exp2((s[20]-.5)*2.)+.36;
     c*=exp(-s[24]*dot(uv,uv)*1.78);

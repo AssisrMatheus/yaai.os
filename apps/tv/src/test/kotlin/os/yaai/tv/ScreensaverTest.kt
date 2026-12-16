@@ -85,6 +85,7 @@ class DuskTest {
             advance(frame, 0f)
             val initial = frame.copyOf()
             advance(frame, 1f)
+            assertEquals(1f, frame[34])
             assertEquals(initial[0], frame[0])
             for (i in 1..2) assertTrue(kotlin.math.abs(frame[i] - initial[i]) <= .0013f)
             advance(frame, 30f)
@@ -94,8 +95,19 @@ class DuskTest {
         }
     }
 
-    @Test fun viewerPrimaryIsTheMainPaletteStop() {
-        val colors = duskPalette(0xff31ab92.toInt())
-        assertEquals(listOf(49 / 255f, 171 / 255f, 146 / 255f), colors.slice(6..8))
+    @Test fun twoToFiveRandomAccentsStayFixedWhenTheViewerChanges() {
+        val counts = mutableSetOf<Int>()
+        val palettes = mutableSetOf<List<Float>>()
+        for (seed in 0..255) {
+            val colors = duskPalette(0xff31ab92.toInt(), seed)
+            val other = duskPalette(0xff0055ff.toInt(), seed)
+            assertEquals(listOf(49 / 255f, 171 / 255f, 146 / 255f), colors.take(3))
+            assertEquals(colors.drop(3), other.drop(3))
+            assertTrue(colors.all { it in 0f..1f })
+            counts.add(colors.size / 3 - 1)
+            palettes.add(colors.drop(3))
+        }
+        assertEquals(setOf(2, 3, 4, 5), counts)
+        assertEquals(256, palettes.size)
     }
 }

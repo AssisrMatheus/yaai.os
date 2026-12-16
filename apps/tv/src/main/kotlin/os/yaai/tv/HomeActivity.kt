@@ -4581,7 +4581,7 @@ class HomeActivity : Activity() {
     }
 
     // screen: docs/screens/tv-screensaver.screen.md#lifecycle
-    private val saver = Screensaver(this, { motion }) {
+    private val saver = Screensaver(this, { motion }, { getColor(ViewerColor.from(preferences).color) }) {
         val video = videoLayer
         if (video == null) liveTv.idleMedia
         else if (playbackState in listOf("failed", "ended")) null

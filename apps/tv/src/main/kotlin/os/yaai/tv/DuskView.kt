@@ -53,12 +53,13 @@ internal class DuskView(
         private val thread = HandlerThread("Dusk").apply { start() }
         private val queue = Handler(thread.looper)
         private val inputs = scene.inputs()
-        private var colors = duskPalette(color)
+        private var colors = duskPalette(color, scene.seed)
         private var display = EGL_NO_DISPLAY
         private var surface = EGL_NO_SURFACE
         private var eglContext = EGL_NO_CONTEXT
         private var uniforms = -1
         private var palette = -1
+        private var accentCount = -1
         private var size = -1
         private var origin = 0L
         private var broken = false
@@ -88,7 +89,7 @@ internal class DuskView(
 
         fun recolor(value: Int) {
             queue.post {
-                colors = duskPalette(value)
+                colors = duskPalette(value, scene.seed)
                 if (!moving) render()
             }
         }
@@ -137,8 +138,9 @@ internal class DuskView(
             glUseProgram(program)
             uniforms = glGetUniformLocation(program, "s[0]")
             palette = glGetUniformLocation(program, "colors[0]")
+            accentCount = glGetUniformLocation(program, "accentCount")
             size = glGetUniformLocation(program, "size")
-            check(minOf(uniforms, palette, size) >= 0)
+            check(minOf(uniforms, palette, size, accentCount) >= 0)
         }
 
         private fun render() {
@@ -148,7 +150,8 @@ internal class DuskView(
             glViewport(0, 0, w, h)
             glUniform2f(size, w.toFloat(), h.toFloat())
             glUniform1fv(uniforms, inputs.size, inputs, 0)
-            glUniform3fv(palette, 4, colors, 0)
+            glUniform1i(accentCount, colors.size / 3 - 1)
+            glUniform3fv(palette, colors.size / 3, colors, 0)
             glDrawArrays(GL_TRIANGLES, 0, 3)
             if (glGetError() != GL_NO_ERROR || !eglSwapBuffers(display, surface)) fail()
             else {

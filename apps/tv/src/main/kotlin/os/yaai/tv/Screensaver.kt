@@ -24,6 +24,7 @@ private const val DIM_ALPHA = .78f
 internal class Screensaver(
     private val host: Activity,
     private val motion: () -> Boolean,
+    private val primary: () -> Int = { host.viewerPrimary() },
     private val media: () -> IdleMedia?
 ) {
     private val preferences by lazy { host.getSharedPreferences("screensaver", Context.MODE_PRIVATE) }
@@ -128,7 +129,9 @@ internal class Screensaver(
             view.alpha = 0f
             view.animate().alpha(1f).setDuration(host.resources.getInteger(R.integer.collection_slide).toLong()).start()
         }
-        view.findViewById<OrbitPhotos>(R.id.orbit).start(moving)
+        val background = view.findViewById<OrbitPhotos>(R.id.orbit)
+        background.primary = primary()
+        background.start(moving)
         describe(current)
     }
 

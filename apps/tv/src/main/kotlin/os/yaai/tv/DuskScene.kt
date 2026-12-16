@@ -47,6 +47,7 @@ internal data class DuskScene(
     }
 
     fun advance(s: FloatArray, seconds: Float) {
+        s[34] = seconds // Star clock, independent of camera speed.
         val phase = seconds * speed * speed / 28000f
         for (i in 26..33) s[i] = phase
         // A small travelling offset also moves the presets with zero base strength.
@@ -56,15 +57,17 @@ internal data class DuskScene(
     }
 }
 
-// Two central stops keep the viewer's colour dominant across the light field.
-internal fun duskPalette(primary: Int): FloatArray {
-    val colors = FloatArray(12)
-    for (i in 0..2) {
-        val channel = ((primary shr (16 - 8 * i)) and 255) / 255f
-        colors[i] = channel * .26f
-        colors[3 + i] = channel * .78f
-        colors[6 + i] = channel
-        colors[9 + i] = channel * .42f + .58f
+// Stop zero belongs to the viewer. Replaying the seed keeps the other stops
+// fixed as the picker changes focus, including during a dissolve.
+internal fun duskPalette(primary: Int, seed: Int): FloatArray {
+    val random = Random(seed)
+    val accents = random.nextInt(2, 6)
+    val colors = FloatArray(3 * (1 + accents))
+    for (i in 0..2) colors[i] = ((primary shr (16 - 8 * i)) and 255) / 255f
+    for (stop in 1..accents) {
+        // Shuffle a bright, a midtone and a dark channel to avoid muddy greys.
+        val channels = listOf(random.nextInt(180, 256), random.nextInt(80, 180), random.nextInt(16, 80))
+        channels.shuffled(random).forEachIndexed { i, value -> colors[3 * stop + i] = value / 255f }
     }
     return colors
 }

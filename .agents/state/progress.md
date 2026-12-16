@@ -1,5 +1,6 @@
 # Progress
 
+- T-135 accepted. [TV 0.1.8](handoff/2026-12-16-shield-018.md) published and installed on Shield. T-133 superseded. Open 2, blocked 1, done 132.
 - T-134 accepted. [TV Dusk colours](handoff/2026-12-16-dusk-colors.md). T-133 private publication pending. Open 3, blocked 1, done 130.
 - T-132 accepted. [TV Dusk rotation](handoff/2026-12-16-dusk-tv.md) verified on emulator. Open 2, blocked 1, done 129.
 - T-131 [Dusk camera restart](handoff/2026-12-16-dusk-restart.md) complete. One updated Dusk process running. Open 2, blocked 1, done 128.

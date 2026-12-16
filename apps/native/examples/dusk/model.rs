@@ -330,6 +330,31 @@ mod tests {
     }
 
     #[test]
+    fn camera_rates_change_one_channel_at_a_time() {
+        let mut model = Model::default();
+        model.update(Edit::Group(3));
+        let before = model.rates();
+        for row in 10..=12 {
+            model.update(Edit::Set(row, 75));
+            let changed = model.rates();
+            model.update(Edit::Toggle(model.index(row)));
+            let paused = model.rates();
+            for (channel, ((base, faster), stopped)) in
+                before.into_iter().zip(changed).zip(paused).enumerate()
+            {
+                if row == channel.saturating_add(8) {
+                    assert!(faster > base);
+                    assert_eq!(stopped.to_bits(), 0_f64.to_bits());
+                } else {
+                    assert_eq!(base.to_bits(), faster.to_bits());
+                    assert_eq!(base.to_bits(), stopped.to_bits());
+                }
+            }
+            model.update(Edit::Set(row, 50));
+        }
+    }
+
+    #[test]
     fn selection_and_navigation_keep_the_frame() {
         let mut model = Model::default();
         let before = model.inputs();

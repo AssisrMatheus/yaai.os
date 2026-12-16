@@ -359,6 +359,32 @@ mod tests {
 
     #[test]
     #[ignore = "requires a compute adapter"]
+    fn camera_channels_move_independently_and_respect_range() -> Result<()> {
+        let mut gpu = pollster::block_on(Renderer::new(&wgpu::Instance::default(), None))?;
+        gpu.resize([413, 281])?;
+        let mut model = Model::default();
+        for style in 0..5 {
+            model.update(Edit::Style(style));
+            let still = gpu.render(&model.inputs())?;
+            for phase in 28..=30 {
+                let mut moving = model.inputs();
+                *moving.get_mut(phase).ok_or("camera phase")? = 0.6;
+                assert!(
+                    still != gpu.render(&moving)?,
+                    "style {style}, phase {phase}"
+                );
+                *moving.get_mut(36).ok_or("camera range")? = 0.;
+                assert!(
+                    still == gpu.render(&moving)?,
+                    "range bypass {style}, phase {phase}"
+                );
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
+    #[ignore = "requires a compute adapter"]
     fn nebula_replays_drifts_and_bypasses() -> Result<()> {
         let mut gpu = pollster::block_on(Renderer::new(&wgpu::Instance::default(), None))?;
         gpu.resize([621, 357])?;

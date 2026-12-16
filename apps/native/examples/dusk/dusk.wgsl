@@ -80,15 +80,23 @@ fn gas(p:vec2f)->f32 {
     return 2.*mix(a,b,w.y)-1.;
 }
 
+// Separate periodic clocks keep rate edits continuous across the phase wrap.
+// Depth scales translation only, so distant gas lags the foreground.
+fn cameraPoint(uv:vec2f,depth:f32)->vec2f {
+    let position=vec2f(.29*sin(2.*s[28]),.16*sin(3.*s[28]));
+    let dolly=.78*sin(2.*s[29]);
+    let roll=.91*sin(s[30])+.09*sin(3.*s[30]);
+    let zoom=exp2(1.-2.*s[5]+s[36]*dolly);
+    return rotate(uv,s[36]*roll)*zoom+s[36]*depth*position;
+}
+
 // A warped sheet of luminous gas with narrow folds and absorbing dust lanes.
 // Sample once per pixel, shared across the three chromatic lens rays.
 fn nebula(uv:vec2f)->vec3f {
     if s[37]==0. {return vec3f(0.);}
     let seed=vec2f(s[0],12.);
     let drift=vec2f(sin(s[32]),cos(s[32]));
-    let pan=s[36]*vec2f(.23*sin(2.*s[28]),.125*sin(3.*s[28]));
-    let zoom=exp2(1.-2.*s[5]+s[36]*.55*sin(2.*s[29]));
-    let sky=rotate(uv,.34*s[36]*sin(s[30]))*zoom+.7*pan;
+    let sky=cameraPoint(uv,.7);
     let center=(vec2f(hash(seed+13.),hash(seed+14.))-.5)*vec2f(.42,.25);
     let p=(sky-center)*exp2(1.-2.*s[38])*(1.+s[3]*dot(uv,uv));
     let angle=(s[4]-.5)*6.283+(hash(seed+15.)-.5)*1.9;
@@ -126,13 +134,10 @@ fn scene(uv:vec2f,cloud:vec3f)->vec3f {
     let flow=s[6]*(1.+.23*sin(2.*s[32]));
     let luminosity=1.+.12*sin(3.*s[33]);
     let center=(vec2f(hash(seed+1.),hash(seed+2.))-.5)*vec2f(.44,.30);
-    // Dolly through the field while tracking an elliptical path past the focus.
-    let travel=s[36]*vec2f(.23*sin(2.*s[28]),.125*sin(3.*s[28]));
-    let zoom=exp2(1.-2.*s[5]+s[36]*.55*sin(2.*s[29]));
-    let camera=rotate(uv,.34*s[36]*sin(s[30]))*zoom+travel;
+    let camera=cameraPoint(uv,1.);
     let p=(camera-center)*(1.+s[3]*dot(uv,uv)*1.6);
     let radius=length(p);
-    let angle=.16*sin(s[30])+(s[4]-.5)*6.283+(hash(seed+3.)-.5)*1.2;
+    let angle=(s[4]-.5)*6.283+(hash(seed+3.)-.5)*1.2;
     // A steady rotation carries the inner ribbon through a full turn.
     // A travelling twist winds and unwinds the outer arms at different radii.
     let handed=select(-1.,1.,hash(seed+4.)>.5);

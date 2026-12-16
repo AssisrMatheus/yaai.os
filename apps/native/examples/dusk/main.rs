@@ -606,6 +606,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         })?;
     let mut model = Model::default();
     model.update(Edit::Style(4));
+    model.update(Edit::Group(3));
     let inputs = model.inputs();
 
     platform::application().run(move |cx| {

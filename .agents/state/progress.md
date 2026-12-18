@@ -1,5 +1,6 @@
 # Progress
 
+- T-146 accepted. [Prefetch on focus intent](handoff/2026-12-18-prefetch.md) installed on Shield. Open 2, blocked 1, done 143.
 - T-145 accepted. [Search panel and filters](handoff/2026-12-18-search.md) installed on Shield. Open 2, blocked 1, done 142.
 - T-144 implemented. [Shelf edge previews](handoff/2026-12-18-shelf-previews.md) verified on Shield, independent validation pending. Open 2, blocked 1, done 141.
 - T-143 accepted. [YouTube startup](handoff/2026-12-18-youtube-start.md) verified on Shield. Open 2, blocked 1, done 140.

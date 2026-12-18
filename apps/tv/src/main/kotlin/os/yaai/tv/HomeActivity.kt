@@ -730,8 +730,13 @@ class HomeActivity : Activity() {
         val last = tabIntent
         if (last != null && last.first == selected && last.second == activeTab && now - last.third < 45_000) return
         tabIntent = Triple(selected, activeTab, now)
-        actions.removeIf { it.kind in Warm.kinds }
+        dropQueuedPrefetch()
         prefetchRoutes(selected, activeTab).forEach { prefetch(it) }
+    }
+
+    // A recording whose queued preparation is discarded may be prepared again on its next focus.
+    private fun dropQueuedPrefetch() {
+        if (actions.removeIf { it.kind in Warm.kinds }) preparedRecording = null
     }
 
     // The profile page prefetches the destination that selecting this profile opens.
@@ -741,7 +746,7 @@ class HomeActivity : Activity() {
         val last = profileIntent
         if (last != null && last.first == viewer && now - last.second < 45_000) return
         profileIntent = viewer to now
-        actions.removeIf { it.kind in Warm.kinds }
+        dropQueuedPrefetch()
         when {
             choosingForHome -> prefetch(PrefetchRoute.HOME, viewer)
             choosingForYouTube -> prefetch(PrefetchRoute.VIDEOS, viewer)
@@ -1161,7 +1166,9 @@ class HomeActivity : Activity() {
     private fun nextAction(): Int {
         do {
             current = actions.take()
-        } while ((current.lookup != null || current.kind in Warm.kinds) && !itemCurrent())
+            val skipped = (current.lookup != null || current.kind in Warm.kinds) && !itemCurrent()
+            if (skipped && current.kind == Warm.RECORDING) runOnUiThread { preparedRecording = null }
+        } while (skipped)
         return current.kind
     }
 
@@ -2547,6 +2554,8 @@ class HomeActivity : Activity() {
                             accountTemporary = response.optBoolean("temporary"))
                     }
                 }
+                // Play consumes the prepared plan, so a later focus on this recording prepares it again.
+                preparedRecording = null
                 actions.offer(Action(28, 0, ticket, historyItem(id, session).put(key).toString(), owner, lookup = reply))
                 return
             }

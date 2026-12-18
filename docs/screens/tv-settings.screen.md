@@ -66,6 +66,8 @@ Reach common switches in one activation within their group. Show a choice list f
 
 Open Edit profile to see the active viewer’s avatar and name. Rename shows the current name as a placeholder in an empty field so typing replaces it even on keyboards that collapse selections. Cancelling leaves the current name unchanged. Trim and validate as in [[specs/profile-store.spec#Device storage]]. Save by profile ID without switching sessions. Offer Avatar and the same Primary color choices as Appearance. Preview the emoji on each color. Saving updates Home, Settings and the profile picker.
 
+Clear search history sits last. It forgets the active viewer’s remembered searches after one confirmation and leaves other profiles untouched. Report the result in place and stay on the row.
+
 Avatar opens a six-column grid of 24 emoji on the viewer’s primary color. Start on the saved choice and distinguish its check from the focus ring. Directions move in the grid, OK or a pointer saves and Back cancels. Return to the edited row. Use the first emoji for existing profiles without a choice.
 
 ### Subtitles

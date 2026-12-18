@@ -48,7 +48,8 @@ On mixed Home share displayed video IDs across discovery and Watch later, includ
 
 ### Video tile labels
 
-- Return optional channel, views, publication and duration labels from the same playable TV tile. Leave them absent in the initial Data API and lockup results. Keep the video when labels are missing or ambiguous.
+- Return optional channel, views, publication and duration labels from the same playable TV tile. Leave them absent in the initial Data API results. Keep the video when labels are missing or ambiguous.
+- A `lockupViewModel` entry carries the same labels in its own rows. Read the channel from a first metadata row of exactly one part. Read the single thumbnail badge: the live style marks a broadcast, the default style with a valid clock gives the duration. On a broadcast, read the audience from a second row of one numeric part. On a recording, read views then publication from a second row of exactly two numeric parts. Any other shape leaves those labels absent. Ignore row badges. Mark an accepted music entry as music.
 - For a visible TV recording missing a channel or upload age, the TV worker may fill gaps one at a time using a read-only signed `next` call (action 46). Allow the same fallback for the current recording missing playback labels. Match the requested video and primary owner. Read only the owner title, relative `dateText` and recording view count, ignoring live counts, absolute dates, suggestions, tracking and account controls. Never report play or change history. Discard stale results on viewer or feed changes.
 - Preserve Unicode and provider formatting. Trim surrounding whitespace and reject blank labels, control characters, direction overrides and labels over 256 UTF-8 bytes. Ignore badges, menus and accessibility prose.
 
@@ -56,9 +57,9 @@ On mixed Home share displayed video IDs across discovery and Watch later, includ
 
 - Use the signed-in TV client for both reads. Send a trimmed nonblank `query` to `search` or `browseId` of `FEsubscriptions` to `browse`. Subsequent calls send only the opaque continuation and client context to the same endpoint. Reject blank terms and blank cursors before sending.
 - Search reads the first result shelf's horizontal list and its own continuation. Skip one leading TV filter cluster when present. Never search past an empty or unknown first result row. Exclude later shelves, including recommendations and related searches. Continue through the horizontal list, grid or first shelf of a section continuation returned by the search endpoint.
-- Accept direct video tiles and direct `lockupViewModel` video entries only. For the latter require a title and matching content and tap target identifiers. In search also accept music entries with the same direct video watch action. Skip sponsored entries, channels, Shorts and nested menu targets.
+- Accept direct video tiles and direct `lockupViewModel` video entries only. For the latter require a title and matching content and tap target identifiers. In search also accept music entries with the same direct video watch action. Accept direct channel tiles and `lockupViewModel` channel entries when the canonical channel ID matches the primary browse action. Keep channels separate from playable indices. Selection (action 47) opens the verified Videos shelf of a channel from this account’s current search without changing the search cursor or subscription controls. List every upload on that shelf in shelf order, including one the search already returned. Skip sponsored entries, Shorts and nested menu targets.
 - Subscriptions reads the account's `FEsubscriptions` tab or its direct TV surface. Accept a standalone upload grid or untitled upload shelves of up to three items each. Ignore mixed-layout recommendation grids, titled shelves, long shelves and other tabs. Continue through the section list or grid using only the list's own token.
-- Keep playable video tiles with valid identifiers and titles in source order. Ignore ads, promotions, Shorts, channels, nested menu actions and their cursors. Preserve empty lists, reject unrecognized roots and propagate request failures. Never substitute another feed.
+- Keep playable video tiles with valid identifiers and titles in source order. Ignore ads, promotions, Shorts, subscription feed channels, nested menu actions and their cursors. Preserve empty lists, reject unrecognized roots and propagate request failures. Never substitute another feed.
 
 ### Watch later membership
 
@@ -127,11 +128,12 @@ On explicit request resolve the selected video's live chat continuation from TV 
 
 - The TV client name `TVHTML5`, version and user agent are pinned from SmartTube's MediaServiceCore at `04c8dff`. A provider rejection of that client breaks every TV endpoint until the pin is updated.
 - Search relies on the first results shelf identified by SmartTube's `SearchResultHelper`. The signed TV layout can prefix that shelf with a `clusterShelfRenderer` containing a clusters array and return `LOCKUP_CONTENT_TYPE_MUSIC` videos. Subscription upload rows follow `BrowseHelper` and the TV fixtures from August 2025 and February 2026, with a shorter final row allowed.
+- Search `lockupViewModel` entries follow the signed TV responses captured in December 2026. Labels come from `metadata.lockupMetadataViewModel.metadata.contentMetadataViewModel.metadataRows[].metadataParts[].text.content`, the clock or live state from the single `thumbnailBottomOverlayViewModel.badges[].thumbnailBadgeViewModel.badgeStyle` (`THUMBNAIL_OVERLAY_BADGE_STYLE_DEFAULT` or `THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE`) and artwork from `contentImage.thumbnailViewModel.image.sources`. Channels arrive as `TILE_CONTENT_TYPE_CHANNEL` tiles or `LOCKUP_CONTENT_TYPE_CHANNEL` entries whose tap command is a `browseEndpoint`.
 - Browse identifiers and parameters (`FEhistory`, `FEmy_youtube` with `cAc%3D`, `FEtrending` with `6gQJRkVleHBsb3Jl`), the `tileRenderer`, `likeStatus`, `playlistAddToOptionRenderer`, `comment-item-section` and `commentRenderer` shapes, and the statistics query parameters follow the same reference.
 
 ### Community services
 
-- Desktop and Android workers use optional DeArrow branding and SponsorBlock segment lookups for [[screens/youtube-home.screen]]. Only canonical eleven-character video IDs qualify. Send four lowercase hexadecimal digits of the SHA-256 digest for lookups and select the matching entry locally. Only the selected thumbnail request carries the ID and frame time.
+- Desktop and Android workers use optional DeArrow branding and SponsorBlock segment lookups for [[screens/youtube-home.screen]]. Only canonical eleven-character video IDs qualify. Send four lowercase hexadecimal digits of the SHA-256 digest for lookups and select the matching entry locally. Only the selected thumbnail request carries the ID and frame time. TV search uses the same segment lookup to learn whether a result carries a reported paid promotion, only while the viewer filters by it ([[screens/tv-search.screen#Filters]]).
 - Allow credential-free HTTPS GETs to `sponsor.ajay.app` and `dearrow-thumb.ajay.app` only. Verify host and certificate, refuse redirects, user information and explicit ports, and stop on cancellation or after five seconds. Limit JSON to 1 MiB and images to 2 MiB. Keep the original artwork and title or continue without skips on failure.
 - Use the first non-original locked or non-negatively rated submission for each replacement. Keep `>` until the TV formatter has protected the indicated words. Otherwise strip `>`, collapse whitespace and reject remaining control characters or empty titles. Accept only finite non-negative thumbnail times.
 - Keep up to 64 intervals of at least one second in start order. On TV accept only `sponsor` and `selfpromo` with `skip` or `mute` actions. Treat an omitted action as a skip. Keep desktop limited to sponsor skips. Only skips enter the seek list. Once per playback session, seek to a segment’s end on confirmed position inside it with more than half a second remaining. Ignore duration differences over two seconds when both durations are known.
@@ -146,6 +148,7 @@ On explicit request resolve the selected video's live chat continuation from TV 
 
 - `packages/youtube-source/`
 - `apps/tv/src/youtube.rs`
+- `apps/tv/src/uploads.rs`
 - `apps/tv/src/youtube/choices.rs`
 - `apps/tv/src/youtube/home.rs`
 - `apps/tv/src/youtube/chat.rs`

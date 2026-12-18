@@ -21,6 +21,8 @@ Supply the registered public client ID as the Gradle property `twitchClientId` o
 
 ### Directory
 
+- Search up to 100 matching live channels on Helix for the active viewer. Confirm the returned logins in one streams request and preserve channel search order. Skip offline results and never request unfiltered streams.
+
 - `following` resolves the viewer from the bearer token, then reads followed live broadcasts in provider order. Follow cursors in pages of 100 up to Twitch's 2,000 followed broadcasters. Drop duplicate stream IDs after their first appearance and reject stalled pagination.
 - `recent` batches up to 100 comma-separated logins into one live lookup. Never issue an unfiltered lookup for an empty or invalid history.
 - `popular` and `category` request the first 100 live streams overall or for one numeric Twitch game ID. `categories` requests up to 100 top games with optional IGDB IDs and box art. Keep these independent so the host can defer and parallelize reads.
@@ -40,7 +42,7 @@ Read global and channel chat badge sets from authenticated Helix when chat opens
 
 - Use one pooled HTTPS client on workers, with certificate and hostname verification, fixed Twitch origins, no redirects, eight seconds per request and a 1 MiB body limit. No frame work runs in this adapter.
 - Return a stable error code on malformed input, denied credentials, transport or response failures. Keep an empty directory distinct from a failed read. Never pass through provider error bodies.
-- Accepted couplings are Twitch public device grants, validation, Helix game and stream schemas, cursor pagination and Twitch CDN artwork templates.
+- Accepted couplings are Twitch public device grants, validation, Helix game and stream schemas, Helix `search/channels` with `live_only`, `is_live` and `broadcaster_login`, cursor pagination and Twitch CDN artwork templates.
 
 ## Covers
 

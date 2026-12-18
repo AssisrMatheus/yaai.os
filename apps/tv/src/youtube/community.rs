@@ -113,6 +113,26 @@ extern "system" fn Java_os_yaai_tv_Community_sponsors<'local>(
         .resolve::<ThrowRuntimeExAndDefault>()
 }
 
+/// Whether a grid result carries a reported paid promotion: 1 yes, 0 no, -1 unknown.
+/// References are valid only for the duration of this JVM call.
+#[expect(unsafe_code, reason = "JNI entry point")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_os_yaai_tv_Community_sponsored<'local>(
+    mut unowned: EnvUnowned<'local>,
+    _host: JObject<'local>,
+    id: i64,
+    video: JString<'local>,
+) -> i32 {
+    unowned
+        .with_env(|_env| {
+            let answer = flag(&GRID, id).and_then(|cancelled| {
+                community::sponsored(&video.to_string(), &|| cancelled.load(Ordering::Relaxed)).ok()
+            });
+            Ok::<_, jni::errors::Error>(answer.map_or(-1, i32::from))
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
+}
+
 /// Read only the current recording's pending skips. Return a target in seconds, or zero.
 /// JVM supplies primitives matching the sole private native declaration.
 #[expect(unsafe_code, reason = "JNI entry point")]

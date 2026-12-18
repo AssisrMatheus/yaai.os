@@ -312,6 +312,16 @@ pub(super) struct Browser {
 }
 
 impl Browser {
+    /// Home requests landscapes. Search and library folders use the primary cover.
+    /// spec: docs/specs/tv-library.spec.md#browse
+    pub(super) fn prefers_primary(&self, home_shelf: Option<super::Shelf>) -> bool {
+        match self.read {
+            None => home_shelf.is_none(),
+            Some(Read::Home) => false,
+            Some(Read::Folder(_) | Read::Shuffle(_) | Read::More(_)) => true,
+        }
+    }
+
     /// Check the old generation before replacing it. The host cannot supply keys.
     pub(super) fn begin(
         &mut self,
@@ -642,6 +652,16 @@ mod tests {
     use crate::library::{MediaKind, Row, jellyfin::Jellyfin, mixed::Group, plex::Plex};
     use serde_json::json;
     use yaai_services::queue::ProfileId;
+
+    /// spec: docs/specs/tv-library.spec.md#browse
+    #[test]
+    fn search_prefers_posters_while_both_home_routes_keep_backdrops() {
+        let mut browser = Browser::default();
+        assert!(browser.prefers_primary(None));
+        assert!(!browser.prefers_primary(Some(crate::library::Shelf::Mixed)));
+        browser.begin("", &json!({}), None).expect("catalog home");
+        assert!(!browser.prefers_primary(None));
+    }
 
     /// spec: docs/specs/tv-library.spec.md#queue
     #[test]

@@ -80,6 +80,8 @@ enum Operation {
     Badges,
     /// Read current broadcasts of followed channels.
     Following,
+    /// Find live channels and resolve their current streams.
+    Search,
     /// Check selected channels for current broadcasts.
     Recent,
     /// Read the leading broadcasts.
@@ -177,6 +179,7 @@ fn execute(
             })
         }
         Operation::Categories => rows(&fetch(get("games/top"))?, game),
+        Operation::Search => search(argument, get, fetch),
         Operation::Recent | Operation::Popular | Operation::Category => {
             let mut page = get("streams").query(&[("type", "live")]);
             if action == Operation::Recent {
@@ -199,6 +202,42 @@ fn execute(
             rows(&result, stream)
         }
     }
+}
+
+/// Search returns channel profiles. Resolve streams separately to obtain current previews and IDs.
+/// spec: docs/specs/twitch.spec.md#directory
+fn search(
+    argument: &str,
+    get: impl Fn(&str) -> RequestBuilder,
+    mut fetch: impl FnMut(RequestBuilder) -> Result<Value, Error>,
+) -> Result<Value, Error> {
+    let query = argument.trim();
+    if query.is_empty() || query.len() > MAX_FIELD || query.chars().any(char::is_control) {
+        return Err(Error::Invalid);
+    }
+    let channels = fetch(get("search/channels").query(&[("query", query), ("live_only", "true")]))?;
+    let mut seen = HashSet::new();
+    let names: Vec<_> = items(&channels)?
+        .iter()
+        .filter(|row| row.get("is_live").and_then(Value::as_bool) == Some(true))
+        .filter_map(|row| field(row, "broadcaster_login"))
+        .filter(|name| login(name) && seen.insert(*name))
+        .map(|name| ("user_login", name))
+        .collect();
+    if names.is_empty() {
+        return Ok(collection(Vec::new()));
+    }
+    let page = fetch(get("streams").query(&[("type", "live")]).query(&names))?;
+    let mut streams: std::collections::HashMap<_, _> = items(&page)?
+        .iter()
+        .filter_map(|row| Some((field(row, "user_login")?, stream(row)?)))
+        .collect();
+    Ok(collection(
+        names
+            .into_iter()
+            .filter_map(|(_, name)| streams.remove(name))
+            .collect(),
+    ))
 }
 
 /// Bound both declared and streamed payloads before decoding any JSON.

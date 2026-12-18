@@ -606,10 +606,9 @@ fn artwork(viewer: &mut Viewer, provider: &str, index: usize, query: Option<u64>
         return None;
     }
     let primary = query.is_none()
-        || matches!(
-            viewer.catalog.read,
-            Some(catalog::Read::Folder(_) | catalog::Read::Shuffle(_) | catalog::Read::More(_))
-        );
+        || viewer
+            .catalog
+            .prefers_primary(viewer.query.as_ref().and_then(|q| q.2));
     match provider {
         "plex" => match query {
             Some(token) => viewer.plex.selection(token, index),

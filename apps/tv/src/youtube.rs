@@ -53,6 +53,8 @@ struct Account {
     issued: std::time::Instant,
     /// Resolve activation against this batch only.
     videos: Vec<Video>,
+    /// Read-only channel targets for this account's current search.
+    channels: Vec<yaai_youtube_source::SearchChannel>,
     /// The cursor is never shared with the platform or another query.
     next: Option<String>,
     /// First displayed index of each History continuation and its account-bound cursor.
@@ -86,6 +88,7 @@ impl Account {
             token,
             issued: worker_time(),
             videos: Vec::new(),
+            channels: Vec::new(),
             next: None,
             history_pages: Vec::new(),
             home: home::Shelves::default(),
@@ -102,11 +105,13 @@ impl Account {
             Some(self.next.as_deref().ok_or(SourceError::InvalidResponse)?)
         } else {
             self.videos.clear();
+            self.channels.clear();
             self.history_pages.clear();
             self.home = home::Shelves::default();
             self.next = None;
             None
         };
+        let mut channels = Vec::new();
         let page = match index {
             0 => return self.shelf_feed(ShelfFeed::Home, append),
             1 => self.client.subscriptions(&self.token, cursor),
@@ -119,7 +124,14 @@ impl Account {
             4 => self.client.liked_videos(&self.token, cursor),
             5 => return self.shelf_feed(ShelfFeed::Lives, append),
             6 if term.trim().chars().count() <= 256 => {
-                self.client.search(&self.token, term, cursor)
+                let (page, hits) = self.client.search(&self.token, term, cursor)?;
+                for hit in hits {
+                    if !self.channels.iter().any(|known| known.id() == hit.id()) {
+                        channels.push(json!({"id":hit.id(),"title":hit.title,"image":hit.image}));
+                        self.channels.push(hit);
+                    }
+                }
+                Ok(page)
             }
             _ => return Err(SourceError::InvalidQuery),
         }?;
@@ -131,19 +143,22 @@ impl Account {
         self.next = page
             .next_page_token
             .filter(|next| Some(next.as_str()) != cursor);
-        let tiles = page
-            .videos
-            .iter()
+        let tiles = Self::tiles(&page.videos);
+        self.videos.extend(page.videos);
+        Ok(json!({"videos": tiles, "channels":channels, "more": self.next.is_some()}))
+    }
+
+    /// Keep upload cards identical to video results without changing the search cursor.
+    fn tiles(videos: &[Video]) -> Vec<Value> {
+        videos.iter()
             .map(|v| {
                 json!({
                     "title": v.title, "image": v.thumbnail_url, "id": v.id.as_str(),
-                    "channel":v.channel, "published":v.published, "views":v.views, "duration":v.duration,
+                    "channel":v.channel, "published":v.published, "views":v.views, "duration":v.duration, "music":v.music,
                     "live":v.live, "watchedPercent":v.watched_percent
                 })
             })
-            .collect::<Vec<_>>();
-        self.videos.extend(page.videos);
-        Ok(json!({"videos": tiles, "more": self.next.is_some()}))
+            .collect()
     }
 
     /// Serialize observed progress with other requests for this viewer.
@@ -207,6 +222,18 @@ impl Account {
 
     /// Load a collection or query and verify an explicit vote.
     fn request(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
+        // spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
+        if action == 47 && index == -1 {
+            let channel = self
+                .channels
+                .iter()
+                .find(|hit| hit.id() == term)
+                .ok_or(SourceError::InvalidQuery)?;
+            let uploads = self.client.search_uploads(&self.token, channel)?;
+            let (start, order) = crate::uploads::keep(&mut self.videos, uploads, |video| &video.id);
+            let tiles = Self::tiles(self.videos.get(start..).unwrap_or_default());
+            return Ok(json!({"videos": tiles, "order": order}));
+        }
         match action {
             36 => return self.more_row(index),
             37 => return self.live_chat(index, term),
@@ -384,7 +411,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
                     active = Some(Viewer::open(&directory,owner, &registration)?);
                 }
                 let viewer = active.as_mut().ok_or(SourceError::InvalidResponse)?;
-                if matches!(action, 0 | 5 | 36 | 41..=43 | 46 | 28) {
+                if matches!(action, 0 | 5 | 36 | 41..=43 | 46 | 47 | 28) {
                     let vm = env.get_java_vm().map_err(|_| SourceError::Transport)?;
                     let receiver = env.new_global_ref(&host).map_err(|_| SourceError::Transport)?;
                     return yaai_youtube_source::collection_read(move || {

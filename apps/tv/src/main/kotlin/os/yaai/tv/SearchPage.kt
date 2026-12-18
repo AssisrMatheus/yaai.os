@@ -14,9 +14,34 @@ internal class SearchPage(
     private var youtube = if (accountEnabled) "pending" else "disabled"
     var videos: JSONObject? = null
         private set
+    // screen: docs/screens/tv-search.screen.md#filters
+    /** Paid-promotion answers by video ID. A null answer is a lookup that failed. */
+    val sponsored = HashMap<String, Boolean?>()
+    val sponsorAsked = HashSet<String>()
     var rows = emptyList<JSONObject>()
         private set
     val pending get() = "pending" in states
+    // screen: docs/screens/tv-search.screen.md#data
+    var channels = emptyList<JSONObject>()
+        private set
+    /** Twitch broadcasts and TV stations by service, absent while that service is pending. */
+    val broadcasts = mutableMapOf<String, List<HomeLiveCard>>()
+    val broadcastFailures = mutableSetOf<String>()
+    var broadcastsExpected = 0
+    /** The channel whose uploads narrow the grid until Back. */
+    var scope: JSONObject? = null
+    /** Uploads already read for a channel, by channel id, as positions in the video list. */
+    val uploads = mutableMapOf<String, List<Int>>()
+    /** Uploads the search itself did not return. They stay out of the unscoped grid. */
+    val uploadOnly = HashSet<Int>()
+    val searching get() = pending || youtube == "pending" || broadcasts.size < broadcastsExpected
+    /** Videos in the first answer. Later pages follow the ranked grid instead of joining it. */
+    var firstVideos = 0
+        private set
+    var laterPages = 0
+        private set
+    /** A thin first page asks for one more on its own, once. */
+    var topUpAsked = false
 
     fun library(result: JSONObject): Boolean {
         val flags = result.optJSONArray("states")
@@ -38,11 +63,25 @@ internal class SearchPage(
             else -> "ready"
         }
         videos = result?.takeIf { youtube == "ready" }
+        val found = videos?.optJSONArray("channels")
+        channels = if (found == null) emptyList() else List(found.length(), found::getJSONObject)
+        firstVideos = videos?.optJSONArray("videos")?.length() ?: 0
+        laterPages = 0
+    }
+
+    /** Keep a channel's uploads playable beside the results without showing them among those. */
+    fun uploads(channel: String, result: JSONObject) {
+        val start = videos?.optJSONArray("videos")?.length() ?: return
+        append(result)
+        uploadOnly += start until (videos?.optJSONArray("videos")?.length() ?: start)
+        val order = result.getJSONArray("order")
+        uploads[channel] = List(order.length(), order::getInt)
     }
 
     fun append(result: JSONObject) {
         val items = videos?.optJSONArray("videos") ?: return
         val batch = result.getJSONArray("videos")
+        laterPages++
         for (i in 0 until batch.length()) items.put(batch.getJSONObject(i))
         videos = JSONObject().put("videos", items)
     }

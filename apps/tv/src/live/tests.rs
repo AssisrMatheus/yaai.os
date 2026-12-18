@@ -273,3 +273,18 @@ fn failed_delete_preserves_the_guide() {
     assert_eq!(tv.guide.live[0].name, "Nine");
     assert_eq!(tv.guide.prefs.reminders.len(), 1);
 }
+
+/// spec: docs/specs/live-tv.spec.md#guide
+#[test]
+fn search_finds_ungrouped_stations_and_revalidates_before_tune() {
+    let mut tv = fixture();
+    let mut other = tv.guide.live[0].clone();
+    other.id = "90".into();
+    other.name = "Nine Plus".into();
+    Arc::make_mut(&mut tv.guide.live).insert(0, other);
+    assert_eq!(tv.handle("lookup:NINE", 0)["stations"][0]["id"], "9");
+    assert_eq!(tv.handle("lookup:other", 0)["stations"], json!([]));
+    assert_eq!(tv.handle(r#"station:["","9"]"#, 0)["name"], "Nine");
+    tv.guide.live = Arc::default();
+    assert_eq!(tv.handle(r#"station:["","9"]"#, 0)["effect"], "failed");
+}

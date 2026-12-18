@@ -226,3 +226,32 @@ fn channel_badge_precedence() {
         Ok(json!({"rows":[{"set":"subscriber","version":"1","title":"Local","image":image}]}))
     );
 }
+
+/// spec: docs/specs/twitch.spec.md#directory
+#[test]
+fn search_preserves_rank_and_never_falls_back_to_popular_streams() {
+    let result = execute("search", "a & b", "app", "access", |req| {
+        match req.url().as_str() {
+            "https://api.twitch.tv/helix/search/channels?first=100&query=a+%26+b&live_only=true" =>
+                Ok(json!({"data":[{"is_live":true,"broadcaster_login":"other"},
+                    {"is_live":false,"broadcaster_login":"offline"},
+                    {"is_live":true,"broadcaster_login":"sample"},
+                    {"is_live":true,"broadcaster_login":"other"}]})),
+            "https://api.twitch.tv/helix/streams?first=100&type=live&user_login=other&user_login=sample" => {
+                let mut other = broadcast("2");
+                other["user_login"] = json!("other");
+                Ok(json!({"data":[broadcast("1"),other]}))
+            }
+            _ => Err(Error::Invalid),
+        }
+    }).unwrap_or_default();
+    assert_eq!(result["rows"][0]["id"], "2");
+    assert_eq!(result["rows"][1]["id"], "1");
+    assert_eq!(
+        execute("search", "none", "app", "access", |req| {
+            assert_eq!(req.url().path(), "/helix/search/channels");
+            Ok(json!({"data":[]}))
+        }),
+        Ok(json!({"rows":[]}))
+    );
+}

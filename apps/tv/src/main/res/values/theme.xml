@@ -45,6 +45,7 @@
         <item name="android:layout_marginHorizontal">1dp</item>
     </style>
     <color name="sheet_glint">#28FFFFFF</color>
+    <color name="search_scrim">#C2060910</color>
     <style name="Sheet" parent="@android:style/Theme.Material.Dialog.Alert">
         <item name="android:windowBackground">@drawable/sheet</item>
         <item name="android:fontFamily">@font/allo</item>

@@ -125,6 +125,33 @@ internal class LiveTv(
 
     fun leaveHome() { homeGroups = null }
 
+    // spec: docs/specs/live-tv.spec.md#guide
+    private var lookup = 0L
+
+    fun search(query: String, done: (List<HomeLiveCard>, Boolean) -> Unit) {
+        val ticket = ++lookup
+        val profile = viewer
+        fun read(action: String) {
+            if (ticket != lookup || viewer != profile || host.isDestroyed) return
+            sourceCommand("$action:$query") { reply ->
+                if (ticket != lookup) return@sourceCommand
+                if (reply.optBoolean("pending")) {
+                    // The TV clock drains the shared lineup job once a second.
+                    main.postDelayed({ read("matches") }, 500)
+                } else {
+                    val rows = reply.optJSONArray("stations")
+                    val shelf = Shelf("tv:search", "")
+                    val cards = List(rows?.length() ?: 0) { index ->
+                        val row = requireNotNull(rows).getJSONObject(index)
+                        HomeLiveCard(shelf, row.getString("id"), row, true)
+                    }
+                    done(cards, reply.optBoolean("failed"))
+                }
+            }
+        }
+        read("lookup")
+    }
+
     fun tune(group: String, id: String) {
         send("station:" + org.json.JSONArray().put(group).put(id))
     }

@@ -232,13 +232,18 @@ impl Guide {
     /// Revalidate both the named group and stable station key after a lineup refresh.
     /// screen: docs/screens/tv-home.screen.md#for-you
     pub(crate) fn home_station(&mut self, name: &str, id: &str) -> Option<usize> {
-        let group = self
-            .prefs
-            .groups
-            .iter()
-            .position(|g| g.name == name && g.members.contains(id))?;
+        let filter = if name.is_empty() {
+            Filter::Live
+        } else {
+            let group = self
+                .prefs
+                .groups
+                .iter()
+                .position(|g| g.name == name && g.members.contains(id))?;
+            Filter::Group(GroupIndex(group))
+        };
         let index = self.live.iter().position(|station| station.id == id)?;
-        self.filter = Filter::Group(GroupIndex(group));
+        self.filter = filter;
         self.query.clear();
         self.filters.clear_selection();
         self.rebuild(Some(index));

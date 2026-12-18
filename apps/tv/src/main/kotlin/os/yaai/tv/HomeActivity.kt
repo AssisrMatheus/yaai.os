@@ -332,6 +332,7 @@ class HomeActivity : Activity() {
     private fun restoreRemote() {
         if (settings.visible) settings.focus()
         else if (videoLayer != null) playerStrip?.resumeRemote()
+        else if (finder.visible) finder.resume()
         else if (active == 7) return
         else if (!sidebar.focused) controls.getOrNull(selected)?.takeIf { it.isShown && it.isInTouchMode }?.requestFocusFromTouch()
     }
@@ -403,6 +404,14 @@ class HomeActivity : Activity() {
             return true
         }
         if (updates.key(event)) return true
+        // screen: docs/screens/tv-search.screen.md#input-and-accessibility
+        if (finder.visible) {
+            if (libraryBusy) {
+                if (key == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) send(key)
+                return true
+            }
+            return finder.key(event) ?: super.dispatchKeyEvent(event)
+        }
         if (active == 7 && streamPage.key(event)) return true
         if (sidebarKey(event)) return true
         if (active == 0 && featureActions.isShown && handleFeatureKey(event)) return true
@@ -1133,6 +1142,7 @@ class HomeActivity : Activity() {
     private val setup by lazy { ServiceSetup(findViewById(R.id.service_setup), orbit) }
 
     private fun resetGrid(keepSidebar: Boolean = false) {
+        closeFinder()
         setup.hide()
         historyPrompt?.dismiss()
         managingHistory = false
@@ -1394,6 +1404,20 @@ class HomeActivity : Activity() {
             if (action.viewerId != owner || isDestroyed) return@runOnUiThread
             if (action.kind == 46) {
                 receiveCredit(action, result)
+                return@runOnUiThread
+            }
+            // spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
+            if (action.kind == 47) {
+                val search = page
+                if (action.generation != request || search == null) return@runOnUiThread
+                busy = false
+                if (result.has("videos")) search.uploads(action.term, result)
+                else if (search.scope?.optString("id") == action.term) {
+                    search.scope = null
+                    finder.scoped = false
+                    notifyViewer(R.string.find_failed)
+                }
+                renderSearch(search)
                 return@runOnUiThread
             }
             if (action.kind in 10..13 && active == 7) {
@@ -2919,7 +2943,7 @@ class HomeActivity : Activity() {
             streamPage.restore()
             if (starts.resumed) checkReturns()
         } else {
-            controls.getOrNull(selected)?.requestFocus()
+            if (finder.visible) finder.resume() else controls.getOrNull(selected)?.requestFocus()
             if (starts.resumed) homeLive?.let { checkHomeReturns(it) }
         }
         if (active == 2 && selected >= tabs) {
@@ -3895,7 +3919,12 @@ class HomeActivity : Activity() {
         }, 240)
     }
 
-    private fun enterSearch(clear: Boolean = false) {
+    // screen: docs/screens/tv-search.screen.md#behaviours
+    private val finder by lazy { SearchPanel(this, ::finderArt, ::findMedia, ::openHit, ::leaveFinder, ::reloadCollection, ::pickFilter) { pageHits() } }
+    private var recentTerms = emptyList<String>()
+    private var enterOnArrival = false
+
+    private fun enterSearch() {
         if (owner == 0L) { profilePicker(forSearch = true); return }
         val ticket = ++request
         controls.getOrNull(selected)?.isSelected = false
@@ -3906,27 +3935,47 @@ class HomeActivity : Activity() {
         selected = activeTab
         libraryBusy = false
         controls[selected].isSelected = true
-        controls[selected].requestFocus()
-        status.text = message(R.string.find_hint)
-        searchRequest(if (clear) "clearRecent" else "recent", ticket) { response ->
+        status.text = ""
+        recentTerms = emptyList()
+        // The page behind keeps its state for playback but gives up focus and the stage.
+        findViewById<ViewGroup>(R.id.home_content).descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        findViewById<View>(R.id.browse_content).alpha = 0f
+        filterPicks = emptyMap()
+        foundHits = emptyList()
+        finder.show(findViewById(R.id.home_root), scale, glass, motion)
+        finder.filters(filterMenus(emptyList()))
+        searchRequest("recent", ticket) { response ->
             val terms = response.optJSONArray("terms")
-            if (terms == null) { status.text = message(R.string.storage_error); return@searchRequest }
-            val recent = List(terms.length()) { terms.getString(it) }
-            if (recent.isEmpty()) { newQuery(); return@searchRequest }
-            val names = listOf(message(R.string.find_new)) + recent + message(R.string.find_clear)
-            sidebar.show(names, -1, scale, motion) { index ->
-                    when (index) {
-                        0 -> newQuery()
-                        names.lastIndex -> enterSearch(true)
-                        else -> findMedia(recent[index - 1])
-                    }
-            }
-            findViewById<GridLayout>(R.id.grid).columnCount = columns
-            enterSidebar()
+            if (terms == null) { notifyViewer(R.string.storage_error); return@searchRequest }
+            recentTerms = List(terms.length()) { terms.getString(it) }
+            finder.recents(recentTerms)
         }
     }
 
-    private fun newQuery() = prompt(R.string.find_hint, R.string.find) { findMedia(it) }
+    private fun closeFinder() {
+        if (!finder.visible) return
+        finder.hide()
+        findViewById<ViewGroup>(R.id.home_content).descendantFocusability = ViewGroup.FOCUS_BEFORE_DESCENDANTS
+        findViewById<View>(R.id.browse_content).alpha = 1f
+    }
+
+    /** Back first widens a channel scope, then leaves search for Home. */
+    private fun leaveFinder(): Boolean {
+        val search = page
+        val channel = search?.scope
+        if (search != null && channel != null) {
+            search.scope = null
+            finder.scoped = false
+            showHits(search)
+            finder.focusHit("${search.ticket}:channel:" + channel.getString("id"))
+            return true
+        }
+        request++
+        busy = false
+        cancelBrowsing()
+        returnHome()
+        return true
+    }
 
     private fun searchRequest(action: String, ticket: Long, data: JSONObject = JSONObject(), done: (JSONObject) -> Unit) {
         val payload = data.put("action", action).put("owner", owner).put("term", page?.text ?: "")
@@ -3942,29 +3991,252 @@ class HomeActivity : Activity() {
     }
 
     private fun findMedia(query: String) {
-        if (sidebar.visible) {
-            controls.getOrNull(selected)?.isSelected = false
-            selected = activeTab
-            controls[activeTab].isSelected = true
-            controls[activeTab].requestFocusFromTouch()
-            pictured.forEach { (it.getTag(R.id.feature_art) as? ArtworkRequest)?.cancelled = true }
-            pictured.clear()
-            boundPage = null
-            boundVideos = null
-            findViewById<GridLayout>(R.id.grid).removeAllViews()
-            controls = controls.take(tabs)
-            rendered = emptyList()
-            busy = false
-        }
+        controls.getOrNull(selected)?.isSelected = false
+        selected = activeTab
+        controls[activeTab].isSelected = true
+        pictured.forEach { (it.getTag(R.id.feature_art) as? ArtworkRequest)?.cancelled = true }
+        pictured.clear()
+        boundPage = null
+        boundVideos = null
+        findViewById<GridLayout>(R.id.grid).removeAllViews()
+        controls = controls.take(tabs)
+        rendered = emptyList()
+        busy = false
+        cancelBrowsing()
         val search = SearchPage(++request, query)
         page = search
         term = query
-        status.text = message(R.string.find_pending)
+        // Tags and channels come from the results, so a new term starts them clear.
+        filterPicks = filterPicks - "tags" - "channels"
+        foundHits = emptyList()
+        finder.filters(filterMenus(foundHits))
         findViewById<GridLayout>(R.id.grid).columnCount = columns
-        loading(LoadingScene.Layout.GRID)
+        recentTerms = rememberTerm(recentTerms, query)
+        finder.scoped = false
+        finder.term(query)
+        finder.recents(recentTerms)
+        enterOnArrival = true
         startAccount()
         submit(0, sections.lastIndex)
         pollResults(search, "find")
+        search.broadcastsExpected = 2
+        searchBroadcasts(owner, query, liveTv, twitchAccount) { source, cards, failed ->
+            if (page !== search || search.ticket != request) return@searchBroadcasts
+            search.broadcasts[source] = cards
+            if (failed) search.broadcastFailures.add(source)
+            showHits(search)
+        }
+        showHits(search)
+    }
+
+    // screen: docs/screens/tv-search.screen.md#data
+    private fun showHits(search: SearchPage) {
+        if (!finder.visible || page !== search || search.ticket != request) return
+        val gap = getString(R.string.metadata_separator)
+        val today = java.time.LocalDate.now()
+        val scope = search.scope
+        val videos = search.videos?.optJSONArray("videos")
+        val hits = buildList {
+            val shown = scope?.let { search.uploads[it.getString("id")].orEmpty() } ?: (0 until (videos?.length() ?: 0))
+            for (index in shown) {
+                if (scope == null && index in search.uploadOnly) continue
+                val video = requireNotNull(videos).getJSONObject(index)
+                val live = video.optBoolean("live")
+                val labels = video.recordingLabels()
+                val id = video.getString("id")
+                val title = video.recordingTitle(dearrow)
+                add(SearchHit(if (live) Origin.LIVE else Origin.VIDEOS, Frame.WIDE, "${search.ticket}:video:$id",
+                    title, if (live) labels.channel.orEmpty() else labels.credit("\n"), index, video, videoClock(video),
+                    HitFacts(if (live) null else clockSeconds(video.opt("duration") as? String), if (live) 0 else ageDays(labels.age),
+                        labels.channel, emptyList(), video.optBoolean("music"), namesPodcast(title.toString(), labels.channel), search.sponsored[id])))
+            }
+            if (scope != null) return@buildList
+            search.rows.forEachIndexed { index, row ->
+                val choice = search.choices(index).firstOrNull() ?: return@forEachIndexed
+                val frame = when (row.optString("media")) {
+                    "title" -> Frame.POSTER
+                    "music", "track" -> Frame.SQUARE
+                    else -> Frame.WIDE
+                }
+                add(SearchHit(Origin.LIBRARY, frame, "${search.ticket}:${choice.provider}:${choice.index}", row.getString("title"),
+                    row.getString("detail").replace(" · ", gap), index, choice, null,
+                    HitFacts(ageDays = yearAgeDays(row.getString("detail"), today), music = frame == Frame.SQUARE,
+                        podcast = namesPodcast(row.getString("title")))))
+            }
+            search.channels.take(6).forEachIndexed { index, channel ->
+                add(SearchHit(Origin.VIDEOS, Frame.ROUND, "${search.ticket}:channel:" + channel.getString("id"),
+                    channel.getString("title"), message(R.string.yt_channel), index, channel, null,
+                    HitFacts(channel = channel.getString("title"))))
+            }
+            search.broadcasts["twitch"].orEmpty().take(12).forEachIndexed { index, live ->
+                val record = live.record
+                add(SearchHit(Origin.LIVE, Frame.WIDE, "${search.ticket}:" + live.key, record.getString("title"),
+                    listOfNotNull(record.opt("author") as? String, record.opt("game") as? String).joinToString("\n"), index, live,
+                    liveBadge.label(null, record.optLong("viewers", -1)),
+                    HitFacts(ageDays = 0, channel = record.opt("author") as? String, tags = listOfNotNull(record.opt("game") as? String),
+                        podcast = namesPodcast(record.getString("title")))))
+            }
+            search.broadcasts["tv"].orEmpty().take(12).forEachIndexed { index, station ->
+                add(SearchHit(Origin.TV, Frame.LOGO, "${search.ticket}:tv:" + station.key, station.record.getString("title"),
+                    station.record.optString("region"), index, station, null,
+                    HitFacts(tags = listOfNotNull(station.record.optString("category").takeIf(String::isNotBlank)))))
+            }
+        }.distinctBy(SearchHit::key)
+        // A later page lands under the grid already shown, so no card moves under the viewer.
+        val (first, later) = hits.partition { scope != null || it.target !is JSONObject || it.frame == Frame.ROUND || it.position < search.firstVideos }
+        val found = if (scope == null) rankHits(first, search.text) + later else hits
+        val filter = searchFilter()
+        // Ask only while the viewer filters by sponsorship, and hold a video back until its answer lands.
+        val reads = sponsorLookups && (Kind.SPONSORED in filter.kinds || Kind.OTHER in filter.kinds)
+        fun awaited(hit: SearchHit) = reads && hit.origin == Origin.VIDEOS && hit.frame == Frame.WIDE &&
+            (hit.target as JSONObject).getString("id") !in search.sponsored
+        for (hit in found.filter(::awaited)) {
+            val id = (hit.target as JSONObject).getString("id")
+            if (!search.sponsorAsked.add(id)) continue
+            community.sponsored(id, dropped = {
+                search.sponsorAsked -= id
+                showHits(search)
+            }) { answer ->
+                search.sponsored[id] = answer
+                showHits(search)
+            }
+        }
+        val checking = search.sponsorAsked.size > search.sponsored.size
+        val ranked = found.filter { filter.accepts(it) && !awaited(it) }
+        foundHits = found
+        finder.filters(filterMenus(found))
+        val failed = search.failedServices().map(::message) +
+            listOfNotNull(message(R.string.streams_twitch).takeIf { "twitch" in search.broadcastFailures },
+                message(R.string.live_tv).takeIf { "tv" in search.broadcastFailures })
+        val searching = search.searching || (scope != null && busy) || (reads && checking)
+        val label = when {
+            ranked.isEmpty() && found.isNotEmpty() && !searching -> message(R.string.find_filtered_empty)
+            scope != null && ranked.isEmpty() && !searching -> message(R.string.find_empty)
+            scope != null -> scope.optString("title")
+            failed.isNotEmpty() && !searching -> getString(R.string.find_unavailable, failed.joinToString(", "))
+            ranked.isNotEmpty() || searching -> null
+            search.feedback() == R.string.find_offline && search.broadcasts.values.all { it.isEmpty() } -> message(R.string.find_offline)
+            else -> message(R.string.find_empty)
+        }
+        finder.results(ranked, label, ranked.isEmpty() && !searching && failed.isNotEmpty() && scope == null, searching)
+        if (enterOnArrival && ranked.isNotEmpty()) {
+            enterOnArrival = false
+            finder.enterResults()
+        }
+        if (!search.topUpAsked && search.firstVideos in 1 until 12 && pageHits()) search.topUpAsked = true
+    }
+
+    // screen: docs/screens/tv-search.screen.md#filters
+    private var filterPicks = emptyMap<String, Set<String>>()
+    private var foundHits = emptyList<SearchHit>()
+    private val sponsorLookups get() = preferences?.optBoolean("sponsorblock") == true
+
+    private fun searchFilter(): SearchFilter {
+        fun picks(menu: String) = filterPicks[menu].orEmpty()
+        return SearchFilter(picks("origin").map(Origin::valueOf).toSet(), picks("tags"), picks("channels"),
+            picks("length").map(String::toInt).toSet(), picks("age").map(String::toInt).toSet(), picks("kind").map(Kind::valueOf).toSet())
+    }
+
+    private fun pickFilter(menu: String, chosen: Set<String>) {
+        filterPicks = if (chosen.isEmpty()) filterPicks - menu else filterPicks + (menu to chosen)
+        finder.filters(filterMenus(foundHits))
+        page?.let(::showHits)
+    }
+
+    // screen: docs/screens/tv-search.screen.md#filters
+    /** Tags and channels list what the unfiltered results name, in the order they appear. */
+    private fun filterMenus(found: List<SearchHit>): List<FilterMenu> {
+        fun menu(id: String, label: Int, choices: List<Pair<String, String>>) =
+            FilterMenu(id, getString(label), choices, filterPicks[id].orEmpty())
+        fun named(values: List<String>) = values.filter(String::isNotBlank).distinct().take(40).map { it to it }
+        val minutes = listOf(10, 15, 25, 35, 45)
+        val lengths = listOf(getString(R.string.find_duration_under)) +
+            minutes.zipWithNext { from, to -> getString(R.string.find_duration_minutes, from.toString(), to.toString()) } +
+            listOf(getString(R.string.find_duration_hour), getString(R.string.find_duration_hours, "1", "2"),
+                getString(R.string.find_duration_hours, "2", "3"), getString(R.string.find_duration_long))
+        val ages = listOf(R.string.find_uploaded_day, R.string.find_uploaded_week, R.string.find_uploaded_month,
+            R.string.find_uploaded_year, R.string.find_uploaded_older, R.string.find_uploaded_oldest)
+        val kinds = listOfNotNull(Kind.MUSIC to R.string.music, Kind.PODCAST to R.string.find_kind_podcast,
+            (Kind.SPONSORED to R.string.find_kind_sponsored).takeIf { sponsorLookups }, Kind.OTHER to R.string.find_kind_other)
+        return listOf(
+            menu("origin", R.string.find_origin, listOf(Origin.LIBRARY to R.string.library, Origin.VIDEOS to R.string.channel_videos,
+                Origin.LIVE to R.string.live, Origin.TV to R.string.live_tv).map { (origin, label) -> origin.name to getString(label) }),
+            menu("tags", R.string.find_tags, named(found.flatMap { it.facts.tags })),
+            menu("channels", R.string.find_by_channel, named(found.mapNotNull { it.facts.channel })),
+            menu("length", R.string.find_duration, lengths.mapIndexed { index, label -> index.toString() to label }),
+            menu("age", R.string.find_uploaded, ages.mapIndexed { index, label -> index.toString() to getString(label) }),
+            menu("kind", R.string.find_kind, kinds.map { (kind, label) -> kind.name to getString(label) })
+        )
+    }
+
+    // screen: docs/screens/tv-search.screen.md#data
+    private fun pageHits(): Boolean {
+        val search = page ?: return false
+        if (!finder.visible || search.scope != null || !moreAvailable || busy || videoLayer != null) return false
+        submit(5, sections.lastIndex)
+        return true
+    }
+
+    // spec: docs/specs/tv-library.spec.md#browse
+    private fun finderArt(hit: SearchHit, publish: (android.graphics.Bitmap?) -> Unit) {
+        val ticket = request
+        fun current() = ticket == request && !isDestroyed
+        fun deliver(image: android.graphics.Bitmap?) = runOnUiThread { if (current()) publish(image) }
+        when (val target = hit.target) {
+            is SearchChoice -> {
+                val payload = JSONObject().put("action", "artwork").put("owner", owner).put("term", "")
+                    .put("provider", target.provider).put("index", target.index).put("query", page?.ticket).toString()
+                libraryThread.execute {
+                    if (!current()) return@execute
+                    val plan = JSONObject(library(filesDir.absolutePath, "", payload))
+                    if (plan.has("cover")) artwork.execute { deliver(loadCardImage(plan, current = ::current)) }
+                }
+            }
+            is HomeLiveCard -> {
+                val url = target.record.optString("image")
+                if (url.isBlank()) return
+                if (target.station) liveTv.logo(url) { if (current()) publish(it) }
+                else homeArt.preview(url) { if (current()) publish(it) }
+            }
+            is JSONObject -> {
+                val url = target.optString("image")
+                if (url.isBlank()) return
+                artwork.execute {
+                    if (current()) deliver(thumbnail(url)?.let { videoBitmap(it, 640) })
+                }
+            }
+        }
+    }
+
+    // screen: docs/screens/tv-search.screen.md#behaviours
+    private fun openHit(hit: SearchHit) {
+        val search = page ?: return
+        if (libraryBusy || search.ticket != request) return
+        when (val target = hit.target) {
+            is SearchChoice -> {
+                val index = rendered.indexOfFirst { target in it }
+                if (index < 0) return
+                selected = tabs + index
+                activateSearch(index)
+            }
+            is HomeLiveCard -> if (target.station) liveTv.tune("", target.key) else watchStream(target.record)
+            is JSONObject -> if (hit.frame == Frame.ROUND) {
+                if (busy) return
+                search.scope = target
+                finder.scoped = true
+                enterOnArrival = true
+                if (target.getString("id") !in search.uploads) {
+                    busy = true
+                    actions.offer(Action(47, -1, request, target.getString("id"), owner))
+                }
+                showHits(search)
+            } else {
+                val index = controls.indexOfFirst { it.tag == target.getString("id") }
+                if (index < tabs) return
+                selected = index
+                playVideo(index - tabs)
+            }
+        }
     }
 
     private fun pollResults(search: SearchPage, action: String, shelf: String? = null) {
@@ -4470,6 +4742,11 @@ class HomeActivity : Activity() {
             controls[selected].isSelected = true
             controls[selected].requestFocus()
         }
+        if (active == 3) {
+            status.text = ""
+            showHits(search)
+            return
+        }
         loadNearby()
         if (active == 0) {
             feature()
@@ -4498,12 +4775,7 @@ class HomeActivity : Activity() {
     private fun reloadCollection() {
         catalog?.let { return browseCatalog(it, preview = sidebar.visible) }
         if (active != 3) return enterHome(category)
-        val query = page?.text ?: return
-        resetGrid()
-        selected = activeTab
-        controls[selected].isSelected = true
-        controls[selected].requestFocusFromTouch()
-        findMedia(query)
+        findMedia(page?.text ?: return)
     }
 
     private fun activateSearch(index: Int, fromDetails: Boolean = false) {
@@ -4637,7 +4909,16 @@ class HomeActivity : Activity() {
         { profilePicker() }, { plex, forget -> openLibrary(plex, forget = forget, fromSettings = true) },
         { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
         readServices = ::readServices, manageTv = ::manageTv,
-        renameViewer = ::renameViewer, youtube = ::youtubeService, twitch = ::twitchService, remote = remote, saver = saver, save = ::storePreferences)
+        renameViewer = ::renameViewer, clearSearches = ::clearSearches, youtube = ::youtubeService, twitch = ::twitchService, remote = remote, saver = saver, save = ::storePreferences)
+
+    // screen: docs/screens/tv-settings.screen.md#edit-profile
+    private fun clearSearches(done: (Boolean) -> Unit) {
+        val payload = JSONObject().put("action", "clearRecent").put("owner", owner).put("term", "").toString()
+        libraryThread.execute {
+            val result = JSONObject(library(filesDir.absolutePath, "", payload))
+            runOnUiThread { done(result.optJSONArray("terms")?.length() == 0) }
+        }
+    }
 
     // screen: docs/screens/tv-settings.screen.md#edit-profile
     private fun renameViewer(name: String, done: (Boolean) -> Unit) {

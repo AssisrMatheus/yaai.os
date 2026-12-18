@@ -7,6 +7,9 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 
+/// Stations returned for one search term. The host shows fewer.
+const MAX_STATION_MATCHES: usize = 100;
+
 /// Stored only in the owner's private, excluded-from-backup directory.
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
@@ -322,6 +325,30 @@ impl Session {
         Some(next)
     }
 
+    /// Search the current lineup without disturbing the guide selection.
+    /// spec: docs/specs/live-tv.spec.md#guide
+    fn stations(&self, term: &str) -> Value {
+        let query = term.trim().to_lowercase();
+        if query.is_empty() {
+            return json!({"stations":[]});
+        }
+        let mut matches: Vec<_> = self
+            .guide
+            .live
+            .iter()
+            .filter_map(|channel| {
+                let name = channel.name.to_lowercase();
+                let first = name.find(&query)?;
+                Some(((name != query, first), channel))
+            })
+            .collect();
+        matches.sort_by_key(|(rank, _)| *rank);
+        let stations: Vec<_> = matches.into_iter().take(MAX_STATION_MATCHES).map(|(_, channel)| {
+            json!({"id":channel.id,"title":channel.name,"image":channel.logo,"region":channel.region,"category":channel.category})
+        }).collect();
+        json!({"stations":stations})
+    }
+
     /// screen: docs/screens/tv-home.screen.md#for-you
     fn handle(&mut self, event: &str, now: i64) -> Value {
         match event {
@@ -343,6 +370,19 @@ impl Session {
                 return Value::Null;
             }
             _ => {}
+        }
+        if let Some((action @ ("lookup" | "matches"), query)) = event.split_once(':') {
+            if self.guide.live.is_empty() && !self.source.url.is_empty() {
+                let pending = if action == "lookup" {
+                    self.load(Kind::Live, now)
+                } else {
+                    self.jobs
+                        .iter()
+                        .any(|job| job.generation == self.generation && job.kind == Kind::Live)
+                };
+                return json!({"pending":pending,"failed":!pending});
+            }
+            return self.stations(query);
         }
         if event == "home" {
             if !self.guide.prefs.has_members() {

@@ -20,6 +20,7 @@ internal fun youtubeMiddleFrame(id: String, enabled: Boolean, live: Boolean): St
 internal class Community {
     private external fun job(video: Boolean, id: Long, start: Boolean)
     private external fun sponsors(id: Long, video: String): String
+    private external fun sponsored(id: Long, video: String): Int
     private external fun target(id: Long, position: Double, duration: Double): Double
     private external fun branding(id: Long, video: String): String
     private external fun frame(id: Long, address: String): ByteArray
@@ -113,6 +114,23 @@ internal class Community {
             if (!current() || token != grid || bytes.isEmpty()) return@execute
             val picture = cardBitmap(bytes, 640)?.let(::framedVideo) ?: return@execute
             main.post { if (current() && token == grid) render(null, picture) }
+        }
+    }
+
+    // screen: docs/screens/tv-search.screen.md#filters
+    /**
+     * Whether a paid promotion is reported for a result. Answers null when the lookup failed.
+     * A grid that moved on first drops the lookup, so the caller may ask again.
+     */
+    fun sponsored(video: String, dropped: () -> Unit, publish: (Boolean?) -> Unit) {
+        if (grid == 0L) {
+            grid = ids.incrementAndGet()
+            job(false, grid, true)
+        }
+        val token = grid
+        artwork.execute {
+            val answer = if (token == grid) sponsored(token, video) else -1
+            main.post { if (answer < 0 && token != grid) dropped() else publish(when (answer) { 1 -> true; 0 -> false; else -> null }) }
         }
     }
 

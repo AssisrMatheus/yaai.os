@@ -93,6 +93,7 @@ internal class ViewerSettings(
     private val worker: java.util.concurrent.Executor,
     private val labelsContext: android.content.Context = host,
     private val renameViewer: (String, (Boolean) -> Unit) -> Unit,
+    private val clearSearches: ((Boolean) -> Unit) -> Unit = { it(false) },
     private val youtube: (Boolean) -> Unit = {},
     private val twitch: (Int) -> Unit = {},
     private val remote: LanRemote? = null,
@@ -384,7 +385,8 @@ internal class ViewerSettings(
         val rows = listOf(
             SettingRow(labelsContext.getString(R.string.rename_profile), opens = true),
             SettingRow(labelsContext.getString(R.string.avatar), opens = true),
-            SettingRow(labelsContext.getString(R.string.primary_color), labelsContext.getString(primary.label), opens = true)
+            SettingRow(labelsContext.getString(R.string.primary_color), labelsContext.getString(primary.label), opens = true),
+            SettingRow(labelsContext.getString(R.string.find_clear))
         )
         display(labelsContext.getString(R.string.edit_profile), rows, focus,
             { show(viewer, prefs, Group.EDIT.ordinal) }, viewer = viewer, face = face) { index ->
@@ -401,7 +403,16 @@ internal class ViewerSettings(
                 1 -> sheet = labelsContext.avatarPicker(face, primary.color, scale) {
                     if (it == face) back() else commit("avatar", it)
                 }
-                else -> pickColor(face, ::back) { commit("primary_color", it.key) }
+                2 -> pickColor(face, ::back) { commit("primary_color", it.key) }
+                else -> sheet = AlertDialog.Builder(host).setTitle(R.string.find_clear)
+                    .setMessage(labelsContext.getString(R.string.find_clear_confirm, viewer))
+                    .setNegativeButton(R.string.cancel, null)
+                    .setPositiveButton(R.string.find_clear_action) { _, _ ->
+                        submit(generation, clearSearches) { cleared ->
+                            edit(viewer, prefs, index)
+                            if (cleared) android.widget.Toast.makeText(host, R.string.find_cleared, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }.show()
             }
         }
     }

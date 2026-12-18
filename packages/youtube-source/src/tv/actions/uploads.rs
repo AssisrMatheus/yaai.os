@@ -18,6 +18,22 @@ const VIDEOS_TAB: &str = "EgZ2aWRlb3PyBgQKAjoA";
 const VIDEOS_SHELF: &str = "EgZ2aWRlb3MYAyAAcA";
 
 impl YouTubeClient {
+    /// Open the Videos shelf of a channel selected in Search.
+    /// spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
+    /// # Errors
+    /// Propagates account failures and rejects ambiguous channel shelves.
+    pub fn search_uploads(
+        &self,
+        token: &AccessToken,
+        channel: &crate::SearchChannel,
+    ) -> Result<Vec<Video>, SourceError> {
+        let response = signed(token).request(
+            "browse",
+            json!({"browseId":channel.id(),"params":VIDEOS_TAB}),
+        )?;
+        Ok(shelves(&response, channel.id(), &channel.title)?.videos)
+    }
+
     /// Read up to twelve other videos from the playing video's primary owner.
     ///
     /// # Errors
@@ -155,7 +171,7 @@ impl YouTubeClient {
         let response = signed(token).request("browse", json!({"continuation":cursor}))?;
         let list = continuation_list(&response).ok_or(SourceError::InvalidResponse)?;
         Ok(VideoPage {
-            videos: read_list(list, owner)?,
+            videos: read_list(list, owner.id(), &owner.name)?,
             next_page_token: continuation(list),
         })
     }
@@ -210,21 +226,21 @@ fn apply_branding(page: &mut ChannelPage, id: &str, response: &Value) {
 }
 
 /// Decode direct videos from a verified shelf, dropping duplicates before limiting.
-fn read_list(list: &Value, owner: &VideoChannel) -> Result<Vec<Video>, SourceError> {
+fn read_list(list: &Value, id: &str, name: &str) -> Result<Vec<Video>, SourceError> {
     let mut seen = std::collections::HashSet::new();
     Ok(array(list, "/items")?
         .iter()
-        .filter_map(|item| upload(item, owner.id()))
+        .filter_map(|item| upload(item, id))
         .filter(|video| seen.insert(video.id.clone()))
         .map(|mut video| {
-            video.channel = Some(owner.name.clone());
+            video.channel = Some(name.to_owned());
             video
         })
         .collect())
 }
 
 /// Resolve one unambiguous Videos shelf and same-owner alternatives.
-fn catalog(response: &Value, owner: &VideoChannel) -> Result<ChannelPage, SourceError> {
+fn shelves(response: &Value, id: &str, name: &str) -> Result<ChannelPage, SourceError> {
     let rows = array(
         response,
         "/contents/tvBrowseRenderer/content/tvSurfaceContentRenderer/content/sectionListRenderer/contents",
@@ -235,7 +251,7 @@ fn catalog(response: &Value, owner: &VideoChannel) -> Result<ChannelPage, Source
         let Some(endpoint) = shelf.pointer("/endpoint/browseEndpoint") else {
             continue;
         };
-        if endpoint.get("browseId").and_then(Value::as_str) != Some(owner.id()) {
+        if endpoint.get("browseId").and_then(Value::as_str) != Some(id) {
             continue;
         }
         let primary = endpoint
@@ -257,12 +273,18 @@ fn catalog(response: &Value, owner: &VideoChannel) -> Result<ChannelPage, Source
             }
             found = true;
             let list = list?;
-            page.videos = read_list(list, owner)?;
+            page.videos = read_list(list, id, name)?;
             page.next_page_token = continuation(list);
-        } else if let Ok(videos) = list.and_then(|list| read_list(list, owner)) {
+        } else if let Ok(videos) = list.and_then(|list| read_list(list, id, name)) {
             page.recommended.extend(videos);
         }
     }
+    Ok(page)
+}
+
+/// Remove the current recording and featured upload from player suggestions.
+fn catalog(response: &Value, owner: &VideoChannel) -> Result<ChannelPage, SourceError> {
+    let mut page = shelves(response, owner.id(), &owner.name)?;
     let mut seen = std::collections::HashSet::from([owner.video().clone()]);
     if let Some(featured) = page.videos.first() {
         let _ = seen.insert(featured.id.clone());

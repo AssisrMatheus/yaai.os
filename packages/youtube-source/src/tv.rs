@@ -15,6 +15,7 @@ mod chat;
 pub use chat::{LiveChatMessage, LiveChatPage};
 mod comments;
 mod feeds;
+pub use feeds::SearchChannel;
 mod home;
 pub use home::{HomePage, HomeRow, ShelfFeed};
 
@@ -619,10 +620,12 @@ fn tile_video(renderer: &Value) -> Option<Video> {
     Some(video)
 }
 
+/// Longest display label accepted from the provider.
+const MAX_LABEL_BYTES: usize = 256;
+
 /// Keep display labels bounded and single-line without rewriting the provider's locale.
 // spec: docs/specs/youtube-source.spec.md#video-tile-labels
 fn tile_label(value: &Value) -> Option<String> {
-    const MAX_LABEL_BYTES: usize = 256;
     let mut joined = String::new();
     let raw = match (value.get("simpleText"), value.get("runs")) {
         (Some(simple), None) => simple.as_str()?,
@@ -638,6 +641,12 @@ fn tile_label(value: &Value) -> Option<String> {
         }
         _ => return None,
     };
+    plain_label(raw)
+}
+
+/// The label bounds shared by tile text and lockup rows.
+// spec: docs/specs/youtube-source.spec.md#video-tile-labels
+fn plain_label(raw: &str) -> Option<String> {
     let label = raw.trim();
     if label.is_empty()
         || raw.len() > MAX_LABEL_BYTES
@@ -742,16 +751,22 @@ fn tile_duration(status: &Value) -> Option<String> {
     if status.get("style")? != "DEFAULT" {
         return None;
     }
-    let clock = tile_label(status.get("text")?)?;
+    tile_label(status.get("text")?).filter(|clock| is_clock(clock))
+}
+
+/// A display clock: minutes and seconds with optional leading hours.
+// spec: docs/specs/youtube-source.spec.md#accepted-couplings
+fn is_clock(clock: &str) -> bool {
     let pair = |field: &str| matches!(field.as_bytes(), [b'0'..=b'5', b'0'..=b'9']);
-    let (prefix, seconds) = clock.rsplit_once(':')?;
-    let leading = if let Some((hours, minutes)) = prefix.split_once(':') {
-        pair(minutes).then_some(hours)?
-    } else {
-        prefix
+    let Some((prefix, seconds)) = clock.rsplit_once(':') else {
+        return false;
     };
-    (pair(seconds) && !leading.is_empty() && leading.bytes().all(|b| b.is_ascii_digit()))
-        .then_some(clock)
+    let leading = match prefix.split_once(':') {
+        Some((hours, minutes)) if pair(minutes) => hours,
+        Some(_) => return false,
+        None => prefix,
+    };
+    pair(seconds) && !leading.is_empty() && leading.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// Resolve the provider's scheme-relative asset addresses to HTTPS.

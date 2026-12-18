@@ -100,6 +100,18 @@ pub fn tv_segments(
     fetch(video_id, abort, Policy::Tv)
 }
 
+/// Whether a paid promotion is reported for one validated video ID.
+///
+/// # Errors
+/// Returns the same selection, cancellation and service errors as [`segments`].
+/// spec: docs/specs/youtube-source.spec.md#community-services
+pub fn sponsored(
+    video_id: &str,
+    abort: &(dyn Fn() -> bool + Sync),
+) -> Result<bool, CommunityError> {
+    Ok(!fetch(video_id, abort, Policy::Desktop)?.is_empty())
+}
+
 /// Limit the server response and independently enforce the same policy locally.
 fn fetch(
     video_id: &str,

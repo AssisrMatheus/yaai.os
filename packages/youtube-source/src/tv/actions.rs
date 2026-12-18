@@ -431,7 +431,7 @@ fn unique<T>(mut values: impl Iterator<Item = T>) -> Result<T, SourceError> {
 }
 
 /// Provider identifiers are bare ASCII URL-safe values.
-fn identifier(value: Option<&Value>) -> Result<&str, SourceError> {
+pub(super) fn identifier(value: Option<&Value>) -> Result<&str, SourceError> {
     value
         .and_then(Value::as_str)
         .filter(|id| {

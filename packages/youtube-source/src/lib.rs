@@ -24,7 +24,7 @@ mod tv;
 pub use tv::{
     ChannelPage, Collection, Comment, CommentId, CommentPage, Comments, HomePage, HomeRow,
     LiveChatMessage, LiveChatPage, PlaybackNonce, PlaybackSession, PlaylistOption, Rating,
-    RecordingLabels, ShelfFeed, VideoChannel, VideoId,
+    RecordingLabels, SearchChannel, ShelfFeed, VideoChannel, VideoId,
 };
 
 /// Official Google OAuth device code endpoint.
@@ -170,6 +170,8 @@ pub struct Video {
     pub duration: Option<String>,
     /// TV tile explicitly identifies a live broadcast.
     pub live: bool,
+    /// The provider lists this result as a music entry.
+    pub music: bool,
     /// Display-only history hint. Never a playback seek target.
     pub watched_percent: Option<u8>,
     /// Optional provider thumbnail URL.
@@ -760,6 +762,7 @@ impl Video {
             views: None,
             duration: None,
             live: false,
+            music: false,
             watched_percent: None,
         }
     }

@@ -68,4 +68,46 @@ class BrowseShelvesTest {
         assertEquals(492, rowTop(500, 8))
         assertEquals(0, rowTop(4, 8))
     }
+
+    // screen: docs/screens/tv-home.screen.md#for-you
+    @Test fun unsavedShelvesTakeOneOrderWhicheverSourceAnswersFirst() {
+        val expected = listOf("library:resume", "streams:history", "library:recent", "library:for_you", "yt:0", "later", "tv:News")
+        fun arrange(arrival: List<String>, saved: List<String>) = arrival.sortedBy { saved.rank(it, shelfFamily(it)) }
+        assertEquals(expected, arrange(expected.reversed(), emptyList()))
+        assertEquals(expected, arrange(listOf("tv:News", "yt:0", "library:resume", "later", "library:for_you", "library:recent", "streams:history"), emptyList()))
+    }
+
+    @Test fun savedShelvesLeadAndTheRestKeepTheDefaultOrder() {
+        val saved = listOf("tv:News", "later")
+        val arrival = listOf("yt:0", "library:resume", "later", "tv:News", "yt:1")
+        assertEquals(listOf("tv:News", "later", "library:resume", "yt:0", "yt:1"), arrival.sortedBy { saved.rank(it, shelfFamily(it)) })
+    }
+
+    @Test fun aNewShelfMountsAfterItsEqualsAndBeforeLaterFamilies() {
+        assertEquals(0, shelfSlot(emptyList(), 4))
+        assertEquals(2, shelfSlot(listOf(0, 4, 6), 4))
+        assertEquals(0, shelfSlot(listOf(4, 6), 0))
+        assertEquals(3, shelfSlot(listOf(0, 4, 6), 6))
+    }
+
+    // screen: docs/screens/tv-home.screen.md#preferences
+    private fun stored(vararg rows: Pair<String, Boolean>) = rows.map { HomeCategory(it.first, it.first, it.second) }
+
+    @Test fun settingsEditsSectionsAtTheirStoredPositions() {
+        val entries = homeEntries(stored("resume" to true, "youtube" to true, "subscriptions" to true, "plex:a" to false,
+            "later" to true, "recent" to false, "music" to true, "watched" to true))
+        assertEquals(listOf(0, 1, 3, 4, 5), entries.map { it.index })
+        assertEquals(listOf(true, true, false, true, false), entries.map { it.value.visible })
+    }
+
+    @Test fun watchLaterIsHiddenWhileYouTubeIs() {
+        val entries = homeEntries(stored("resume" to true, "youtube" to false, "later" to true, "recent" to true))
+        assertEquals(listOf("resume" to true, "youtube" to false, "later" to false, "recent" to true),
+            entries.map { it.value.key to it.value.visible })
+    }
+
+    @Test fun aProfileSavedWithEveryFeedHiddenShowsAllSections() {
+        val entries = homeEntries(stored("resume" to false, "youtube" to false, "subscriptions" to true, "later" to false, "recent" to false))
+        assertTrue(entries.all { it.value.visible })
+    }
 }

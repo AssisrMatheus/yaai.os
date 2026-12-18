@@ -23,7 +23,6 @@ internal class CatalogShuffle private constructor(
 /** Position to restore after leaving a show opened outside Library. Never used for playback. */
 internal data class ShowCaller(
     val query: String?,
-    val category: String?,
     val title: String,
     val detail: String,
     val shelf: String?

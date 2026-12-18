@@ -43,7 +43,7 @@ class CatalogLocationTest {
     }
 
     @Test fun browsingSeasonsPreservesTheOriginalSearchOnTheRootOnly() {
-        val caller = ShowCaller("drama", null, "Series", "2026", null)
+        val caller = ShowCaller("drama", "Series", "2026", null)
         val series = CatalogLocation(path = "a", title = "Series", caller = caller)
         val season = series.child("b", "Season 1", "", 0, false, null)
         assertNull(season.caller)

@@ -16,6 +16,48 @@ internal fun shelfOrder(prefs: JSONObject?, scope: String): List<String> {
 
 internal fun List<String>.rank(key: String) = indexOf(key).takeIf { it >= 0 } ?: size
 
+// screen: docs/screens/tv-home.screen.md#for-you
+/** Where a shelf without a saved position belongs, from its provider key. Equal families keep arrival order. */
+internal fun shelfFamily(key: String) = when {
+    key == "library:resume" -> 0
+    key == "streams:history" -> 1
+    key == "library:recent" -> 2
+    key.startsWith("library:") -> 3
+    key == "later" -> 5
+    key.startsWith("tv:") -> 6
+    else -> 4
+}
+
+/** Saved shelves first in their saved order, then the rest by family. */
+internal fun List<String>.rank(key: String, family: Int) = indexOf(key).takeIf { it >= 0 } ?: (size + family)
+
+/** A provider-named shelf seen while browsing, kept so Settings can list it. */
+internal data class KnownShelf(val title: String, val family: Int)
+
+// screen: docs/screens/tv-home.screen.md#preferences
+/** The Home categories that are sections of Home. The profile store still requires the others in the saved list. */
+internal val homeSections = setOf("resume", "recent", "youtube", "later")
+
+/**
+ * The sections Home shows and the pinned libraries, each with its position in the stored list.
+ * Watch later follows YouTube, and a profile saved with every feed hidden shows them all.
+ */
+internal fun homeEntries(stored: List<HomeCategory>): List<IndexedValue<HomeCategory>> {
+    val feeds = stored.filter { it.visible && it.key in homeSections && it.key != "later" }.map { it.key }
+    return stored.withIndex().filter { it.value.library || it.value.key in homeSections }.map { (index, item) ->
+        val visible = when {
+            item.library -> item.visible
+            feeds.isEmpty() -> true
+            item.key == "later" -> item.visible && "youtube" in feeds
+            else -> item.visible
+        }
+        IndexedValue(index, item.copy(visible = visible))
+    }
+}
+
+/** Where a new shelf goes among mounted ones: after its equals, so one family keeps provider order. */
+internal fun shelfSlot(mounted: List<Int>, rank: Int) = mounted.indexOfFirst { it > rank }.takeIf { it >= 0 } ?: mounted.size
+
 // screen: docs/screens/tv-home.screen.md#preferences
 internal data class HomeCategory(val key: String, val title: String, val visible: Boolean) {
     val library get() = ':' in key
@@ -26,7 +68,8 @@ internal fun categories(host: android.content.Context, prefs: JSONObject?): List
     return List(rows.length()) { index ->
         val row = rows.getJSONObject(index)
         val key = row.getString("key")
-        val title = if (!row.isNull("label")) row.getString("label") else host.getString(when (key) {
+        // Only a pinned library carries a viewer-chosen name. A section uses its shelf heading.
+        val title = if (':' in key && !row.isNull("label")) row.getString("label") else host.getString(when (key) {
             "resume" -> R.string.resume
             "youtube" -> R.string.youtube
             "subscriptions" -> R.string.yt_subscriptions
@@ -570,7 +613,7 @@ internal class ViewerSettings(
         }.show()
     }
 
-    val discovered = mutableMapOf<String, LinkedHashMap<String, String>>()
+    val discovered = mutableMapOf<String, LinkedHashMap<String, KnownShelf>>()
 
     // screen: docs/screens/tv-settings.screen.md#behaviours
     private fun scopes(viewer: String, prefs: JSONObject, focus: Int) {
@@ -584,12 +627,12 @@ internal class ViewerSettings(
     }
 
     private fun reorder(viewer: String, prefs: JSONObject, scope: String, title: String, parent: Int, focus: Int) {
-        val labels = linkedMapOf<String, String>()
-        fun label(key: String, id: Int) { labels[key] = labelsContext.getString(id) }
+        val known = linkedMapOf<String, KnownShelf>()
+        fun label(key: String, id: Int) { known[key] = KnownShelf(labelsContext.getString(id), shelfFamily(key)) }
         if (scope == "home" || scope == "library") {
             label("library:resume", R.string.resume)
-            label("library:for_you", R.string.for_you)
             label("library:recent", R.string.recent)
+            label("library:for_you", R.string.for_you)
         }
         if (scope == "home") label("streams:history", R.string.streams_history)
         if (scope == "videos" || scope == "home") label("later", R.string.yt_later)
@@ -600,10 +643,10 @@ internal class ViewerSettings(
             label("POPULAR", R.string.streams_popular)
             label("DISCOVERY", R.string.streams_discovery)
         }
-        labels.putAll(discovered[scope].orEmpty())
+        known.putAll(discovered[scope].orEmpty())
         val order = shelfOrder(prefs, scope)
-        val keys = labels.keys.sortedBy { order.rank(it) }.take(64).toMutableList()
-        val rows = keys.map { SettingRow(labels.getValue(it), opens = keys.size > 1) } +
+        val keys = known.keys.sortedBy { order.rank(it, known.getValue(it).family) }.take(64).toMutableList()
+        val rows = keys.map { SettingRow(known.getValue(it).title, opens = keys.size > 1) } +
             SettingRow(labelsContext.getString(R.string.reset_order))
         display(title, rows, focus, { scopes(viewer, prefs, parent) }) { index ->
             fun commit(position: Int) {
@@ -630,26 +673,42 @@ internal class ViewerSettings(
     }
 
     private fun manage(viewer: String, prefs: JSONObject, parent: Int, focus: Int) {
-        val items = categories(labelsContext, prefs)
-        val categoryRows = items.map { item ->
+        val stored = categories(labelsContext, prefs)
+        // Positions in the stored list, which also holds categories that are no longer Home sections.
+        val entries = homeEntries(stored)
+        val shown = entries.map { it.index }
+        val items = entries.map { it.value }
+        val youtube = items.any { it.key == "youtube" && it.visible }
+        // Pinned libraries keep their own order in the Home list, across the sections between them. Sections follow Shelf order.
+        fun neighbours(index: Int) = if (!items[index].library) emptyList() else listOfNotNull(
+            (index - 1 downTo 0).firstOrNull { items[it].library }?.let { it to R.string.queue_up },
+            (index + 1..items.lastIndex).firstOrNull { items[it].library }?.let { it to R.string.queue_down })
+        // Watch later needs the YouTube feed, so it cannot be the only section left.
+        val feeds = items.count { it.visible && it.key in homeSections && it.key != "later" }
+        fun actions(index: Int) = buildList {
+            val item = items[index]
+            if (item.key == "later" && !youtube) return@buildList
+            if (!item.visible) add(R.string.show_category)
+            else if (item.library || item.key == "later" || feeds > 1) add(R.string.hide_category)
+            addAll(neighbours(index).map { it.second })
+            if (item.library) {
+                add(R.string.rename_category)
+                add(R.string.unpin_library)
+            }
+        }
+        val categoryRows = items.mapIndexed { index, item ->
             val value = if (item.visible) null else labelsContext.getString(R.string.hidden_category)
-            SettingRow(item.title, value, R.drawable.player_playlist_4, opens = true)
+            SettingRow(item.title, value, R.drawable.player_playlist_4, opens = actions(index).isNotEmpty())
         }
         display(labelsContext.getString(R.string.categories), categoryRows,
             focus, { show(viewer, prefs, parent) }) { index ->
             val item = items[index]
             val next = JSONObject(prefs.toString())
             val rows = next.getJSONArray("categories")
-            val row = rows.getJSONObject(index)
-            val actions = buildList {
-                if (!item.visible) add(R.string.show_category)
-                else if (item.library || items.count { it.visible && !it.library } > 1) add(R.string.hide_category)
-                if (index > 0) add(R.string.queue_up)
-                if (index < items.lastIndex) add(R.string.queue_down)
-                add(R.string.rename_category)
-                if (item.library) add(R.string.unpin_library)
-                else if (!row.isNull("label")) add(R.string.restore_category)
-            }
+            val row = rows.getJSONObject(shown[index])
+            val neighbours = neighbours(index)
+            val actions = actions(index)
+            if (actions.isEmpty()) return@display
             fun back() = manage(viewer, prefs, parent, index)
             fun commit(position: Int = index) = persist(generation, next) {
                 if (it) manage(viewer, next, parent, position) else back()
@@ -657,8 +716,8 @@ internal class ViewerSettings(
             display(item.title, actions.map { SettingRow(labelsContext.getString(it)) }, 0, ::back) { choice ->
                 when (val action = actions[choice]) {
                     R.string.queue_up, R.string.queue_down -> {
-                        val to = if (action == R.string.queue_up) index - 1 else index + 1
-                        rows.put(index, rows.getJSONObject(to)).put(to, row)
+                        val to = neighbours.first { it.second == action }.first
+                        rows.put(shown[index], rows.getJSONObject(shown[to])).put(shown[to], row)
                         commit(to)
                     }
                     R.string.rename_category -> rename(item.title, ::back) {
@@ -666,14 +725,14 @@ internal class ViewerSettings(
                         commit()
                     }
                     R.string.unpin_library -> {
-                        rows.remove(index)
-                        commit(index.coerceAtMost(rows.length() - 1))
-                    }
-                    R.string.restore_category -> {
-                        row.put("label", JSONObject.NULL)
-                        commit()
+                        rows.remove(shown[index])
+                        commit(index.coerceAtMost(items.size - 2).coerceAtLeast(0))
                     }
                     else -> {
+                        // A profile saved with every feed hidden shows them all, so store what is shown first.
+                        if (stored.none { it.visible && it.key in homeSections && it.key != "later" }) {
+                            entries.filterNot { it.value.library }.forEach { rows.getJSONObject(it.index).put("visible", true) }
+                        }
                         row.put("visible", !item.visible)
                         commit()
                     }

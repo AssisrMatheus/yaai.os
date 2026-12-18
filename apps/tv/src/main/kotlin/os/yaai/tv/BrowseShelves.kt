@@ -58,7 +58,7 @@ internal fun shelfId(name: String) = java.util.UUID.nameUUIDFromBytes(name.toByt
 
 internal class BrowseShelves {
     var order = emptyList<String>()
-    var discovered: MutableMap<String, String>? = null
+    var discovered: MutableMap<String, KnownShelf>? = null
     val lead get() = rows.firstOrNull()?.indices?.firstOrNull() ?: 0
     // Keep variable-length provider headings out of profile storage.
     private val Shelf.preferenceKey get() = when {
@@ -66,6 +66,7 @@ internal class BrowseShelves {
         key.startsWith("tv:") -> shelfId(key)
         else -> key
     }
+    private val Shelf.rank get() = order.rank(preferenceKey, shelfFamily(key))
     private class Row(val shelf: Shelf, val view: LinearLayout, val strip: HorizontalScrollView, var ordinal: Int) {
         val indices = mutableListOf<Int>()
     }
@@ -85,6 +86,13 @@ internal class BrowseShelves {
         return tails[position.row.shelf] === position.row && position.row.indices.size - position.column <= columns
     }
     fun key(index: Int) = row(index)?.shelf?.key
+
+    // screen: docs/screens/tv-home.screen.md#for-you
+    /** Each mounted shelf from top to bottom, with the card that holds its remembered position. */
+    fun headings(): List<Pair<Shelf, Int>> = rows.distinctBy { it.shelf }.map { row ->
+        row.shelf to row.indices[(positions[row.shelf.key] ?: 0).coerceIn(0, row.indices.lastIndex)]
+    }
+    fun ordinal(index: Int) = row(index)?.let { current -> rows.distinctBy { it.shelf }.indexOfFirst { it.shelf == current.shelf } } ?: 0
 
     // screen: docs/screens/tv-home.screen.md#for-you
     // The closest carousel that still has no card to clip at the trailing edge.
@@ -191,11 +199,10 @@ internal class BrowseShelves {
             val target = if (tail != null && (shelf.horizontal || tail.indices.size < grid.columnCount)) tail else {
                 val key = shelf.preferenceKey
                 if (key != shelf.key || key == "videos") {
-                    discovered?.takeIf { it.size < 64 }?.put(key, shelf.title)
+                    discovered?.takeIf { it.size < 64 }?.put(key, KnownShelf(shelf.title, shelfFamily(shelf.key)))
                 }
-                val rank = order.rank(key)
-                val ordinal = tail?.let { it.ordinal + 1 } ?: if (rank == order.size) rows.size
-                    else rows.indexOfFirst { order.rank(it.shelf.preferenceKey) > rank }.takeIf { it >= 0 } ?: rows.size
+                val rank = shelf.rank
+                val ordinal = tail?.let { it.ordinal + 1 } ?: shelfSlot(rows.map { it.shelf.rank }, rank)
                 if (ordinal == 0 && firstHeadingOutside) {
                     (rows.firstOrNull()?.view?.getChildAt(0) as? TextView)?.visibility = View.VISIBLE
                 }

@@ -366,7 +366,6 @@ pub(crate) const TV: &[Message<'static>] = &[
     Message::TvRenameCategory,
     Message::TvReplies,
     Message::TvResolution { number: "%1$d" },
-    Message::TvRestoreCategory,
     Message::TvResume,
     Message::TvRetry,
     Message::TvRowSize,

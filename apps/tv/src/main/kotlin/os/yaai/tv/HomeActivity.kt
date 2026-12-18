@@ -643,7 +643,7 @@ class HomeActivity : Activity() {
 
     private fun returnHome() {
         returning = true
-        if (catalog != null || active != 0 || category != null) enterHome() else focusPrimary()
+        if (catalog != null || active != 0) enterHome() else focusPrimary()
     }
 
     private fun focusPrimary() {
@@ -702,11 +702,11 @@ class HomeActivity : Activity() {
     private fun prefetch(route: PrefetchRoute, viewer: Long = owner) {
         when (route) {
             PrefetchRoute.HOME -> {
-                val plan = if (viewer == owner) homePlan(null) else HomePlan(null, local = true, account = true, section = 0)
-                if (plan.local && plan.target == null) warmLibrary("home", viewer = viewer)
-                if (plan.account) warmAccount(Warm.FEED, plan.section, viewer = viewer)
-                // For you follows its feed with the broadcast rows and the Watch later row.
-                if (plan.account && plan.target == null) {
+                val plan = if (viewer == owner) homePlan() else HomePlan(local = true, account = true)
+                if (plan.local) warmLibrary("home", viewer = viewer)
+                if (plan.account) warmAccount(Warm.FEED, 0, viewer = viewer)
+                // Home follows its feed with the broadcast rows and the Watch later row.
+                if (plan.account) {
                     for (row in 41..43) warmAccount(Warm.BROADCASTS, row, viewer = viewer)
                     if (viewer != owner || visibleCategories.any { it.key == "later" }) warmAccount(Warm.FEED, 2, viewer = viewer)
                 }
@@ -897,7 +897,7 @@ class HomeActivity : Activity() {
         }
         if (key == KeyEvent.KEYCODE_BACK && !featureActions.hasFocus()) {
             if (active == 1 && section != 0) openFeed()
-            else if (active != 0 || category != null || selected >= tabs || selected != activeTab) returnHome()
+            else if (active != 0 || selected >= tabs || selected != activeTab) returnHome()
             return
         }
         if (key in 19..23 || key == -1) returning = false
@@ -1185,7 +1185,7 @@ class HomeActivity : Activity() {
     private var section = 0
     private var term = ""
     private val sections = youtubeSections
-    private val usesShelves get() = (active == 0 && category == null) ||
+    private val usesShelves get() = active == 0 ||
         (active == 1 && (section == 0 || sections[section] == R.string.yt_lives))
 
     // screen: docs/screens/youtube-home.screen.md#tv-collections
@@ -1512,7 +1512,7 @@ class HomeActivity : Activity() {
                         when {
                             serviceRequest == ticket -> returnToYouTubeService()
                             active == 7 -> refreshStreams()
-                            setupReturn != null -> enterHome(category)
+                            setupReturn != null -> enterHome()
                         }
                     }
                 }.also { it.show() }
@@ -3879,42 +3879,41 @@ class HomeActivity : Activity() {
     private val starts = PlaybackStarts()
 
     // screen: docs/screens/tv-home.screen.md#for-you
-    private var category: String? = null
     private var visibleCategories = emptyList<HomeCategory>()
 
+    // The list is a shortcut into the one Home. A shelf is found again by identity when chosen,
+    // because a late provider can move it while the list is open.
     private fun homeMenu() {
-        val items = visibleCategories.filterNot { it.key == "youtube" }
-        val labels = listOf(message(R.string.for_you)) + items.map { it.title }
+        val rows = shelves.headings().map { it.first }
+        val pinned = visibleCategories.filter { it.library }
+        if (rows.isEmpty() && pinned.isEmpty()) return
+        val labels = rows.map { it.title.ifEmpty { message(R.string.for_you) } } + pinned.map { it.title }
         dialog = AlertDialog.Builder(this).setTitle(R.string.yt_home)
-            .choices(labels.toTypedArray()) { _, index -> enterHome(items.getOrNull(index - 1)?.key) }
-            .show().anchorTo(Anchor.COLLECTION, scale).also { it.listView.restoreRow(items.indexOfFirst { item -> item.key == category } + 1) }
+            .choices(labels.toTypedArray()) { _, index ->
+                val shelf = rows.getOrNull(index)
+                if (shelf == null) {
+                    val key = pinned[index - rows.size].key
+                    openLibrary(key.startsWith("plex:"), key)
+                } else if (catalog == null && active == 0) {
+                    shelves.headings().firstOrNull { it.first == shelf }?.let { send(-4, tabs + it.second) }
+                }
+            }
+            .show().anchorTo(Anchor.COLLECTION, scale).also {
+                it.listView.restoreRow(if (selected >= tabs) shelves.ordinal(selected - tabs) else 0)
+            }
     }
 
-    /** What a Home category reads: its shelf, whether the libraries and the account take part, and the feed. */
-    private data class HomePlan(val target: String?, val local: Boolean, val account: Boolean, val section: Int)
+    /** What Home reads: whether the libraries and the account take part. */
+    private data class HomePlan(val local: Boolean, val account: Boolean)
 
     // One derivation for the open and for its prefetch, so both ask for the same content.
-    private fun homePlan(chosen: String?): HomePlan {
-        val keys = visibleCategories.filterNot { it.library }.map { it.key }
-        val hasLibrary = "resume" in keys || "recent" in keys
-        val target = chosen ?: keys.firstOrNull()?.takeIf { !hasLibrary && "youtube" !in keys }
-        val local = if (target == null) hasLibrary else target in listOf("resume", "recent", "music", "watched")
-        val account = if (target == null) "youtube" in keys else !local || target == "watched"
-        val section = when (target) {
-            "subscriptions" -> 1
-            "later" -> 2
-            "watched" -> 3
-            else -> 0
-        }
-        return HomePlan(target, local, account, section)
+    private fun homePlan(): HomePlan {
+        val keys = visibleCategories.map { it.key }
+        return HomePlan("resume" in keys || "recent" in keys, "youtube" in keys)
     }
 
-    private fun enterHome(chosen: String? = null) {
+    private fun enterHome() {
         if (owner == 0L) { profilePicker(forHome = true); return }
-        if (chosen != null && ':' in chosen) {
-            openLibrary(chosen.startsWith("plex:"), chosen)
-            return
-        }
         controls.getOrNull(selected)?.isSelected = false
         resetGrid()
         active = 0
@@ -3924,10 +3923,9 @@ class HomeActivity : Activity() {
         controls[activeTab].requestFocus()
         rendered = emptyList()
         term = ""
-        category = chosen
         val keys = visibleCategories.filterNot { it.library }.map { it.key }
-        val (target, local, account, feed) = homePlan(chosen)
-        val home = SearchPage(++request, term, local, account, if (target == null) keys.toSet() else null)
+        val (local, account) = homePlan()
+        val home = SearchPage(++request, term, local, account, keys.toSet())
         page = home
         status.text = message(R.string.home_pending)
         status.alpha = 0f
@@ -3935,11 +3933,11 @@ class HomeActivity : Activity() {
         loading(LoadingScene.Layout.HOME)
         if (account) {
             startAccount()
-            section = feed
+            section = 0
             submit(0, section)
         }
-        if (local) pollResults(home, "home", target ?: "mixed")
-        if (chosen == null) loadHomeLive(home, account)
+        if (local) pollResults(home, "home", "mixed")
+        loadHomeLive(home, account)
     }
 
     private fun featuredCard(): Button? = if (selected >= tabs) controls.getOrNull(selected)
@@ -4029,8 +4027,6 @@ class HomeActivity : Activity() {
         findViewById<TextView>(R.id.byline).apply {
             val provenance = when {
                 (card.getTag(R.id.duration_label) as? VideoOverlay)?.live == true -> message(R.string.live)
-                video && category == "subscriptions" -> message(R.string.yt_subscriptions)
-                !video && category == "recent" -> message(R.string.recent)
                 else -> null
             }
             text = listOfNotNull(provenance, card.getTag(R.id.byline) as? String)
@@ -4446,7 +4442,7 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-home.screen.md#getting-started-and-recovery
     private enum class HomeAction(val label: Int) {
         RETRY(R.string.retry), SERVICES(R.string.connected_services), YOUTUBE(R.string.youtube), PLEX(R.string.plex),
-        JELLYFIN(R.string.jellyfin), SEARCH(R.string.find), CATEGORIES(R.string.categories)
+        JELLYFIN(R.string.jellyfin), SEARCH(R.string.find)
     }
 
     private fun showSetup(title: Int, detail: Int, choices: List<HomeAction>) {
@@ -4469,7 +4465,7 @@ class HomeActivity : Activity() {
                 showSetup(R.string.setup_home, R.string.setup_media,
                     listOf(HomeAction.YOUTUBE, HomeAction.PLEX, HomeAction.JELLYFIN))
             }
-            R.string.find_empty -> listOf(HomeAction.SEARCH, HomeAction.CATEGORIES)
+            R.string.find_empty -> listOf(HomeAction.SEARCH)
             else -> return
         }
         controls = controls.take(tabs) + choices.mapIndexed { index, action ->
@@ -4510,8 +4506,8 @@ class HomeActivity : Activity() {
         val first = controls.getOrNull(tabs)?.getTag(R.id.browse_shelf)
         val offset = if (lead != null || first == null) 0 else
             controls.drop(tabs).takeWhile { it.getTag(R.id.browse_shelf) == first }.size
-        val ordered = if (lead == null) buttons else buttons.sortedBy { it.getTag(R.id.browse_shelf) != lead.shelf }
-        controls = controls.take(tabs + offset) + ordered + controls.drop(tabs + offset)
+        // Channel groups keep creation order. Their shelves share one rank, so card order decides.
+        controls = controls.take(tabs + offset) + buttons + controls.drop(tabs + offset)
         rendered = rendered.take(offset) + List(buttons.size) { emptyList<SearchChoice>() } + rendered.drop(offset)
         for (index in tabs + offset until controls.size) controls[index].setOnClickListener { send(-1, index) }
     }
@@ -4519,7 +4515,7 @@ class HomeActivity : Activity() {
     private fun arrangeHome(first: SearchChoice?, videoFirst: Boolean = false) {
         val local = controls.drop(tabs).take(rendered.size)
         val videos = controls.drop(tabs + local.size)
-        val order = homeOrder(rendered, videos.size, first, grouped = category == null, videoFirst = videoFirst)
+        val order = homeOrder(rendered, videos.size, first, grouped = active == 0, videoFirst = videoFirst)
         val stream = videos.iterator()
         val ordered = order.map { if (it == null) stream.next() else local[it] }
         val sources = order.map { if (it == null) emptyList() else rendered[it] }
@@ -4864,7 +4860,7 @@ class HomeActivity : Activity() {
         boundVideos = search.videos
         coveredVideos = covered
         if (active == 0) {
-            if (category == null && (controls.size > tabs || liveCards.isNotEmpty())) {
+            if (controls.size > tabs || liveCards.isNotEmpty()) {
                 search.rows.forEachIndexed { index, row ->
                     val key = row.optString("shelf", "resume")
                     val title = when (key) {
@@ -4939,13 +4935,11 @@ class HomeActivity : Activity() {
         if (active == 0) {
             feature()
             focusPrimary()
-            val heading = visibleCategories.firstOrNull { it.key == category }?.title.orEmpty()
-            status.text = if (liveCards.isNotEmpty()) heading else when (search.feedback()) {
+            status.text = if (liveCards.isNotEmpty()) "" else when (search.feedback()) {
                 R.string.find_empty -> message(R.string.home_empty)
-                R.string.find_pending -> if (controls.size == tabs) message(R.string.home_pending) else heading
-                R.string.find_offline -> ""
-                R.string.find_failed -> if (rendered.isEmpty()) message(R.string.find_failed) else heading
-                else -> heading
+                R.string.find_pending -> if (controls.size == tabs) message(R.string.home_pending) else ""
+                R.string.find_failed -> if (rendered.isEmpty()) message(R.string.find_failed) else ""
+                else -> ""
             }
         }
         val failed = search.failedServices()
@@ -4962,7 +4956,7 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-search.screen.md#behaviours
     private fun reloadCollection() {
         catalog?.let { return browseCatalog(it, preview = sidebar.visible) }
-        if (active != 3) return enterHome(category)
+        if (active != 3) return enterHome()
         findMedia(page?.text ?: return)
     }
 
@@ -5003,7 +4997,6 @@ class HomeActivity : Activity() {
                 HomeAction.YOUTUBE -> { setupReturn = action; openFeed() }
                 HomeAction.PLEX, HomeAction.JELLYFIN -> openLibrary(action == HomeAction.PLEX)
                 HomeAction.SEARCH -> enterSearch()
-                HomeAction.CATEGORIES -> homeMenu()
             }
             return
         }
@@ -5194,7 +5187,7 @@ class HomeActivity : Activity() {
         }
         theme.applyStyle(if (glass) R.style.GlassSheets else R.style.SolidSheets, true)
         findViewById<NavigationBar>(R.id.navigation).glass = glass
-        visibleCategories = categories(this, value).filter { it.visible }
+        visibleCategories = homeEntries(categories(this, value)).map { it.value }.filter { it.visible }
         val grid = findViewById<GridLayout>(R.id.grid)
         sidebar.refresh(scale)
         if (grid.columnCount != 1) grid.columnCount = columns
@@ -5650,7 +5643,7 @@ class HomeActivity : Activity() {
         if (service != null) {
             enterHome()
             settings.connections(viewer, preferences, selected = service.ordinal)
-        } else if (setupReturn != null) enterHome(category) else libraryMenu()
+        } else if (setupReturn != null) enterHome() else libraryMenu()
     }
 
     private fun openLibrary(plex: Boolean, shortcut: String? = null, forget: Boolean = false, fromSettings: Boolean = false) {
@@ -5755,7 +5748,6 @@ class HomeActivity : Activity() {
             active = if (destination.home) 0 else 2
             selected = activeTab
             provider = ""
-            category = null
             returning = false
             rendered = emptyList()
             if (!keep) catalogSidebar() else sidebar.mark(sectionsByName.indexOf(destination.section) + 1)
@@ -5825,7 +5817,7 @@ class HomeActivity : Activity() {
                                hasNext: Boolean, shuffleRequest: Long?) {
         if (destination.home) configureShelves()
         val focus = if (destination.home && !more && destination.focus < 0)
-            search.rows.indices.minByOrNull { shelves.order.rank("library:" + search.rows[it].optString("shelf")) } ?: 0
+            search.rows.indices.minByOrNull { ("library:" + search.rows[it].optString("shelf")).let { key -> shelves.order.rank(key, shelfFamily(key)) } } ?: 0
         else if (!more && destination.focus < 0) search.rows.indexOfFirst { it.optBoolean("nextEpisode") }.coerceAtLeast(0)
         else (if (more) selected - tabs else destination.focus).coerceIn(search.rows.indices)
         if (more) {
@@ -5925,7 +5917,7 @@ class HomeActivity : Activity() {
         } else row.optString("summary")
         val child = catalog?.child(path, name, overview, position, show || row.optString("showPath").isNotEmpty(), still) ?: run {
             sectionsByName = emptyList()
-            val caller = ShowCaller(if (active == 3) page?.text else null, category,
+            val caller = ShowCaller(if (active == 3) page?.text else null,
                 row.getString("title"), row.optString("detail"), shelves.key(position))
             CatalogLocation(path = path, title = name, summary = overview, still = still, caller = caller)
         }
@@ -5934,7 +5926,7 @@ class HomeActivity : Activity() {
 
     private fun restoreCaller(caller: ShowCaller) {
         returning = false
-        if (caller.query == null) enterHome(caller.category)
+        if (caller.query == null) enterHome()
         else {
             resetGrid()
             active = 3

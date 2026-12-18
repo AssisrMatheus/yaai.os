@@ -15,6 +15,8 @@ mod android;
 pub mod community;
 #[cfg(any(target_os = "android", test))]
 pub use android::collection_read;
+/// Single-use read-ahead buffer for one signed-in account.
+pub mod read_ahead;
 #[cfg(target_os = "android")]
 use android::transfer;
 /// Select and validate compatible native streams for a requested video.
@@ -396,6 +398,7 @@ fn jpeg_thumbnail(response: Response) -> Option<Vec<u8>> {
 }
 
 /// Private bounded HTTP response; never log its contents.
+#[derive(Clone)]
 struct Response {
     /// HTTP response code.
     status: u16,
@@ -454,7 +457,7 @@ fn perform(request: &Request<'_>) -> Result<Response, SourceError> {
     if request.bearer.is_some() && !bearer_host(request.endpoint) {
         return Err(SourceError::InvalidResponse);
     }
-    transfer(request)
+    read_ahead::through(request, || transfer(request))
 }
 
 /// Desktop transport. spec: docs/specs/youtube-source.spec.md#transport

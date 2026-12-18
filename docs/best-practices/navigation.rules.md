@@ -19,10 +19,10 @@ A contributed screen emits a destination intent. The active theme validates the 
 Why: Themes can choose different paths to the same contribution.
 Check: review
 
-### BP-NAV-003: Prefetch on deliberate intent
+### BP-NAV-003: Prefetch on focus intent
 
-Issue a cancellable, paced command on sustained focus or equivalent pointer or touch intent. Repeated focus traversal coalesces work. Avoid a fetch for every mounted poster.
-Why: A user crossing a virtualised grid should not request every destination.
+Start a cancellable read as soon as focus or hover rests on a destination from a bounded set: a profile, a tab, a collection in a list, the next page of a shelf or grid (`INV-UI-009`). In an unbounded grid of titles, wait for sustained focus before preparing playback. A newer intent replaces a queued read. Avoid a fetch for every mounted poster.
+Why: The content is loaded by the time the viewer presses OK, and a viewer crossing a virtualised grid still does not request every destination.
 Check: review
 
 ### BP-NAV-004: Acknowledge every navigation intent
@@ -90,6 +90,30 @@ Check: test
 Exercise cold and warm entry, repeat traversal, Back and missing destinations in a release build with the six remote inputs.
 Why: Debug rendering and desktop pointer shortcuts hide couch-navigation failures.
 Check: test
+
+### BP-NAV-015: Prefetch the neighbour in the direction of travel
+
+On a row or list of destinations, prefetch the focused destination and the next one after it: right of a tab, below a collection, the page after the one being shown.
+Why: Focus usually keeps moving the way it was going, and the next stop is ready when it arrives.
+Check: review
+
+### BP-NAV-016: Hand a prefetched result over once
+
+The first activation for the same content takes the prefetched result and removes it, and joins a read that is still running. Give every result an expiry. An activation for other content never waits for a prefetch.
+Why: A result used once cannot go stale on screen, and returning to a destination still refreshes it.
+Check: test
+
+### BP-NAV-017: Keep a prefetch invisible
+
+A prefetch shows no loading state, message or error. It never moves focus, changes visible state, records history or writes to a service. A write by the viewer discards the prefetched results it could have changed.
+Why: The viewer asked for nothing yet, so nothing may happen that they can see or that a service remembers.
+Check: test
+
+### BP-NAV-018: Declare the prefetch of every new destination
+
+A screen doc or spec that adds a destination, a paged list or a playable kind names the intent that prefetches it, or says why none applies.
+Why: Prefetch only stays complete when adding a surface forces the decision.
+Check: review
 
 ## Covers
 

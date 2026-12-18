@@ -56,3 +56,4 @@ Use the contracts indexed below.
 | Live TV | [[specs/live-tv.spec]] |
 | Twitch broadcasts | [[specs/twitch.spec]] |
 | Twitch discussion | [[specs/twitch-chat.spec]] |
+| Load the next TV content on focus intent | [[specs/tv-prefetch.spec]] |

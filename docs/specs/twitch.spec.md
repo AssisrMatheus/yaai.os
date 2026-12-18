@@ -30,7 +30,7 @@ Supply the registered public client ID as the Gradle property `twitchClientId` o
 
 ### Playback
 
-Resolve a selected public broadcast on demand. Keep the configured client and OAuth grant for Helix. Use Twitch’s public web PlaybackAccessToken operation anonymously at gql.twitch.tv. Require a matching channel and a non-forbidden grant. Send only the playback signature and value to Usher for a fresh channel HLS master. Never use a proxy, an external player or viewer credentials for public playback. Keep signed addresses out of history and logs. Retry by resolving anew. This household path does not establish distribution rights under [[adr/0021-service-stream-references.adr]].
+Resolve a public broadcast when it is selected, or when sustained focus prepares it under [[specs/tv-prefetch.spec#Intents]]. A prepared plan serves one start within two minutes. Keep the configured client and OAuth grant for Helix. Use Twitch’s public web PlaybackAccessToken operation anonymously at gql.twitch.tv. Require a matching channel and a non-forbidden grant. Send only the playback signature and value to Usher for a fresh channel HLS master. Never use a proxy, an external player or viewer credentials for public playback. Keep signed addresses out of history and logs. Retry by resolving anew. This household path does not establish distribution rights under [[adr/0021-service-stream-references.adr]].
 
 Use Media3 with HTTPS delivery hosts under ttvnw.net. Select supported AVC/AAC video variants up to 1080p60. Accept stitched Twitch breaks in the requested stream under INV-PRODUCT-001. Reject encryption and separate interstitial media on every playlist refresh. Keep YouTube validation unchanged.
 

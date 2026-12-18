@@ -118,6 +118,8 @@ Receive directions, activation, Back, Home and discovery results. Emit discovery
 
 ## Hooks and callbacks
 
+Focus and hover start the prefetches of [[specs/tv-prefetch.spec#Intents]]: a profile on the profile page, each navigation tab with the tab to its right, the collection below the focused one, the page after a shelf's last request and a held recording or broadcast. None of them changes this screen.
+
 On resume in Apps request discovery. Accept only results for the current request. Leave selection unchanged on departure.
 
 ## Behaviours

@@ -47,6 +47,8 @@ Selecting a collection requests its first page. Approaching the end requests the
 
 Playback reports progress for the active video. Sign-out clears displayed account data and cancels pending work.
 
+Focusing a collection in the list prefetches the collection below it. Holding focus on a recording or broadcast for 350 ms prepares its playback, and a prepared recording also reads its opening bytes. See [[specs/tv-prefetch.spec#Intents]].
+
 ## Behaviours
 
 Select a collection to browse it. Activate Play to watch. Activate Like or Dislike to set the rating, or activate the selected rating again to clear it. Toggle Watch later to add or remove the selected video. Expand Comments to read and page through comments.

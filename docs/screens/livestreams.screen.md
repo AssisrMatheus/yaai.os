@@ -73,6 +73,8 @@ from playback. Release workers on destruction. Read secrets only on the account 
 On entry restore grants. On connection show a short-lived device code and allow cancellation.
 Forget the selected viewer’s Twitch credentials on disconnect.
 
+Focusing Live in navigation prefetches its sections. Holding focus on a broadcast for 350 ms prepares its playback plan. See [[specs/tv-prefetch.spec#Intents]].
+
 ## Behaviours
 
 Show a broadcast once across Home shelves by service and broadcast ID. Prefer Come back to, then Following, Popular and Discovery. Keep focus on the same broadcast if it moves. Standalone collections remain complete.

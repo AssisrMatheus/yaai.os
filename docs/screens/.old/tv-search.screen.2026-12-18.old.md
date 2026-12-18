@@ -2,7 +2,7 @@
 description: Find a recording or video from the active viewer’s libraries or signed-in YouTube feed.
 tags: [screens, tv, search, old]
 superseded_by: '[[screens/tv-search.screen]]'
-commit: pending
+commit: '75e85698'
 ---
 
 # TV search

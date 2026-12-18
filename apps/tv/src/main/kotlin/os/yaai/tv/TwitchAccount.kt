@@ -27,11 +27,15 @@ internal class TwitchAccount(private val directory: () -> String, private val cl
     private val worker = Executors.newSingleThreadScheduledExecutor()
     private val reads = Executors.newFixedThreadPool(4)
     @Volatile private var generation = 0L
-    private var profile = 0L
+    @Volatile private var profile = 0L
     private var access = ""
     private var renewAt = 0L
     private val pending = mutableMapOf<Long, JSONObject>()
     private var validateAt = 0L
+    // spec: docs/specs/tv-prefetch.spec.md#handover
+    // Single-use directory sections and one playback plan, owned by the selected viewer.
+    private val ahead = TakeOnce<String, JSONObject>(60_000) { SystemClock.elapsedRealtime() }
+    private val plans = TakeOnce<String, JSONObject>(TWITCH_PLAN_MS, 1) { SystemClock.elapsedRealtime() }
 
     private fun command(name: String, argument: String = "", token: String = "") =
         JSONObject(fetch(name, argument, client, token))
@@ -53,6 +57,8 @@ internal class TwitchAccount(private val directory: () -> String, private val cl
         if (viewer != profile) {
             profile = viewer
             access = ""
+            ahead.clear()
+            plans.clear()
         }
     }
 
@@ -105,6 +111,7 @@ internal class TwitchAccount(private val directory: () -> String, private val cl
             if (success) {
                 access = ""
                 pending.remove(profile)
+                ahead.clear()
             }
             main.post { if (ticket == generation) done(success) }
         }
@@ -153,6 +160,10 @@ internal class TwitchAccount(private val directory: () -> String, private val cl
                     publish(JSONObject().put("error", "unavailable"))
                     return@execute
                 }
+                ahead.take("$name|$argument")?.let {
+                    publish(it)
+                    return@execute
+                }
                 val token = access
                 reads.execute read@{
                     if (ticket != generation) return@read
@@ -172,12 +183,35 @@ internal class TwitchAccount(private val directory: () -> String, private val cl
         request(true)
     }
 
+    // spec: docs/specs/tv-prefetch.spec.md#intents
+    // Read the Live sections for the viewer who is about to open them. Nothing is published.
+    fun prefetch(viewer: Long, sections: List<String>) {
+        worker.execute {
+            select(viewer)
+            if (authorize() != TwitchStatus.CONNECTED) return@execute
+            val token = access
+            for (name in sections) if (!ahead.holds("$name|")) reads.execute {
+                val result = command(name, "", token)
+                if (result.has("rows") && viewer == profile) ahead.put("$name|", result)
+            }
+        }
+    }
+
+    // spec: docs/specs/tv-prefetch.spec.md#intents
+    // spec: docs/specs/twitch.spec.md#playback
+    fun prepare(channel: String) {
+        reads.execute {
+            val plan = JSONObject(fetch("playback", channel, "", ""))
+            if (plan.has("video")) plans.put(channel, plan)
+        }
+    }
+
     // spec: docs/specs/twitch.spec.md#playback
     fun playback(channel: String, done: (JSONObject) -> Unit) {
         val ticket = generation
         reads.execute {
             if (ticket != generation) return@execute
-            val plan = JSONObject(fetch("playback", channel, "", ""))
+            val plan = plans.take(channel) ?: JSONObject(fetch("playback", channel, "", ""))
             main.post { if (ticket == generation) done(plan) }
         }
     }

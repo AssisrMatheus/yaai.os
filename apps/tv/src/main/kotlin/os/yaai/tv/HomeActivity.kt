@@ -183,6 +183,9 @@ class HomeActivity : Activity() {
         controls.forEachIndexed { index, button ->
             button.isActivated = index == activeTab
             button.setOnClickListener { send(-1, index) }
+            // BP-NAV-015: every arrival of focus on a tab is an intent, including Back to the navbar.
+            // Search, Queue and Settings keep the navigation bar's own hint listener.
+            if (index in 2..5) button.setOnFocusChangeListener { view, focused -> if (focused) view.post { prefetchTabs() } }
         }
         featureActions = findViewById(R.id.feature_actions)
         for (id in listOf(R.id.feature_start, R.id.feature_more)) {
@@ -289,6 +292,9 @@ class HomeActivity : Activity() {
         if (changing.visibility == View.VISIBLE) stopChange()
         cancelQueue()
         closeVideo()
+        status.removeCallbacks(prepareFocused)
+        HeadStart.clear()
+        preparedRecording = null
         super.onPause()
     }
 
@@ -670,6 +676,137 @@ class HomeActivity : Activity() {
     private var pendingEdge: Button? = null
     private var waitingRight: Button? = null
 
+    // spec: docs/specs/tv-prefetch.spec.md#intents
+    // INV-UI-009
+    private val warmTickets = PrefetchTickets()
+    private val warmedRows = OncePerPage<Int>()
+    private var warmedPage = false
+    private var tabIntent: Triple<Int, Int, Long>? = null
+    private var profileIntent: Pair<Long, Long>? = null
+    private var preparedRecording: Pair<String, Long>? = null
+
+    private fun warmAccount(kind: Int, index: Int, term: String = "", viewer: Long = owner) {
+        if (viewer == 0L || isDestroyed) return
+        startAccount()
+        actions.offer(Action(kind, index, 0, term, viewer))
+    }
+
+    // spec: docs/specs/tv-prefetch.spec.md#library-worker
+    private fun warmLibrary(route: String, term: String = "", viewer: Long = owner) {
+        if (viewer == 0L || isDestroyed) return
+        val payload = JSONObject().put("action", "warm").put("owner", viewer).put("term", term)
+            .put("query", warmTickets.next()).put("route", route).put("shelf", "mixed").toString()
+        libraryThread.execute { library(filesDir.absolutePath, "", payload) }
+    }
+
+    private fun prefetch(route: PrefetchRoute, viewer: Long = owner) {
+        when (route) {
+            PrefetchRoute.HOME -> {
+                val plan = if (viewer == owner) homePlan(null) else HomePlan(null, local = true, account = true, section = 0)
+                if (plan.local && plan.target == null) warmLibrary("home", viewer = viewer)
+                if (plan.account) warmAccount(Warm.FEED, plan.section, viewer = viewer)
+                // For you follows its feed with the broadcast rows and the Watch later row.
+                if (plan.account && plan.target == null) {
+                    for (row in 41..43) warmAccount(Warm.BROADCASTS, row, viewer = viewer)
+                    if (viewer != owner || visibleCategories.any { it.key == "later" }) warmAccount(Warm.FEED, 2, viewer = viewer)
+                }
+            }
+            PrefetchRoute.LIBRARY -> warmLibrary("catalog", viewer = viewer)
+            PrefetchRoute.VIDEOS -> warmAccount(Warm.FEED, 0, viewer = viewer)
+            PrefetchRoute.LIVE -> {
+                warmAccount(Warm.BROADCASTS, 41, viewer = viewer)
+                if (viewer == owner) {
+                    for (row in 42..43) warmAccount(Warm.BROADCASTS, row)
+                    twitchAccount.prefetch(owner, listOf("following", "popular", "categories"))
+                }
+            }
+        }
+    }
+
+    // BP-NAV-015: the focused tab and the tab to its right. A newer intent replaces queued reads.
+    private fun prefetchTabs() {
+        if (owner == 0L || videoLayer != null || selected >= tabs) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        val last = tabIntent
+        if (last != null && last.first == selected && last.second == activeTab && now - last.third < 45_000) return
+        tabIntent = Triple(selected, activeTab, now)
+        actions.removeIf { it.kind in Warm.kinds }
+        prefetchRoutes(selected, activeTab).forEach { prefetch(it) }
+    }
+
+    // The profile page prefetches the destination that selecting this profile opens.
+    private fun prefetchProfile(viewer: Long) {
+        // The opening focus reports the same profile twice: once by the page and once by the focus change.
+        val now = android.os.SystemClock.elapsedRealtime()
+        val last = profileIntent
+        if (last != null && last.first == viewer && now - last.second < 45_000) return
+        profileIntent = viewer to now
+        actions.removeIf { it.kind in Warm.kinds }
+        when {
+            choosingForHome -> prefetch(PrefetchRoute.HOME, viewer)
+            choosingForYouTube -> prefetch(PrefetchRoute.VIDEOS, viewer)
+            choosingForStreams -> prefetch(PrefetchRoute.LIVE, viewer)
+            choosingForTv || choosingForQueue || choosingForSearch -> Unit
+            else -> prefetch(PrefetchRoute.LIBRARY, viewer)
+        }
+    }
+
+    // The page after the one a shelf or grid already asked for, once per shown page.
+    private fun prefetchPages(index: Int) {
+        if (videoLayer != null || active !in 0..1 || catalog != null) return
+        val row = shelves.key(index)?.removePrefix("yt:")?.toIntOrNull()
+        if (row != null && row in rowContinuations && warmedRows.first(row)) warmAccount(Warm.ROW, row)
+        if (moreAvailable && !warmedPage) {
+            warmedPage = true
+            warmAccount(Warm.PAGE, section)
+        }
+    }
+
+    // Sustained focus prepares playback. Remote input never waits for it.
+    private val prepareFocused = Runnable {
+        val card = controls.getOrNull(selected) ?: return@Runnable
+        if (selected < tabs || videoLayer != null || !hasWindowFocus() || managingHistory || owner == 0L) return@Runnable
+        val live = (card.tag as? HomeLiveCard)?.takeUnless { it.station || it.alternatives.isNotEmpty() }?.record
+        if (live != null) prepareBroadcast(live)
+        else if (signedIn && active in listOf(0, 1, 3)) (card.tag as? String)?.let(::prepareRecording)
+    }
+
+    private fun prepareBroadcast(record: JSONObject) {
+        if (videoLayer != null || owner == 0L) return
+        if (record.optString("source") == "twitch") {
+            record.optString("channel").takeIf { it.isNotEmpty() }?.let(twitchAccount::prepare)
+        } else if (signedIn) prepareRecording(record.optString("video"))
+    }
+
+    private fun prepareRecording(video: String) {
+        if (video.isEmpty()) return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (preparedRecording?.let { it.first == video && now - it.second < 240_000 } == true) return
+        preparedRecording = video to now
+        actions.removeIf { it.kind == Warm.RECORDING }
+        warmAccount(Warm.RECORDING, 0, historyItem(video, java.util.UUID.randomUUID().toString()).toString())
+    }
+
+    private fun schedulePrepare() {
+        status.removeCallbacks(prepareFocused)
+        if (selected >= tabs && videoLayer == null) status.postDelayed(prepareFocused, PREPARE_DWELL_MS)
+    }
+
+    // spec: docs/specs/tv-prefetch.spec.md#opening-bytes
+    private fun recordingPrepared(action: Action, result: JSONObject) {
+        val video = recordingOf(action.term) ?: return
+        if (!result.optBoolean("prepared")) {
+            if (preparedRecording?.first == video) preparedRecording = null
+            return
+        }
+        if (action.viewerId != owner || isDestroyed || preparedRecording?.first != video || result.optBoolean("live")) return
+        // spec: docs/specs/tv-prefetch.spec.md#limits — Play may already have opened the player on this plan.
+        if (videoLayer != null) return
+        val address = result.optString("video").ifEmpty { return }
+        HeadStart.prepare(owner, video, address, if (result.isNull("audio")) null else result.optString("audio").ifEmpty { null },
+            result.optString("agent").ifEmpty { null })
+    }
+
     private fun pageNear(index: Int, playing: Boolean = false) {
         if (catalog != null) return
         if (index < 0 || libraryBusy || videoLayer != null && !playing) return
@@ -687,6 +824,7 @@ class HomeActivity : Activity() {
             moreAvailable && nearBottom && active in 0..1 -> submit(5, section)
             else -> fillPreview(index)
         }
+        prefetchPages(index)
     }
 
     // screen: docs/screens/tv-home.screen.md#for-you
@@ -794,6 +932,7 @@ class HomeActivity : Activity() {
         }
         if (active == 1 && shelves.enabled) shelves.align(findViewById(R.id.grid), selected - tabs, animateRows)
         if (key in 19..22 || key == -4) pageNear(selected - tabs)
+        schedulePrepare()
         val command = (result ushr 32).toInt()
         if (command != 0) findViewById<NavigationBar>(R.id.navigation).dismissTip()
         if (command != 0 && active != 0 && !(command == 4 && controls[selected].tag == HomeAction.YOUTUBE)) setupReturn = null
@@ -821,6 +960,8 @@ class HomeActivity : Activity() {
                 else playVideo(selected - tabs)
             } else launch(tiles.getOrNull(selected - tabs)?.let { Intent.makeMainActivity(it.component) })
         }
+        // An activation above may have changed the screen. Prefetch for the tab that still holds focus.
+        if (command == 0) prefetchTabs()
     }
 
     private fun message(id: Int): String = getString(id)
@@ -1007,7 +1148,11 @@ class HomeActivity : Activity() {
             controls.take(tabs).forEach { it.isActivated = false }
             field = value
             controls[tabFor(value)].isActivated = true
+            // A tab that keeps focus after its screen opens still prefetches its right neighbour.
+            status.removeCallbacks(settledTabs)
+            status.postDelayed(settledTabs, 1200)
         }
+    private val settledTabs = Runnable { if (!isDestroyed && hasWindowFocus()) prefetchTabs() }
     private var started = false
     private var signedIn = false
     private var busy = false
@@ -1016,13 +1161,17 @@ class HomeActivity : Activity() {
     private fun nextAction(): Int {
         do {
             current = actions.take()
-        } while (current.lookup != null && !itemCurrent())
+        } while ((current.lookup != null || current.kind in Warm.kinds) && !itemCurrent())
         return current.kind
     }
 
+    private fun Action.read() = QueuedRead(kind, index, term)
+
+    // spec: docs/specs/tv-prefetch.spec.md#handover
     private fun itemCurrent() = current.lookup?.let {
         current.generation == playbackGeneration && !it.isDone
-    } ?: (current.generation == request && (current.kind != 46 || actions.isEmpty()))
+    } ?: if (current.kind in Warm.kinds) prefetchCurrent(current.read(), actions.map { it.read() })
+        else (current.generation == request && (current.kind != 46 || actions.isEmpty()))
     private fun itemOwner() = current.viewerId
     private fun itemIndex() = current.index
     private fun itemQuery() = current.choice?.let { "${current.term}|$it" } ?: current.term
@@ -1050,6 +1199,11 @@ class HomeActivity : Activity() {
     }
 
     private fun previewCollection(index: Int) {
+        // BP-NAV-015: the collection below the focused one. Search needs a term, so it is never prefetched.
+        if (index + 1 < sections.lastIndex) {
+            actions.removeIf { it.kind == Warm.FEED }
+            warmAccount(Warm.FEED, index + 1)
+        }
         if (index == section && (readingFeed || controls.size > tabs)) {
             previewFeed?.let { status.removeCallbacks(it) }
             previewFeed = null
@@ -1182,6 +1336,9 @@ class HomeActivity : Activity() {
         laterAvailable = false
         rowContinuations.clear()
         previewFilled.clear()
+        warmedRows.clear()
+        warmedPage = false
+        status.removeCallbacks(prepareFocused)
         pagingVideos = false
         moreAvailable = false
         parentStill = null
@@ -1396,6 +1553,10 @@ class HomeActivity : Activity() {
             return
         }
         runOnUiThread {
+            if (action.kind in Warm.kinds) {
+                if (action.kind == Warm.RECORDING) recordingPrepared(action, result)
+                return@runOnUiThread
+            }
             if (action.kind == 45) {
                 if (historyPending === action) historyPending = null
                 if (action.viewerId == owner && !isDestroyed) historyResult(action, result)
@@ -1817,13 +1978,20 @@ class HomeActivity : Activity() {
         busy = false
         pagingVideos = false
         when (action.kind) {
-            36 -> if (!result.optBoolean("more")) rowContinuations.remove(action.index)
+            36 -> {
+                if (!result.optBoolean("more")) rowContinuations.remove(action.index)
+                warmedRows.shown(action.index)
+            }
             39, 40 -> laterAvailable = result.optBoolean("more")
-            else -> moreAvailable = result.optBoolean("more")
+            else -> {
+                moreAvailable = result.optBoolean("more")
+                warmedPage = false
+            }
         }
         if (active == 0 && action.kind == 0 && visibleCategories.any { it.key == "later" }) submit(39, 0)
         recheckEdge()
         fillPreview(selected - tabs)
+        if (selected >= tabs) prefetchPages(selected - tabs)
         refreshVideoSteps()
     }
 
@@ -3713,6 +3881,25 @@ class HomeActivity : Activity() {
             .show().anchorTo(Anchor.COLLECTION, scale).also { it.listView.restoreRow(items.indexOfFirst { item -> item.key == category } + 1) }
     }
 
+    /** What a Home category reads: its shelf, whether the libraries and the account take part, and the feed. */
+    private data class HomePlan(val target: String?, val local: Boolean, val account: Boolean, val section: Int)
+
+    // One derivation for the open and for its prefetch, so both ask for the same content.
+    private fun homePlan(chosen: String?): HomePlan {
+        val keys = visibleCategories.filterNot { it.library }.map { it.key }
+        val hasLibrary = "resume" in keys || "recent" in keys
+        val target = chosen ?: keys.firstOrNull()?.takeIf { !hasLibrary && "youtube" !in keys }
+        val local = if (target == null) hasLibrary else target in listOf("resume", "recent", "music", "watched")
+        val account = if (target == null) "youtube" in keys else !local || target == "watched"
+        val section = when (target) {
+            "subscriptions" -> 1
+            "later" -> 2
+            "watched" -> 3
+            else -> 0
+        }
+        return HomePlan(target, local, account, section)
+    }
+
     private fun enterHome(chosen: String? = null) {
         if (owner == 0L) { profilePicker(forHome = true); return }
         if (chosen != null && ':' in chosen) {
@@ -3730,10 +3917,7 @@ class HomeActivity : Activity() {
         term = ""
         category = chosen
         val keys = visibleCategories.filterNot { it.library }.map { it.key }
-        val hasLibrary = "resume" in keys || "recent" in keys
-        val target = chosen ?: keys.firstOrNull()?.takeIf { !hasLibrary && "youtube" !in keys }
-        val local = if (target == null) hasLibrary else target in listOf("resume", "recent", "music", "watched")
-        val account = if (target == null) "youtube" in keys else !local || target == "watched"
+        val (target, local, account, feed) = homePlan(chosen)
         val home = SearchPage(++request, term, local, account, if (target == null) keys.toSet() else null)
         page = home
         status.text = message(R.string.home_pending)
@@ -3742,12 +3926,7 @@ class HomeActivity : Activity() {
         loading(LoadingScene.Layout.HOME)
         if (account) {
             startAccount()
-            section = when (target) {
-                "subscriptions" -> 1
-                "later" -> 2
-                "watched" -> 3
-                else -> 0
-            }
+            section = feed
             submit(0, section)
         }
         if (local) pollResults(home, "home", target ?: "mixed")
@@ -4247,7 +4426,7 @@ class HomeActivity : Activity() {
         }
         searchRequest(action, search.ticket, input) { result ->
             if (search.library(result)) renderSearch(search)
-            if (search.pending) status.postDelayed({ pollResults(search, "pollSearch") }, 200)
+            if (search.pending) status.postDelayed({ pollResults(search, "pollSearch") }, POLL_MS)
         }
     }
 
@@ -5095,7 +5274,8 @@ class HomeActivity : Activity() {
     private val twitchAccount by lazy { TwitchAccount({ filesDir.absolutePath }, message(R.string.twitch_client_id)) }
     private val streamPage by lazy {
         StreamsPage(this, { scale }, { motion }, ::focusTv, ::refreshStreams, ::pairTwitch,
-            ::streamCategory, ::watchStream, { preferences?.optInt("columns", 5) ?: 5 }, ::streamSignIn, { rememberStream(remove = it) })
+            ::streamCategory, ::watchStream, { preferences?.optInt("columns", 5) ?: 5 }, ::streamSignIn, { rememberStream(remove = it) },
+            ::prepareBroadcast)
     }
 
     private fun selectStreams() {
@@ -5504,6 +5684,8 @@ class HomeActivity : Activity() {
         val focused = sidebar.focused
         sidebar.show(names, index, scale, motion, preview = { row ->
             cancelCategoryPreview()
+            // BP-NAV-015: the collection below the focused one.
+            sectionsByName.getOrNull(row)?.let { warmLibrary("catalog", it) }
             val next = sectionsByName.getOrNull(row - 1).orEmpty()
             if (next != catalog?.section) {
                 previewCategory = Runnable {
@@ -5590,7 +5772,7 @@ class HomeActivity : Activity() {
             searchRequest(action, search.ticket, data) { result ->
                 search.library(result)
                 if (search.pending) {
-                    status.postDelayed({ read("pollSearch") }, 120)
+                    status.postDelayed({ read("pollSearch") }, POLL_MS)
                     return@searchRequest
                 }
                 catalogLoading = false
@@ -5852,7 +6034,9 @@ class HomeActivity : Activity() {
                             return@runOnUiThread
                         }
                         val current = (0 until rows.length()).indexOfFirst { rows.getJSONObject(it).getLong("id") == owner }
-                        dialog = profilePage(rows, current, scale, ::backdropMotion) { choice ->
+                        profileIntent = null
+                        dialog = profilePage(rows, current, scale, ::backdropMotion,
+                            intent = { prefetchProfile(rows.getJSONObject(it).getLong("id")) }) { choice ->
                                 if (choice == rows.length()) prompt(R.string.profile_name, R.string.save) {
                                     libraryRequest("create", term = it)
                                 } else libraryRequest("select", profile = rows.getJSONObject(choice).getLong("id"))
@@ -5954,6 +6138,9 @@ class HomeActivity : Activity() {
     }
 
     private fun clearProfilePresentation() {
+        HeadStart.clear()
+        preparedRecording = null
+        tabIntent = null
         historyPending = null
         signedIn = false
         if (started) actions.offer(Action(-2, 0, 0))
@@ -6124,4 +6311,6 @@ class HomeActivity : Activity() {
 
 
 private const val AUDIENCE_INTERVAL_MS = 30_000L
+// A finished library read waits at most this long for its poll. The call never touches the network.
+private const val POLL_MS = 80L
 private const val RETURN_INTERVAL_MS = 60_000L

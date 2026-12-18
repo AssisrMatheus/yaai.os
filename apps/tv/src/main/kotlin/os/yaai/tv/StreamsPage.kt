@@ -29,6 +29,8 @@ internal class StreamsPage(
     private val density: () -> Int = { 5 },
     private val youtube: (() -> Unit)? = null,
     private val removeReturn: (String) -> Unit = {},
+    // spec: docs/specs/tv-prefetch.spec.md#intents
+    private val held: (JSONObject) -> Unit = {},
 ) {
     private val content get() = host.findViewById<LinearLayout>(R.id.home_content)
     private val art = StreamsArt(motion)
@@ -152,6 +154,7 @@ internal class StreamsPage(
         board = StreamsRows(host, art, scale(), columns, {
             takeFocus()
             position = it
+            prepare(it)
         }, ::activate, ::returnMenu)
         paneBody.addView(board.list, -1, -1)
         setup = ServiceSetup(host.layoutInflater.inflate(R.layout.service_setup, body, false),
@@ -284,6 +287,21 @@ internal class StreamsPage(
             services = emptyList()
         }
         if (!navbar) enter()
+    }
+
+    // spec: docs/specs/tv-prefetch.spec.md#intents
+    // A broadcast with one source is prepared after sustained focus. A choice of sources waits for the pick.
+    private var preparing: Runnable? = null
+
+    private fun prepare(spot: StreamSpot) {
+        preparing?.let { page?.removeCallbacks(it) }
+        preparing = Runnable {
+            preparing = null
+            if (position != spot || page?.findFocus() == null) return@Runnable
+            val card = board.rows.getOrNull(spot.row)?.cards?.getOrNull(spot.column)?.takeIf { it.category == null } ?: return@Runnable
+            val sources = (listOf(card) + card.alternatives).mapNotNull { recordsByFeed[it.feed]?.get(it.key) }
+            sources.singleOrNull()?.let(held)
+        }.also { page?.postDelayed(it, PREPARE_DWELL_MS) }
     }
 
     private fun activate(spot: StreamSpot) {

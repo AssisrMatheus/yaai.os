@@ -7,7 +7,9 @@ import android.widget.LinearLayout
 import android.widget.TextView
 
 // screen: docs/screens/tv-home.screen.md#library
-internal fun Activity.profilePage(rows: org.json.JSONArray, current: Int, scale: Float, motion: () -> Boolean?, select: (Int) -> Unit): Dialog {
+// spec: docs/specs/tv-prefetch.spec.md#intents
+internal fun Activity.profilePage(rows: org.json.JSONArray, current: Int, scale: Float, motion: () -> Boolean?,
+                                  intent: (Int) -> Unit = {}, select: (Int) -> Unit): Dialog {
     val page = Dialog(this, R.style.vision)
     page.setContentView(R.layout.profiles)
     val backdrop = page.findViewById<OrbitBackdrop>(R.id.profile_backdrop)
@@ -56,6 +58,7 @@ internal fun Activity.profilePage(rows: org.json.JSONArray, current: Int, scale:
             if (hasFocus) {
                 focused = color
                 backdrop.primary = color
+                if (!add) intent(index)
             }
         }
         target.setOnHoverListener { _, event ->
@@ -63,6 +66,7 @@ internal fun Activity.profilePage(rows: org.json.JSONArray, current: Int, scale:
                 android.view.MotionEvent.ACTION_HOVER_ENTER -> {
                     hovered = index
                     backdrop.primary = color
+                    if (!add) intent(index)
                 }
                 android.view.MotionEvent.ACTION_HOVER_EXIT -> if (hovered == index) {
                     hovered = null
@@ -80,6 +84,9 @@ internal fun Activity.profilePage(rows: org.json.JSONArray, current: Int, scale:
         row.addView(target)
     }
     page.show()
-    row.getChildAt(current.coerceIn(0, names.lastIndex)).requestFocusFromTouch()
+    val start = current.coerceIn(0, names.lastIndex)
+    row.getChildAt(start).requestFocusFromTouch()
+    // The profile that opens focused is an intent from the first frame, whether or not focus is reported for it.
+    if (start < rows.length()) intent(start)
     return page
 }

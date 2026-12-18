@@ -41,7 +41,7 @@ Viewer, saved preferences, available destinations and return focus.
 
 ## Events
 
-Open a group, choose a value, toggle a switch, edit a category, switch viewer or open device settings.
+Open a group, choose a value, toggle a switch, show or hide a Home section, switch viewer or open device settings.
 
 ## Hooks and callbacks
 
@@ -52,10 +52,10 @@ edited row focused. Cancelling a choice leaves the saved value intact.
 
 Always offer Check for updates, even without viewer preferences. Bypass the hourly timer. Show the installed version and distinguish checking, current, available, connection failure and missing or denied access. Offer retry, explicit installation and access replacement. Use the same verified installer as Home. Missing or denied access opens [[screens/service-pairing.screen]] for GitHub. The temporary setup listener is separate from the remote. Bind only to the active private Wi-Fi or Ethernet address and accept only direct private subnet peers. Back cancels without replacing a credential or starting an install.
 
-Settings → Shelf order lists Home, Library, Videos and Live. Select a shelf and move it up or down, or reset the scope. Available service and TV rows appear after browsing them. Orders belong to the viewer. Unlisted shelves follow in provider order.
+Settings → Shelf order lists Home, Library, Videos and Live. Select a shelf and move it up or down, or reset the scope. Available service and TV rows appear after browsing them. Orders belong to the viewer. Unlisted shelves follow in the default order of [[screens/tv-home.screen#For you]].
 
 Open Appearance for scale, density, material, motion and primary color. Preview each color while browsing. Confirm to save for this viewer alone or go Back to discard the preview. Open Playback for speed. Open Subtitles for everything about subtitles.
-YouTube has separate community choices. Home categories retains ordering, visibility and naming.
+YouTube has separate community choices. Home categories chooses which of Continue watching, Recently added, YouTube and Watch later appear on Home and manages pinned libraries. Shelf order alone sets where they appear. Watch later reads Hidden and offers no choice while YouTube is hidden. The only visible feed offers none either.
 Offer Switch profile and Connected services. Choose a service to connect, manage library shortcuts or confirm disconnection for this viewer only.
 Connected services lists Plex, Jellyfin, YouTube, Twitch and Live TV. Show the active viewer’s saved connection status without contacting providers. Offer Connect through the same [[screens/service-pairing.screen]] flows, or Open and confirmed Disconnect for saved accounts. Retain library shortcut management. Return focus to the service on cancellation or disconnect. Background updates cannot move focus outside Settings. See [[screens/youtube-library.screen]].
 

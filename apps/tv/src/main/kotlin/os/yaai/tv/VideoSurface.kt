@@ -109,7 +109,9 @@ internal fun permitted(origin: HttpUrl, target: HttpUrl, authenticated: Boolean 
 internal fun ignoredRange(range: String?, status: Int): Boolean =
     status in 200..299 && status != 206 && range != null && !range.startsWith("bytes=0-")
 
-private fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String, String>, agent: String?, iptv: Boolean = false, twitch: Boolean = false): DataSource.Factory {
+// spec: docs/specs/android-video.spec.md#transport
+/** The restricted public and household media transport, shared by the player and HeadStart. */
+internal fun transport(client: OkHttpClient, origin: HttpUrl, headers: Map<String, String>, agent: String?, iptv: Boolean = false, twitch: Boolean = false): DataSource.Factory {
     // Redirects are resolved before the next connection, even before its DNS lookup.
     val restricted = client.newBuilder().followRedirects(false).addInterceptor { chain ->
         val original = chain.request()
@@ -882,7 +884,10 @@ class VideoSurface(
                 val item = MediaItem.Builder().setUri(uri).setMimeType(uri.manifestMime()).build()
                 val source = if (origin.googleVideo() && origin.encodedPath == "/videoplayback" &&
                     uri.manifestMime() == null && headers.isEmpty()) {
-                    DataSource.Factory { RecordingRanges(upstream.createDataSource()) }
+                    // spec: docs/specs/tv-prefetch.spec.md#opening-bytes
+                    if (provider == "youtube" && !broadcast && recordingId.isNotEmpty()) DataSource.Factory {
+                        RecordingRanges(HeadStartSource(upstream.createDataSource(), viewer, recordingId))
+                    } else DataSource.Factory { RecordingRanges(upstream.createDataSource()) }
                 } else upstream
                 Stream(item, source)
             }

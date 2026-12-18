@@ -2,7 +2,7 @@
 description: Adjust the active viewer’s preferences in a dedicated Settings destination.
 tags: [screens, tv, old]
 superseded_by: '[[screens/tv-settings.screen#Behaviours]]'
-commit: pending
+commit: 41faa1e8
 ---
 
 # TV Settings: Behaviours

@@ -1,5 +1,6 @@
 # Progress
 
+- T-147 accepted. [Single Home](handoff/2026-12-18-single-home.md) installed on Shield. Owner question on Subscriptions, Music and Recently watched. Open 2, blocked 1, done 144.
 - T-146 accepted. [Prefetch on focus intent](handoff/2026-12-18-prefetch.md) installed on Shield. Open 2, blocked 1, done 143.
 - T-145 accepted. [Search panel and filters](handoff/2026-12-18-search.md) installed on Shield. Open 2, blocked 1, done 142.
 - T-144 implemented. [Shelf edge previews](handoff/2026-12-18-shelf-previews.md) verified on Shield, independent validation pending. Open 2, blocked 1, done 141.

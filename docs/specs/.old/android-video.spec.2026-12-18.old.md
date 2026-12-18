@@ -2,7 +2,7 @@
 description: How Android TV hosts native video, consumes selected streams and reports playback facts to Rust.
 tags: [specs, playback, android, old]
 superseded_by: '[[specs/android-video.spec#Transport]]'
-commit: pending
+commit: 42ec599c
 ---
 
 # Android video surface: Transport

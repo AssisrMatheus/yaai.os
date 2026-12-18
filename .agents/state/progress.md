@@ -1,6 +1,6 @@
 # Progress
 
-- T-143 YouTube startup in progress on main. Main owns Shield.
+- T-143 accepted. [YouTube startup](handoff/2026-12-18-youtube-start.md) verified on Shield. Open 2, blocked 1, done 140.
 - T-142 accepted. [Native Android TV tour](handoff/2026-12-16-native-tour.md) ready for review. Open 2, blocked 1, done 139.
 - T-141 accepted. [Shield Live categories](handoff/2026-12-16-live-categories.md) ready for review. Open 2, blocked 1, done 138.
 - T-140 accepted. [Dusk loop](handoff/2026-12-16-loop.md) ready for review. Open 2, blocked 1, done 137.

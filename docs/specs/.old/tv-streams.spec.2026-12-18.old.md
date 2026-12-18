@@ -2,7 +2,7 @@
 description: Select a compatible native TV stream from one requested YouTube extraction.
 tags: [specs, playback, sources, old]
 superseded_by: '[[specs/tv-streams.spec#Public recording request]]'
-commit: pending
+commit: 42ec599c
 ---
 
 # TV stream selection: Public recording request

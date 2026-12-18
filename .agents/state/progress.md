@@ -1,5 +1,6 @@
 # Progress
 
+- T-144 implemented. [Shelf edge previews](handoff/2026-12-18-shelf-previews.md) verified on Shield, independent validation pending. Open 2, blocked 1, done 141.
 - T-143 accepted. [YouTube startup](handoff/2026-12-18-youtube-start.md) verified on Shield. Open 2, blocked 1, done 140.
 - T-142 accepted. [Native Android TV tour](handoff/2026-12-16-native-tour.md) ready for review. Open 2, blocked 1, done 139.
 - T-141 accepted. [Shield Live categories](handoff/2026-12-16-live-categories.md) ready for review. Open 2, blocked 1, done 138.

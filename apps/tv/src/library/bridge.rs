@@ -3,6 +3,7 @@
 mod queue;
 use super::catalog::{self, Source};
 use super::search::Slot;
+use super::warm::{self, Sessions};
 use super::{Reply, Request, Session, Shelf, jellyfin::Jellyfin, plex::Plex};
 use super::{lineup::Origin, shortcuts};
 use jni::{
@@ -30,6 +31,9 @@ struct Worker {
     device: String,
     /// Selected viewer's live services.
     active: Option<Viewer>,
+    /// Prefetch-only sessions of one profile. No screen action reaches them.
+    /// spec: docs/specs/tv-prefetch.spec.md#library-worker
+    spare: Option<Viewer>,
 }
 
 /// Both providers share the same immutable profile ID.
@@ -58,6 +62,92 @@ struct Viewer {
     neighbors: Option<super::siblings::Neighbors>,
     /// A successful timed lyric lookup for this session only.
     lyrics: Option<yaai_player::lyrics::Lyrics>,
+    /// Untaken prefetched read and the generation alias of a taken one.
+    prefetch: warm::Prefetch,
+}
+
+/// Fresh viewer-scoped sessions. The caller has resolved `owner` from stored rows.
+/// spec: docs/specs/tv-library.spec.md#sessions
+fn new_viewer(device: &str, owner: ProfileId) -> Viewer {
+    let device = format!("{device}-{}", owner.0);
+    Viewer {
+        versions: Vec::new(),
+        selected_version: 0,
+        converted: false,
+        id: owner,
+        plex: Slot::new(Plex::new(owner, device.clone())),
+        jellyfin: Slot::new(Jellyfin::new(owner, device)),
+        query: None,
+        catalog: catalog::Browser::default(),
+        timeline: None,
+        siblings: None,
+        neighbors: None,
+        lyrics: None,
+        prefetch: warm::Prefetch::default(),
+    }
+}
+
+/// spec: docs/specs/tv-prefetch.spec.md#library-worker
+impl Sessions for Viewer {
+    fn owner(&self) -> ProfileId {
+        self.id
+    }
+
+    fn prefetch(&self) -> &warm::Prefetch {
+        &self.prefetch
+    }
+
+    fn prefetch_mut(&mut self) -> &mut warm::Prefetch {
+        &mut self.prefetch
+    }
+
+    fn playing(&self) -> bool {
+        self.timeline.is_some()
+    }
+
+    fn busy(&mut self) -> bool {
+        let plex = self.plex.busy();
+        self.jellyfin.busy() || plex
+    }
+
+    fn current(&self) -> Option<u64> {
+        self.query.as_ref().map(|query| query.0)
+    }
+
+    fn failed(&self, generation: u64) -> bool {
+        [self.plex.page(generation), self.jellyfin.page(generation)]
+            .into_iter()
+            .flatten()
+            .any(|reply| !matches!(reply, Reply::Page(..) | Reply::Connect | Reply::Servers(_)))
+    }
+
+    fn adopt_categories(&mut self, from: &Self) -> bool {
+        if from.catalog.categories.is_empty() {
+            return false;
+        }
+        self.catalog.categories.clone_from(&from.catalog.categories);
+        true
+    }
+
+    fn read(&mut self, directory: &Path, intent: &warm::Intent, generation: u64) -> bool {
+        let (action, input, term) = intent.request(generation);
+        discover(self, directory, &input, action, term).is_some()
+    }
+
+    fn retire(&mut self) {
+        self.catalog
+            .cancelled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// Sample monotonic time at the library worker boundary.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "BP-RUST-075: the worker boundary dates prefetch requests for their 60-second expiry"
+)]
+fn worker_time() -> std::time::Instant {
+    std::time::Instant::now()
 }
 
 /// Accept only the visible library-backed Home routes.
@@ -71,6 +161,16 @@ fn home_collection(input: &Value) -> Option<Shelf> {
         "music" => Some(Shelf::Music),
         _ => None,
     }
+}
+
+/// Mixed Home shelves the request turns off.
+/// spec: docs/specs/tv-library.spec.md#discovery
+fn hidden_groups(input: &Value) -> Vec<super::mixed::Group> {
+    use super::mixed::Group;
+    [Group::Resume, Group::Recent]
+        .into_iter()
+        .filter(|s| input.get(s.key()).and_then(Value::as_bool) == Some(false))
+        .collect()
 }
 
 /// Restrict service requests to known commands and bounded row indices.
@@ -185,7 +285,6 @@ impl Worker {
         let profiles = self.store.list().ok()?;
         let profile = profiles.iter().find(|profile| profile.id == owner)?;
         let preferences = self.store.preferences(owner).ok()?;
-        let device = format!("{}-{}", self.device, owner.0);
         if let Some(previous) = self
             .active
             .as_mut()
@@ -200,22 +299,80 @@ impl Worker {
         {
             previous.cancel_job();
         }
-        self.active = Some(Viewer {
-            versions: Vec::new(),
-            selected_version: 0,
-            converted: false,
-            id: owner,
-            plex: Slot::new(Plex::new(owner, device.clone())),
-            jellyfin: Slot::new(Jellyfin::new(owner, device)),
-            query: None,
-            catalog: catalog::Browser::default(),
-            timeline: None,
-            siblings: None,
-            neighbors: None,
-            lyrics: None,
-        });
+        // spec: docs/specs/tv-prefetch.spec.md#library-worker
+        let selected = match warm::promote(&mut self.spare, owner) {
+            Some(spare) => spare,
+            None => new_viewer(&self.device, owner),
+        };
+        warm::discard(self.active.replace(selected));
         Some(
             json!({"kind":"selected","id":owner.0,"name":profile.display_name,"preferences":preferences}),
+        )
+    }
+
+    /// Start a route's read on the spare sessions. Never changes the selected viewer.
+    /// spec: docs/specs/tv-prefetch.spec.md#library-worker
+    fn warm(&mut self, input: &Value, owner: ProfileId, term: &str) -> Value {
+        let started = warm::Intent::warm(input, term)
+            .zip(input.get("query").and_then(Value::as_u64))
+            .is_some_and(|(intent, generation)| {
+                warm::warm(
+                    self.active.as_ref(),
+                    &mut self.spare,
+                    owner,
+                    intent,
+                    (generation, worker_time()),
+                    &self.directory,
+                    || {
+                        let stored = self.store.list().ok()?.iter().any(|p| p.id == owner);
+                        stored.then(|| new_viewer(&self.device, owner))
+                    },
+                )
+            });
+        json!({"kind": if started {"warming"} else {"idle"}})
+    }
+
+    /// Answer a fresh route request from a matching prefetched read, exactly like a poll of it.
+    /// Any other fresh route read retires the viewer's prefetch state and continues normally.
+    /// spec: docs/specs/tv-prefetch.spec.md#library-worker
+    fn hand_over(
+        &mut self,
+        input: &Value,
+        action: &str,
+        owner: ProfileId,
+        term: &str,
+    ) -> Option<Value> {
+        if !matches!(action, "home" | "find" | "catalog")
+            || input.get("more").and_then(Value::as_bool) == Some(true)
+        {
+            return None;
+        }
+        let claimed = warm::Intent::fresh(action, input, term)
+            .zip(input.get("query").and_then(Value::as_u64))
+            .and_then(|(intent, host)| {
+                warm::claim(
+                    &mut self.active,
+                    &mut self.spare,
+                    owner,
+                    &intent,
+                    (host, worker_time()),
+                )
+            });
+        let viewer = self.active.as_mut().filter(|viewer| viewer.id == owner)?;
+        let Some(generation) = claimed else {
+            // A fresh route read supersedes the prefetched read and its alias.
+            viewer.prefetch.forget();
+            return None;
+        };
+        if action == "home" && home_collection(input) == Some(Shelf::Mixed) {
+            viewer.catalog.hidden = hidden_groups(input);
+        }
+        discover(
+            viewer,
+            &self.directory,
+            &json!({"query": generation}),
+            "pollSearch",
+            "",
         )
     }
 
@@ -249,6 +406,41 @@ impl Worker {
         let action = input.get("action")?.as_str()?;
         let term = input.get("term")?.as_str()?;
         let owner = ProfileId(input.get("owner")?.as_u64()?);
+        // Every later use of `query` and `previous` sees the prefetch generation.
+        // spec: docs/specs/tv-prefetch.spec.md#library-worker
+        let aliased = self
+            .active
+            .as_ref()
+            .filter(|viewer| viewer.id == owner)
+            .and_then(|viewer| viewer.prefetch.translate(input));
+        let input = aliased.as_ref().unwrap_or(input);
+        if action == "warm" {
+            return Some(self.warm(input, owner, term));
+        }
+        if action == "setWatched" {
+            // spec: docs/specs/tv-prefetch.spec.md#handover
+            for viewer in [&mut self.active, &mut self.spare].into_iter().flatten() {
+                if viewer.id == owner {
+                    viewer.prefetch.expire();
+                }
+            }
+        }
+        if let Some(reply) = self.hand_over(input, action, owner, term) {
+            return Some(reply);
+        }
+        self.route(input, action, term, owner, current)
+    }
+
+    /// Route one screen action for the selected viewer.
+    /// spec: docs/specs/tv-library.spec.md#sessions
+    fn route(
+        &mut self,
+        input: &Value,
+        action: &str,
+        term: &str,
+        owner: ProfileId,
+        current: &dyn Fn() -> bool,
+    ) -> Option<Value> {
         match action {
             "profiles" => return self.profiles(term),
             "select" => return self.select(owner),
@@ -260,24 +452,7 @@ impl Worker {
         }
         let viewer = self.active.as_mut().filter(|v| v.id == owner)?;
         match action {
-            // screen: docs/screens/tv-settings.screen.md#behaviours
-            "services" => {
-                use yaai_profile_store::grants::{ClientId, Provider};
-                let youtube = ClientId(input.get("youtube")?.as_str()?.to_owned());
-                let twitch = ClientId(input.get("twitch")?.as_str()?.to_owned());
-                let mut saved = |provider| {
-                    self.store
-                        .load_grant(owner, provider)
-                        .ok()
-                        .map(|grant| grant.is_some())
-                };
-                return Some(json!({
-                    "plex": saved(Provider::Plex),
-                    "jellyfin": saved(Provider::Jellyfin),
-                    "youtube": if youtube.0.is_empty() { Some(false) } else { saved(Provider::YouTube(&youtube)) },
-                    "twitch": if twitch.0.is_empty() { Some(false) } else { saved(Provider::Twitch(&twitch)) }
-                }));
-            }
+            "services" => return services(&mut self.store, input, owner),
             "rename" => {
                 self.store.rename(owner, term).ok()?;
                 return Some(json!({"kind":"renamed","name":term.trim()}));
@@ -362,6 +537,26 @@ impl Worker {
         }
         Some(encode_collection(viewer, &mut self.store, provider, reply))
     }
+}
+
+/// Report which grants the viewer holds, never the credentials.
+/// screen: docs/screens/tv-settings.screen.md#behaviours
+fn services(store: &mut ProfileStore, input: &Value, owner: ProfileId) -> Option<Value> {
+    use yaai_profile_store::grants::{ClientId, Provider};
+    let youtube = ClientId(input.get("youtube")?.as_str()?.to_owned());
+    let twitch = ClientId(input.get("twitch")?.as_str()?.to_owned());
+    let mut saved = |provider| {
+        store
+            .load_grant(owner, provider)
+            .ok()
+            .map(|grant| grant.is_some())
+    };
+    Some(json!({
+        "plex": saved(Provider::Plex),
+        "jellyfin": saved(Provider::Jellyfin),
+        "youtube": if youtube.0.is_empty() { Some(false) } else { saved(Provider::YouTube(&youtube)) },
+        "twitch": if twitch.0.is_empty() { Some(false) } else { saved(Provider::Twitch(&twitch)) }
+    }))
 }
 
 /// Attempt every matched copy even if one server is unavailable.
@@ -653,11 +848,7 @@ fn discover(
         let collection = home_collection(input)?;
         viewer.catalog = catalog::Browser::default();
         if collection == Shelf::Mixed {
-            use super::mixed::Group;
-            viewer.catalog.hidden = [Group::Resume, Group::Recent]
-                .into_iter()
-                .filter(|s| input.get(s.key()).and_then(Value::as_bool) == Some(false))
-                .collect();
+            viewer.catalog.hidden = hidden_groups(input);
         }
         viewer.query = Some((generation, String::new(), Some(collection)));
     } else if action == "find" {
@@ -948,6 +1139,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_library<'local>(
                             directory: directory.to_string().into(),
                             device: device.to_string(),
                             active: None,
+                            spare: None,
                         });
                     }
                     let input: Value = serde_json::from_str(&message.to_string()).ok()?;

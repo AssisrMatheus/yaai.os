@@ -21,6 +21,9 @@ pub mod shortcuts;
 mod siblings;
 /// File choices retained for one playback session.
 pub mod versions;
+/// Spare sessions that prefetch a likely route and hand it over.
+#[cfg(any(target_os = "android", test))]
+mod warm;
 
 /// Observed clock for a direct step. Stop the prior session only after its successor resolves.
 /// spec: docs/specs/tv-library.spec.md#timeline

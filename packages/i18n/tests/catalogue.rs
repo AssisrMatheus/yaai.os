@@ -88,6 +88,7 @@ const COGNATES: &[(Locale, &str)] = &[
     (Locale::FrCa, "vision.opaque"),
     (Locale::PtBr, "vision.name"),
     (Locale::FrCa, "sample.actions"),
+    (Locale::PtBr, "tv.find-kind-podcast"),
 ];
 
 /// The sample date, built inside each test so a bad date fails that test.

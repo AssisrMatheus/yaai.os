@@ -51,6 +51,9 @@ private fun HorizontalScrollView.pitch(columns: Int): Int {
     return (width - line.paddingStart - line.paddingEnd) / columns
 }
 
+// The focused row first, then the rows that share its viewport.
+private val unfilledOrder = listOf(0, 1, -1, 2)
+
 internal fun shelfId(name: String) = java.util.UUID.nameUUIDFromBytes(name.toByteArray()).toString().take(13)
 
 internal class BrowseShelves {
@@ -82,6 +85,16 @@ internal class BrowseShelves {
         return tails[position.row.shelf] === position.row && position.row.indices.size - position.column <= columns
     }
     fun key(index: Int) = row(index)?.shelf?.key
+
+    // screen: docs/screens/tv-home.screen.md#for-you
+    // The closest carousel that still has no card to clip at the trailing edge.
+    fun unfilled(index: Int, columns: Int, pageable: (String) -> Boolean): String? {
+        val anchor = row(index)?.ordinal ?: 0
+        return unfilledOrder.firstNotNullOfOrNull { delta ->
+            val row = rows.getOrNull(anchor + delta) ?: return@firstNotNullOfOrNull null
+            row.shelf.key.takeIf { row.shelf.horizontal && tails[row.shelf] === row && row.indices.size <= columns && pageable(it) }
+        }
+    }
 
     fun visibleRow(y: Int, old: Int, height: Int): Int? {
         fun at(top: Int) = rows.lastOrNull { it.view.top <= top + height / 2 }

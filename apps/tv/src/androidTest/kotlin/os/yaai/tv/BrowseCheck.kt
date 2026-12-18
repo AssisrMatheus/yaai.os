@@ -116,6 +116,9 @@ internal fun Instrumentation.checkBrowse() {
         val first = cards(0, 6) + cards(1, 7) + cards(2, 4)
         shelves.mount(grid, first, 1f, false, false) {}
         layout()
+        // Only the four-card row lacks a fifth card to clip at the trailing edge.
+        check(shelves.unfilled(0, 4) { true } == "yt:2" && shelves.unfilled(0, 4) { false } == null)
+        check(shelves.unfilled(0, 3) { true } == null)
         var index = checkNotNull(shelves.move(0, KeyEvent.KEYCODE_DPAD_DOWN))
         repeat(9) { index = checkNotNull(shelves.move(index, KeyEvent.KEYCODE_DPAD_RIGHT)) }
         check(index == 12 && shelves.nearEnd(index, 4))
@@ -144,6 +147,7 @@ internal fun Instrumentation.checkBrowse() {
         layout()
         check(focus.hasFocus() && focus.parent.parent === strip && strip.scrollX == offset)
         check(!shelves.nearEnd(index, 4))
+        check(shelves.unfilled(index, 4) { true } == null)
         check(shelves.move(index, KeyEvent.KEYCODE_DPAD_RIGHT) == 20)
         check(shelves.move(20, KeyEvent.KEYCODE_DPAD_LEFT) == 12)
         check(shelves.move(12, KeyEvent.KEYCODE_DPAD_DOWN) == 13)

@@ -676,7 +676,21 @@ class HomeActivity : Activity() {
             row != null && row in rowContinuations && shelves.nearEnd(index, columns) -> submit(36, row)
             moreAvailable && nearBottom && active == 2 -> libraryRequest("more", index)
             moreAvailable && nearBottom && active in 0..1 -> submit(5, section)
+            else -> fillPreview(index)
         }
+    }
+
+    // screen: docs/screens/tv-home.screen.md#for-you
+    // One page per short carousel, so a provider that only repeats known videos cannot keep the cursor busy.
+    private val previewFilled = mutableSetOf<String>()
+
+    private fun fillPreview(index: Int) {
+        if (busy || libraryBusy || catalog != null || videoLayer != null || !shelves.enabled || active !in 0..1) return
+        val key = shelves.unfilled(index.coerceAtLeast(shelves.lead), columns) {
+            it !in previewFilled && if (it == "later") laterAvailable else it.removePrefix("yt:").toIntOrNull() in rowContinuations
+        } ?: return
+        previewFilled.add(key)
+        if (key == "later") submit(40, 0) else submit(36, key.removePrefix("yt:").toInt())
     }
 
     private fun send(key: Int, index: Int = -1, restored: Int = -1, animateRows: Boolean = motion) {
@@ -1157,6 +1171,7 @@ class HomeActivity : Activity() {
         pendingEdge = null
         laterAvailable = false
         rowContinuations.clear()
+        previewFilled.clear()
         pagingVideos = false
         moreAvailable = false
         parentStill = null
@@ -1784,6 +1799,7 @@ class HomeActivity : Activity() {
         }
         if (active == 0 && action.kind == 0 && visibleCategories.any { it.key == "later" }) submit(39, 0)
         recheckEdge()
+        fillPreview(selected - tabs)
         refreshVideoSteps()
     }
 

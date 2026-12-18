@@ -16,6 +16,14 @@ pub(super) struct Shelves {
     displayed: HashSet<VideoId>,
 }
 
+impl Shelves {
+    /// The continuation of one shelf, read without advancing it.
+    /// spec: docs/specs/tv-prefetch.spec.md#youtube-worker
+    pub(super) fn row_cursor(&self, index: usize) -> Option<&str> {
+        self.rows.get(index)?.next.as_deref()
+    }
+}
+
 /// Information needed to extend an earlier shelf.
 struct Row {
     /// Original provider heading, when available.

@@ -1,5 +1,6 @@
 //! One account per worker lifetime. Its credential never crosses the UI callback.
 //! screen: docs/screens/youtube-home.screen.md
+mod ahead;
 mod chat;
 mod choices;
 mod community;
@@ -18,7 +19,8 @@ use yaai_services::queue::ProfileId;
 use yaai_youtube_source::{
     AccessToken, Collection, PlaybackNonce, PlaybackSession, Rating, ShelfFeed, SourceError, Video,
     VideoId, YouTubeClient,
-    streams::{RecordingInventory, ResolveError},
+    read_ahead::{Prepared, ReadAhead},
+    streams::{RecordingInventory, RecordingStart, ResolveError},
 };
 
 /// One validated result crossing from the account worker to the serial media resolver.
@@ -69,6 +71,12 @@ struct Account {
     discussion: Option<discussion::Discussion>,
     /// One progress stream bound to the observed playback session.
     history: Option<([u8; 12], VideoId, PlaybackSession)>,
+    /// Prefetched responses for this account only.
+    /// spec: docs/specs/tv-prefetch.spec.md#youtube-worker
+    ahead: ReadAhead,
+    /// One prepared player read awaiting the matching Play.
+    /// spec: docs/specs/tv-prefetch.spec.md#youtube-worker
+    prepared: Prepared<RecordingStart>,
 }
 
 /// Sample monotonic time at the boundary of the account worker.
@@ -96,6 +104,8 @@ impl Account {
             history: None,
             discussion: None,
             choices: choices::Choices::default(),
+            ahead: ReadAhead::new(std::sync::Arc::new(worker_time)),
+            prepared: Prepared::new(std::sync::Arc::new(worker_time)),
         }
     }
 
@@ -220,19 +230,91 @@ impl Account {
         Ok(json!({"saved":desired}))
     }
 
+    /// Insert a searched channel's uploads without changing the search cursor.
+    /// spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
+    fn uploads(&mut self, term: &str) -> Result<Value, SourceError> {
+        let channel = self
+            .channels
+            .iter()
+            .find(|hit| hit.id() == term)
+            .ok_or(SourceError::InvalidQuery)?;
+        let uploads = self.client.search_uploads(&self.token, channel)?;
+        let (start, order) = crate::uploads::keep(&mut self.videos, uploads, |video| &video.id);
+        let tiles = Self::tiles(self.videos.get(start..).unwrap_or_default());
+        Ok(json!({"videos": tiles, "order": order}))
+    }
+
+    /// Resolve a recording for Play, reusing a fresh preparation of the same video.
+    /// spec: docs/specs/tv-streams.spec.md#public-recording-request
+    fn play(&mut self, term: &str) -> Result<Value, SourceError> {
+        let (video, seed, key): (String, [u8; 12], String) =
+            serde_json::from_str(term).map_err(|_| SourceError::InvalidResponse)?;
+        let id = VideoId::try_from(video.as_str())?;
+        // spec: docs/specs/tv-prefetch.spec.md#youtube-worker
+        let kept = self.prepared.take(&id);
+        let start = match kept.map_or_else(
+            || {
+                yaai_youtube_source::streams::account_inventory(
+                    &id,
+                    &self.token,
+                    PlaybackNonce::from_seed(seed),
+                )
+            },
+            Ok,
+        ) {
+            Ok(start) => start,
+            Err(error) => return Ok(json!({"temporary":error == ResolveError::Temporary})),
+        };
+        let mut resume = 0;
+        if let Some((session, position)) = start.history {
+            resume = position.as_millis();
+            if !self
+                .history
+                .as_ref()
+                .is_some_and(|(old, item, _)| old == &seed && item == &id)
+            {
+                self.history = Some((seed, id, session));
+            }
+        }
+        let Ok(inventory) = start.inventory else {
+            return Ok(json!({"available":false,"resume":resume}));
+        };
+        let mut slot = PENDING_RECORDING
+            .lock()
+            .map_err(|_| SourceError::InvalidResponse)?;
+        *slot = Some(PendingRecording {
+            key,
+            video,
+            inventory,
+        });
+        Ok(json!({"available":true,"resume":resume}))
+    }
+
     /// Load a collection or query and verify an explicit vote.
     fn request(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
+        // spec: docs/specs/tv-prefetch.spec.md#youtube-worker
+        if !ahead::reads(action) {
+            self.ahead.clear();
+            self.prepared.clear();
+        }
+        if ahead::takes(action) {
+            return self.taking(|account| account.route(action, index, term));
+        }
+        match action {
+            ahead::FEED | ahead::ROW | ahead::PAGE | ahead::BROADCASTS => {
+                return self.warm(action, index, term);
+            }
+            ahead::RECORDING => return self.prepare(term),
+            _ => {}
+        }
+        self.route(action, index, term)
+    }
+
+    /// Dispatch one action to its route, after the read-ahead mode is chosen.
+    fn route(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
         // spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
         if action == 47 && index == -1 {
-            let channel = self
-                .channels
-                .iter()
-                .find(|hit| hit.id() == term)
-                .ok_or(SourceError::InvalidQuery)?;
-            let uploads = self.client.search_uploads(&self.token, channel)?;
-            let (start, order) = crate::uploads::keep(&mut self.videos, uploads, |video| &video.id);
-            let tiles = Self::tiles(self.videos.get(start..).unwrap_or_default());
-            return Ok(json!({"videos": tiles, "order": order}));
+            return self.uploads(term);
         }
         match action {
             36 => return self.more_row(index),
@@ -250,40 +332,7 @@ impl Account {
         }
         // spec: docs/specs/tv-streams.spec.md#public-recording-request
         if action == 28 {
-            let (video, seed, key): (String, [u8; 12], String) =
-                serde_json::from_str(term).map_err(|_| SourceError::InvalidResponse)?;
-            let id = VideoId::try_from(video.as_str())?;
-            let start = match yaai_youtube_source::streams::account_inventory(
-                &id,
-                &self.token,
-                PlaybackNonce::from_seed(seed),
-            ) {
-                Ok(start) => start,
-                Err(error) => return Ok(json!({"temporary":error == ResolveError::Temporary})),
-            };
-            let mut resume = 0;
-            if let Some((session, position)) = start.history {
-                resume = position.as_millis();
-                if !self
-                    .history
-                    .as_ref()
-                    .is_some_and(|(old, item, _)| old == &seed && item == &id)
-                {
-                    self.history = Some((seed, id, session));
-                }
-            }
-            let Ok(inventory) = start.inventory else {
-                return Ok(json!({"available":false,"resume":resume}));
-            };
-            let mut slot = PENDING_RECORDING
-                .lock()
-                .map_err(|_| SourceError::InvalidResponse)?;
-            *slot = Some(PendingRecording {
-                key,
-                video,
-                inventory,
-            });
-            return Ok(json!({"available":true,"resume":resume}));
+            return self.play(term);
         }
         if action == 6 {
             return self.progress(term);
@@ -389,6 +438,8 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
         let data = data.to_string();
         let mut handoff = (!data.is_empty()).then_some(data);
         let mut active: Option<Viewer> = None;
+        // spec: docs/specs/tv-prefetch.spec.md#youtube-worker
+        let mut spare: Option<Viewer> = None;
         loop {
             let action = env.call_method(&host, jni_str!("nextAction"), jni_sig!("()I"), &[])?.i()?;
             if action == -2 {
@@ -406,12 +457,22 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
             let raw = env.call_method(&host, jni_str!("itemOwner"), jni_sig!("()J"), &[])?.j()?;
             let owner = ProfileId(u64::try_from(raw).unwrap_or_default());
             let reply = (|| {
-                if !active.as_ref().is_some_and(|session|session.matches(owner)) {
-                    active = None;
-                    active = Some(Viewer::open(&directory,owner, &registration)?);
-                }
-                let viewer = active.as_mut().ok_or(SourceError::InvalidResponse)?;
-                if matches!(action, 0 | 5 | 36 | 41..=43 | 46 | 47 | 28) {
+                let current = active.as_ref().is_some_and(|session| session.matches(owner));
+                let spared = spare.as_ref().is_some_and(|session| session.matches(owner));
+                let viewer = if matches!(action, 48..=52) && !current {
+                    if !spared {
+                        spare = None;
+                        spare = Some(Viewer::open(&directory, owner, &registration)?);
+                    }
+                    spare.as_mut()
+                } else {
+                    if !current {
+                        active = None;
+                        active = if spared { spare.take() } else { Some(Viewer::open(&directory, owner, &registration)?) };
+                    }
+                    active.as_mut()
+                }.ok_or(SourceError::InvalidResponse)?;
+                if matches!(action, 0 | 5 | 36 | 41..=43 | 46 | 47 | 28 | 48..=52) {
                     let vm = env.get_java_vm().map_err(|_| SourceError::Transport)?;
                     let receiver = env.new_global_ref(&host).map_err(|_| SourceError::Transport)?;
                     return yaai_youtube_source::collection_read(move || {
@@ -492,7 +553,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_streams<'local>(
                 let result = json!({"video":p.video,"audio":p.audio,"live":p.live,"captions":names,"agent":agent,
                        "heights":heights,"selected":selected,"audioNames":audio_names}).to_string();
                 if !p.live && selected.is_some() && (choices.len() > 1 || audio.len() > 1) {
-                    RECORDINGS.set(Some(RecordingChoices { id, choices, audio, agent }));
+                    RECORDINGS.set(Some(RecordingChoices { agent, id, choices, audio }));
                 }
                 result
             });

@@ -14,7 +14,11 @@ Keep this separate from account metadata in [[specs/youtube-source.spec]] and fo
 
 Use the public player’s user agent consistently for resolution and direct media reads. Keep this value in the Rust adapter. Supply it to the native transport with the stream plan. Never attach an account header to a public recording.
 
-On explicit playback, the worker fetches the public watch page and uses its transient visitor context with the provider's VISIONOS 1.02 player protocol. Use bounded, verified HTTPS with no account headers, saved cookies, redirects, player script execution or provider code. Never return or store the visitor context. Keep this separate from the signed TV tracking response. Require OK, the exact video ID and direct unencrypted formats. Reject ads, DRM, unsupported live responses and access restrictions. Normalize MIME codecs, resolution, original audio and dynamic range into the selector's format fields. Only the worker hands approved URLs to the native engine.
+On explicit public playback use VISIONOS 1.02. Use TVHTML5 5.20260901 with Cobalt 4 and the observed TV player timestamp 20802 for account playback. For a signed-in viewer reuse the signed TV player read on the account worker. Only that fixed YouTube player endpoint may receive the viewer's bearer. Pass a validated inventory once to the serial resolver, bound to a unique request and the exact video. Keep credentials, raw replies and tracking separate. If the account route cannot supply a plan, allow the ordinary public request without credentials. After two or more signed media refusals, use the final attempt for an independent public plan. For public playback use the provider's visitor_id endpoint to obtain transient visitor context without downloading watch HTML. Never return or persist that context.
+
+For the signed TV client only, complete the single n query field of each direct recording address with the native transformation for TV player 32ecd6ef before validating and selecting formats. Reject malformed or repeated fields. Preserve all other bytes including signatures. Leave manifests, public addresses and unrelated requests alone. Ship no player code. For selection and transport, the completed address is the original URL. Never rewrite it again.
+
+Use bounded, verified HTTPS without saved cookies, redirects, player script execution or provider code. Require OK, the exact video ID and direct unencrypted formats. Reject ads, DRM, unsupported live responses and access restrictions. Normalize MIME codecs, resolution, original audio and dynamic range into the selector's format fields. Only the worker hands approved URLs to the native engine.
 
 ### Live broadcasts
 
@@ -72,6 +76,9 @@ Expose audio choices only when at least two distinct validated audio tracks rema
 - SmartTube checks decoder capabilities and distinguishes live manifests from direct tracks. The TV adapter uses yt-dlp format fields, including `language_preference` 10 for the original track and 5 for the default. The codec and resolution ceilings are conservative selection policy for the Shield. Actual output requires device verification.
 
 ## Covers
+
+- `apps/tv/src/youtube.rs`
+- `packages/youtube-source/src/tv.rs`
 
 - `packages/youtube-source/src/streams/public/`
 - `packages/youtube-source/src/streams/public.rs`

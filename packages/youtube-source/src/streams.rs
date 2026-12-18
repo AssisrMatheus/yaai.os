@@ -7,9 +7,9 @@
 
 mod public;
 pub use public::{
-    AGENT as RECORDING_AGENT, CaptionTrack, RecordingAudio, RecordingInventory, Storyboard,
-    caption_tracks, recording, recording_choices, recording_inventory, recording_with_captions,
-    recording_with_previews,
+    AGENT as RECORDING_AGENT, CaptionTrack, RecordingAudio, RecordingInventory, RecordingStart,
+    Storyboard, account_inventory, caption_tracks, recording, recording_choices,
+    recording_inventory, recording_with_captions, recording_with_previews,
 };
 
 use core::fmt;
@@ -56,6 +56,9 @@ pub enum ResolveError {
     /// The input is oversized, malformed or for a collection.
     #[error("invalid stream response, refresh the video")]
     Invalid,
+    /// A temporary failure of an idempotent player lookup.
+    #[error("temporary stream lookup failure")]
+    Temporary,
     /// No acceptable complete presentation.
     #[error("no compatible stream, choose another video")]
     Unavailable,

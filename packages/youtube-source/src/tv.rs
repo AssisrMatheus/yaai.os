@@ -322,7 +322,7 @@ impl super::YouTubeClient {
         video: &VideoId,
         nonce: PlaybackNonce,
     ) -> Result<(PlaybackSession, Duration), SourceError> {
-        let body = history_context(video).to_string();
+        let body = history_context(video, 20795).to_string();
         let response = perform(&Request {
             endpoint: &format!("{INNERTUBE_URL}player?prettyPrint=false"),
             body: Some(Body::Json(body.as_bytes())),
@@ -801,25 +801,25 @@ fn membership(option: &Value) -> Result<bool, SourceError> {
 
 /// The signed living-room history client has a separate player contract from browse.
 /// spec: docs/specs/youtube-source.spec.md#playback-history
-const HISTORY_AGENT: &str =
+pub(crate) const HISTORY_AGENT: &str =
     "Mozilla/5.0 (DirectFB; Linux x86_64) Cobalt/4.13031-qa (unlike Gecko) Starboard/1";
 
 /// Pin the timestamp with the player version. No script execution is needed.
 /// spec: docs/specs/youtube-source.spec.md#playback-history
-fn history_context(video: &VideoId) -> Value {
+pub(crate) fn history_context(video: &VideoId, timestamp: u32) -> Value {
     json!({
         "context":{"client":{"clientName":TV_CLIENT_NAME,"clientVersion":"5.20260901"}},
         "videoId":video.as_str(),
         "playbackContext":{
             "devicePlaybackCapabilities":{"supportsVp9Encoding":true,"supportXhr":false},
-            "contentPlaybackContext":{"html5Preference":"HTML5_PREF_WANTS","signatureTimestamp":20795}
+            "contentPlaybackContext":{"html5Preference":"HTML5_PREF_WANTS","signatureTimestamp":timestamp}
         }
     })
 }
 
 /// The provider supplies a rewind margin. Do not subtract a second one.
 /// spec: docs/specs/youtube-source.spec.md#playback-history
-fn recording_start(player: &Value) -> Option<Duration> {
+pub(crate) fn recording_start(player: &Value) -> Option<Duration> {
     let duration = player
         .pointer("/videoDetails/lengthSeconds")?
         .as_str()?
@@ -833,7 +833,7 @@ fn recording_start(player: &Value) -> Option<Duration> {
 
 /// Refuse a mismatched or ambiguous video before sending authorized statistics.
 /// spec: docs/specs/youtube-source.spec.md#playback-history
-fn recording_session(
+pub(crate) fn recording_session(
     video: &VideoId,
     nonce: PlaybackNonce,
     response: &Value,
@@ -1405,7 +1405,7 @@ mod tests {
     #[test]
     fn signed_history_binds_both_addresses_to_the_playing_video() {
         let video = VideoId::try_from("abc").unwrap();
-        let context = super::history_context(&video);
+        let context = super::history_context(&video, 20795);
         assert_eq!(context["videoId"], "abc");
         assert_eq!(
             context["playbackContext"]["contentPlaybackContext"]["signatureTimestamp"],

@@ -1,9 +1,10 @@
-//! Public playback has no access to the account worker or its credentials.
+//! Separate account and public player requests share only validation and selection.
 //! spec: docs/specs/tv-streams.spec.md#public-recording-request
 
 mod audio;
 mod captions;
 mod storyboard;
+mod tv_address;
 pub use audio::RecordingAudio;
 pub use captions::{CaptionTrack, caption_tracks};
 pub use storyboard::Storyboard;
@@ -106,6 +107,8 @@ pub fn recording_with_previews(
 /// Signed endpoints inside fields are redacted from [`fmt::Debug`].
 /// spec: docs/specs/tv-streams.spec.md#recording-audio-choices
 pub struct RecordingInventory {
+    /// Match the user agent that requested these signed media addresses.
+    pub agent: &'static str,
     /// Default compatible stream presentation.
     pub presentation: Resolved,
     /// Optional separate recording caption tracks.
@@ -144,8 +147,18 @@ pub(crate) fn player_response(id: &str) -> Result<Value, ResolveError> {
     if id.len() != 11 || VideoId::try_from(id).is_err() {
         return Err(ResolveError::Invalid);
     }
-    let page = fetch(&format!("https://www.youtube.com/watch?v={id}"), None)?;
-    let visitor = visitor(&page)?;
+    let context =
+        br#"{"context":{"client":{"clientName":"VISIONOS","clientVersion":"1.02","hl":"en"}}}"#;
+    let body = fetch(
+        "https://www.youtube.com/youtubei/v1/visitor_id",
+        Some(Body::Json(context)),
+    )?;
+    let response: Value = serde_json::from_slice(&body).map_err(|_| ResolveError::Invalid)?;
+    visitor_player(id, visitor(&response)?)
+}
+
+/// Request direct formats for the current visitor without a bearer.
+fn visitor_player(id: &str, visitor: &str) -> Result<Value, ResolveError> {
     let request = json!({
         "videoId":id,
         "context":{"client":{
@@ -155,9 +168,8 @@ pub(crate) fn player_response(id: &str) -> Result<Value, ResolveError> {
             "timeZone":"UTC","utcOffsetMinutes":0
         }},
         "playbackContext":{"contentPlaybackContext":{"html5Preference":"HTML5_PREF_WANTS"}}
-    })
-    .to_string();
-    drop(page);
+    });
+    let request = request.to_string();
     let body = fetch(
         "https://www.youtube.com/youtubei/v1/player",
         Some(Body::Json(request.as_bytes())),
@@ -178,30 +190,104 @@ pub(crate) fn player_response(id: &str) -> Result<Value, ResolveError> {
     Ok(player)
 }
 
+/// Independently validated outputs of a single signed TV player request.
+/// spec: docs/specs/youtube-source.spec.md#playback-history
+#[derive(Debug)]
+pub struct RecordingStart {
+    /// No invalid tracking metadata can prevent playback.
+    pub inventory: Result<RecordingInventory, ResolveError>,
+    /// A read alone never reports a view.
+    pub history: Option<(crate::PlaybackSession, Duration)>,
+}
+
+/// Resolve for the connected viewer using the TV client, independently of watch reporting.
+/// spec: docs/specs/tv-streams.spec.md#public-recording-request
+///
+/// # Errors
+/// Rejects access denial, mismatched titles and incompatible presentations.
+pub fn account_inventory(
+    id: &VideoId,
+    token: &crate::AccessToken,
+    nonce: crate::PlaybackNonce,
+) -> Result<RecordingStart, ResolveError> {
+    if id.as_str().len() != 11 {
+        return Err(ResolveError::Invalid);
+    }
+    let request = crate::tv::history_context(id, tv_address::TIMESTAMP).to_string();
+    let body = read_response(perform(&Request {
+        endpoint: "https://www.youtube.com/youtubei/v1/player?prettyPrint=false",
+        body: Some(Body::Json(request.as_bytes())),
+        bearer: Some(&token.bearer),
+        user_agent: Some(crate::tv::HISTORY_AGENT),
+        timeout: TIMEOUT,
+        limit: MAX_BYTES,
+    }))?;
+    let player: Value = serde_json::from_slice(&body).map_err(|_| ResolveError::Invalid)?;
+    Ok(signed_start(player, id, nonce))
+}
+
+/// A missing tracking field must not invalidate an otherwise playable recording.
+fn signed_start(mut player: Value, id: &VideoId, nonce: crate::PlaybackNonce) -> RecordingStart {
+    let history = crate::tv::recording_session(id, nonce, &player)
+        .ok()
+        .map(|session| {
+            (
+                session,
+                crate::tv::recording_start(&player).unwrap_or_default(),
+            )
+        });
+    if player.pointer("/videoDetails/isLive") != Some(&Value::Bool(true))
+        && let Some(rows) = player
+            .pointer_mut("/streamingData/adaptiveFormats")
+            .and_then(Value::as_array_mut)
+    {
+        for row in rows {
+            if let Some(Value::String(url)) = row.get_mut("url")
+                && !tv_address::complete(url)
+            {
+                *row = Value::Null;
+            }
+        }
+    }
+    let inventory = resolve_public_inventory(&player, id.as_str()).map(|mut plan| {
+        plan.agent = crate::tv::HISTORY_AGENT;
+        plan
+    });
+    RecordingStart { inventory, history }
+}
+
 /// No bearer or user-supplied origin can reach this transport.
 fn fetch(endpoint: &str, body: Option<Body<'_>>) -> Result<Vec<u8>, ResolveError> {
-    let response = perform(&Request {
+    read_response(perform(&Request {
         endpoint,
         body,
         bearer: None,
         user_agent: Some(AGENT),
         timeout: TIMEOUT,
         limit: MAX_BYTES,
-    })
-    .map_err(|_| ResolveError::Unavailable)?;
-    if response.status != 200 {
-        return Err(ResolveError::Unavailable);
-    }
-    Ok(response.body)
+    }))
 }
 
-/// Read a single bounded value from the page, never execute markup.
-fn visitor(page: &[u8]) -> Result<&str, ResolveError> {
-    std::str::from_utf8(page)
-        .ok()
-        .and_then(|text| text.split_once("\"visitorData\":\""))
-        .and_then(|(_, tail)| tail.split_once('"'))
-        .map(|(value, _)| value)
+/// Classify only temporary network and service failures for the host retry budget.
+fn read_response(
+    result: Result<crate::Response, crate::SourceError>,
+) -> Result<Vec<u8>, ResolveError> {
+    match result {
+        Ok(response) if response.status == 200 => Ok(response.body),
+        Err(crate::SourceError::Transport)
+        | Ok(crate::Response {
+            status: 408 | 500 | 502..=504,
+            ..
+        }) => Err(ResolveError::Temporary),
+        _ => Err(ResolveError::Unavailable),
+    }
+}
+
+/// Read only the visitor context returned by the dedicated endpoint.
+fn visitor(response: &Value) -> Result<&str, ResolveError> {
+    response
+        .pointer("/responseContext/visitorData")
+        .and_then(Value::as_str)
         .filter(|value| {
             (1..=1024).contains(&value.len())
                 && value
@@ -301,6 +387,7 @@ fn resolve_public_inventory(player: &Value, id: &str) -> Result<RecordingInvento
         audio::discover(player, id, presentation.audio.as_deref())
     };
     Ok(RecordingInventory {
+        agent: AGENT,
         presentation,
         captions,
         choices,
@@ -369,6 +456,35 @@ fn normalize(row: &Value) -> Option<Value> {
 mod tests {
     use super::*;
 
+    /// Tracking and approved streams are independent even though they share one read.
+    #[test]
+    fn signed_playback_survives_missing_history_and_checks_identity() {
+        let video = VideoId::try_from("ABCDEFGHIJK").unwrap();
+        let mut player = json!({"playabilityStatus":{"status":"OK"},"videoDetails":{"videoId":video.as_str()},
+        "streamingData":{"adaptiveFormats":[
+            {"url":"https://a.googlevideo.com/videoplayback?n=abcdefghijklmnop","width":1920,"height":1080,"mimeType":"video/webm; codecs=\"vp9\""},
+            {"url":"https://b.googlevideo.com/videoplayback?n=abcdefghijklmnop","mimeType":"audio/webm; codecs=\"opus\""}
+        ]}});
+        let start = signed_start(
+            player.clone(),
+            &video,
+            crate::PlaybackNonce::from_seed([1; 12]),
+        );
+        assert!(start.history.is_none());
+        let plan = start.inventory.unwrap();
+        assert_eq!(plan.agent, crate::tv::HISTORY_AGENT);
+        assert!(plan.presentation.video.ends_with("?n=ho_PyIK6XTMxu5"));
+        assert!(
+            plan.presentation
+                .audio
+                .is_some_and(|url| url.ends_with("?n=ho_PyIK6XTMxu5"))
+        );
+        player["videoDetails"]["videoId"] = json!("KJIHGFEDCBA");
+        let mismatch = signed_start(player, &video, crate::PlaybackNonce::from_seed([1; 12]));
+        assert!(mismatch.history.is_none());
+        assert!(mismatch.inventory.is_err());
+    }
+
     /// No cross-title, credentialed, ad or ciphertext fallback.
     #[test]
     fn requires_matched_public_tracks() {
@@ -413,12 +529,41 @@ mod tests {
         assert!(presentation(&player, "abc").is_err());
     }
 
+    /// Only transient reads consume the host's limited retry budget.
+    #[test]
+    fn distinguishes_temporary_service_failures_from_denials() {
+        let status = |status| {
+            read_response(Ok(crate::Response {
+                status,
+                content_type: None,
+                body: vec![],
+            }))
+        };
+        for code in [408, 500, 502, 503, 504] {
+            assert_eq!(status(code), Err(ResolveError::Temporary));
+        }
+        for code in [301, 400, 401, 403, 404, 429, 501] {
+            assert_eq!(status(code), Err(ResolveError::Unavailable));
+        }
+        assert_eq!(
+            read_response(Err(crate::SourceError::Transport)),
+            Err(ResolveError::Temporary)
+        );
+        assert_eq!(
+            read_response(Err(crate::SourceError::InvalidResponse)),
+            Err(ResolveError::Unavailable)
+        );
+    }
+
     /// Visitor metadata cannot inject syntax or exceed the field limit.
     #[test]
     fn bounds_context() {
-        assert_eq!(visitor(br#""visitorData":"abc%3D""#), Ok("abc%3D"));
-        assert!(visitor(br#""visitorData":"a b""#).is_err());
-        assert!(visitor(b"").is_err());
+        let good = json!({"responseContext":{"visitorData":"abc%3D"}});
+        assert_eq!(visitor(&good), Ok("abc%3D"));
+        for value in [json!("a b"), json!("a".repeat(1025)), Value::Null] {
+            assert!(visitor(&json!({"responseContext":{"visitorData":value}})).is_err());
+        }
+        assert!(visitor(&json!({"visitorData":"abc"})).is_err());
     }
 
     /// Invalid video identifiers fail locally before any network request.

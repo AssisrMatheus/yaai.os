@@ -969,7 +969,8 @@ class HomeActivity : Activity() {
     private val community = Community()
     private val artwork = Executors.newFixedThreadPool(3)
     private data class Action(val kind: Int, val index: Int, val generation: Long, val term: String = "", val viewerId: Long = 0,
-        val resume: CompletableFuture<Long>? = null, val choice: Int? = null, val background: Boolean = false)
+        val choice: Int? = null, val background: Boolean = false,
+        val lookup: CompletableFuture<JSONObject>? = null)
     private val actions = LinkedBlockingQueue<Action>()
     private lateinit var current: Action
     private var active = 0
@@ -990,11 +991,15 @@ class HomeActivity : Activity() {
     private var dialog: android.app.Dialog? = null
 
     private fun nextAction(): Int {
-        current = actions.take()
+        do {
+            current = actions.take()
+        } while (current.lookup != null && !itemCurrent())
         return current.kind
     }
 
-    private fun itemCurrent() = current.generation == request && (current.kind != 46 || actions.isEmpty())
+    private fun itemCurrent() = current.lookup?.let {
+        current.generation == playbackGeneration && !it.isDone
+    } ?: (current.generation == request && (current.kind != 46 || actions.isEmpty()))
     private fun itemOwner() = current.viewerId
     private fun itemIndex() = current.index
     private fun itemQuery() = current.choice?.let { "${current.term}|$it" } ?: current.term
@@ -1361,8 +1366,8 @@ class HomeActivity : Activity() {
     private fun deliver(data: String) {
         val result = JSONObject(data)
         val action = current
-        action.resume?.let {
-            it.complete(result.optLong("resume"))
+        action.lookup?.let {
+            it.complete(result)
             return
         }
         runOnUiThread {
@@ -1855,7 +1860,7 @@ class HomeActivity : Activity() {
     }
 
     // screen: docs/screens/youtube-playback-controls.screen.md
-    private external fun streams(requested: String): String
+    private external fun streams(requested: String, lookup: String): String
     private external fun previewFrame(requested: String, position: Long, known: Int): ByteArray
     private external fun rendition(requested: String, height: Int, track: Int): String
     private var renditions: RecordingRenditions? = null
@@ -2246,14 +2251,12 @@ class HomeActivity : Activity() {
         reportingProvider = local?.optString("provider", provider) ?: if (twitch != null) "twitch" else "youtube"
         val scope = playbackScope(owner, youtube, local?.optString("playbackScope"))
         val ticket = ++playbackGeneration
-        val resume = if (youtube && signedIn) CompletableFuture<Long>() else null
+        val session = if (youtube && signedIn) java.util.UUID.randomUUID().toString() else null
         if (local != null) timeline = local.getString("session")
-        else if (youtube && signedIn) {
+        else if (session != null) {
             startAccount()
             youtubePlaying = id
-            val session = java.util.UUID.randomUUID().toString()
             timeline = session
-            actions.offer(Action(28, 0, ticket, historyItem(id, session).toString(), owner, resume))
         }
         fixedRate = false
         playbackIndex = index
@@ -2320,94 +2323,119 @@ class HomeActivity : Activity() {
         if (youtube && preferences?.optBoolean("sponsorblock") == true) community.start(id, layer)
         layer.post(tick)
         // A fresh plan retains the original operation, including the history request and queue occurrence.
-        fun resolve(replacement: Long?, play: Boolean, broadcast: JSONObject? = null): Unit = resolver.execute {
-            if (ticket != playbackGeneration) return@execute
-            val remembered = scope?.let {
-                PlaybackPreferences(it, getSharedPreferences("playback_choices", MODE_PRIVATE))
-            }
-            val result = try {
-                if (twitch == null) local ?: JSONObject(streams(id)) else broadcast?.takeIf { it.has("video") }
-            } catch (_: org.json.JSONException) {
-                null
-            }
-            if (result != null && !result.optBoolean("live") && ticket == playbackGeneration && resume != null) {
-                val start = replacement ?: try {
-                    resume.get(250, java.util.concurrent.TimeUnit.MILLISECONDS)
-                } catch (_: java.util.concurrent.TimeoutException) {
-                    0L
-                } catch (_: InterruptedException) {
-                    Thread.currentThread().interrupt()
-                    return@execute
-                }
-                result.put("position", start)
-            }
-            runOnUiThread {
-                if (videoLayer !== layer || ticket != playbackGeneration) return@runOnUiThread
-                if (result == null) {
-                    playerEvent(layer, "failed")
-                    return@runOnUiThread
-                }
-                playbackPreferences = remembered.takeIf { musicView == null }
-                var defaultsPending = musicView == null
-                var qualityPending = prior == null
-                val startPosition = result.optLong("position")
-                val refresh: ((Boolean) -> Unit)? = if (local != null || replacement != null || result.optBoolean("live")) null
-                else refreshPlan@{ autoplay ->
-                    if (videoLayer !== layer || ticket != playbackGeneration) return@refreshPlan
-                    recordingCaptions?.choose(0)
-                    recordingCaptions = null
-                    renditions = null
-                    surface?.release()
-                    surface = null
-                    playerEvent(layer, "opening")
-                    resolve(startPosition, autoplay)
-                }
-                val recording = local?.getString("video") ?: id
-                val player = VideoSurface(this, layer.findViewById(R.id.picture), refresh, owner,
-                    reportingProvider, recording) { event ->
-                    val state = if (event == "unsupported") "failed" else event
-                    if (ticket == playbackGeneration) {
-                        if (delivery?.handle(event) == true) return@VideoSurface
-                        if (renditions?.handle(state) == true) return@VideoSurface
-                        playerEvent(layer, state)
-                        if (defaultsPending && state == "ready") {
-                            if (local == null && surface?.live == true) {
-                                rememberStream("$reportingProvider:$id")
-                                layer.post(audienceCheck)
-                            }
-                            if (qualityPending) {
-                                qualityPending = false
-                                if (delivery?.restoreQuality() == true) return@VideoSurface
-                            }
-                            defaultsPending = false
-                            if (prior == null) applyPlaybackDefaults() else surface?.let { prior.restore(it) }
-                        }
+        val retries = RecordingRetries()
+        fun resolve(replacement: Long?, play: Boolean, broadcast: JSONObject? = null, lookup: String? = null,
+                    accountTemporary: Boolean = false) {
+            if (ticket != playbackGeneration || videoLayer !== layer) return
+            if (session != null && lookup == null) {
+                val key = java.util.UUID.randomUUID().toString()
+                val reply = CompletableFuture<JSONObject>()
+                val timeout = Runnable { reply.complete(JSONObject().put("temporary", true)) }
+                layer.postDelayed(timeout, 5500)
+                reply.thenAccept { response ->
+                    runOnUiThread {
+                        layer.removeCallbacks(timeout)
+                        resolve(replacement ?: (response.opt("resume") as? Number)?.toLong(), play, lookup = if (response.optBoolean("available")) key else "",
+                            accountTemporary = response.optBoolean("temporary"))
                     }
                 }
-                surface = player
-                val heights = result.optJSONArray("heights")
-                val names = result.optJSONArray("audioNames")
-                if (local == null && heights != null && names != null && result.optInt("selected") > 0 &&
-                    (heights.length() > 1 || names.length() > 1)) {
-                    renditions = RecordingRenditions(id, player, List(heights.length()) { heights.getInt(it) },
-                        List(names.length()) { names.getString(it) }, result.getInt("selected"))
+                actions.offer(Action(28, 0, ticket, historyItem(id, session).put(key).toString(), owner, lookup = reply))
+                return
+            }
+            fun retry(position: Long?, autoplay: Boolean, refused: Boolean = false) {
+                val delay = retries.nextDelay(kotlin.random.Random.nextLong(126), refused && !lookup.isNullOrEmpty())
+                if (delay == null) {
+                    playerEvent(layer, "failed")
+                    return
                 }
-                val tracks = result.optJSONArray("captions")
-                if (tracks != null && tracks.length() > 0) {
-                    recordingCaptions = RecordingCaptions(layer.findViewById(R.id.captions),
-                        resolver, tracks, { index -> caption(id, index) }, ::notifyViewer)
-                        .also { it.offsetMs = subtitleOffset }
-                } else player.bindSubtitles(layer.findViewById(R.id.captions))
-                val headers = if (local == null) emptyMap() else mapOf(result.getString("header") to result.getString("value"))
-                if ((reportingProvider == "jellyfin" || reportingProvider == "plex") && local != null && musicView == null) {
-                    delivery = LibraryDelivery(player, local.getString("video"), headers, local.getBoolean("expectsAudio"),
-                        local.optLong("position"), local.optBoolean("autoplay", true), local.optInt("speed", 100),
-                        local.optJSONArray("files") ?: org.json.JSONArray(), prior?.file, local.optJSONArray("versions"))
+                playerEvent(layer, "opening")
+                val publicOnly = retries.publicOnly
+                layer.postDelayed({ resolve(position, autoplay, lookup = if (publicOnly) "" else null) }, delay)
+            }
+            resolver.execute {
+                if (ticket != playbackGeneration) return@execute
+                val remembered = scope?.let {
+                    PlaybackPreferences(it, getSharedPreferences("playback_choices", MODE_PRIVATE))
                 }
-                player.open(result.getString("video"), if (result.isNull("audio")) null else result.getString("audio"),
-                    headers, startPosition, if (youtube) result.getString("agent") else null, result.optBoolean("live"))
-                if (!play) player.toggle()
-                if (local != null && local.has("speed")) player.speed(local.getInt("speed") / 100f)
+                val result = try {
+                    if (twitch == null) local ?: JSONObject(streams(id, lookup.orEmpty())) else broadcast?.takeIf { it.has("video") }
+                } catch (_: org.json.JSONException) {
+                    null
+                }
+                if (youtube && result != null && !result.optBoolean("live") && replacement != null) {
+                    result.put("position", replacement)
+                }
+                runOnUiThread {
+                    if (videoLayer !== layer || ticket != playbackGeneration) return@runOnUiThread
+                    if (youtube && (result?.optBoolean("temporary") == true || result == null && accountTemporary)) {
+                        retry(replacement, play)
+                        return@runOnUiThread
+                    }
+                    if (result == null) {
+                        playerEvent(layer, "failed")
+                        return@runOnUiThread
+                    }
+                    playbackPreferences = remembered.takeIf { musicView == null }
+                    var defaultsPending = musicView == null
+                    var qualityPending = prior == null
+                    val startPosition = result.optLong("position")
+                    val refresh: ((Boolean) -> Unit)? = if (!youtube || result.optBoolean("live")) null
+                    else refreshPlan@{ autoplay ->
+                        if (videoLayer !== layer || ticket != playbackGeneration) return@refreshPlan
+                        recordingCaptions?.choose(0)
+                        recordingCaptions = null
+                        renditions = null
+                        surface?.release()
+                        surface = null
+                        retry(startPosition, autoplay, refused = true)
+                    }
+                    val recording = local?.getString("video") ?: id
+                    val player = VideoSurface(this, layer.findViewById(R.id.picture), refresh, owner,
+                        reportingProvider, recording) { event ->
+                        val state = if (event == "unsupported") "failed" else event
+                        if (ticket == playbackGeneration) {
+                            if (delivery?.handle(event) == true) return@VideoSurface
+                            if (renditions?.handle(state) == true) return@VideoSurface
+                            playerEvent(layer, state)
+                            if (defaultsPending && state == "ready") {
+                                if (local == null && surface?.live == true) {
+                                    rememberStream("$reportingProvider:$id")
+                                    layer.post(audienceCheck)
+                                }
+                                if (qualityPending) {
+                                    qualityPending = false
+                                    if (delivery?.restoreQuality() == true) return@VideoSurface
+                                }
+                                defaultsPending = false
+                                if (prior == null) applyPlaybackDefaults() else surface?.let { prior.restore(it) }
+                            }
+                        }
+                    }
+                    surface = player
+                    val heights = result.optJSONArray("heights")
+                    val names = result.optJSONArray("audioNames")
+                    if (local == null && heights != null && names != null && result.optInt("selected") > 0 &&
+                        (heights.length() > 1 || names.length() > 1)) {
+                        renditions = RecordingRenditions(id, player, List(heights.length()) { heights.getInt(it) },
+                            List(names.length()) { names.getString(it) }, result.getInt("selected"))
+                    }
+                    val tracks = result.optJSONArray("captions")
+                    if (tracks != null && tracks.length() > 0) {
+                        recordingCaptions = RecordingCaptions(layer.findViewById(R.id.captions),
+                            resolver, tracks, { index -> caption(id, index) }, ::notifyViewer)
+                            .also { it.offsetMs = subtitleOffset }
+                    } else player.bindSubtitles(layer.findViewById(R.id.captions))
+                    val headers = if (local == null) emptyMap() else mapOf(result.getString("header") to result.getString("value"))
+                    if ((reportingProvider == "jellyfin" || reportingProvider == "plex") && local != null && musicView == null) {
+                        delivery = LibraryDelivery(player, local.getString("video"), headers, local.getBoolean("expectsAudio"),
+                            local.optLong("position"), local.optBoolean("autoplay", true), local.optInt("speed", 100),
+                            local.optJSONArray("files") ?: org.json.JSONArray(), prior?.file, local.optJSONArray("versions"))
+                    }
+                    player.open(result.getString("video"), if (result.isNull("audio")) null else result.getString("audio"),
+                        headers, startPosition, if (youtube) result.getString("agent") else null, result.optBoolean("live"))
+                    if (!play) player.toggle()
+                    if (local != null && local.has("speed")) player.speed(local.getInt("speed") / 100f)
+                }
             }
         }
         if (index < 0 && local != null && occurrence == 0L) retryDirect = {

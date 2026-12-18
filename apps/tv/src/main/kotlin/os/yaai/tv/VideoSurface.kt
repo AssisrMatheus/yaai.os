@@ -408,9 +408,22 @@ private class PlaybackCache(
 }
 
 // spec: docs/specs/android-video.spec.md#transport
-/** One opportunity per user start, even if later quality changes create new player sessions. */
+/** One budget spans both resolution and media open for a single Play action. */
+internal class RecordingRetries {
+    private var used = 0
+    private var refusals = 0
+    val publicOnly get() = used == 3 && refusals >= 2
+
+    fun nextDelay(jitterMs: Long, signedRefusal: Boolean = false): Long? {
+        if (used == 3) return null
+        if (signedRefusal) refusals++
+        return (250L shl used++) + jitterMs
+    }
+}
+
+// spec: docs/specs/android-video.spec.md#transport
 internal class RecordingStartup(@Volatile private var pending: Boolean) {
-    fun refused(status: Int?) = pending && status == 403
+    fun refused(status: Int?) = pending && (status == 403 || status == 410)
 
     fun ready() { pending = false }
 

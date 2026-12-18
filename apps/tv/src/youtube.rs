@@ -18,7 +18,30 @@ use yaai_services::queue::ProfileId;
 use yaai_youtube_source::{
     AccessToken, Collection, PlaybackNonce, PlaybackSession, Rating, ShelfFeed, SourceError, Video,
     VideoId, YouTubeClient,
+    streams::{RecordingInventory, ResolveError},
 };
+
+/// One validated result crossing from the account worker to the serial media resolver.
+/// The random request key prevents an obsolete activity or viewer claiming another plan.
+/// spec: docs/specs/tv-streams.spec.md#public-recording-request
+struct PendingRecording {
+    /// Unique for each lookup, even when reopening the same video.
+    key: String,
+    /// Exact provider identity verified during selection.
+    video: String,
+    /// Contains no account credentials.
+    inventory: RecordingInventory,
+}
+
+/// Single bounded handoff. A superseded lookup can only cause a public fallback.
+static PENDING_RECORDING: std::sync::Mutex<Option<PendingRecording>> = std::sync::Mutex::new(None);
+
+/// Transfer the approved inventory at most once, to its original request only.
+fn claim_recording(key: &str, video: &str) -> Option<RecordingInventory> {
+    let mut slot = PENDING_RECORDING.lock().ok()?;
+    slot.take_if(|plan| plan.key == key && plan.video == video)
+        .map(|plan| plan.inventory)
+}
 
 /// Signed-in source and the exact video order shown on this surface.
 struct Account {
@@ -198,17 +221,42 @@ impl Account {
         if matches!(action, 20..=27) {
             return self.discuss(action, index, term);
         }
+        // spec: docs/specs/tv-streams.spec.md#public-recording-request
         if action == 28 {
-            let (key, seed): (String, [u8; 12]) =
+            let (video, seed, key): (String, [u8; 12], String) =
                 serde_json::from_str(term).map_err(|_| SourceError::InvalidResponse)?;
-            let video = VideoId::try_from(key.as_str())?;
-            let (session, start) = YouTubeClient::recording_history(
+            let id = VideoId::try_from(video.as_str())?;
+            let start = match yaai_youtube_source::streams::account_inventory(
+                &id,
                 &self.token,
-                &video,
                 PlaybackNonce::from_seed(seed),
-            )?;
-            self.history = Some((seed, video, session));
-            return Ok(json!({"resume":start.as_millis()}));
+            ) {
+                Ok(start) => start,
+                Err(error) => return Ok(json!({"temporary":error == ResolveError::Temporary})),
+            };
+            let mut resume = 0;
+            if let Some((session, position)) = start.history {
+                resume = position.as_millis();
+                if !self
+                    .history
+                    .as_ref()
+                    .is_some_and(|(old, item, _)| old == &seed && item == &id)
+                {
+                    self.history = Some((seed, id, session));
+                }
+            }
+            let Ok(inventory) = start.inventory else {
+                return Ok(json!({"available":false,"resume":resume}));
+            };
+            let mut slot = PENDING_RECORDING
+                .lock()
+                .map_err(|_| SourceError::InvalidResponse)?;
+            *slot = Some(PendingRecording {
+                key,
+                video,
+                inventory,
+            });
+            return Ok(json!({"available":true,"resume":resume}));
         }
         if action == 6 {
             return self.progress(term);
@@ -336,7 +384,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
                     active = Some(Viewer::open(&directory,owner, &registration)?);
                 }
                 let viewer = active.as_mut().ok_or(SourceError::InvalidResponse)?;
-                if matches!(action, 0 | 5 | 36 | 41..=43 | 46) {
+                if matches!(action, 0 | 5 | 36 | 41..=43 | 46 | 28) {
                     let vm = env.get_java_vm().map_err(|_| SourceError::Transport)?;
                     let receiver = env.new_global_ref(&host).map_err(|_| SourceError::Transport)?;
                     return yaai_youtube_source::collection_read(move || {
@@ -390,6 +438,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_streams<'local>(
     mut unowned: EnvUnowned<'local>,
     _host: JObject<'local>,
     requested: JString<'local>,
+    lookup: JString<'local>,
 ) -> JString<'local> {
     unowned
         .with_env(|env| {
@@ -397,10 +446,15 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_streams<'local>(
             RECORDINGS.set(None);
             STORYBOARD.set(None);
             let id = requested.to_string();
-            let plan = yaai_youtube_source::streams::recording_inventory(&id).ok();
+            let plan = claim_recording(&lookup.to_string(), &id)
+                .map_or_else(|| yaai_youtube_source::streams::recording_inventory(&id), Ok);
+            if matches!(plan, Err(ResolveError::Temporary)) {
+                return JString::from_str(env, r#"{"temporary":true}"#);
+            }
+            let plan = plan.ok();
             let result = plan.map_or_else(String::new, |inventory| {
-                let yaai_youtube_source::streams::RecordingInventory {
-                    presentation: p, captions: tracks, choices, storyboard, audio,
+                let RecordingInventory {
+                    presentation: p, captions: tracks, choices, storyboard, audio, agent,
                 } = inventory;
                 let audio_names = audio.iter().map(|a| a.name.as_str()).collect::<Vec<_>>();
                 STORYBOARD.set(storyboard.map(|board| (id.clone(),board)));
@@ -408,10 +462,10 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_streams<'local>(
                 CAPTIONS.set(tracks);
                 let heights = choices.iter().map(|(height, _)| *height).collect::<Vec<_>>();
                 let selected = choices.iter().find(|(_, plan)| *plan == p).map(|(height,_)| *height);
-                let result = json!({"video":p.video,"audio":p.audio,"live":p.live,"captions":names,"agent":yaai_youtube_source::streams::RECORDING_AGENT,
+                let result = json!({"video":p.video,"audio":p.audio,"live":p.live,"captions":names,"agent":agent,
                        "heights":heights,"selected":selected,"audioNames":audio_names}).to_string();
                 if !p.live && selected.is_some() && (choices.len() > 1 || audio.len() > 1) {
-                    RECORDINGS.set(Some(RecordingChoices { id, choices, audio }));
+                    RECORDINGS.set(Some(RecordingChoices { id, choices, audio, agent }));
                 }
                 result
             });
@@ -423,6 +477,8 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_streams<'local>(
 /// One recording's approved stream pairs, private to the resolver thread.
 /// spec: docs/specs/android-video.spec.md#transport
 struct RecordingChoices {
+    /// Keep the selected client across manual rendition changes.
+    agent: &'static str,
     /// Exact public recording identity.
     id: String,
     /// One complete native plan for each height.
@@ -443,21 +499,25 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_rendition<'local>(
     height: i32,
     track: i32,
 ) -> JString<'local> {
-    unowned.with_env(|env| {
-        let id = requested.to_string();
-        let result = RECORDINGS.with_borrow(|inventory| {
-            let recording = inventory.as_ref().filter(|r| r.id == id)?;
-            let wanted = u32::try_from(height).ok()?;
-            let (_, pair) = recording.choices.iter().find(|(h,_)| *h == wanted)?;
-            let audio = match (recording.audio.as_slice(), track, pair.audio.as_deref()) {
-                ([], 0, original) => original,
-                (tracks, index, Some(_)) => Some(tracks.get(usize::try_from(index).ok()?)?.url.as_str()),
-                _ => return None,
-            };
-            Some(json!({"video":pair.video,"audio":audio,"agent":yaai_youtube_source::streams::RECORDING_AGENT}).to_string())
-        });
-        JString::from_str(env, result.unwrap_or_default())
-    }).resolve::<ThrowRuntimeExAndDefault>()
+    unowned
+        .with_env(|env| {
+            let id = requested.to_string();
+            let result = RECORDINGS.with_borrow(|inventory| {
+                let recording = inventory.as_ref().filter(|r| r.id == id)?;
+                let wanted = u32::try_from(height).ok()?;
+                let (_, pair) = recording.choices.iter().find(|(h, _)| *h == wanted)?;
+                let audio = match (recording.audio.as_slice(), track, pair.audio.as_deref()) {
+                    ([], 0, original) => original,
+                    (tracks, index, Some(_)) => {
+                        Some(tracks.get(usize::try_from(index).ok()?)?.url.as_str())
+                    }
+                    _ => return None,
+                };
+                Some(json!({"video":pair.video,"audio":audio,"agent":recording.agent}).to_string())
+            });
+            JString::from_str(env, result.unwrap_or_default())
+        })
+        .resolve::<ThrowRuntimeExAndDefault>()
 }
 
 /// Send sheet metadata as four big-endian integers followed by JPEG bytes on cache miss.

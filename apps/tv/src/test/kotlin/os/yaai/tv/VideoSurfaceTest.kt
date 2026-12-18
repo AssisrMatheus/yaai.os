@@ -27,9 +27,26 @@ class VideoSurfaceTest {
     }
 
     // spec: docs/specs/android-video.spec.md#transport
+    @Test fun lookupAndMediaFailuresExhaustTheSameStartupBudget() {
+        val retries = RecordingRetries()
+        assertEquals(250L, retries.nextDelay(0, signedRefusal = true))
+        assertEquals(500L, retries.nextDelay(0, signedRefusal = true))
+        assertFalse(retries.publicOnly)
+        assertEquals(1125L, retries.nextDelay(125))
+        assertTrue(retries.publicOnly)
+        assertNull(retries.nextDelay(0))
+        assertNull(retries.nextDelay(125))
+        val fresh = RecordingRetries()
+        assertEquals(250L, fresh.nextDelay(0))
+        fresh.nextDelay(0)
+        fresh.nextDelay(0, signedRefusal = true)
+        assertFalse(fresh.publicOnly)
+    }
+
     @Test fun refreshOnlyOneRefusedPublicRecordingBeforeReady() {
         val start = RecordingStartup(true)
         for (code in listOf(null, 401, 404, 429, 500)) assertFalse(start.refresh(code))
+        assertTrue(RecordingStartup(true).refresh(410))
         assertTrue(start.refresh(403))
         assertFalse(start.refresh(403))
         assertFalse(RecordingStartup(false).refresh(403))

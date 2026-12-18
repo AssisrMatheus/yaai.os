@@ -2,7 +2,7 @@
 description: Twitch broadcasts.
 tags: [specs, sources, old]
 superseded_by: '[[specs/twitch.spec#Playback]]'
-commit: pending
+commit: 37e232f4
 ---
 
 # Twitch broadcasts: Playback

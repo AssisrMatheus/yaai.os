@@ -2,7 +2,7 @@
 description: Connect profile-owned media servers to TV browsing and native playback.
 tags: [specs, sources, tv, old]
 superseded_by: '[[specs/tv-library.spec#Sessions]]'
-commit: pending
+commit: 37e232f4
 ---
 
 # TV library worker: Sessions

@@ -2,7 +2,7 @@
 description: How themes route intents, restore focus and keep navigation responsive.
 tags: [best-practices, ui, navigation, old]
 superseded_by: '[[best-practices/navigation.rules#BP-NAV-003: Prefetch on focus intent]]'
-commit: pending
+commit: 37e232f4
 ---
 
 # Navigation: BP-NAV-003

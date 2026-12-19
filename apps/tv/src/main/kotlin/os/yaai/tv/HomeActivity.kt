@@ -183,6 +183,11 @@ class HomeActivity : Activity() {
         controls.forEachIndexed { index, button ->
             button.isActivated = index == activeTab
             button.setOnClickListener { send(-1, index) }
+            // screen: docs/screens/tv-home.screen.md#view
+            if (button.id == R.id.settings) button.setOnLongClickListener {
+                openSystem(Intent(Settings.ACTION_SETTINGS))
+                true
+            }
             // BP-NAV-015: every arrival of focus on a tab is an intent, including Back to the navbar.
             // Search, Queue and Settings keep the navigation bar's own hint listener.
             if (index in 2..5) button.setOnFocusChangeListener { view, focused -> if (focused) view.post { prefetchTabs() } }
@@ -422,6 +427,8 @@ class HomeActivity : Activity() {
         if (sidebarKey(event)) return true
         if (active == 0 && featureActions.isShown && handleFeatureKey(event)) return true
         if (key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_ENTER) {
+            // Let the focused cog distinguish a click from a hold and consume the release.
+            if (currentFocus?.id == R.id.settings) return super.dispatchKeyEvent(event)
             val held = pressedCard
             if (event.action == KeyEvent.ACTION_UP && held != null) {
                 cancelPress()

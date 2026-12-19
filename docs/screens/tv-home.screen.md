@@ -24,6 +24,7 @@ Show the active viewer’s circular emoji avatar beside their name at the top le
 ```
 
 Search, Queue and Settings use icons with accessible names. Left and Right follow the displayed order.
+Press Settings to open yaai.os preferences. Hold OK on the Settings icon or long-press it with a pointer to open the native Android drawer directly. Releasing after a hold must leave viewer preferences closed.
 
 Show an Update icon immediately after Settings only when the latest stable GitHub release has a newer TV version and a matching APK. Keep navigation usable during checks and downloads. OK starts one download and reports progress. Verify the digest, package, newer version and installed signer before handing off to Android. Respect install permission and confirmation. Back or Left returns focus to Settings. On failure allow retry. An unavailable feed adds no control.
 

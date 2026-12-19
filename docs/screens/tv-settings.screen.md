@@ -102,6 +102,7 @@ Accept TV keys in this window, explicit Android settings actions, installed appl
 Keep one Device settings entry for the native Android drawer. Leave individual network, Bluetooth and application panels inside Android.
 
 Some HY450 Max builds omit the standard Settings action but keep Android TV Settings. If the general Settings action fails, try the exported system activity `com.android.tv.settings/.MainSettings`, then `com.android.settings/.Settings` when available. Apply this fallback only to general Settings. Keep specific panel requests separate.
+When Android reports no handler for general Settings, try the native drawer directly without an action. If neither native activity opens, still try the general action in case package visibility hid its handler.
 
 Authenticated remote status includes the build display ID, board, hardware, reported chip model when available, known projection and input package states, accessible firmware activities and accessible native Settings destinations. Omit serial numbers, account data and unrelated installed apps. Discovery must leave the picture and input unchanged.
 

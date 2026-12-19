@@ -80,16 +80,17 @@ internal fun settingsRoots(available: (ComponentName) -> Boolean): List<Componen
     listOf(ComponentName("com.android.tv.settings", "com.android.tv.settings.MainSettings"),
         ComponentName("com.android.settings", "com.android.settings.Settings")).filter(available)
 
-internal fun openDestination(intent: Intent, available: (ComponentName) -> Boolean, launch: (Intent) -> Unit): Boolean {
-    if (runCatching { launch(intent) }.isSuccess) return true
-    if (intent.action != Settings.ACTION_SETTINGS) return false
-    return settingsRoots(available).any { root ->
-        runCatching { launch(Intent(Intent.ACTION_MAIN).setComponent(root)) }.isSuccess
-    }
+internal fun openDestination(intent: Intent, available: (ComponentName) -> Boolean,
+                             direct: Boolean = false, launch: (Intent) -> Unit): Boolean {
+    fun start(target: Intent) = runCatching { launch(target) }.isSuccess
+    if (intent.action != Settings.ACTION_SETTINGS) return start(intent)
+    if (!direct && start(intent)) return true
+    return settingsRoots(available).any { start(Intent().setComponent(it)) } || (direct && start(intent))
 }
 
 internal fun Activity.openSystem(intent: Intent) {
-    if (!openDestination(intent, ::firmwareActivity, ::startActivity))
+    val direct = intent.action == Settings.ACTION_SETTINGS && intent.resolveActivity(packageManager) == null
+    if (!openDestination(intent, ::firmwareActivity, direct, ::startActivity))
         Toast.makeText(this, R.string.unavailable, Toast.LENGTH_SHORT).show()
 }
 

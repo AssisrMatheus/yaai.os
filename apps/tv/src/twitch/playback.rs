@@ -12,6 +12,7 @@ const QUERY: &str = "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3
 pub(super) fn resolve(
     client: &Client,
     channel: &str,
+    platform: &str,
     player: &str,
     mut fetch: impl FnMut(RequestBuilder) -> Result<Value, Error>,
 ) -> Result<Value, Error> {
@@ -22,7 +23,7 @@ pub(super) fn resolve(
         "operationName":"PlaybackAccessToken",
         "extensions":{"persistedQuery":{"version":1,"sha256Hash":QUERY}},
         "variables":{"isLive":true,"login":channel,"isVod":false,"vodID":"",
-            "platform":"web","playerType":player}
+            "platform":platform,"playerType":player}
     });
     let reply = fetch(
         client
@@ -89,4 +90,27 @@ fn selected_channel_only() {
         url.starts_with("https://usher.ttvnw.net/api/channel/hls/sample.m3u8?sig=abc%26def&token=")
     );
     assert!(!url.contains("viewer"));
+}
+
+/// Both alternatives stay anonymous and differ only in the requested player profile.
+#[test]
+fn alternate_profiles_never_send_viewer_credentials() {
+    for (operation, platform, player) in [("popout", "web", "popout"), ("iossite", "ios", "site")] {
+        let mut called = false;
+        let result = super::execute(operation, "sample", "configured", "viewer", |request| {
+            called = true;
+            assert!(!request.headers().contains_key("Authorization"));
+            let body = request
+                .body()
+                .and_then(reqwest::blocking::Body::as_bytes)
+                .unwrap_or_default();
+            let payload = serde_json::from_slice::<Value>(body).unwrap_or_default();
+            assert_eq!(payload["variables"]["platform"], platform);
+            assert_eq!(payload["variables"]["playerType"], player);
+            assert_eq!(payload["variables"]["login"], "sample");
+            Err(Error::Unavailable)
+        });
+        assert!(called);
+        assert_eq!(result, Err(Error::Unavailable));
+    }
 }

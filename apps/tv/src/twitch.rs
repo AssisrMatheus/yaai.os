@@ -78,6 +78,8 @@ enum Operation {
     Playback,
     /// Resolve an anonymous alternate during a marked break.
     Popout,
+    /// Anonymous iOS site playback when the web popout cannot play cleanly.
+    IosSite,
     /// Fetch global and channel chat insignia.
     Badges,
     /// Read current broadcasts of followed channels.
@@ -114,10 +116,12 @@ fn execute(
     let client = CLIENT.as_ref().map_err(|error| *error)?;
     let mut fetch =
         |builder: RequestBuilder| transfer(builder.build().map_err(|_| Error::Invalid)?);
-    if !matches!(action, Operation::Playback | Operation::Popout)
-        && (!opaque(client_id)
-            || !client_id.bytes().all(|c| c.is_ascii_alphanumeric())
-            || (!matches!(action, Operation::Device | Operation::Poll) && !opaque(token)))
+    if !matches!(
+        action,
+        Operation::Playback | Operation::Popout | Operation::IosSite
+    ) && (!opaque(client_id)
+        || !client_id.bytes().all(|c| c.is_ascii_alphanumeric())
+        || (!matches!(action, Operation::Device | Operation::Poll) && !opaque(token)))
     {
         return Err(Error::Invalid);
     }
@@ -152,8 +156,9 @@ fn execute(
             let grant = client.post(format!("{AUTH}/token")).form(&fields);
             credentials(&fetch(grant)?)
         }
-        Operation::Playback => playback::resolve(client, argument, "site", fetch),
-        Operation::Popout => playback::resolve(client, argument, "popout", fetch),
+        Operation::Playback => playback::resolve(client, argument, "web", "site", fetch),
+        Operation::Popout => playback::resolve(client, argument, "web", "popout", fetch),
+        Operation::IosSite => playback::resolve(client, argument, "ios", "site", fetch),
         Operation::Badges => {
             if !numeric(argument) {
                 return Err(Error::Invalid);

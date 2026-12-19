@@ -472,7 +472,7 @@ class VideoSurface(
     private val provider: String,
     private val recordingId: String,
     private val specimenSource: DataSource.Factory? = null,
-    private val popout: ((String) -> String?)? = null,
+    private val alternative: ((String, Boolean) -> String?)? = null,
     private val onState: (String) -> Unit,
 ) {
     private val startup = RecordingStartup(refreshRecording != null)
@@ -500,6 +500,7 @@ class VideoSurface(
         return session.bufferedEnd()
     }
     // spec: docs/specs/live-tv.spec.md#playback
+    internal val twitchSwitches get() = current?.switches ?: 0
     internal val videoFormat get() = current?.player?.videoFormat
     internal val audioFormat get() = current?.player?.audioFormat
     internal val inferredRate get() = current?.cadence?.rate ?: 0
@@ -736,7 +737,10 @@ class VideoSurface(
         var beforePromotion: Float? = null
         private val trace = if (DEVELOPMENT && context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
             PlaybackTrace(android.os.SystemClock.elapsedRealtime()) else null
-        val player = ExoPlayer.Builder(context)
+        var player = buildPlayer()
+            private set
+
+        private fun buildPlayer() = ExoPlayer.Builder(context)
             .setLoadControl(DefaultLoadControl.Builder()
                 .setBufferDurationsMsForStreaming(bufferWindow(broadcast), bufferWindow(broadcast),
                     DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
@@ -924,49 +928,110 @@ class VideoSurface(
         private var recoveringWindow = false
 
         // spec: docs/specs/twitch.spec.md#playback
-        private var fallback: HttpUrl? = null
-        private val startupTimeout = Runnable { if (current === this) restoreBroadcast() }
-
-        private fun restoreBroadcast(): Boolean {
-            val original = fallback ?: return false
-            main.removeCallbacks(startupTimeout)
-            fallback = null
-            breakId++
-            start(listOf(original), emptyMap(), cache, null)
-            return true
-        }
-
-        private var breakId = 0L
+        var switches = 0
+            private set
         private var marked = false
         private var nextProbe = 0L
+        private var probe: Probe? = null
+
+        private fun cancelAlternative() {
+            val pending = probe ?: return
+            probe = null
+            main.removeCallbacks(pending)
+            pending.candidate?.release()
+        }
+
+        override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
+            if (!playWhenReady) cancelAlternative()
+        }
 
         override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
-            val resolve = popout ?: return
-            if (current !== this || provider != "twitch" || !broadcast) return
+            if (alternative == null || current !== this || provider != "twitch" || !broadcast) return
             val media = (player.currentManifest as? HlsManifest)?.mediaPlaylist ?: return
             val ad = media.hasTwitchAd()
-            if (ad == marked) return
+            if (marked == ad) return
             marked = ad
-            val ticket = ++breakId
+            cancelAlternative()
             val now = android.os.SystemClock.elapsedRealtime()
-            if (!ad || now < nextProbe) return
+            if (!ad || now < nextProbe || !player.playWhenReady) return
             val origin = player.currentMediaItem?.localConfiguration?.uri?.toString()?.toHttpUrlOrNull() ?: return
-            val channel = origin.pathSegments.last().removeSuffix(".m3u8")
             nextProbe = now + 60_000
-            workers.execute {
-                val alternate = resolve(channel)?.toHttpUrlOrNull() ?: return@execute
-                if (retired || !twitchTarget(origin, alternate) || alternate.host != origin.host ||
-                    alternate.encodedPath != origin.encodedPath) return@execute
-                val bounded = client.newBuilder().callTimeout(3, TimeUnit.SECONDS).build()
-                val data = transport(bounded, alternate, emptyMap(), null, twitch = true)
-                if (!cleanBroadcast(Uri.parse(alternate.toString()), data)) return@execute
-                main.post {
-                    if (current === this && ticket == breakId && player.playWhenReady) {
-                        fallback = origin
-                        main.postDelayed(startupTimeout, 10_000)
-                        start(listOf(alternate), emptyMap(), cache, null)
+            Probe(origin, false).begin()
+        }
+
+        /** Keep the active decoder and audio focus until the candidate has playable samples. */
+        private inner class Probe(val origin: HttpUrl, val ios: Boolean) : Runnable {
+            var candidate: ExoPlayer? = null
+            private var deadline = 0L
+            private fun active() = current === this@Session && probe === this && player.playWhenReady
+
+            fun begin() {
+                probe = this
+                workers.execute {
+                    val channel = origin.pathSegments.last().removeSuffix(".m3u8")
+                    val url = alternative?.invoke(channel, ios)?.toHttpUrlOrNull()
+                    val clean = url != null && !retired && twitchTarget(origin, url) &&
+                        url.host == origin.host && url.encodedPath == origin.encodedPath &&
+                        cleanBroadcast(Uri.parse(url.toString()), transport(
+                            client.newBuilder().callTimeout(3, TimeUnit.SECONDS).build(),
+                            url, emptyMap(), null, twitch = true))
+                    main.post {
+                        if (!active()) return@post
+                        if (clean && url != null) prepare(url) else failed()
                     }
                 }
+            }
+
+            private fun failed() {
+                cancelAlternative()
+                if (!ios) Probe(origin, true).begin()
+            }
+
+            private fun prepare(url: HttpUrl) {
+                val upstream = if (DEVELOPMENT && specimenSource != null) specimenSource
+                    else transport(client, url, emptyMap(), null, twitch = true)
+                val data = DataSource.Factory {
+                    (cache?.source(upstream, downloading = false) ?: upstream).createDataSource()
+                }
+                val item = MediaItem.Builder().setUri(url.toString())
+                    .setLiveConfiguration(MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(8000).build())
+                    .build()
+                val source = HlsMediaSource.Factory(data).setPlaylistParserFactory(LivePlaylists(true))
+                    .createMediaSource(item)
+                val pending = buildPlayer()
+                candidate = pending
+                pending.trackSelectionParameters = player.trackSelectionParameters
+                pending.setMediaSource(source)
+                pending.prepare()
+                deadline = android.os.SystemClock.elapsedRealtime() + 10_000
+                main.post(this)
+            }
+
+            override fun run() {
+                if (!active()) return
+                val pending = candidate ?: return
+                val media = (pending.currentManifest as? HlsManifest)?.mediaPlaylist
+                if (pending.playerError != null || android.os.SystemClock.elapsedRealtime() >= deadline ||
+                    media?.cleanTwitchVideo() == false) return failed()
+                if (pending.playbackState != Player.STATE_READY || media == null ||
+                    pending.audioFormat == null || pending.videoFormat == null || pending.totalBufferedDuration < 3000) {
+                    main.postDelayed(this, 100)
+                    return
+                }
+                probe = null
+                val previous = player
+                previous.removeListener(this@Session)
+                previous.clearVideoSurfaceView(surface)
+                pending.volume = previous.volume
+                previous.release()
+                player = pending
+                switches++
+                marked = false
+                pending.setVideoSurfaceView(surface)
+                pending.addListener(this@Session)
+                pending.play()
+                fitSurface(pending.videoSize)
+                if (stalled || pending.playbackState != Player.STATE_READY) onPlaybackStateChanged(pending.playbackState)
             }
         }
 
@@ -981,8 +1046,6 @@ class VideoSurface(
                 }
                 Player.STATE_READY -> {
                     recoveringWindow = false
-                    main.removeCallbacks(startupTimeout)
-                    fallback = null
                     startup.ready()
                     trace?.ready(android.os.SystemClock.elapsedRealtime())
                     // The host may reject a stream with missing audio and immediately replace it.
@@ -999,7 +1062,6 @@ class VideoSurface(
 
         override fun onPlayerError(error: PlaybackException) {
             if (current !== this) return
-            if (restoreBroadcast()) return
             // spec: docs/specs/android-video.spec.md#transport
             if (provider == "twitch" && !recoveringWindow &&
                 error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
@@ -1153,7 +1215,7 @@ class VideoSurface(
 
         fun dispose() {
             retired = true
-            main.removeCallbacks(startupTimeout)
+            cancelAlternative()
             main.removeCallbacks(sample)
             frame?.removeOnLayoutChangeListener(resize)
             trace?.let {

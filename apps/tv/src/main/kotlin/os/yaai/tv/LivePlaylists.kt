@@ -87,10 +87,15 @@ internal fun cleanBroadcast(uri: Uri, data: DataSource.Factory): Boolean {
         val master = read(uri, factory.createPlaylistParser()) as? HlsMultivariantPlaylist ?: return false
         val media = read(master.variants.first().url, factory.createPlaylistParser(master, null))
             as? HlsMediaPlaylist ?: return false
-        !media.hasEndTag && !media.hasTwitchAd() && media.segments.any { it.title == "live" && !it.hasGapTag }
+        media.cleanTwitchVideo()
     } catch (_: IOException) {
         false
     } catch (_: IllegalArgumentException) {
         false
     }
 }
+
+// spec: docs/specs/twitch.spec.md#playback
+@androidx.media3.common.util.UnstableApi
+internal fun HlsMediaPlaylist.cleanTwitchVideo() =
+    !hasEndTag && !hasTwitchAd() && segments.any { it.title == "live" && !it.hasGapTag }

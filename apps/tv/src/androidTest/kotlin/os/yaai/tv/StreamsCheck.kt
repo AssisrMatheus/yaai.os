@@ -291,7 +291,7 @@ private fun Instrumentation.checkFrames(
 
 // spec: docs/specs/twitch.spec.md#playback
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal fun Instrumentation.checkTwitchLive(channel: String, simulate: Boolean, stall: Boolean): android.os.Bundle {
+internal fun Instrumentation.checkTwitchLive(channel: String, simulate: Boolean, stall: Boolean, reject: Boolean): android.os.Bundle {
     System.loadLibrary("yaai_tv")
     checkTwitchPlaylists()
     val account = TwitchAccount({ error("Unexpected credential access") }, "")
@@ -304,24 +304,29 @@ internal fun Instrumentation.checkTwitchLive(channel: String, simulate: Boolean,
         account.playback(channel) { plans.offer(it) }
         val plan = requireNotNull(plans.poll(12, java.util.concurrent.TimeUnit.SECONDS))
         val address = plan.getString("video")
-        val switched = java.util.concurrent.atomic.AtomicBoolean()
+        val fallbacks = java.util.concurrent.atomic.AtomicInteger()
         val attempted = java.util.concurrent.atomic.AtomicBoolean()
-        fun expectedSource() = !simulate || if (stall) attempted.get() && !switched.get() else switched.get()
+        val primaryPlaylists = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+        var ready = false
+        var rebuffers = 0
+        var switches = 0
+        var primaryProgress = 0L
         val primary = address.toHttpUrl()
         val fixture = run {
             val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
                 val request = chain.request()
-                if (stall && request.url.host == primary.host && request.url != primary) {
-                    switched.set(true)
-                    attempted.set(true)
+                if (stall && request.url.host == primary.host && request.url != primary && attempted.compareAndSet(false, true)) {
                     SystemClock.sleep(13_000)
                     if (chain.call().isCanceled()) throw java.io.IOException("Replacement cancelled")
                 }
                 val response = chain.proceed(request)
-                if (request.url.host == primary.host && response.isSuccessful) {
-                    switched.set(request.url != primary)
+                if (!simulate) return@addInterceptor response
+                if (request.url == primary) {
+                    response.peekBody(1_048_576).string().lineSequence()
+                        .filter { it.startsWith("https://") }.forEach { primaryPlaylists.add(it.trim()) }
+                    return@addInterceptor response
                 }
-                if (!simulate || switched.get() || !request.url.encodedPath.endsWith(".m3u8")) return@addInterceptor response
+                if (request.url.toString() !in primaryPlaylists) return@addInterceptor response
                 val body = response.peekBody(1_048_577).string()
                 if (!body.contains("#EXTINF:") || body.length > 1_048_576) return@addInterceptor response
                 response.close()
@@ -332,10 +337,13 @@ internal fun Instrumentation.checkTwitchLive(channel: String, simulate: Boolean,
         }
         runOnMainSync {
             player = VideoSurface(host, host.findViewById(R.id.picture), null, 0, "twitch", "",
-                specimenSource = fixture, popout = {
-                    probes.incrementAndGet()
-                    account.popout(it)
-                }) {}
+                specimenSource = fixture, alternative = { login, ios ->
+                    if (ios) fallbacks.incrementAndGet() else probes.incrementAndGet()
+                    if (reject) null else account.alternative(login, ios)
+                }) { state ->
+                    if (state == "ready") ready = true
+                    if (ready && state == "buffering") rebuffers++
+                }
             player?.open(address, null, emptyMap(), 0, broadcast = true)
         }
         val deadline = SystemClock.uptimeMillis() + 40_000
@@ -343,13 +351,31 @@ internal fun Instrumentation.checkTwitchLive(channel: String, simulate: Boolean,
         var advanced = 0L
         while (SystemClock.uptimeMillis() < deadline) {
             var position = -1L
-            runOnMainSync { player?.let { if (it.playing && it.live && it.videoFormat != null && expectedSource()) position = it.positionMs } }
-            if (previous >= 0 && position > previous) advanced += (position - previous).coerceAtMost(250)
+            runOnMainSync {
+                player?.let {
+                    switches = it.twitchSwitches
+                    if (it.playing && it.live && it.videoFormat != null) position = it.positionMs
+                }
+            }
+            if (previous >= 0 && position > previous) {
+                val delta = (position - previous).coerceAtMost(250)
+                if (switches == 0) primaryProgress += delta else advanced += delta
+            }
             previous = position
-            if (advanced >= 5000 && expectedSource()) return android.os.Bundle().apply {
+            val done = when {
+                reject -> fallbacks.get() == 1 && switches == 0 && primaryProgress >= 5000
+                stall -> attempted.get() && fallbacks.get() == 1 && primaryProgress >= 5000 && advanced >= 5000
+                simulate -> advanced >= 5000 && fallbacks.get() == 0
+                else -> advanced >= 5000 || (probes.get() == 0 && primaryProgress >= 5000)
+            }
+            if (done) return android.os.Bundle().apply {
+                check(rebuffers == 0 && probes.get() <= 1 && fallbacks.get() <= probes.get())
                 putString("twitch", "passed")
                 putInt("probes", probes.get())
-                putBoolean("switched", switched.get())
+                putInt("switches", switches)
+                putInt("fallbacks", fallbacks.get())
+                putInt("rebuffers", rebuffers)
+                putLong("primaryMs", primaryProgress)
             }
             SystemClock.sleep(200)
         }

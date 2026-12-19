@@ -1473,6 +1473,9 @@ class HomeActivity : Activity() {
         submit(0, section)
     }
 
+    // spec: docs/specs/youtube-source.spec.md#device-authorization
+    private val youtubeRegistration by lazy { YouTubeRegistration.load(this) }
+
     private fun startAccount() {
         if (!started) {
             started = true
@@ -1481,7 +1484,7 @@ class HomeActivity : Activity() {
                     val pipe = File(filesDir, "youtube-in")
                     if (pipe.exists()) runCatching { pipe.bufferedReader().use { it.readLine() } }.getOrNull() else null
                 } else null
-                val registration = runCatching { assets.open("tv-client.json").use { it.readBytes() } }.getOrDefault(byteArrayOf())
+                val registration = youtubeRegistration?.workerBytes() ?: byteArrayOf()
                 try {
                     account(filesDir.absolutePath, data.orEmpty(), registration)
                 } finally {
@@ -5114,9 +5117,7 @@ class HomeActivity : Activity() {
         val profile = owner
         val twitch = message(R.string.twitch_client_id)
         libraryThread.execute {
-            val youtube = runCatching {
-                assets.open("tv-client.json").bufferedReader().use { JSONObject(it.readText()).getString("clientId") }
-            }.getOrDefault("")
+            val youtube = youtubeRegistration?.clientId.orEmpty()
             val payload = JSONObject().put("action", "services").put("term", "").put("owner", profile)
                 .put("youtube", youtube).put("twitch", twitch)
             val state = JSONObject(library(filesDir.absolutePath, "", payload.toString()))

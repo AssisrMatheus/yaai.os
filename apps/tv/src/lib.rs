@@ -321,6 +321,8 @@ mod styled;
 
 #[cfg(target_os = "android")]
 mod youtube;
+#[cfg(any(test, target_os = "android"))]
+mod youtube_retry;
 
 /// Worker-owned media server sessions.
 pub mod library;

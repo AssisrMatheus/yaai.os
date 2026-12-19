@@ -27,7 +27,7 @@ pub(super) struct Viewer {
 }
 
 impl Viewer {
-    /// Use only the private build registration, preserving viewer grants for the same client.
+    /// Use the installation registration, preserving viewer grants for the same client.
     pub(super) fn open(
         directory: &Path,
         owner: ProfileId,
@@ -211,7 +211,7 @@ impl Viewer {
             Err(SourceError::Unauthorized) if !renewing => {
                 self.pending = Some(self.client.refresh(&account.token)?);
                 self.commit()?;
-                if matches!(action, 0 | 1 | 5 | 7 | 29 | 32 | 35..=44 | 46..=52) {
+                if crate::youtube_retry::read_only(action) {
                     self.session
                         .as_mut()
                         .ok_or(SourceError::InvalidResponse)?

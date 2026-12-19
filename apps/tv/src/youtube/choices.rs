@@ -24,7 +24,7 @@ pub(super) enum Choices {
 }
 
 impl Choices {
-    /// Consume the target before I/O. An uncertain outcome always requires a new read.
+    /// Consume edits before I/O. A confirmation can read the same target again.
     pub(super) fn request(
         &mut self,
         client: &YouTubeClient,
@@ -33,6 +33,28 @@ impl Choices {
         action: i32,
         selection: Option<usize>,
     ) -> Result<Value, SourceError> {
+        // A rejected confirmation read must leave the exact target available after renewal.
+        if action == 34 {
+            let (saved, desired) = match &*self {
+                Self::Checking(item) if item.video() == video => {
+                    let current = client
+                        .playlists(token, video)?
+                        .into_iter()
+                        .find(|row| row.id() == item.id())
+                        .ok_or(SourceError::InvalidResponse)?;
+                    (current.saved, !item.saved)
+                }
+                Self::Later(id, desired) if id == video => {
+                    (client.watch_later_contains(token, video)?, *desired)
+                }
+                _ => return Err(SourceError::InvalidResponse),
+            };
+            if saved != desired {
+                return Ok(json!({"checking":true}));
+            }
+            *self = Self::Closed;
+            return Ok(json!({"saved":saved}));
+        }
         let previous = std::mem::take(self);
         match (action, previous) {
             (29, _) => {
@@ -91,25 +113,6 @@ impl Choices {
                     }
                     Err(error) => Err(error),
                 }
-            }
-            (34, Self::Checking(item)) if item.video() == video => {
-                let current = client
-                    .playlists(token, video)?
-                    .into_iter()
-                    .find(|row| row.id() == item.id())
-                    .ok_or(SourceError::InvalidResponse)?;
-                if current.saved == item.saved {
-                    *self = Self::Checking(item);
-                    return Ok(json!({"checking":true}));
-                }
-                Ok(json!({"saved": current.saved}))
-            }
-            (34, Self::Later(id, desired)) if &id == video => {
-                if client.watch_later_contains(token, video)? != desired {
-                    *self = Self::Later(id, desired);
-                    return Ok(json!({"checking":true}));
-                }
-                Ok(json!({"saved":desired}))
             }
             _ => Err(SourceError::InvalidResponse),
         }

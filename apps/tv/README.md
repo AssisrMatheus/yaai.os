@@ -114,6 +114,11 @@ Disconnect only removes the selected viewer’s account.
 
 Public release builds omit the household registration. YouTube account sign-in requires a configured client.
 Use the household variant for private sign-in or opt into it for debug with `-PprivateTvTest=true`.
+On a managed TV, the device administrator can supply a household-owned TV OAuth client through
+Android application restrictions for `os.yaai.tv`. Set both string keys `youtubeClientId` and
+`youtubeClientSecret`, then restart the app. An incomplete policy disables sign-in. These values
+are readable on the device. Never distribute a shared production secret this way. Without managed
+configuration or a private build, YouTube sign-in is unavailable.
 
 The private APK talks directly to Google. Keep the signing machine’s tv-signing/youtube/tv-client.json
 outside Git with only the clientId and clientSecret fields. Never redistribute the APK. Anyone holding

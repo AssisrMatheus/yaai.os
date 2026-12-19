@@ -1,5 +1,6 @@
 import groovy.json.JsonSlurper
 import java.util.Properties
+import java.util.zip.ZipFile
 
 // spec: docs/architecture/platforms.md#tv-home-surface
 plugins {
@@ -41,12 +42,12 @@ android {
     }
     // spec: docs/specs/youtube-source.spec.md#device-authorization
     val registration = file(System.getProperty("user.home") + "/.config/yaai.os/tv-signing/youtube")
-    if (registration.exists() || providers.gradleProperty("tvPublication").isPresent) {
+    if (registration.exists() && !providers.gradleProperty("tvPublication").isPresent) {
         val client = registration.resolve("tv-client.json")
         require(registration.listFiles()?.singleOrNull() == client && client.isFile && client.length() in 1..4096)
         val fields = JsonSlurper().parse(client) as Map<*, *>
         require(fields.keys == setOf("clientId", "clientSecret") && fields.values.all { it is String && it.isNotBlank() })
-        for (variant in listOf("release", "household")) sourceSets[variant].assets.srcDir(registration)
+        sourceSets["household"].assets.srcDir(registration)
         if (providers.gradleProperty("privateTvTest").isPresent) sourceSets["debug"].assets.srcDir(registration)
     }
     sourceSets["household"].kotlin.srcDir("src/release/kotlin")
@@ -121,4 +122,16 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.11.1")
     implementation("androidx.media3:media3-exoplayer-hls:1.11.1")
     implementation("androidx.media3:media3-exoplayer-dash:1.11.1")
+}
+
+// spec: docs/specs/youtube-source.spec.md#device-authorization
+val releaseApk = layout.buildDirectory.file("outputs/apk/release/yaai-tv-release-unsigned.apk")
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    doLast {
+        ZipFile(releaseApk.get().asFile).use { apk ->
+            check(apk.getEntry("assets/tv-client.json") == null) {
+                "Release APK contains a private YouTube registration"
+            }
+        }
+    }
 }

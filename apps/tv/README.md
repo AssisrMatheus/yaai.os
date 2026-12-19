@@ -112,6 +112,9 @@ Choose a viewer, then Settings → Connected services → YouTube → Connect. S
 open `yt.be/activate` and enter the TV code. Back cancels. An existing connection opens Videos.
 Disconnect only removes the selected viewer’s account.
 
+Public release builds omit the household registration. YouTube account sign-in requires a configured client.
+Use the household variant for private sign-in or opt into it for debug with `-PprivateTvTest=true`.
+
 The private APK talks directly to Google. Keep the signing machine’s tv-signing/youtube/tv-client.json
 outside Git with only the clientId and clientSecret fields. Never redistribute the APK. Anyone holding
 it can recover the TV registration. A new TV requires no household service or pairing file.

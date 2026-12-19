@@ -150,6 +150,7 @@ internal class ViewerSettings(
 ) {
     private var sheet: AlertDialog? = null
     private var generation = 0L
+    @Volatile private var calibrationTicket: Long? = null
     private var page: SettingsPage? = null
     private var scale = 1f
     private var primary = ViewerColor.SEA
@@ -162,6 +163,7 @@ internal class ViewerSettings(
     fun focus() = page?.focus()
 
     fun close() {
+        cancelCalibration()
         generation++
         remote?.onChange = null
         saving = false
@@ -211,6 +213,7 @@ internal class ViewerSettings(
     private fun display(title: String, rows: List<SettingRow>, focus: Int, back: () -> Unit,
                         checked: Int? = null, viewer: String? = null, caption: ((Int) -> SubtitleLook)? = null,
                         face: Int? = null, activate: (Int) -> Unit) {
+        cancelCalibration()
         generation++
         remote?.onChange = null
         saving = false
@@ -271,6 +274,7 @@ internal class ViewerSettings(
         val ticket = generation
         worker.execute {
             val tools = host.projectionTools().filter { it.isInput == (group == Group.INPUTS) }
+            val oneTouch = tools.hasOneTouch()
             host.runOnUiThread {
                 if (ticket != generation || host.isDestroyed) return@runOnUiThread
                 if (tools.isEmpty()) {
@@ -278,22 +282,42 @@ internal class ViewerSettings(
                     show(viewer, prefs, parent)
                     return@runOnUiThread
                 }
-                val rows = tools.map { SettingRow(it.name?.takeIf(String::isNotBlank) ?: labelsContext.getString(it.label)) }
+                val rows = tools.mapTo(mutableListOf()) { SettingRow(it.name?.takeIf(String::isNotBlank) ?: labelsContext.getString(it.label)) }
+                if (oneTouch) rows.add(SettingRow(labelsContext.getString(R.string.auto_keystone)))
                 display(labelsContext.getString(group.title), rows, 0, { show(viewer, prefs, parent) }) { choice ->
-                    val tool = tools[choice]
-                    when {
-                        tool.input != null -> switchInput(tool, viewer, prefs, parent)
-                        tool.label == R.string.auto_keystone -> {
-                            sheet = AlertDialog.Builder(host).setTitle(tool.label).setMessage(R.string.keystone_warning)
-                                .setNegativeButton(R.string.cancel, null)
-                                .setPositiveButton(R.string.open_item) { _, _ -> host.openSystem(tool.intent) }
-                                .show()
-                        }
-                        else -> host.openSystem(tool.intent)
+                    if (oneTouch && choice == tools.size) {
+                        calibrate()
+                        return@display
                     }
+                    val tool = tools[choice]
+                    if (tool.input != null) switchInput(tool, viewer, prefs, parent)
+                    else host.openSystem(tool.intent)
                 }
             }
         }
+    }
+
+    // screen: docs/screens/tv-settings.screen.md#projector-and-inputs
+    private fun calibrate() {
+        val ticket = ++generation
+        calibrationTicket = ticket
+        saving = true
+        worker.execute {
+            if (calibrationTicket != ticket) return@execute
+            val accepted = startOneTouch { calibrationTicket == ticket }
+            host.runOnUiThread {
+                if (calibrationTicket != ticket || host.isDestroyed) return@runOnUiThread
+                cancelCalibration()
+                if (!accepted) android.widget.Toast.makeText(labelsContext, R.string.keystone_warning,
+                    android.widget.Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    fun cancelCalibration() {
+        if (calibrationTicket == null) return
+        calibrationTicket = null
+        saving = false
     }
 
     private fun switchInput(tool: ProjectionTool, viewer: String, prefs: JSONObject?, parent: Int) {

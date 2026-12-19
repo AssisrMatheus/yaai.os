@@ -288,6 +288,7 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/tv-home.screen.md#lifecycle
     override fun onPause() {
+        settings.cancelCalibration()
         saver.focus(false)
         updates.dismiss()
         remote.pause()

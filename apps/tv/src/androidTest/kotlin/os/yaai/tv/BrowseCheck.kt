@@ -59,7 +59,7 @@ internal fun Instrumentation.checkBrowse() {
             if (it.component?.packageName != "com.android.settings") throw SecurityException()
         })
         val tools = firmwareTools { it.packageName in setOf("com.hysd.vafocus", "com.softwinner.awsource") }
-        check(tools.map { it.label } == listOf(R.string.input_source, R.string.auto_keystone))
+        check(tools.single().label == R.string.input_source)
         check(firmwareTools { it.packageName == "com.softwinner.awsource" }.single().isInput)
         check(firmwareTools { it.packageName == "com.softwinner.awlivetv" }.single().isInput)
         val port = ProjectionTool(R.string.hdmi_input, Intent(Intent.ACTION_VIEW), input = "HDMI1")
@@ -69,7 +69,19 @@ internal fun Instrumentation.checkBrowse() {
         }
         check(magcubic.single().label == R.string.projection && !magcubic.single().isInput)
         check(firmwareTools { it.className.endsWith(".TchjzActivity") }.isEmpty())
-        check(tools.last().intent.component?.className == "com.hysd.vafocus.VajzActivity")
+        check(firmwareTools { it.packageName == "com.hysd.vafocus" }.isEmpty())
+        val projectorBuild = "Projector_20261201.110743"
+        check(supportsOneTouch(magcubic, projectorBuild) { "1" })
+        check(!supportsOneTouch(magcubic, projectorBuild) { null })
+        check(!supportsOneTouch(magcubic, "other") { error("Unknown firmware") })
+        check(!supportsOneTouch(tools, projectorBuild) { error("Input only") })
+        var requests = 0
+        check(requestOneTouch("0", "0") { requests++; true })
+        check(requests == 1)
+        check(!requestOneTouch("1", "0") { error("Already pending") })
+        check(!requestOneTouch("0", "1") { error("Already running") })
+        check(!requestOneTouch(null, "0") { error("Unknown state") })
+        check(!requestOneTouch("0", "0") { false })
         val lumina = firmwareTools { it.packageName == "com.htc.luminaos" }
         check(lumina.any { it.label == R.string.projection } && lumina.none { it.label == R.string.auto_keystone })
         // screen: docs/screens/youtube-playback-controls.screen.md#android-tv

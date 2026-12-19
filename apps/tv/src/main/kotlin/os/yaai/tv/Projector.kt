@@ -11,6 +11,7 @@ import android.media.tv.TvContract
 import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
 import android.media.tv.TvView
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Toast
@@ -34,7 +35,41 @@ internal fun firmwareTools(available: (ComponentName) -> Boolean): List<Projecti
         "com.htc.luminaos/.activity.settings.ProjectActivity")
     tool(R.string.keystone, "com.htc.luminaos/.activity.settings.CorrectionActivity",
         "com.htc.magcubicos/.activity.settings.CorrectionActivity")
-    tool(R.string.auto_keystone, "com.hysd.vafocus/.VajzActivity")
+}
+
+// screen: docs/screens/tv-settings.screen.md#projector-and-inputs
+internal fun supportsOneTouch(tools: List<ProjectionTool>, display: String, camera: () -> String?): Boolean =
+    display == "Projector_20261201.110743" && tools.any {
+        it.intent.component?.flattenToShortString() == "com.htc.magcubicos/.activity.settings.MainSettingActivity"
+    } && camera() == "1"
+
+// Only the firmware consumes and clears this trigger. Never toggle it off during calibration.
+internal fun requestOneTouch(pending: String?, running: String?, submit: () -> Boolean): Boolean =
+    pending == "0" && running == "0" && submit()
+
+// Android vendor utilities run as the launcher, with no shell or elevated permissions.
+private fun firmwareCommand(vararg args: String): String? = runCatching {
+    val process = ProcessBuilder(*args).redirectErrorStream(true).start()
+    try {
+        if (process.waitFor(1, java.util.concurrent.TimeUnit.SECONDS) && process.exitValue() == 0)
+            process.inputStream.bufferedReader().use { it.readLine().orEmpty() }
+        else null
+    } finally {
+        if (process.isAlive) process.destroyForcibly()
+        process.inputStream.close()
+        process.outputStream.close()
+    }
+}.getOrNull()
+
+internal fun List<ProjectionTool>.hasOneTouch() = supportsOneTouch(this, Build.DISPLAY) {
+    firmwareCommand("/system/bin/getprop", "persist.sys.camok")
+}
+
+internal fun startOneTouch(stillRequested: () -> Boolean): Boolean = requestOneTouch(
+    firmwareCommand("/system/bin/getprop", "hotack.sensor.anti_shake"),
+    firmwareCommand("/system/bin/getprop", "hotack.vaf.runEnable")
+) {
+    stillRequested() && firmwareCommand("/system/bin/setprop", "hotack.sensor.anti_shake", "1") != null
 }
 
 internal fun Context.firmwareActivity(component: ComponentName): Boolean = runCatching {

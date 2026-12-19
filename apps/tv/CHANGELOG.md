@@ -1,5 +1,16 @@
 # @yaai/tv
 
+## 0.3.0
+
+### Minor Changes
+
+- 85d6578: Retrieve and cache YouTube TV's OAuth credentials at runtime in local SQLite (like SmartTube), fall back to an encrypted phone QR handoff for a custom Google Cloud OAuth client when unavailable, and unify all YouTube Connect entry points across Home, Videos, Settings and Live.
+
+### Patch Changes
+
+- 5a3830d: Keep the household YouTube registration out of release APKs and fail the build if the file returns.
+- 7cebe4f: Allow managed TVs to load a household YouTube registration at startup. Retry comment reads and playlist checks after token renewal without repeating edits.
+
 ## 0.2.0
 
 ### Minor Changes

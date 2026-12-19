@@ -1,5 +1,20 @@
 # @yaai/tv
 
+## 0.2.0
+
+### Minor Changes
+
+- d90f8a7: Home is one view in one order. Selecting Home again lists its shelves and jumps to the one you choose, instead of switching to a category. Shelves without a saved position follow Continue watching, Come back to, Recently added, suggestions, YouTube, Watch later and channel groups.
+- 266758f: During Twitch ad breaks, the TV keeps playing while it checks for a clean stream of the same channel. If the first check fails, it tries one more source. It switches only after the replacement has buffered, so you may be a few seconds behind live.
+
+### Patch Changes
+
+- cfa8945: Returning to Home now follows your shelf order even when TV channels load first.
+- 76efd99: Home, Library, Videos and Live load before you open them: the focused profile, the focused tab and its right neighbour, the next collection down and the next page of a shelf are read ahead, and a YouTube video you rest on starts from bytes already in memory.
+- 391914f: Search opens as one panel with results from the library, YouTube, Twitch and TV, recent searches as pills and multi-select filters.
+- c10cea2: Show the clipped neighbouring video at both screen edges and load enough of each shelf to reveal that it continues.
+- 42ec599: Keep YouTube loading during temporary startup failures and use the connected account for playback.
+
 ## 0.1.10
 
 ### Patch Changes

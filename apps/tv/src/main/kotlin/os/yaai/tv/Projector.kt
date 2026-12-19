@@ -12,13 +12,14 @@ import android.media.tv.TvInputInfo
 import android.media.tv.TvInputManager
 import android.media.tv.TvView
 import android.os.Bundle
-import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 
 // screen: docs/screens/tv-settings.screen.md#projector-and-inputs
 internal data class ProjectionTool(val label: Int, val intent: Intent, val input: String? = null,
-                                   val name: String? = null)
+                                   val name: String? = null) {
+    val isInput get() = input != null || label == R.string.hdmi_input || label == R.string.input_source
+}
 
 internal fun firmwareTools(available: (ComponentName) -> Boolean): List<ProjectionTool> = buildList {
     fun tool(label: Int, vararg candidates: String) {
@@ -32,7 +33,7 @@ internal fun firmwareTools(available: (ComponentName) -> Boolean): List<Projecti
     tool(R.string.projection_mode, "com.htc.magcubicos/.activity.settings.ProjectActivity",
         "com.htc.luminaos/.activity.settings.ProjectActivity")
     tool(R.string.keystone, "com.htc.luminaos/.activity.settings.CorrectionActivity",
-        "com.htc.magcubicos/.activity.settings.CorrectionActivity", "com.hysd.vafocus/.TchjzActivity")
+        "com.htc.magcubicos/.activity.settings.CorrectionActivity")
     tool(R.string.auto_keystone, "com.hysd.vafocus/.VajzActivity")
 }
 
@@ -69,10 +70,7 @@ private fun Context.hdmiInputs(): List<ProjectionTool> {
 internal fun Context.projectionTools(): List<ProjectionTool> {
     val ports = runCatching { hdmiInputs() }.getOrDefault(emptyList())
     val tools = firmwareTools(::firmwareActivity)
-    val model = listOf(Build.MODEL, Build.DEVICE, Build.BRAND, Build.MANUFACTURER).joinToString(" ")
-    if (ports.isEmpty() && tools.isEmpty() && !Regex("magcubic|hy450|m800|projector", RegexOption.IGNORE_CASE)
-            .containsMatchIn(model)) return emptyList()
-    return ports + tools + ProjectionTool(R.string.device_settings, Intent(Settings.ACTION_SETTINGS))
+    return ports + tools
 }
 
 // screen: docs/screens/tv-settings.screen.md#projector-and-inputs

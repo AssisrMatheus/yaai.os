@@ -59,7 +59,16 @@ internal fun Instrumentation.checkBrowse() {
             if (it.component?.packageName != "com.android.settings") throw SecurityException()
         })
         val tools = firmwareTools { it.packageName in setOf("com.hysd.vafocus", "com.softwinner.awsource") }
-        check(tools.map { it.label } == listOf(R.string.input_source, R.string.keystone, R.string.auto_keystone))
+        check(tools.map { it.label } == listOf(R.string.input_source, R.string.auto_keystone))
+        check(firmwareTools { it.packageName == "com.softwinner.awsource" }.single().isInput)
+        check(firmwareTools { it.packageName == "com.softwinner.awlivetv" }.single().isInput)
+        val port = ProjectionTool(R.string.hdmi_input, Intent(Intent.ACTION_VIEW), input = "HDMI1")
+        check((listOf(port) + firmwareTools { false }).all { it.isInput })
+        val magcubic = firmwareTools {
+            it.flattenToShortString() == "com.htc.magcubicos/.activity.settings.MainSettingActivity"
+        }
+        check(magcubic.single().label == R.string.projection && !magcubic.single().isInput)
+        check(firmwareTools { it.className.endsWith(".TchjzActivity") }.isEmpty())
         check(tools.last().intent.component?.className == "com.hysd.vafocus.VajzActivity")
         val lumina = firmwareTools { it.packageName == "com.htc.luminaos" }
         check(lumina.any { it.label == R.string.projection } && lumina.none { it.label == R.string.auto_keystone })

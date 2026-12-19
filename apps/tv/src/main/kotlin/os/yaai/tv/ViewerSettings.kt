@@ -199,6 +199,7 @@ internal class ViewerSettings(
         EDIT(R.string.edit_profile, R.drawable.vision_icon_user),
         PROFILE(R.string.switch_profile, R.drawable.player_queue),
         PROJECTOR(R.string.projector, R.drawable.player_tv),
+        INPUTS(R.string.input_source, R.drawable.player_tv),
         HOME_APP(R.string.home_app, R.drawable.player_tv),
         SAVER(R.string.screensaver, R.drawable.orbit_icon),
         SLEEP(R.string.sleep_timer, R.drawable.vision_icon_watch_later),
@@ -221,6 +222,7 @@ internal class ViewerSettings(
     }
 
     private var projector = false
+    private var inputs = false
 
     private fun delayLabel(minutes: Int) = if (minutes == 0) labelsContext.getString(R.string.setting_off)
         else labelsContext.getString(R.string.saver_minutes, minutes)
@@ -255,25 +257,29 @@ internal class ViewerSettings(
 
     fun detectProjector() {
         worker.execute {
-            val available = host.projectionTools().isNotEmpty()
-            host.runOnUiThread { if (!host.isDestroyed) projector = available }
+            val tools = host.projectionTools()
+            host.runOnUiThread {
+                if (host.isDestroyed) return@runOnUiThread
+                projector = tools.any { !it.isInput }
+                inputs = tools.any { it.isInput }
+            }
         }
     }
 
     // screen: docs/screens/tv-settings.screen.md#projector-and-inputs
-    private fun projection(viewer: String, prefs: JSONObject?, parent: Int) {
+    private fun projection(viewer: String, prefs: JSONObject?, parent: Int, group: Group) {
         val ticket = generation
         worker.execute {
-            val tools = host.projectionTools()
+            val tools = host.projectionTools().filter { it.isInput == (group == Group.INPUTS) }
             host.runOnUiThread {
                 if (ticket != generation || host.isDestroyed) return@runOnUiThread
                 if (tools.isEmpty()) {
-                    projector = false
+                    if (group == Group.INPUTS) inputs = false else projector = false
                     show(viewer, prefs, parent)
                     return@runOnUiThread
                 }
                 val rows = tools.map { SettingRow(it.name?.takeIf(String::isNotBlank) ?: labelsContext.getString(it.label)) }
-                display(labelsContext.getString(R.string.projector), rows, 0, { show(viewer, prefs, parent) }) { choice ->
+                display(labelsContext.getString(group.title), rows, 0, { show(viewer, prefs, parent) }) { choice ->
                     val tool = tools[choice]
                     when {
                         tool.input != null -> switchInput(tool, viewer, prefs, parent)
@@ -296,7 +302,7 @@ internal class ViewerSettings(
             val port = host.projectionTools().firstOrNull { it.input == tool.input }
             host.runOnUiThread {
                 if (ticket != generation || host.isDestroyed || !host.hasWindowFocus()) return@runOnUiThread
-                if (port == null) projection(viewer, prefs, parent) else host.openSystem(port.intent)
+                if (port == null) projection(viewer, prefs, parent, Group.INPUTS) else host.openSystem(port.intent)
             }
         }
     }
@@ -307,6 +313,7 @@ internal class ViewerSettings(
         val groups = Group.entries.filter {
             when (it) {
                 Group.PROJECTOR -> projector
+                Group.INPUTS -> inputs
                 Group.DEVICE, Group.HOME_APP, Group.UPDATES, Group.SLEEP -> true
                 Group.SAVER -> saver != null
                 Group.REMOTE -> remote != null
@@ -327,7 +334,7 @@ internal class ViewerSettings(
         display(labelsContext.getString(R.string.settings), rows, focus, ::close, viewer = viewer, face = prefs?.optInt("avatar", 0)) { index ->
             when (val group = groups[index]) {
                 Group.SHELVES -> if (prefs != null) scopes(viewer, prefs, 0)
-                Group.PROJECTOR -> projection(viewer, prefs, index)
+                Group.PROJECTOR, Group.INPUTS -> projection(viewer, prefs, index, groups[index])
                 Group.HOME_APP -> host.chooseHome()
                 Group.SAVER -> screensaver(viewer, prefs, index)
                 Group.SLEEP -> {

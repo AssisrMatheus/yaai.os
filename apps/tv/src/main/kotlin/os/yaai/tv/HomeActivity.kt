@@ -6,10 +6,14 @@ import android.view.View
 import android.view.ViewGroup
 import android.os.SystemClock
 import android.media.AudioManager
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.os.UserManager
 import android.provider.Settings
 import android.view.KeyEvent
 import android.widget.Button
@@ -171,8 +175,36 @@ class HomeActivity : Activity() {
         super.attachBaseContext(tvContext(base))
     }
 
+    // screen: docs/screens/tv-home.screen.md#lifecycle
+    private var unlockReceiver: BroadcastReceiver? = null
+
+    private fun waitForUnlock(users: UserManager) {
+        setContentView(android.widget.ImageView(this).apply {
+            setBackgroundColor(getColor(R.color.background))
+            setImageResource(R.drawable.mark)
+            scaleType = android.widget.ImageView.ScaleType.CENTER
+        })
+        var restarting = false
+        fun startWhenReady() {
+            if (restarting || isDestroyed || isFinishing || !users.isUserUnlocked) return
+            restarting = true
+            recreate()
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                startWhenReady()
+            }
+        }
+        unlockReceiver = receiver
+        registerReceiver(receiver, IntentFilter(Intent.ACTION_USER_UNLOCKED))
+        // Unlock can race the first check and receiver registration.
+        startWhenReady()
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
+        val users = getSystemService(USER_SERVICE) as UserManager
+        if (!users.isUserUnlocked) return waitForUnlock(users)
         System.loadLibrary("yaai_tv")
         setContentView(R.layout.home)
         orbit.requestedMotion = ::backdropMotion
@@ -249,6 +281,7 @@ class HomeActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (unlockReceiver != null) return
         updates.dismiss()
         twitchAccount.cancel()
         settings.close()
@@ -274,6 +307,7 @@ class HomeActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (unlockReceiver != null) return
         SleepTimer.resume(this)
         remote.resume()
         updates.check()
@@ -288,6 +322,7 @@ class HomeActivity : Activity() {
 
     // screen: docs/screens/tv-home.screen.md#lifecycle
     override fun onPause() {
+        if (unlockReceiver != null) return super.onPause()
         settings.cancelCalibration()
         saver.focus(false)
         updates.dismiss()
@@ -305,6 +340,7 @@ class HomeActivity : Activity() {
     }
 
     override fun onStop() {
+        if (unlockReceiver != null) return super.onStop()
         updates.dismiss()
         settings.close()
         discussion.close()
@@ -312,6 +348,10 @@ class HomeActivity : Activity() {
     }
 
     override fun onDestroy() {
+        unlockReceiver?.let {
+            unregisterReceiver(it)
+            return super.onDestroy()
+        }
         remote.close()
         updates.close()
         cancelCategoryPreview()
@@ -337,6 +377,7 @@ class HomeActivity : Activity() {
     // Android can consume the first directional key just to leave touch mode.
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        if (unlockReceiver != null) return
         saver.focus(hasFocus && starts.resumed)
         if (hasFocus && ::controls.isInitialized) restoreRemote()
     }
@@ -350,6 +391,7 @@ class HomeActivity : Activity() {
     }
 
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
+        if (unlockReceiver != null) return super.dispatchGenericMotionEvent(event)
         if (event.actionMasked == android.view.MotionEvent.ACTION_HOVER_MOVE ||
             event.actionMasked == android.view.MotionEvent.ACTION_SCROLL) {
             if (saver.pointer()) return true
@@ -358,6 +400,7 @@ class HomeActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (unlockReceiver != null) return super.dispatchTouchEvent(event)
         if (saver.touch(event)) return true
         if (event.actionMasked == android.view.MotionEvent.ACTION_MOVE && active == 0 && videoLayer == null) rail.clear()
         val handled = super.dispatchTouchEvent(event)
@@ -368,6 +411,7 @@ class HomeActivity : Activity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (unlockReceiver != null) return super.dispatchKeyEvent(event)
         if (saver.key(event)) return true
         if (!settings.visible && liveTv.key(event)) return true
         val key = event.keyCode

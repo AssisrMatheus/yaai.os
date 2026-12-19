@@ -20,6 +20,11 @@ import org.json.JSONObject
 internal fun Instrumentation.checkBrowse() {
     runOnMainSync {
         val context = targetContext
+        // screen: docs/screens/tv-home.screen.md#lifecycle
+        val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(context.packageName)
+        val earlyHome = context.packageManager.queryIntentActivities(homeIntent,
+            android.content.pm.PackageManager.MATCH_DIRECT_BOOT_AWARE).single().activityInfo
+        check(earlyHome.name == HomeActivity::class.java.name && earlyHome.directBootAware)
         // screen: docs/screens/tv-settings.screen.md#behaviours
         val services = JSONObject().put("source", "none")
         check(Service.TV.actions(services) == listOf(R.string.source_add))

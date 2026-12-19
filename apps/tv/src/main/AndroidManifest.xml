@@ -42,7 +42,8 @@
         </provider>
         <receiver android:name=".SleepAlarm" android:exported="false" />
         <activity android:name=".HdmiActivity" android:exported="false" android:screenOrientation="landscape" />
-        <activity android:name=".HomeActivity" android:exported="true"
+        <!-- screen: docs/screens/tv-home.screen.md#lifecycle -->
+        <activity android:name=".HomeActivity" android:exported="true" android:directBootAware="true"
             android:launchMode="singleTask" android:screenOrientation="landscape">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

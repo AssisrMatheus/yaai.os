@@ -107,6 +107,8 @@ Keep navigation operable while loading. Show a translated status when loading, e
 
 ## Lifecycle
 
+When yaai.os is the default Home app, Android can start it before user storage unlocks. Show only the launcher mark until Android unlocks the user. Then load Home normally. Keep viewer data in credential-protected storage. Never take focus from another launcher or app after boot.
+
 Refresh after returning from another application. Preserve the selected package if present. Return to Apps when it disappears. A new Home request returns to Home. Discard obsolete responses. On pause, even if a translucent activity leaves Home visible, end the player and cancel pending playback from Home, search, library and queue. A late result must not start playback, even after returning to the launcher. Allow folder requests from Library, Home and Search to complete. Back during an initial household open reloads the originating collection with fresh row references.
 
 ## Props

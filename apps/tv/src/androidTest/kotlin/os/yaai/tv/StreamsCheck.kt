@@ -291,7 +291,7 @@ private fun Instrumentation.checkFrames(
 
 // spec: docs/specs/twitch.spec.md#playback
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-internal fun Instrumentation.checkTwitchLive(channel: String, simulate: Boolean): android.os.Bundle {
+internal fun Instrumentation.checkTwitchLive(channel: String, simulate: Boolean, stall: Boolean): android.os.Bundle {
     System.loadLibrary("yaai_tv")
     checkTwitchPlaylists()
     val account = TwitchAccount({ error("Unexpected credential access") }, "")
@@ -305,10 +305,18 @@ internal fun Instrumentation.checkTwitchLive(channel: String, simulate: Boolean)
         val plan = requireNotNull(plans.poll(12, java.util.concurrent.TimeUnit.SECONDS))
         val address = plan.getString("video")
         val switched = java.util.concurrent.atomic.AtomicBoolean()
+        val attempted = java.util.concurrent.atomic.AtomicBoolean()
+        fun expectedSource() = !simulate || if (stall) attempted.get() && !switched.get() else switched.get()
         val primary = address.toHttpUrl()
         val fixture = run {
             val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
                 val request = chain.request()
+                if (stall && request.url.host == primary.host && request.url != primary) {
+                    switched.set(true)
+                    attempted.set(true)
+                    SystemClock.sleep(13_000)
+                    if (chain.call().isCanceled()) throw java.io.IOException("Replacement cancelled")
+                }
                 val response = chain.proceed(request)
                 if (request.url.host == primary.host && response.isSuccessful) {
                     switched.set(request.url != primary)
@@ -335,10 +343,10 @@ internal fun Instrumentation.checkTwitchLive(channel: String, simulate: Boolean)
         var advanced = 0L
         while (SystemClock.uptimeMillis() < deadline) {
             var position = -1L
-            runOnMainSync { player?.let { if (it.playing && it.live && it.videoFormat != null && (!simulate || switched.get())) position = it.positionMs } }
+            runOnMainSync { player?.let { if (it.playing && it.live && it.videoFormat != null && expectedSource()) position = it.positionMs } }
             if (previous >= 0 && position > previous) advanced += (position - previous).coerceAtMost(250)
             previous = position
-            if (advanced >= 5000 && (!simulate || switched.get())) return android.os.Bundle().apply {
+            if (advanced >= 5000 && expectedSource()) return android.os.Bundle().apply {
                 putString("twitch", "passed")
                 putInt("probes", probes.get())
                 putBoolean("switched", switched.get())

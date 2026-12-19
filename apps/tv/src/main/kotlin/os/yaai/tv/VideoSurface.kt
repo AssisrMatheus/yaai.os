@@ -925,6 +925,17 @@ class VideoSurface(
 
         // spec: docs/specs/twitch.spec.md#playback
         private var fallback: HttpUrl? = null
+        private val startupTimeout = Runnable { if (current === this) restoreBroadcast() }
+
+        private fun restoreBroadcast(): Boolean {
+            val original = fallback ?: return false
+            main.removeCallbacks(startupTimeout)
+            fallback = null
+            breakId++
+            start(listOf(original), emptyMap(), cache, null)
+            return true
+        }
+
         private var breakId = 0L
         private var marked = false
         private var nextProbe = 0L
@@ -952,6 +963,7 @@ class VideoSurface(
                 main.post {
                     if (current === this && ticket == breakId && player.playWhenReady) {
                         fallback = origin
+                        main.postDelayed(startupTimeout, 10_000)
                         start(listOf(alternate), emptyMap(), cache, null)
                     }
                 }
@@ -969,6 +981,7 @@ class VideoSurface(
                 }
                 Player.STATE_READY -> {
                     recoveringWindow = false
+                    main.removeCallbacks(startupTimeout)
                     fallback = null
                     startup.ready()
                     trace?.ready(android.os.SystemClock.elapsedRealtime())
@@ -986,12 +999,7 @@ class VideoSurface(
 
         override fun onPlayerError(error: PlaybackException) {
             if (current !== this) return
-            fallback?.let { original ->
-                fallback = null
-                breakId++
-                start(listOf(original), emptyMap(), cache, null)
-                return
-            }
+            if (restoreBroadcast()) return
             // spec: docs/specs/android-video.spec.md#transport
             if (provider == "twitch" && !recoveringWindow &&
                 error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
@@ -1145,6 +1153,7 @@ class VideoSurface(
 
         fun dispose() {
             retired = true
+            main.removeCallbacks(startupTimeout)
             main.removeCallbacks(sample)
             frame?.removeOnLayoutChangeListener(resize)
             trace?.let {

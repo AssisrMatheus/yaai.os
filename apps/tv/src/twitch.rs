@@ -76,6 +76,8 @@ enum Operation {
     Validate,
     /// Resolve a selected live channel for native playback.
     Playback,
+    /// Resolve an anonymous alternate during a marked break.
+    Popout,
     /// Fetch global and channel chat insignia.
     Badges,
     /// Read current broadcasts of followed channels.
@@ -112,7 +114,7 @@ fn execute(
     let client = CLIENT.as_ref().map_err(|error| *error)?;
     let mut fetch =
         |builder: RequestBuilder| transfer(builder.build().map_err(|_| Error::Invalid)?);
-    if action != Operation::Playback
+    if !matches!(action, Operation::Playback | Operation::Popout)
         && (!opaque(client_id)
             || !client_id.bytes().all(|c| c.is_ascii_alphanumeric())
             || (!matches!(action, Operation::Device | Operation::Poll) && !opaque(token)))
@@ -150,7 +152,8 @@ fn execute(
             let grant = client.post(format!("{AUTH}/token")).form(&fields);
             credentials(&fetch(grant)?)
         }
-        Operation::Playback => playback::resolve(client, argument, fetch),
+        Operation::Playback => playback::resolve(client, argument, "site", fetch),
+        Operation::Popout => playback::resolve(client, argument, "popout", fetch),
         Operation::Badges => {
             if !numeric(argument) {
                 return Err(Error::Invalid);

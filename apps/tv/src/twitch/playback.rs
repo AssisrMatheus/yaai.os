@@ -12,6 +12,7 @@ const QUERY: &str = "ed230aa1e33e07eebb8928504583da78a5173989fadfb1ac94be06a04f3
 pub(super) fn resolve(
     client: &Client,
     channel: &str,
+    player: &str,
     mut fetch: impl FnMut(RequestBuilder) -> Result<Value, Error>,
 ) -> Result<Value, Error> {
     if !login(channel) {
@@ -21,7 +22,7 @@ pub(super) fn resolve(
         "operationName":"PlaybackAccessToken",
         "extensions":{"persistedQuery":{"version":1,"sha256Hash":QUERY}},
         "variables":{"isLive":true,"login":channel,"isVod":false,"vodID":"",
-            "platform":"web","playerType":"site"}
+            "platform":"web","playerType":player}
     });
     let reply = fetch(
         client

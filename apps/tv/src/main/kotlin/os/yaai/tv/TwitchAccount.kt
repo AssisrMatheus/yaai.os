@@ -199,6 +199,10 @@ internal class TwitchAccount(private val directory: () -> String, private val cl
 
     // spec: docs/specs/tv-prefetch.spec.md#intents
     // spec: docs/specs/twitch.spec.md#playback
+    fun popout(channel: String): String? = JSONObject(fetch("popout", channel, "", ""))
+        .optString("video").takeIf { it.isNotEmpty() }
+
+    // spec: docs/specs/tv-prefetch.spec.md#intents
     fun prepare(channel: String) {
         reads.execute {
             val plan = JSONObject(fetch("playback", channel, "", ""))

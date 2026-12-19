@@ -32,6 +32,10 @@ Supply the registered public client ID as the Gradle property `twitchClientId` o
 
 Resolve a public broadcast when it is selected, or when sustained focus prepares it under [[specs/tv-prefetch.spec#Intents]]. A prepared plan serves one start within two minutes. Keep the configured client and OAuth grant for Helix. Use Twitch’s public web PlaybackAccessToken operation anonymously at gql.twitch.tv. Require a matching channel and a non-forbidden grant. Send only the playback signature and value to Usher for a fresh channel HLS master. Never use a proxy, an external player or viewer credentials for public playback. Keep signed addresses out of history and logs. Retry by resolving anew. This household path does not establish distribution rights under [[adr/0021-service-stream-references.adr]].
 
+When a live playlist marks a stitched ad or cue-out, keep playing while checking a fresh anonymous popout stream for the same channel. Check at most once per break and no more than once a minute. Switch at the live edge only after a supported video playlist shows live segments without ad markers. Ignore stale results after a channel change or the end of a break. If the check fails, play the original intact (INV-PRODUCT-001). If the replacement fails to start, return to the original once. Never report an ad impression or remove segments.
+
+The opt-in Android instrument check `twitch` takes a public channel login. Check playlist decisions offline first, then verify moving live playback and report whether a break triggered a probe. With `simulate=true`, inject a cue into primary media playlists and require a switch to a real replacement. Never print signed addresses.
+
 Use Media3 with HTTPS delivery hosts under ttvnw.net. Select supported AVC/AAC video variants up to 1080p60. Accept stitched Twitch breaks in the requested stream under INV-PRODUCT-001. Reject encryption and separate interstitial media on every playlist refresh. Keep YouTube validation unchanged.
 
 ### Chat badges
@@ -46,6 +50,11 @@ Read global and channel chat badge sets from authenticated Helix when chat opens
 
 ## Covers
 
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/DialogueCheck.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/VideoSurface.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/LivePlaylists.kt`
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/StreamsCheck.kt`
+
 - `apps/tv/src/twitch/playback.rs`
 
 - `apps/tv/src/broadcasts.rs`
@@ -55,6 +64,8 @@ Read global and channel chat badge sets from authenticated Helix when chat opens
 - `apps/tv/src/twitch/tests.rs`
 
 ## References
+
+- [VAFT playlist detection and alternate players](https://github.com/ryanbr/TwitchAdSolutions/blob/master/vaft/vaft-ublock-origin.js)
 
 - [SmartTV Client playback requests](https://github.com/fgl27/SmartTwitchTV/blob/7ca7b76249b4/app/specific/PlayHLS.js)
 

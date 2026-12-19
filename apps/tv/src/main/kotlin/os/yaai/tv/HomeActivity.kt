@@ -2608,7 +2608,8 @@ class HomeActivity : Activity() {
                     }
                     val recording = local?.getString("video") ?: id
                     val player = VideoSurface(this, layer.findViewById(R.id.picture), refresh, owner,
-                        reportingProvider, recording) { event ->
+                        reportingProvider, recording,
+                        popout = if (reportingProvider == "twitch") twitchAccount::popout else null) { event ->
                         val state = if (event == "unsupported") "failed" else event
                         if (ticket == playbackGeneration) {
                             if (delivery?.handle(event) == true) return@VideoSurface

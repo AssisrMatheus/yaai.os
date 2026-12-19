@@ -472,6 +472,7 @@ class VideoSurface(
     private val provider: String,
     private val recordingId: String,
     private val specimenSource: DataSource.Factory? = null,
+    private val popout: ((String) -> String?)? = null,
     private val onState: (String) -> Unit,
 ) {
     private val startup = RecordingStartup(refreshRecording != null)
@@ -922,6 +923,41 @@ class VideoSurface(
 
         private var recoveringWindow = false
 
+        // spec: docs/specs/twitch.spec.md#playback
+        private var fallback: HttpUrl? = null
+        private var breakId = 0L
+        private var marked = false
+        private var nextProbe = 0L
+
+        override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
+            val resolve = popout ?: return
+            if (current !== this || provider != "twitch" || !broadcast) return
+            val media = (player.currentManifest as? HlsManifest)?.mediaPlaylist ?: return
+            val ad = media.hasTwitchAd()
+            if (ad == marked) return
+            marked = ad
+            val ticket = ++breakId
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (!ad || now < nextProbe) return
+            val origin = player.currentMediaItem?.localConfiguration?.uri?.toString()?.toHttpUrlOrNull() ?: return
+            val channel = origin.pathSegments.last().removeSuffix(".m3u8")
+            nextProbe = now + 60_000
+            workers.execute {
+                val alternate = resolve(channel)?.toHttpUrlOrNull() ?: return@execute
+                if (retired || !twitchTarget(origin, alternate) || alternate.host != origin.host ||
+                    alternate.encodedPath != origin.encodedPath) return@execute
+                val bounded = client.newBuilder().callTimeout(3, TimeUnit.SECONDS).build()
+                val data = transport(bounded, alternate, emptyMap(), null, twitch = true)
+                if (!cleanBroadcast(Uri.parse(alternate.toString()), data)) return@execute
+                main.post {
+                    if (current === this && ticket == breakId && player.playWhenReady) {
+                        fallback = origin
+                        start(listOf(alternate), emptyMap(), cache, null)
+                    }
+                }
+            }
+        }
+
         override fun onPlaybackStateChanged(state: Int) {
             if (current !== this) return
             stalled = state == Player.STATE_BUFFERING
@@ -933,6 +969,7 @@ class VideoSurface(
                 }
                 Player.STATE_READY -> {
                     recoveringWindow = false
+                    fallback = null
                     startup.ready()
                     trace?.ready(android.os.SystemClock.elapsedRealtime())
                     // The host may reject a stream with missing audio and immediately replace it.
@@ -949,6 +986,12 @@ class VideoSurface(
 
         override fun onPlayerError(error: PlaybackException) {
             if (current !== this) return
+            fallback?.let { original ->
+                fallback = null
+                breakId++
+                start(listOf(original), emptyMap(), cache, null)
+                return
+            }
             // spec: docs/specs/android-video.spec.md#transport
             if (provider == "twitch" && !recoveringWindow &&
                 error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {

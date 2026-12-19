@@ -9,6 +9,8 @@ import android.view.KeyEvent
 import android.widget.TextView
 import java.io.ByteArrayOutputStream
 import org.json.JSONObject
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.ResponseBody.Companion.toResponseBody
 
 // screen: docs/screens/livestreams.screen.md
 /** Deliberately deliver history after the first focused stream. No account or network required. */
@@ -167,6 +169,20 @@ private fun checkTwitchPlaylists() {
     val refresh = factory.createPlaylistParser(parsed, first)
     val ad = media.replace(",live", ",stitched-ad")
     check(refresh.parse(uri, ad.byteInputStream()) is androidx.media3.exoplayer.hls.playlist.HlsMediaPlaylist)
+    fun clean(body: String): Boolean {
+        val responses = ArrayDeque(listOf(master, body))
+        val result = cleanBroadcast(uri) {
+            androidx.media3.datasource.ByteArrayDataSource(responses.removeFirst().toByteArray())
+        }
+        check(responses.isEmpty())
+        return result
+    }
+    check(clean(media))
+    check(!clean(ad))
+    check(!clean(media.replace("#EXTINF", "#EXT-X-DATERANGE:CLASS=\"twitch-stitched-ad\"\n#EXTINF")))
+    check(!clean(media.replace("#EXTINF", "#EXT-X-CUE-OUT:30\n#EXTINF")))
+    check(!clean(media + "#EXT-X-ENDLIST\n"))
+    check(!clean("bad response"))
     val encrypted = media.replace("#EXTINF", "#EXT-X-KEY:METHOD=AES-128,URI=\"key\"\n#EXTINF")
     check(runCatching { refresh.parse(uri, encrypted.byteInputStream()) }.exceptionOrNull() is java.io.IOException)
     check(runCatching { LivePlaylists().createPlaylistParser().parse(uri, master.byteInputStream()) }
@@ -271,4 +287,70 @@ private fun Instrumentation.checkFrames(
         }
     }
     check(icons.values.filterIsInstance<android.graphics.drawable.AnimatedImageDrawable>().none { it.isRunning })
+}
+
+// spec: docs/specs/twitch.spec.md#playback
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal fun Instrumentation.checkTwitchLive(channel: String, simulate: Boolean): android.os.Bundle {
+    System.loadLibrary("yaai_tv")
+    checkTwitchPlaylists()
+    val account = TwitchAccount({ error("Unexpected credential access") }, "")
+    val host = startActivitySync(Intent(targetContext, VisionGallery::class.java)
+        .putExtra("case", "playback").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    val probes = java.util.concurrent.atomic.AtomicInteger()
+    var player: VideoSurface? = null
+    try {
+        val plans = java.util.concurrent.ArrayBlockingQueue<JSONObject>(1)
+        account.playback(channel) { plans.offer(it) }
+        val plan = requireNotNull(plans.poll(12, java.util.concurrent.TimeUnit.SECONDS))
+        val address = plan.getString("video")
+        val switched = java.util.concurrent.atomic.AtomicBoolean()
+        val primary = address.toHttpUrl()
+        val fixture = run {
+            val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+                val request = chain.request()
+                val response = chain.proceed(request)
+                if (request.url.host == primary.host && response.isSuccessful) {
+                    switched.set(request.url != primary)
+                }
+                if (!simulate || switched.get() || !request.url.encodedPath.endsWith(".m3u8")) return@addInterceptor response
+                val body = response.peekBody(1_048_577).string()
+                if (!body.contains("#EXTINF:") || body.length > 1_048_576) return@addInterceptor response
+                response.close()
+                val marked = body.replaceFirst("#EXTINF:", "#EXT-X-CUE-OUT:30\n#EXTINF:")
+                response.newBuilder().removeHeader("Content-Length").body(marked.toResponseBody()).build()
+            }.build()
+            transport(client, primary, emptyMap(), null, twitch = true)
+        }
+        runOnMainSync {
+            player = VideoSurface(host, host.findViewById(R.id.picture), null, 0, "twitch", "",
+                specimenSource = fixture, popout = {
+                    probes.incrementAndGet()
+                    account.popout(it)
+                }) {}
+            player?.open(address, null, emptyMap(), 0, broadcast = true)
+        }
+        val deadline = SystemClock.uptimeMillis() + 40_000
+        var previous = -1L
+        var advanced = 0L
+        while (SystemClock.uptimeMillis() < deadline) {
+            var position = -1L
+            runOnMainSync { player?.let { if (it.playing && it.live && it.videoFormat != null && (!simulate || switched.get())) position = it.positionMs } }
+            if (previous >= 0 && position > previous) advanced += (position - previous).coerceAtMost(250)
+            previous = position
+            if (advanced >= 5000 && (!simulate || switched.get())) return android.os.Bundle().apply {
+                putString("twitch", "passed")
+                putInt("probes", probes.get())
+                putBoolean("switched", switched.get())
+            }
+            SystemClock.sleep(200)
+        }
+        error("Live playback did not advance")
+    } finally {
+        runOnMainSync {
+            player?.release()
+            account.destroy()
+            host.finish()
+        }
+    }
 }

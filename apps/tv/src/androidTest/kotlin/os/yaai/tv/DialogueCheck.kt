@@ -31,6 +31,8 @@ class DialogueCheck : Instrumentation() {
     private var details = false
     private var browse = false
     private var streams = false
+    private var twitch: String? = null
+    private var simulate = false
     private var channelEmotes = false
     private var promotions: Bundle? = null
 
@@ -42,6 +44,8 @@ class DialogueCheck : Instrumentation() {
         details = arguments?.getString("check") == "details"
         browse = arguments?.getString("check") == "browse"
         streams = arguments?.getString("check") == "streams"
+        twitch = arguments?.takeIf { it.getString("check") == "twitch" }?.getString("channel")
+        simulate = arguments?.getString("simulate") == "true"
         channelEmotes = arguments?.getString("channelEmotes") == "true"
         start()
     }
@@ -58,6 +62,12 @@ class DialogueCheck : Instrumentation() {
                 stage = "screensaver"
                 checkSaver()
                 finish(Activity.RESULT_OK, Bundle().apply { putString("screensaver", "passed") })
+                return
+            }
+            // spec: docs/specs/twitch.spec.md#playback
+            twitch?.let {
+                stage = "twitch"
+                finish(Activity.RESULT_OK, checkTwitchLive(it, simulate))
                 return
             }
             if (streams) {

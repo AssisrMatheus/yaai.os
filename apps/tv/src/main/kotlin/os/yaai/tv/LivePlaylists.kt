@@ -7,6 +7,10 @@ import androidx.media3.exoplayer.hls.playlist.HlsMultivariantPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylist
 import androidx.media3.exoplayer.hls.playlist.HlsPlaylistParserFactory
 import androidx.media3.exoplayer.upstream.ParsingLoadable
+import android.net.Uri
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSourceInputStream
+import androidx.media3.datasource.DataSpec
 import java.io.IOException
 
 // spec: docs/specs/android-video.spec.md#transport
@@ -55,4 +59,38 @@ internal class LivePlaylists(private val twitch: Boolean = false) : HlsPlaylistP
 
     override fun createPlaylistParser(master: HlsMultivariantPlaylist, previous: HlsMediaPlaylist?) =
         check(native.createPlaylistParser(master, previous), false)
+}
+
+// spec: docs/specs/twitch.spec.md#playback
+@androidx.media3.common.util.UnstableApi
+internal fun HlsMediaPlaylist.hasTwitchAd() = segments.any { it.title.contains("stitched-ad", true) } ||
+    tags.any { it.startsWith("#EXT-X-CUE-OUT") ||
+        (it.startsWith("#EXT-X-DATERANGE:") && it.contains("twitch-stitched-ad", true)) }
+
+// spec: docs/specs/twitch.spec.md#playback
+@androidx.media3.common.util.UnstableApi
+internal fun cleanBroadcast(uri: Uri, data: DataSource.Factory): Boolean {
+    val factory = LivePlaylists(true)
+    fun read(address: Uri, parser: ParsingLoadable.Parser<HlsPlaylist>): HlsPlaylist {
+        DataSourceInputStream(data.createDataSource(), DataSpec(address)).use { input ->
+            val bytes = ByteArray(1_048_577)
+            var size = 0
+            while (size < bytes.size) {
+                val count = input.read(bytes, size, bytes.size - size)
+                if (count < 0) return parser.parse(address, bytes.inputStream(0, size))
+                size += count
+            }
+            throw IOException("Oversized playlist")
+        }
+    }
+    return try {
+        val master = read(uri, factory.createPlaylistParser()) as? HlsMultivariantPlaylist ?: return false
+        val media = read(master.variants.first().url, factory.createPlaylistParser(master, null))
+            as? HlsMediaPlaylist ?: return false
+        !media.hasEndTag && !media.hasTwitchAd() && media.segments.any { it.title == "live" && !it.hasGapTag }
+    } catch (_: IOException) {
+        false
+    } catch (_: IllegalArgumentException) {
+        false
+    }
 }

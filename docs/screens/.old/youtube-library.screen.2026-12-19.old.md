@@ -2,7 +2,7 @@
 description: Sign in with Google to open YouTube Home and use account collections.
 tags: [screens, youtube, old]
 superseded_by: '[[screens/youtube-library.screen#TV connection]]'
-commit: pending
+commit: bc67cc2c
 ---
 
 # YouTube sign-in: TV connection

@@ -2,7 +2,7 @@
 description: Pair a TV service by scanning its QR code or entering a code on another device.
 tags: [screens, tv, pairing, old]
 superseded_by: '[[screens/service-pairing.screen#Data]]'
-commit: pending
+commit: bc67cc2c
 ---
 
 # Service pairing: Data

@@ -2,7 +2,7 @@
 description: Direct device authorization in the private TV APK.
 tags: [adr, old]
 superseded_by: '[[adr/0023-private-tv-registration.adr]]'
-commit: pending
+commit: bc67cc2c
 ---
 
 # Authorize directly on private TVs

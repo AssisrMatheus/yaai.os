@@ -2,7 +2,7 @@
 description: Former intelligent calibration shortcut.
 tags: [screens, tv, old]
 superseded_by: '[[screens/tv-settings.screen#Projector and inputs]]'
-commit: pending
+commit: 526bd2a2
 ---
 
 # TV settings: Projector and inputs

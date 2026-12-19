@@ -21,6 +21,9 @@ internal class SearchPage(
     var rows = emptyList<JSONObject>()
         private set
     val pending get() = "pending" in states
+    // screen: docs/screens/tv-home.screen.md#for-you
+    var followHomeLead = false
+    fun readyForHome(order: List<String>) = homeReady(order, rows.map { it.optString("shelf", "resume") }, pending, youtube == "pending")
     // screen: docs/screens/tv-search.screen.md#data
     var channels = emptyList<JSONObject>()
         private set
@@ -146,4 +149,11 @@ internal fun homeBatch(size: Int, columns: Int, attached: Int, focus: Int): Int 
     val row = focus.coerceAtLeast(0) / columns
     val required = if (row == 0) 2 * columns else (row + 3) * columns
     return minOf(size, maxOf(attached, required))
+}
+
+// screen: docs/screens/tv-home.screen.md#for-you
+internal fun homeReady(order: List<String>, library: List<String>, pending: Boolean, accountPending: Boolean): Boolean {
+    if (!pending) return library.isNotEmpty() || !accountPending
+    val preferred = order.firstOrNull { it.startsWith("library:") }?.substringAfter(':') ?: "resume"
+    return preferred in library
 }

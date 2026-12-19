@@ -6,6 +6,21 @@ import org.junit.Test
 // screen: docs/screens/tv-search.screen.md#states
 class SearchPageTest {
     // screen: docs/screens/tv-home.screen.md#for-you
+    @Test fun channelsCannotWinTheRaceAgainstThePreferredLibraryShelf() {
+        val order = listOf("library:recent", "library:resume")
+        assertEquals(false, homeReady(order, emptyList(), true, true))
+        assertEquals(false, homeReady(order, listOf("resume"), true, false))
+        assertEquals(true, homeReady(order, listOf("recent"), true, true))
+        assertEquals(true, homeReady(emptyList(), listOf("resume"), true, true))
+    }
+
+    @Test fun emptyLibrariesLetVideosAnswerBeforeFallingBackToChannels() {
+        assertEquals(false, homeReady(emptyList(), emptyList(), false, true))
+        assertEquals(true, homeReady(emptyList(), emptyList(), false, false))
+        assertEquals(true, homeReady(emptyList(), listOf("recent"), false, true))
+    }
+
+    // screen: docs/screens/tv-home.screen.md#for-you
     @Test fun firstLayoutIncludesTheFocusedRowAndNeverTruncatesAShortTail() {
         for (width in 3..6) {
             assertEquals(0, homeBatch(0, width, 0, -1))

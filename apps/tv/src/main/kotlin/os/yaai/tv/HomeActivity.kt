@@ -524,6 +524,7 @@ class HomeActivity : Activity() {
         }
         if (key !in 19..23 && key != KeyEvent.KEYCODE_ENTER && key != KeyEvent.KEYCODE_BACK) return false
         if (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0) return true
+        page?.followHomeLead = false
         when (key) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_BACK -> send(KeyEvent.KEYCODE_BACK)
             KeyEvent.KEYCODE_DPAD_DOWN -> send(-4, selected)
@@ -703,6 +704,7 @@ class HomeActivity : Activity() {
         returning = false
         send(-4, tabs + shelves.lead)
         if (featureActions.isShown && findViewById<Button>(R.id.feature_start).requestFocusFromTouch()) {
+            page?.followHomeLead = true
             controls[selected].isSelected = false
         }
     }
@@ -898,6 +900,7 @@ class HomeActivity : Activity() {
     }
 
     private fun send(key: Int, index: Int = -1, restored: Int = -1, animateRows: Boolean = motion) {
+        if (active == 0) page?.followHomeLead = false
         if (selected == tabFor(7) && key == KeyEvent.KEYCODE_DPAD_DOWN) {
             if (active == 7) streamPage.enter() else selectStreams()
             return
@@ -4840,6 +4843,8 @@ class HomeActivity : Activity() {
     private fun renderSearch(search: SearchPage) {
         if (catalog != null) return
         if (videoLayer != null || libraryBusy || search.ticket != request || !combined) return
+        // Keep the loading layout until a channel can no longer preempt the preferred library shelf.
+        if (active == 0 && boundPage !== search && !search.readyForHome(shelfOrder(preferences, "home"))) return
         val liveCards = homeLive?.cards(search.videos?.optJSONArray("videos")).orEmpty()
         if (boundPage === search && setup.view.visibility == View.VISIBLE && liveCards.isEmpty() &&
             search.feedback() == R.string.find_offline) return
@@ -4932,6 +4937,7 @@ class HomeActivity : Activity() {
             showHomeActions(grid, R.string.find_failed)
         }
         selected = when {
+            search.followHomeLead && focusedAction != null && shelves.enabled -> tabs + shelves.lead
             previousAction != null -> controls.indexOfFirst { it.tag == previousAction }.takeIf { it >= tabs } ?: activeTab
             liveFocus != null -> controls.indexOfFirst { button ->
                 val card = button.tag as? HomeLiveCard

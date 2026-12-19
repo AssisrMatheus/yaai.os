@@ -1,5 +1,6 @@
 # Progress
 
+- T-149 accepted. [Twitch fallback](handoff/2026-12-19-twitch-fallback.md) installed on Shield. Open 2, blocked 1, done 146.
 - T-148 accepted. [Twitch live breaks](handoff/2026-12-19-twitch.md) installed on Shield. Open 2, blocked 1, done 145.
 - T-147 accepted. [Single Home](handoff/2026-12-18-single-home.md) installed on Shield. Owner question on Subscriptions, Music and Recently watched. Open 2, blocked 1, done 144.
 - T-146 accepted. [Prefetch on focus intent](handoff/2026-12-18-prefetch.md) installed on Shield. Open 2, blocked 1, done 143.

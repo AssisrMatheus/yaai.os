@@ -10,6 +10,7 @@ pub mod grants;
 mod labels;
 pub mod preferences;
 mod queue;
+pub mod youtube_client;
 
 use diesel::{connection::SimpleConnection, prelude::*};
 use diesel_migrations::{EmbeddedMigrations, MigrationHarness, embed_migrations};
@@ -957,7 +958,12 @@ mod tests {
             .expect("labeled save");
         drop(store);
         let mut conn = fixture(dir.path());
-        for version in ["20261212000004", "20261212000003", "20261212000002"] {
+        for version in [
+            "20261219000000",
+            "20261212000004",
+            "20261212000003",
+            "20261212000002",
+        ] {
             let reverted = conn
                 .revert_last_migration(super::MIGRATIONS)
                 .expect("revert to the label column");

@@ -14,4 +14,4 @@ The household exchange prevented extraction of the registration but required a s
 
 ## Consequences
 
-Anyone with the APK can recover the registration. Restrict distribution to the private household and rotate the registration if disclosed. This exception applies only to the two registration values. Never include viewer credentials, pairing keys or the host configuration. Keep the registration outside Git, logs and the profile database. See [[specs/youtube-source.spec#Device authorization]].
+Anyone with the APK can recover the registration. Restrict distribution to the private household and rotate the registration if disclosed. This exception applies only to the two registration values. Never include viewer credentials, pairing keys or the host configuration. Keep secrets out of Git (`BP-SEC-001`) and logs; owner decision 2026-12-19 permits persisting runtime-discovered or user-supplied YouTube OAuth client credentials in the owner-only local SQLite store. See [[specs/youtube-source.spec#Device authorization]].

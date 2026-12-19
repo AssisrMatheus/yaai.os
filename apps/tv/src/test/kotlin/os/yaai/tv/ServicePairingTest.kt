@@ -23,4 +23,12 @@ class ServicePairingTest {
         assertEquals("yt.be/activate", offer.address)
         assertEquals("ABC DEF GHI", offer.code)
     }
+
+    @Test fun youtubeOAuthFallbackUsesLanFragmentAndShortCode() {
+        val key = "a1b2c3" + "0".repeat(58)
+        val offer = PairingOffer.youtubeOAuth("192.168.1.9:8766", key)
+        assertEquals("http://192.168.1.9:8766/#$key", offer.link)
+        assertEquals("192.168.1.9:8766", offer.address)
+        assertEquals("A1B2C3", offer.code)
+    }
 }

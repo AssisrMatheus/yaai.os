@@ -27,7 +27,7 @@ Phone instructions                  | LARGE CODE
 
 ## Data
 
-For private TV updates the QR opens a temporary HTTP page on the TV, only on trusted home Wi-Fi or Ethernet. Send an ephemeral AES-256 key only in the QR fragment, remove it from history before requests and show the same short identifier on both devices. On the phone, link to GitHub’s fine-grained token form with read-only Contents and the repository owner prefilled. Ask for only yaai.os and a masked token. Use bundled htmx to POST only AES-GCM ciphertext with a fresh random nonce. Never enter a token on TV. HTTP cannot protect the served page from active tampering. Close after one accepted submission, five failed attempts, five minutes, cancellation or leaving the foreground. Discard late responses.
+For private TV updates and the fallback YouTube OAuth client setup, the QR opens a temporary HTTP page on the TV, only on trusted home Wi-Fi or Ethernet. Send an ephemeral AES-256 key only in the QR fragment, remove it from history before requests and show the same short identifier on both devices. For private TV updates, link to GitHub’s fine-grained token form with read-only Contents and the repository owner prefilled, asking for only yaai.os and a masked token. For the YouTube OAuth fallback (used only when YouTube TV’s built-in OAuth credentials cannot be retrieved), link to Google Cloud Console’s OAuth credentials page with instructions to enable YouTube Data API v3 and create a **TVs and Limited Input devices** client, and ask for the Client ID and masked Client Secret. Use bundled htmx to POST only AES-GCM ciphertext with a fresh random nonce. Never enter a token or client secret on TV. HTTP cannot protect the served page from active tampering. Close after one accepted submission, five failed attempts, five minutes, cancellation or leaving the foreground. Discard late responses.
 
 Use the pending viewer, service, public code and activation address. Render the QR locally. Never include a polling credential. YouTube uses [[screens/youtube-library.screen#TV connection]]. Plex uses plex.tv/link. Twitch uses its verified activation URL. Jellyfin uses the selected server’s web Quick Connect page and the issued code.
 
@@ -68,6 +68,8 @@ Left and Right move between actions. OK and pointer activation perform the focus
 - `apps/tv/src/pairing.rs`
 - `apps/tv/src/phone.rs`
 - `apps/tv/src/main/assets/phone.html`
+- `apps/tv/src/main/assets/youtube-oauth.html`
+- `apps/tv/src/main/kotlin/os/yaai/tv/YouTubePhoneSetup.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/ServicePairing.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/TwitchAccount.kt`

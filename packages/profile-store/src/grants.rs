@@ -380,6 +380,21 @@ impl ProfileStore {
         };
         Ok(())
     }
+
+    /// Forget every `YouTube` grant owned by `owner`, regardless of OAuth `client_id`.
+    /// spec: docs/specs/youtube-source.spec.md#device-authorization
+    ///
+    /// # Errors
+    ///
+    /// Reports a missing profile or database failure.
+    pub fn remove_all_youtube_grants(&mut self, owner: ProfileId) -> Result<(), StoreError> {
+        let id = key(owner)?;
+        require_profile(&mut self.connection, id)?;
+        // One bulk delete removes rotated or fallback YouTube grants for this viewer only.
+        let _ = diesel::delete(profile_youtube::table.filter(profile_youtube::profile_id.eq(id)))
+            .execute(&mut self.connection)?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -429,11 +444,13 @@ mod tests {
         store
             .save_grant(owner, &grant)
             .expect("save existing grant");
-        let reverted = store
-            .connection
-            .revert_last_migration(MIGRATIONS)
-            .expect("previous schema");
-        assert_eq!(reverted.to_string(), "20261212000004");
+        for version in ["20261219000000", "20261212000004"] {
+            let reverted = store
+                .connection
+                .revert_last_migration(MIGRATIONS)
+                .expect("previous schema");
+            assert_eq!(reverted.to_string(), version);
+        }
         drop(store);
 
         let mut store = ProfileStore::open(dir.path()).expect("upgrade");
@@ -672,6 +689,33 @@ mod tests {
                 .load_grant(owner, Provider::Jellyfin)
                 .expect("prior session"),
             Some(grant)
+        );
+    }
+
+    /// Removing all `YouTube` grants clears every client for that viewer without touching others.
+    /// spec: docs/specs/youtube-source.spec.md#device-authorization
+    #[test]
+    fn remove_all_youtube_grants_clears_every_client_for_owner_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = ProfileStore::open(dir.path()).unwrap();
+        let a = store.create("A").unwrap().id;
+        let b = store.create("B").unwrap().id;
+        let tv = ClientId("tv.apps.googleusercontent.com".into());
+        let custom = ClientId("custom.apps.googleusercontent.com".into());
+        store.save_grant(a, &youtube(&tv, "a-tv")).unwrap();
+        store.save_grant(a, &youtube(&custom, "a-custom")).unwrap();
+        store.save_grant(b, &youtube(&tv, "b-tv")).unwrap();
+
+        store.remove_all_youtube_grants(a).unwrap();
+
+        assert_eq!(store.load_grant(a, Provider::YouTube(&tv)).unwrap(), None);
+        assert_eq!(
+            store.load_grant(a, Provider::YouTube(&custom)).unwrap(),
+            None
+        );
+        assert_eq!(
+            store.load_grant(b, Provider::YouTube(&tv)).unwrap(),
+            Some(youtube(&tv, "b-tv"))
         );
     }
 }

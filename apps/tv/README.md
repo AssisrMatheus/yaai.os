@@ -112,13 +112,18 @@ Choose a viewer, then Settings → Connected services → YouTube → Connect. S
 open `yt.be/activate` and enter the TV code. Back cancels. An existing connection opens Videos.
 Disconnect only removes the selected viewer’s account.
 
-Public release builds omit the household registration. YouTube account sign-in requires a configured client.
-Use the household variant for private sign-in or opt into it for debug with `-PprivateTvTest=true`.
-On a managed TV, the device administrator can supply a household-owned TV OAuth client through
-Android application restrictions for `os.yaai.tv`. Set both string keys `youtubeClientId` and
-`youtubeClientSecret`, then restart the app. An incomplete policy disables sign-in. These values
-are readable on the device. Never distribute a shared production secret this way. Without managed
-configuration or a private build, YouTube sign-in is unavailable.
+Public release builds omit the household registration and follow SmartTube’s flow by default: they
+retrieve YouTube TV's OAuth client credentials at runtime from YouTube's TV web app and cache them in
+the local owner-only SQLite store. If YouTube TV's OAuth credentials cannot be retrieved, the TV falls
+back to a local QR phone handoff (the same encrypted LAN flow used for private updates) that guides
+the viewer to create a Google Cloud **TVs and Limited Input devices** OAuth client, paste its Client ID
+and Client Secret on their phone, save them locally in SQLite, and continue straight into YouTube
+sign-in. Use the household variant for a private registration or opt into it for debug with
+`-PprivateTvTest=true`.
+On a managed TV, the device administrator can override sign-in with a household-owned TV OAuth client
+through Android application restrictions for `os.yaai.tv`. Set both string keys `youtubeClientId` and
+`youtubeClientSecret`, then restart the app. An incomplete policy disables sign-in instead of falling
+back. Never commit OAuth secrets to Git (`BP-SEC-001`).
 
 The private APK talks directly to Google. Keep the signing machine’s tv-signing/youtube/tv-client.json
 outside Git with only the clientId and clientSecret fields. Never redistribute the APK. Anyone holding

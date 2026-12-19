@@ -7,7 +7,8 @@ mod community;
 mod discussion;
 mod grants;
 mod home;
-use grants::Viewer;
+pub(crate) use grants::resolved_client_id;
+use grants::{Viewer, WorkerError, save_custom_client};
 use jni::{
     EnvUnowned, JValue,
     errors::ThrowRuntimeExAndDefault,
@@ -440,6 +441,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
         let mut active: Option<Viewer> = None;
         // spec: docs/specs/tv-prefetch.spec.md#youtube-worker
         let mut spare: Option<Viewer> = None;
+        let mut prefer_custom = false;
         loop {
             let action = env.call_method(&host, jni_str!("nextAction"), jni_sig!("()I"), &[])?.i()?;
             if action == -2 {
@@ -456,19 +458,31 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
             })?;
             let raw = env.call_method(&host, jni_str!("itemOwner"), jni_sig!("()J"), &[])?.j()?;
             let owner = ProfileId(u64::try_from(raw).unwrap_or_default());
-            let reply = (|| {
+            let reply = (|| -> Result<Value, WorkerError> {
+                if action == 14 {
+                    active = None;
+                    spare = None;
+                    let saved = save_custom_client(&directory, &query)?;
+                    prefer_custom = true;
+                    return Ok(saved);
+                }
                 let current = active.as_ref().is_some_and(|session| session.matches(owner));
                 let spared = spare.as_ref().is_some_and(|session| session.matches(owner));
                 let viewer = if matches!(action, 48..=52) && !current {
                     if !spared {
                         spare = None;
-                        spare = Some(Viewer::open(&directory, owner, &registration)?);
+                        spare = Some(Viewer::open(&directory, owner, &registration, false)?);
                     }
                     spare.as_mut()
                 } else {
                     if !current {
                         active = None;
-                        active = if spared { spare.take() } else { Some(Viewer::open(&directory, owner, &registration)?) };
+                        let use_custom = std::mem::take(&mut prefer_custom);
+                        active = if spared && !use_custom {
+                            spare.take()
+                        } else {
+                            Some(Viewer::open(&directory, owner, &registration, use_custom)?)
+                        };
                     }
                     active.as_mut()
                 }.ok_or(SourceError::InvalidResponse)?;
@@ -485,7 +499,14 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
                     env.call_method(&host, jni_str!("itemCurrent"), jni_sig!("()Z"), &[])
                         .and_then(jni::objects::JValueOwned::z).unwrap_or(false)
                 })
-            })().unwrap_or_else(|error| json!({"error":true,"signIn":matches!(error, SourceError::Revoked | SourceError::NoRefreshToken | SourceError::InsufficientScope),"unpaired":error==SourceError::MissingConfiguration}));
+            })().unwrap_or_else(|error| match error {
+                WorkerError::NeedCustomClient { denied } => {
+                    json!({"error":true,"needClient":true,"clientDenied":denied})
+                }
+                WorkerError::Source(source) => {
+                    json!({"error":true,"signIn":matches!(source, SourceError::Revoked | SourceError::NoRefreshToken | SourceError::InsufficientScope),"unpaired":source==SourceError::MissingConfiguration})
+                }
+            });
             env.with_local_frame(4, |frame| -> jni::errors::Result<()> {
                 let payload = JString::from_str(frame, reply.to_string())?;
                 let _ = frame.call_method(&host, jni_str!("deliver"), jni_sig!("(Ljava/lang/String;)V"), &[JValue::Object(&payload)])?;

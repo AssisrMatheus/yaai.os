@@ -43,6 +43,7 @@ class HomeActivity : Activity() {
     private lateinit var status: TextView
     private val tabs = 9
     private lateinit var updates: TvUpdate
+    private lateinit var youtubePhone: YouTubePhoneSetup
     private fun tabFor(route: Int) = if (route == 0 && catalog != null) 3 else when (route) {
         1 -> 4
         2 -> 3
@@ -210,6 +211,7 @@ class HomeActivity : Activity() {
         orbit.requestedMotion = ::backdropMotion
         saver.onVisibilityChanged = ::refreshBackdrops
         updates = TvUpdate(this)
+        youtubePhone = YouTubePhoneSetup(this)
         controls = listOf(R.id.find, R.id.queue, R.id.feed, R.id.library, R.id.youtube, R.id.streams, R.id.live_tv, R.id.apps, R.id.settings)
             .map { findViewById<Button>(it) }
         controls.forEachIndexed { index, button ->
@@ -283,6 +285,7 @@ class HomeActivity : Activity() {
         super.onNewIntent(intent)
         if (unlockReceiver != null) return
         updates.dismiss()
+        youtubePhone.dismiss()
         twitchAccount.cancel()
         settings.close()
         cancelQueue()
@@ -326,6 +329,7 @@ class HomeActivity : Activity() {
         settings.cancelCalibration()
         saver.focus(false)
         updates.dismiss()
+        youtubePhone.dismiss()
         remote.pause()
         historyPrompt?.dismiss()
         starts.pause()
@@ -342,6 +346,7 @@ class HomeActivity : Activity() {
     override fun onStop() {
         if (unlockReceiver != null) return super.onStop()
         updates.dismiss()
+        youtubePhone.dismiss()
         settings.close()
         discussion.close()
         super.onStop()
@@ -354,6 +359,7 @@ class HomeActivity : Activity() {
         }
         remote.close()
         updates.close()
+        youtubePhone.close()
         cancelCategoryPreview()
         request++
         previewFeed?.let { status.removeCallbacks(it) }
@@ -1474,7 +1480,7 @@ class HomeActivity : Activity() {
     }
 
     // spec: docs/specs/youtube-source.spec.md#device-authorization
-    private val youtubeRegistration by lazy { YouTubeRegistration.load(this) }
+    private val youtubeRegistration by lazy { YouTubeRegistration.loadState(this) }
 
     private fun startAccount() {
         if (!started) {
@@ -1484,7 +1490,7 @@ class HomeActivity : Activity() {
                     val pipe = File(filesDir, "youtube-in")
                     if (pipe.exists()) runCatching { pipe.bufferedReader().use { it.readLine() } }.getOrNull() else null
                 } else null
-                val registration = youtubeRegistration?.workerBytes() ?: byteArrayOf()
+                val registration = youtubeRegistration.workerBytes()
                 try {
                     account(filesDir.absolutePath, data.orEmpty(), registration)
                 } finally {
@@ -1518,6 +1524,10 @@ class HomeActivity : Activity() {
     }
 
     private fun youtubeFailure(action: Action, result: JSONObject) {
+        if (result.optBoolean("needClient")) {
+            setupYouTubePhone(action, denied = result.optBoolean("clientDenied"))
+            return
+        }
         val notice = when {
             result.optBoolean("unpaired") -> R.string.yt_unpaired
             result.optBoolean("expired") -> R.string.library_expired
@@ -1532,9 +1542,41 @@ class HomeActivity : Activity() {
             }.show()
     }
 
-    private fun connectYouTube() {
-        if (serviceRequest == request || active == 7) {
-            beginYouTube()
+    // screen: docs/screens/service-pairing.screen.md#data
+    // spec: docs/specs/youtube-source.spec.md#device-authorization
+    private fun setupYouTubePhone(action: Action, denied: Boolean) {
+        val ticket = action.generation
+        if (ticket != request) return
+        youtubePhone.start(
+            denied = denied,
+            onSubmitted = { payload ->
+                if (request == ticket && !isDestroyed) {
+                    if (setup.view.isShown) setup.describe(R.string.yt_check)
+                    else if (active != 7) status.text = message(R.string.yt_check)
+                    busy = true
+                    actions.offer(Action(14, 0, ticket, payload, owner))
+                }
+            },
+            onCancelled = {
+                if (request == ticket && !isDestroyed) {
+                    request++
+                    busy = false
+                    when {
+                        serviceRequest == ticket -> returnToYouTubeService()
+                        active == 7 -> refreshStreams()
+                        setupReturn != null -> enterHome()
+                        active == 1 -> connectYouTube()
+                    }
+                }
+            }
+        )
+    }
+
+    private fun connectYouTube(needClient: Boolean = false, clientDenied: Boolean = false, action: Action? = null) {
+        val immediate = serviceRequest == request || setupReturn != null || active == 7
+        if (immediate) {
+            if (needClient && action != null) setupYouTubePhone(action, denied = clientDenied)
+            else beginYouTube()
             return
         }
         if (controls.size > tabs) resetGrid()
@@ -1582,6 +1624,8 @@ class HomeActivity : Activity() {
         }
         dialog?.dismiss()
         when {
+            result.optBoolean("savedClient") -> beginYouTube()
+            result.optBoolean("needClient") -> setupYouTubePhone(action, denied = result.optBoolean("clientDenied"))
             result.optBoolean("connected") -> { setupReturn = null; signedIn = true; if (active == 7) refreshStreams() else openFeed() }
             result.optBoolean("disconnected") -> {
                 rememberStream(forget = "youtube:")
@@ -1646,11 +1690,11 @@ class HomeActivity : Activity() {
                 renderSearch(search)
                 return@runOnUiThread
             }
-            if (action.kind in 10..13 && active == 7) {
+            if (action.kind in 10..14 && active == 7) {
                 if (action.generation == request) {
                     busy = false
                     youtubePairing(action, result)
-                    if (result.optBoolean("error")) notifyViewer(R.string.yt_failed)
+                    if (result.optBoolean("error") && !result.optBoolean("needClient")) notifyViewer(R.string.yt_failed)
                 }
                 return@runOnUiThread
             }
@@ -1770,12 +1814,16 @@ class HomeActivity : Activity() {
             }
             busy = false
             when {
-                action.kind in 10..13 -> youtubePairing(action, result)
-                result.optBoolean("signIn") || (action.kind == 0 && result.optBoolean("unpaired")) -> {
+                action.kind in 10..14 -> youtubePairing(action, result)
+                result.optBoolean("signIn") || (action.kind == 0 && (result.optBoolean("unpaired") || result.optBoolean("needClient"))) -> {
                     signedIn = false
                     sidebar.hide()
                     leaveSidebar(false)
-                    connectYouTube()
+                    connectYouTube(
+                        needClient = result.optBoolean("needClient"),
+                        clientDenied = result.optBoolean("clientDenied"),
+                        action = action
+                    )
                 }
                 action.kind in 7..9 || action.kind in 29..33 || action.kind == 38 -> accountResult(action, result)
                 action.kind == 0 && serviceRequest == request && result.optBoolean("error") -> {
@@ -5117,9 +5165,11 @@ class HomeActivity : Activity() {
         val profile = owner
         val twitch = message(R.string.twitch_client_id)
         libraryThread.execute {
-            val youtube = youtubeRegistration?.clientId.orEmpty()
+            val youtube = youtubeRegistration.settingsClientId()
             val payload = JSONObject().put("action", "services").put("term", "").put("owner", profile)
-                .put("youtube", youtube).put("twitch", twitch)
+                .put("youtube", youtube)
+                .put("youtubeDiscover", youtubeRegistration.allowsDiscovery())
+                .put("twitch", twitch)
             val state = JSONObject(library(filesDir.absolutePath, "", payload.toString()))
             runOnUiThread {
                 if (owner == profile && !isDestroyed) liveTv.sourceInfo { tv ->

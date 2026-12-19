@@ -17,6 +17,50 @@ diesel::table! {
     }
 }
 
+// spec: docs/specs/device-store.spec.md#authorization
+diesel::table! {
+    /// Cached `YouTube` TV or custom fallback OAuth client credentials.
+    youtube_client (kind) {
+        /// `'tv'` for discovered `YouTube` TV credentials or `'custom'` for fallback.
+        kind -> Text,
+        /// OAuth client identifier.
+        client_id -> Text,
+        /// OAuth client secret.
+        client_secret -> Text,
+        /// Script URL for `'tv'` cache validation.
+        script_url -> Nullable<Text>,
+    }
+}
+
+/// Source slot of a persisted `YouTube` OAuth client registration.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum YouTubeClientKind {
+    /// Runtime-discovered `YouTube` TV web app client.
+    Tv,
+    /// User-supplied fallback OAuth client.
+    Custom,
+}
+
+impl YouTubeClientKind {
+    /// Canonical primary key value in `youtube_client.kind`.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Tv => "tv",
+            Self::Custom => "custom",
+        }
+    }
+}
+
+/// Persisted OAuth client registration in `device.sqlite3`.
+pub(super) struct StoredYouTubeClient {
+    /// OAuth client identifier.
+    pub(super) client_id: String,
+    /// OAuth client secret.
+    pub(super) client_secret: String,
+    /// Optional TV script URL for SmartTube-style cache matching.
+    pub(super) script_url: Option<String>,
+}
+
 /// Storage errors deliberately omit paths, queries and secret material.
 #[derive(Debug)]
 pub(super) struct StoreError;
@@ -54,6 +98,12 @@ impl DeviceStore {
         Ok(Self { connection })
     }
 
+    /// Open a fresh migrated in-memory SQLite store for offline unit tests.
+    #[cfg(test)]
+    pub(super) fn open_in_memory_for_test() -> Self {
+        Self::connect(":memory:").unwrap()
+    }
+
     /// Retrieve the saved refresh credential.
     pub(super) fn load(&mut self, id: &str) -> Result<Option<String>, StoreError> {
         use self::youtube_authorization::dsl::{credential, youtube_authorization};
@@ -82,6 +132,70 @@ impl DeviceStore {
     pub(super) fn clear(&mut self, id: &str) -> Result<(), StoreError> {
         use self::youtube_authorization::dsl::youtube_authorization;
         let _ = diesel::delete(youtube_authorization.find(id))
+            .execute(&mut self.connection)
+            .map_err(|_| StoreError)?;
+        Ok(())
+    }
+
+    /// Load a cached `YouTube` TV or custom fallback OAuth client from SQLite.
+    /// spec: docs/specs/device-store.spec.md#authorization
+    pub(super) fn load_youtube_client(
+        &mut self,
+        kind: YouTubeClientKind,
+    ) -> Result<Option<StoredYouTubeClient>, StoreError> {
+        use self::youtube_client as yc;
+        yc::table
+            .find(kind.as_str())
+            .select((yc::client_id, yc::client_secret, yc::script_url))
+            .first::<(String, String, Option<String>)>(&mut self.connection)
+            .optional()
+            .map(|row| {
+                row.map(
+                    |(client_id, client_secret, script_url)| StoredYouTubeClient {
+                        client_id,
+                        client_secret,
+                        script_url,
+                    },
+                )
+            })
+            .map_err(|_| StoreError)
+    }
+
+    /// Atomically upsert a cached `YouTube` TV or custom fallback OAuth client in SQLite.
+    /// spec: docs/specs/device-store.spec.md#authorization
+    pub(super) fn save_youtube_client(
+        &mut self,
+        kind: YouTubeClientKind,
+        client: &StoredYouTubeClient,
+    ) -> Result<(), StoreError> {
+        use self::youtube_client as yc;
+        use diesel::upsert::excluded;
+        let _ = diesel::insert_into(yc::table)
+            .values((
+                yc::kind.eq(kind.as_str()),
+                yc::client_id.eq(&client.client_id),
+                yc::client_secret.eq(&client.client_secret),
+                yc::script_url.eq(client.script_url.as_deref()),
+            ))
+            .on_conflict(yc::kind)
+            .do_update()
+            .set((
+                yc::client_id.eq(excluded(yc::client_id)),
+                yc::client_secret.eq(excluded(yc::client_secret)),
+                yc::script_url.eq(excluded(yc::script_url)),
+            ))
+            .execute(&mut self.connection)
+            .map_err(|_| StoreError)?;
+        Ok(())
+    }
+
+    /// Remove a cached `YouTube` OAuth client slot idempotently.
+    /// spec: docs/specs/device-store.spec.md#authorization
+    pub(super) fn clear_youtube_client(
+        &mut self,
+        kind: YouTubeClientKind,
+    ) -> Result<(), StoreError> {
+        let _ = diesel::delete(youtube_client::table.find(kind.as_str()))
             .execute(&mut self.connection)
             .map_err(|_| StoreError)?;
         Ok(())
@@ -184,6 +298,42 @@ mod tests {
             store.load("other-client")?.as_deref(),
             Some("other-refresh")
         );
+        Ok(())
+    }
+
+    /// Persist, update and clear cached `YouTube` TV and custom OAuth clients.
+    /// spec: docs/specs/device-store.spec.md#authorization
+    #[test]
+    #[expect(
+        clippy::panic_in_result_fn,
+        reason = "test assertions report contract failures"
+    )]
+    fn persists_youtube_oauth_clients() -> Result<(), StoreError> {
+        use super::{StoredYouTubeClient, YouTubeClientKind};
+        let dir = tempfile::tempdir().map_err(|_| StoreError)?;
+        let path = dir.path().join("device.sqlite3");
+        let path = path.to_str().ok_or(StoreError)?;
+        let mut store = DeviceStore::connect(path)?;
+        assert!(store.load_youtube_client(YouTubeClientKind::Tv)?.is_none());
+        store.save_youtube_client(
+            YouTubeClientKind::Tv,
+            &StoredYouTubeClient {
+                client_id: "tv.apps.googleusercontent.com".into(),
+                client_secret: "secret-1".into(),
+                script_url: Some("https://www.youtube.com/s/_/kabuki/m=base".into()),
+            },
+        )?;
+        let loaded = store
+            .load_youtube_client(YouTubeClientKind::Tv)?
+            .ok_or(StoreError)?;
+        assert_eq!(loaded.client_id, "tv.apps.googleusercontent.com");
+        assert_eq!(loaded.client_secret, "secret-1");
+        assert_eq!(
+            loaded.script_url.as_deref(),
+            Some("https://www.youtube.com/s/_/kabuki/m=base")
+        );
+        store.clear_youtube_client(YouTubeClientKind::Tv)?;
+        assert!(store.load_youtube_client(YouTubeClientKind::Tv)?.is_none());
         Ok(())
     }
 }

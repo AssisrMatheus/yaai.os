@@ -1,0 +1,113 @@
+<!doctype html>
+<!-- screen: docs/screens/service-pairing.screen.md#data -->
+<!-- spec: docs/specs/youtube-source.spec.md#device-authorization -->
+<html lang="{{lang}}">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta
+    name="htmx-config"
+    content='{"allowEval":false,"allowScriptTags":false,"includeIndicatorStyles":false,"timeout":10000}'
+  />
+  <title>{{title}} · yaai.os</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font:
+        17px/1.5 system-ui,
+        sans-serif;
+      background: #0b1018;
+      color: #f6f7fa;
+    }
+    body {
+      max-width: 26rem;
+      margin: auto;
+      padding: clamp(24px, 7vh, 72px) 24px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-weight: 650;
+    }
+    output {
+      letter-spacing: 0.14em;
+      font: 600 1.2rem monospace;
+      color: #91ead4;
+    }
+    h1 {
+      line-height: 1.1;
+      letter-spacing: -0.04em;
+      font-size: 2rem;
+      margin: 1.5em 0 0.4em;
+    }
+    p {
+      color: #c0cbd5;
+    }
+    a {
+      color: #91ead4;
+      text-underline-offset: 4px;
+      display: inline-block;
+      padding: 10px 0;
+    }
+    label {
+      display: block;
+      margin-top: 1.4rem;
+      font-weight: 600;
+    }
+    input,
+    button {
+      width: 100%;
+      box-sizing: border-box;
+      font: inherit;
+      padding: 14px;
+      border-radius: 12px;
+      margin: 0.5em 0;
+    }
+    input {
+      background: #151f2c;
+      border: 1px solid #647789;
+      color: #f6f7fa;
+    }
+    button {
+      background: #91ead4;
+      color: #08281f;
+      border: none;
+      font-weight: 650;
+      cursor: pointer;
+      margin-top: 1rem;
+    }
+    :focus-visible {
+      outline: 3px solid white;
+      outline-offset: 3px;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: wait;
+    }
+  </style>
+  <header>yaai.os <output id="code"></output></header>
+  <h1>{{title}}</h1>
+  <p id="notice" role="status">{{expired}}</p>
+  <form hidden hx-post="/pair" hx-swap="none" hx-disabled-elt="button" hx-history="false" autocomplete="off">
+    <a target="_blank" rel="noreferrer noopener" href="https://console.cloud.google.com/apis/credentials"
+      >{{source}} ↗</a
+    >
+    <label for="clientId">{{clientId}}</label>
+    <input
+      id="clientId"
+      type="text"
+      autocomplete="off"
+      required
+      maxlength="512"
+      pattern="[A-Za-z0-9_\-]+\.apps\.googleusercontent\.com"
+      spellcheck="false"
+    />
+    <label for="clientSecret">{{clientSecret}}</label>
+    <input id="clientSecret" type="password" autocomplete="off" required maxlength="512" spellcheck="false" />
+    <input type="hidden" name="box" />
+    <button type="submit">{{send}}</button>
+  </form>
+  <template id="instructions">{{instructions}}</template>
+  <template id="sent">{{sent}}</template>
+  <script src="/phone.js"></script>
+</html>

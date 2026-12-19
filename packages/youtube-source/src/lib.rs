@@ -22,12 +22,14 @@ use android::transfer;
 /// Select and validate compatible native streams for a requested video.
 pub mod streams;
 mod tv;
+mod tv_oauth;
 
 pub use tv::{
     ChannelPage, Collection, Comment, CommentId, CommentPage, Comments, HomePage, HomeRow,
     LiveChatMessage, LiveChatPage, PlaybackNonce, PlaybackSession, PlaylistOption, Rating,
     RecordingLabels, SearchChannel, ShelfFeed, VideoChannel, VideoId,
 };
+pub use tv_oauth::{CachedTvRegistration, TV_CLIENT_CACHE_TTL, TvOAuthCache};
 
 /// Official Google OAuth device code endpoint.
 const DEVICE_URL: &str = "https://oauth2.googleapis.com/device/code";
@@ -231,6 +233,31 @@ impl YouTubeClient {
         })
     }
 
+    /// Retrieve `YouTube` TV's OAuth client credentials from `YouTube`'s TV web app.
+    ///
+    /// Performs uncached HTTPS requests to `https://www.youtube.com/tv` and its `base-js` /
+    /// `m=base` script (falling back to the legacy `m=main` path), mirroring `SmartTube`.
+    /// Callers should cache the resulting client with [`TvOAuthCache`] and SQLite persistence.
+    ///
+    /// # Errors
+    /// Returns transport, HTTP or protocol errors if retrieval or extraction fails.
+    // spec: docs/specs/youtube-source.spec.md#device-authorization
+    pub fn discover_tv() -> Result<Self, SourceError> {
+        tv_oauth::discover_tv()
+    }
+
+    /// Retrieve `YouTube` TV's OAuth credentials together with the `base-js` script URL,
+    /// skipping the script download when `/tv` still references `cached.script_url()`.
+    ///
+    /// # Errors
+    /// Returns transport, HTTP or protocol errors if retrieval or extraction fails.
+    // spec: docs/specs/youtube-source.spec.md#device-authorization
+    pub fn discover_tv_cached(
+        cached: Option<&CachedTvRegistration>,
+    ) -> Result<CachedTvRegistration, SourceError> {
+        tv_oauth::discover_tv_cached(cached)
+    }
+
     /// Request a device authorization for the account scope and the values to display.
     ///
     /// # Errors
@@ -268,6 +295,19 @@ impl YouTubeClient {
     #[must_use]
     pub fn client_id(&self) -> &str {
         &self.client_id
+    }
+
+    /// Compare two direct OAuth clients by both identifier and secret without exposing either.
+    #[must_use]
+    pub fn same_credentials(&self, other: &Self) -> bool {
+        if self.client_id != other.client_id {
+            return false;
+        }
+        match (&self.exchange, &other.exchange) {
+            (Exchange::Direct(left), Exchange::Direct(right)) => left == right,
+            #[cfg(any(target_os = "android", test))]
+            _ => false,
+        }
     }
 
     /// Refresh an access token, preserving the previous refresh credential if necessary.

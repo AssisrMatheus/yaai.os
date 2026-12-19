@@ -29,7 +29,7 @@ const TV_CLIENT_NAME: &str = "TVHTML5";
 /// TV client version pinned from `SmartTube`'s `CLIENTS.TV` at `MediaServiceCore` 04c8dff.
 const TV_CLIENT_VERSION: &str = "7.20260901.15.00";
 /// TV user agent pinned from `SmartTube`'s `USER_AGENT_TV` at `MediaServiceCore` 04c8dff.
-const TV_USER_AGENT: &str = "Mozilla/5.0 (Linux armeabi-v7a; Android 7.1.2; Fire OS 6.0) Cobalt/22.lts.3.306369-gold (unlike Gecko) v8/8.8.278.8-jit gles Starboard/13, Amazon_ATV_mediatek8695_2019/NS6294 (Amazon, AFTMM, Wireless) com.amazon.firetv.youtube/22.3.r2.v66.0";
+pub(crate) const TV_USER_AGENT: &str = "Mozilla/5.0 (Linux armeabi-v7a; Android 7.1.2; Fire OS 6.0) Cobalt/22.lts.3.306369-gold (unlike Gecko) v8/8.8.278.8-jit gles Starboard/13, Amazon_ATV_mediatek8695_2019/NS6294 (Amazon, AFTMM, Wireless) com.amazon.firetv.youtube/22.3.r2.v66.0";
 /// TV browse and player responses carry layout and format data well beyond the Data API.
 const INNERTUBE_LIMIT: usize = 4 * 1024 * 1024;
 /// Account Watch later playlist.

@@ -1,5 +1,6 @@
 //! One short-lived, same-subnet HTTP handoff. The QR fragment never reaches HTTP.
 //! screen: docs/screens/service-pairing.screen.md#data
+//! spec: docs/specs/youtube-source.spec.md#device-authorization
 use crate::remote::{Connection, nearby};
 use openssl::symm::{Cipher, decrypt_aead};
 use std::{
@@ -8,18 +9,97 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Maximum hex-encoded ciphertext length for a GitHub PAT submission.
+const MAX_GITHUB_HEX: usize = 1080;
+/// Maximum hex-encoded ciphertext length for a `YouTube` OAuth client JSON submission.
+const MAX_OAUTH_HEX: usize = 4096;
+/// Maximum byte length for a user-supplied OAuth client identifier or secret.
+const MAX_OAUTH_FIELD: usize = 512;
+/// Required host suffix for Google OAuth client identifiers.
+const GOOGLE_CLIENT_SUFFIX: &str = ".apps.googleusercontent.com";
+
+/// Which credential payload the temporary phone handoff accepts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PayloadKind {
+    /// Fine-grained GitHub personal access token for private TV updates.
+    GitHubToken,
+    /// User-supplied Google Cloud OAuth client ID and secret JSON object.
+    YouTubeOAuth,
+}
+
+impl PayloadKind {
+    /// Maximum accepted hex ciphertext length for this payload kind.
+    const fn max_hex(self) -> usize {
+        match self {
+            Self::GitHubToken => MAX_GITHUB_HEX,
+            Self::YouTubeOAuth => MAX_OAUTH_HEX,
+        }
+    }
+
+    /// Maximum accepted `Content-Length` (`"box="` prefix plus hex payload).
+    const fn max_body(self) -> usize {
+        self.max_hex().saturating_add(4)
+    }
+}
+
 /// The TV shows the URL only after binding succeeds.
 struct Page<'a> {
+    /// Bound LAN `ip:port` authority.
     authority: String,
+    /// Translated phone HTML page.
     html: &'a str,
+    /// Bundled browser script (`phone.js`).
     script: &'a str,
+    /// Ephemeral AES-256 key sent only in the QR fragment.
     key: &'a [u8],
+    /// Expected payload schema after AES-GCM decryption.
+    kind: PayloadKind,
+}
+
+/// Validate a decrypted GitHub personal access token.
+fn validate_github_token(token: String) -> Option<String> {
+    let suffix = token.strip_prefix("github_pat_")?;
+    ((20..=501).contains(&suffix.len())
+        && suffix
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+    .then_some(token)
+}
+
+/// Validate a decrypted user-supplied Google Cloud OAuth client JSON object.
+fn validate_youtube_oauth(raw: &str) -> Option<String> {
+    #[derive(serde::Deserialize, serde::Serialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct OAuthInput {
+        /// Google Cloud OAuth client identifier.
+        client_id: String,
+        /// Google Cloud OAuth client secret.
+        client_secret: String,
+    }
+    let parsed: OAuthInput = serde_json::from_str(raw).ok()?;
+    let id = parsed.client_id.as_str();
+    let secret = parsed.client_secret.as_str();
+    let prefix = id.strip_suffix(GOOGLE_CLIENT_SUFFIX)?;
+    let valid_id = !prefix.is_empty()
+        && id.len() <= MAX_OAUTH_FIELD
+        && prefix
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'));
+    let valid_secret = !secret.is_empty()
+        && secret.len() <= MAX_OAUTH_FIELD
+        && secret
+            .bytes()
+            .all(|b| matches!(b, b'!'..=b'~') && b != b'"' && b != b'\\');
+    if !valid_id || !valid_secret {
+        return None;
+    }
+    serde_json::to_string(&parsed).ok()
 }
 
 /// Decode one canonical hex value and authenticate before parsing a credential.
-fn open(key: &[u8], body: &[u8]) -> Option<String> {
+fn open(key: &[u8], body: &[u8], kind: PayloadKind) -> Option<String> {
     let hex = std::str::from_utf8(body.strip_prefix(b"box=")?).ok()?;
-    if key.len() != 32 || !hex.is_ascii() || hex.len() % 2 != 0 || hex.len() > 1080 {
+    if key.len() != 32 || !hex.is_ascii() || hex.len() % 2 != 0 || hex.len() > kind.max_hex() {
         return None;
     }
     let bytes = (0..hex.len())
@@ -28,16 +108,14 @@ fn open(key: &[u8], body: &[u8]) -> Option<String> {
         .collect::<Option<Vec<_>>>()?;
     let (nonce, sealed) = bytes.split_at_checked(12)?;
     let (text, tag) = sealed.split_at_checked(sealed.len().checked_sub(16)?)?;
-    let token = String::from_utf8(
+    let plaintext = String::from_utf8(
         decrypt_aead(Cipher::aes_256_gcm(), key, Some(nonce), b"", text, tag).ok()?,
     )
     .ok()?;
-    let suffix = token.strip_prefix("github_pat_")?;
-    ((20..=501).contains(&suffix.len())
-        && suffix
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'_'))
-    .then_some(token)
+    match kind {
+        PayloadKind::GitHubToken => validate_github_token(plaintext),
+        PayloadKind::YouTubeOAuth => validate_youtube_oauth(&plaintext),
+    }
 }
 
 /// At most one request per connection. Reject ambiguous framing and off-origin submissions.
@@ -80,12 +158,12 @@ fn request(stream: &mut impl Read, page: &Page<'_>) -> Option<(String, Option<St
                 && header("hx-request")? == "true" =>
         {
             let size = header("content-length")?.parse::<usize>().ok()?;
-            if size > 1084 {
+            if size > page.kind.max_body() {
                 return None;
             }
             let mut payload = vec![0; size];
             stream.read_exact(&mut payload).ok()?;
-            ("text/plain", "", Some(open(page.key, &payload)?))
+            ("text/plain", "", Some(open(page.key, &payload, page.kind)?))
         }
         _ => return None,
     };
@@ -146,19 +224,32 @@ fn serve(
     None
 }
 
-/// The JVM owns the lifecycle and the translated page. No token travels in a URL.
+/// Bundled JNI inputs for one encrypted LAN phone handoff.
 #[cfg(target_os = "android")]
-#[expect(unsafe_code, reason = "JNI entry point on the TV pairing worker")]
-#[unsafe(no_mangle)]
-extern "system" fn Java_os_yaai_tv_TvUpdate_phone<'local>(
-    mut unowned: jni::EnvUnowned<'local>,
+struct HandoffArgs<'local> {
+    /// Host object exposing `active(long): boolean`.
     host: jni::objects::JObject<'local>,
+    /// Private LAN IPv4 address string.
     address: jni::objects::JString<'local>,
+    /// IPv4 subnet prefix length.
     prefix: i32,
+    /// Ephemeral 32-byte AES-256 key.
     key: jni::objects::JByteArray<'local>,
+    /// Translated phone HTML page.
     html: jni::objects::JString<'local>,
+    /// Bundled `phone.js` script.
     script: jni::objects::JString<'local>,
+    /// Foreground lifecycle ticket.
     ticket: i64,
+    /// Expected payload schema.
+    kind: PayloadKind,
+}
+
+/// Shared Android JNI driver for one encrypted LAN phone handoff.
+#[cfg(target_os = "android")]
+fn run_phone_handoff<'local>(
+    mut unowned: jni::EnvUnowned<'local>,
+    args: HandoffArgs<'local>,
 ) -> jni::sys::jstring {
     use jni::{
         jni_sig, jni_str,
@@ -166,21 +257,22 @@ extern "system" fn Java_os_yaai_tv_TvUpdate_phone<'local>(
     };
     unowned
         .with_env(|env| -> jni::errors::Result<_> {
-            let key = env.convert_byte_array(&key)?;
-            let address = address.to_string();
+            let key = env.convert_byte_array(&args.key)?;
+            let address = args.address.to_string();
             let page = Page {
                 authority: format!("{address}:8766"),
-                html: &html.to_string(),
-                script: &script.to_string(),
+                html: &args.html.to_string(),
+                script: &args.script.to_string(),
                 key: &key,
+                kind: args.kind,
             };
             let value = address.parse().ok().and_then(|local| {
-                serve(local, u8::try_from(prefix).ok()?, &page, || {
+                serve(local, u8::try_from(args.prefix).ok()?, &page, || {
                     env.call_method(
-                        &host,
+                        &args.host,
                         jni_str!("active"),
                         jni_sig!("(J)Z"),
-                        &[JValue::Long(ticket)],
+                        &[JValue::Long(args.ticket)],
                     )
                     .and_then(jni::objects::JValueOwned::z)
                     .unwrap_or(false)
@@ -191,9 +283,90 @@ extern "system" fn Java_os_yaai_tv_TvUpdate_phone<'local>(
         .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
 }
 
+/// The JVM owns the lifecycle and the translated page. No token travels in a URL.
+#[cfg(target_os = "android")]
+#[expect(unsafe_code, reason = "JNI entry point on the TV pairing worker")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_os_yaai_tv_TvUpdate_phone<'local>(
+    unowned: jni::EnvUnowned<'local>,
+    host: jni::objects::JObject<'local>,
+    address: jni::objects::JString<'local>,
+    prefix: i32,
+    key: jni::objects::JByteArray<'local>,
+    html: jni::objects::JString<'local>,
+    script: jni::objects::JString<'local>,
+    ticket: i64,
+) -> jni::sys::jstring {
+    run_phone_handoff(
+        unowned,
+        HandoffArgs {
+            host,
+            address,
+            prefix,
+            key,
+            html,
+            script,
+            ticket,
+            kind: PayloadKind::GitHubToken,
+        },
+    )
+}
+
+/// Receive a user-supplied Google Cloud OAuth Client ID and Client Secret over the local QR handoff.
+#[cfg(target_os = "android")]
+#[expect(
+    unsafe_code,
+    reason = "JNI entry point on the TV YouTube OAuth setup worker"
+)]
+#[unsafe(no_mangle)]
+extern "system" fn Java_os_yaai_tv_YouTubePhoneSetup_phone<'local>(
+    unowned: jni::EnvUnowned<'local>,
+    host: jni::objects::JObject<'local>,
+    address: jni::objects::JString<'local>,
+    prefix: i32,
+    key: jni::objects::JByteArray<'local>,
+    html: jni::objects::JString<'local>,
+    script: jni::objects::JString<'local>,
+    ticket: i64,
+) -> jni::sys::jstring {
+    run_phone_handoff(
+        unowned,
+        HandoffArgs {
+            host,
+            address,
+            prefix,
+            key,
+            html,
+            script,
+            ticket,
+            kind: PayloadKind::YouTubeOAuth,
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Build a `box=<hex>` form body encrypted with AES-256-GCM.
+    fn seal(key: &[u8], plaintext: &str) -> String {
+        let nonce = [5; 12];
+        let mut tag = [0; 16];
+        let sealed = openssl::symm::encrypt_aead(
+            Cipher::aes_256_gcm(),
+            key,
+            Some(&nonce),
+            b"",
+            plaintext.as_bytes(),
+            &mut tag,
+        )
+        .unwrap();
+        let mut body = String::from("box=");
+        for byte in nonce.into_iter().chain(sealed).chain(tag) {
+            std::fmt::Write::write_fmt(&mut body, format_args!("{byte:02x}")).unwrap();
+        }
+        body
+    }
 
     #[test]
     fn no_public_listener() {
@@ -202,6 +375,7 @@ mod tests {
             html: "",
             script: "",
             key: &[],
+            kind: PayloadKind::GitHubToken,
         };
         assert_eq!(serve(Ipv4Addr::LOCALHOST, 24, &page, || false), None);
     }
@@ -209,33 +383,16 @@ mod tests {
     #[test]
     fn ciphertext_requires_the_qr_key_and_matching_origin() {
         let key = [7; 32];
-        let nonce = [5; 12];
-        let mut tag = [0; 16];
         let token = format!("github_pat_{}", "z".repeat(32));
-        let sealed = openssl::symm::encrypt_aead(
-            Cipher::aes_256_gcm(),
-            &key,
-            Some(&nonce),
-            b"",
-            token.as_bytes(),
-            &mut tag,
-        );
-        assert!(sealed.is_ok());
-        let mut body = String::from("box=");
-        for byte in nonce
-            .into_iter()
-            .chain(sealed.unwrap_or_default())
-            .chain(tag)
-        {
-            assert!(std::fmt::Write::write_fmt(&mut body, format_args!("{byte:02x}")).is_ok());
-        }
-        assert!(open(&[8; 32], body.as_bytes()).is_none());
-        assert!(open(&key, token.as_bytes()).is_none());
+        let body = seal(&key, &token);
+        assert!(open(&[8; 32], body.as_bytes(), PayloadKind::GitHubToken).is_none());
+        assert!(open(&key, token.as_bytes(), PayloadKind::GitHubToken).is_none());
         let page = Page {
             authority: "192.168.1.2:8766".into(),
             html: "",
             script: "",
             key: &key,
+            kind: PayloadKind::GitHubToken,
         };
         let wire = format!(
             "POST /pair HTTP/1.1\r\nHost: {}\r\nOrigin: http://{}\r\nHX-Request: true\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: {}\r\n\r\n{body}",
@@ -254,6 +411,35 @@ mod tests {
             wire.replace("Content-Length:", "Content-Length: 2048\r\nContent-Length:"),
         ] {
             assert!(request(&mut altered.as_bytes(), &page).is_none());
+        }
+    }
+
+    /// Decrypt and strictly validate a user-supplied Google Cloud OAuth client fallback payload.
+    /// spec: docs/specs/youtube-source.spec.md#device-authorization
+    #[test]
+    fn decrypts_and_validates_youtube_oauth_fallback_payload() {
+        let key = [9; 32];
+        let valid = r#"{"clientId":"12345-abc_def.apps.googleusercontent.com","clientSecret":"GOCSPX-secret_value-123"}"#;
+        let body = seal(&key, valid);
+        assert_eq!(
+            open(&key, body.as_bytes(), PayloadKind::YouTubeOAuth).as_deref(),
+            Some(valid)
+        );
+        assert!(open(&[1; 32], body.as_bytes(), PayloadKind::YouTubeOAuth).is_none());
+        assert!(open(&key, body.as_bytes(), PayloadKind::GitHubToken).is_none());
+
+        for bad in [
+            r#"{"clientId":"not-google.example","clientSecret":"GOCSPX-ok"}"#,
+            r#"{"clientId":".apps.googleusercontent.com","clientSecret":"GOCSPX-ok"}"#,
+            r#"{"clientId":"123.apps.googleusercontent.com","clientSecret":""}"#,
+            r#"{"clientId":"123.apps.googleusercontent.com","clientSecret":"bad secret"}"#,
+            r#"{"clientId":"123.apps.googleusercontent.com","clientSecret":"ok","extra":1}"#,
+        ] {
+            let sealed = seal(&key, bad);
+            assert!(
+                open(&key, sealed.as_bytes(), PayloadKind::YouTubeOAuth).is_none(),
+                "unexpectedly accepted {bad}"
+            );
         }
     }
 }

@@ -10,7 +10,7 @@ Run `cargo run --release -p yaai-native --example dusk` for full-speed playback.
 
 ## YouTube proof of concept
 
-Enable YouTube Data API v3 in your Google Cloud project and create an OAuth client of type **TVs and Limited Input devices**. If your consent screen is in testing, add the Google account you plan to use as a test user. Set `YAAI_YOUTUBE_CLIENT_ID` and `YAAI_YOUTUBE_CLIENT_SECRET` in `apps/native/.env`, then launch:
+By default, the desktop app retrieves YouTube TV's OAuth client credentials at runtime from YouTube's TV web app and persists them in the local owner-only SQLite store (`device.sqlite3`) alongside an in-memory cache. To use your own Google Cloud OAuth client instead, enable YouTube Data API v3 in your Google Cloud project, create an OAuth client of type **TVs and Limited Input devices** (adding your Google account as a test user if the consent screen is in testing), and set both `YAAI_YOUTUBE_CLIENT_ID` and `YAAI_YOUTUBE_CLIENT_SECRET` in `apps/native/.env`, then launch:
 
 ```sh
 pnpm --filter @yaai/native dev

@@ -541,9 +541,26 @@ impl Worker {
 
 /// Report which grants the viewer holds, never the credentials.
 /// screen: docs/screens/tv-settings.screen.md#behaviours
+/// spec: docs/specs/youtube-source.spec.md#device-authorization
 fn services(store: &mut ProfileStore, input: &Value, owner: ProfileId) -> Option<Value> {
     use yaai_profile_store::grants::{ClientId, Provider};
-    let youtube = ClientId(input.get("youtube")?.as_str()?.to_owned());
+    let raw_youtube = input.get("youtube")?.as_str()?;
+    let discover = input
+        .get("youtubeDiscover")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let youtube = if raw_youtube.is_empty() && discover {
+        #[cfg(target_os = "android")]
+        {
+            ClientId(crate::youtube::resolved_client_id(store, owner).unwrap_or_default())
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            ClientId(String::new())
+        }
+    } else {
+        ClientId(raw_youtube.to_owned())
+    };
     let twitch = ClientId(input.get("twitch")?.as_str()?.to_owned());
     let mut saved = |provider| {
         store

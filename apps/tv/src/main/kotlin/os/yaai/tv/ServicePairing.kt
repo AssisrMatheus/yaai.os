@@ -28,6 +28,9 @@ internal data class PairingOffer(
         fun updates(address: String, key: String) = PairingOffer(
             R.string.update_phone, key.take(6).uppercase(), address, "http://$address/#$key", R.string.update_paste)
 
+        fun youtubeOAuth(address: String, key: String) = PairingOffer(
+            R.string.yt_oauth_title, key.take(6).uppercase(), address, "http://$address/#$key", R.string.yt_oauth_paste)
+
         fun youtube(code: String, fallback: String): PairingOffer {
             val slug = code.replace(' ', '-')
             return if (slug.matches(Regex("[a-zA-Z0-9-]{1,64}")))
@@ -107,6 +110,18 @@ internal class ServicePairing(
         part<View>(R.id.pair_browser).visibility = View.GONE
         part<View>(R.id.pair_steps).visibility = View.GONE
         if (denied) part<TextView>(R.id.pair_wait).setText(R.string.update_denied)
+        part<Button>(R.id.pair_cancel).requestFocus()
+    }
+
+    // screen: docs/screens/service-pairing.screen.md#data
+    // spec: docs/specs/youtube-source.spec.md#device-authorization
+    fun setupYouTubeOAuth(denied: Boolean) {
+        part<TextView>(R.id.pair_title).setText(R.string.yt_oauth_title)
+        part<TextView>(R.id.pair_scan).setText(R.string.yt_oauth_scan)
+        part<TextView>(R.id.pair_device).setText(R.string.update_link)
+        part<View>(R.id.pair_browser).visibility = View.GONE
+        part<View>(R.id.pair_steps).visibility = View.GONE
+        if (denied) part<TextView>(R.id.pair_wait).setText(R.string.yt_oauth_denied)
         part<Button>(R.id.pair_cancel).requestFocus()
     }
 

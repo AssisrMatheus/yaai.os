@@ -2,7 +2,7 @@
 description: Former combined projector and input controls.
 tags: [screens, tv, old]
 superseded_by: '[[screens/tv-settings.screen#Projector and inputs]]'
-commit: pending
+commit: b471fff8
 ---
 
 # TV settings: Projector and inputs

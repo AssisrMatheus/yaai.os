@@ -2,6 +2,7 @@ package os.yaai.tv
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -22,6 +23,25 @@ class BrowseShelvesTest {
                 assertFalse(showWatchLaterShelf(1, section, visible))
             }
         }
+    }
+
+    // screen: docs/screens/youtube-home.screen.md#tv-collections
+    @Test fun runningTimeShelvesFollowWatchLaterOnVideosHomeOnly() {
+        assertEquals(listOf("short", "medium", "long"), lengthShelves.keys.toList())
+        for (visible in listOf(true, false)) {
+            assertEquals(39, contextReadAfter(0, 1, 0, visible))
+            // A Watch later row that failed or came back empty still leads to the running time shelves.
+            assertEquals(56, contextReadAfter(39, 1, 0, visible))
+            assertEquals(if (visible) 39 else null, contextReadAfter(0, 0, 0, visible))
+            assertNull(contextReadAfter(39, 0, 0, visible))
+            for (kind in listOf(5, 36, 40, 56)) assertNull(contextReadAfter(kind, 1, 0, visible))
+            for (section in youtubeSections.indices.drop(1)) {
+                for (kind in listOf(0, 39)) assertNull(contextReadAfter(kind, 1, section, visible))
+            }
+        }
+        // Without a saved order they keep arrival order among the provider shelves.
+        val arrival = listOf("yt:0", "later", "length:short", "length:medium", "length:long", "yt:1")
+        assertEquals(arrival, arrival.sortedBy { shelfFamily(it, videos = true) })
     }
 
     // screen: docs/screens/tv-home.screen.md#for-you

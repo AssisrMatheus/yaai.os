@@ -199,7 +199,7 @@ internal class BrowseShelves {
             val tail = tails[shelf]
             val target = if (tail != null && (shelf.horizontal || tail.indices.size < grid.columnCount)) tail else {
                 val key = shelf.preferenceKey
-                if (key != shelf.key || key == "videos" || (videos && key == "later")) {
+                if (key != shelf.key || key == "videos" || (videos && (key == "later" || key.startsWith(LENGTH_SHELF)))) {
                     discovered?.takeIf { it.size < 64 }?.put(key, KnownShelf(shelf.title, shelfFamily(shelf.key, videos)))
                 }
                 val rank = shelf.rank

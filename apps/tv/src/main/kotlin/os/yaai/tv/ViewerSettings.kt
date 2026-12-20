@@ -678,7 +678,10 @@ internal class ViewerSettings(
             label("DISCOVERY", R.string.streams_discovery)
         }
         known.putAll(discovered[scope].orEmpty())
-        if (scope == "videos") label("later", R.string.yt_later)
+        if (scope == "videos") {
+            label("later", R.string.yt_later)
+            lengthShelves.forEach { (name, title) -> label(LENGTH_SHELF + name, title) }
+        }
         val order = shelfOrder(prefs, scope)
         val keys = known.keys.sortedBy { order.rank(it, known.getValue(it).family) }.take(64).toMutableList()
         val rows = keys.map { SettingRow(known.getValue(it).title, opens = keys.size > 1) } +

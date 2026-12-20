@@ -2,8 +2,12 @@
 //! spec: docs/specs/youtube-source.spec.md#collections
 
 use super::{Account, Collection, ShelfFeed, SourceError, Video, VideoId};
+use crate::lengths::shelve;
 use serde_json::{Value, json};
 use std::collections::HashSet;
+
+/// Subscription pages read for the running time shelves. Bounds work on the shared account worker.
+const LENGTH_PAGES: usize = 3;
 
 /// Only the worker holds continuation tokens. Replacing the feed drops all of them.
 #[derive(Default)]
@@ -128,6 +132,35 @@ impl Account {
             .map(|video| register(&mut self.videos, video, None))
             .collect();
         Ok(json!({"videos":tiles,"more":self.home.later.is_some()}))
+    }
+
+    /// Fill the running time shelves from a bounded part of the subscription feed.
+    /// spec: docs/specs/youtube-source.spec.md#collections
+    pub(super) fn length_rows(&mut self) -> Result<Value, SourceError> {
+        let mut found = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..LENGTH_PAGES {
+            let page = self.client.subscriptions(&self.token, cursor.as_deref())?;
+            found.extend(page.videos);
+            let next = page
+                .next_page_token
+                .filter(|key| Some(key) != cursor.as_ref());
+            if next.is_none() {
+                break;
+            }
+            cursor = next;
+        }
+        let recordings = found.into_iter().filter(|video| !video.live);
+        let mut tiles = Vec::new();
+        for (length, video) in shelve(recordings, |video| video.duration.as_deref()) {
+            if !self.home.displayed.insert(video.id.clone()) {
+                continue;
+            }
+            let mut tile = register(&mut self.videos, video, None);
+            tile["length"] = json!(length.label());
+            tiles.push(tile);
+        }
+        Ok(json!({"videos":tiles,"more":false}))
     }
 }
 

@@ -1453,7 +1453,7 @@ class HomeActivity : Activity() {
     private fun submit(kind: Int, index: Int) {
         if (busy) return
         busy = true
-        pagingVideos = kind == 5 || kind == 36 || kind == 39 || kind == 40
+        pagingVideos = kind == 5 || kind == 36 || kind == 39 || kind == 40 || kind == 56
         actions.offer(Action(kind, index, request, term, owner))
     }
 
@@ -1825,14 +1825,14 @@ class HomeActivity : Activity() {
                 chooseYouTubeChannel()
                 return@runOnUiThread
             }
-            if (action.kind in listOf(0, 5, 36, 39, 40) && result.has("videos")) {
+            if (action.kind in listOf(0, 5, 36, 39, 40, 56) && result.has("videos")) {
                 if (usesShelves) {
                     status.postOnAnimation { presentVideos(action, result, 0) }
                     return@runOnUiThread
                 }
                 moreAvailable = result.optBoolean("more")
             }
-            if (pagingVideos && action.kind in listOf(5, 36, 39, 40)) {
+            if (pagingVideos && action.kind in listOf(5, 36, 39, 40, 56)) {
                 pagingVideos = false
                 if (!usesShelves && videoLayer != null) {
                     busy = false
@@ -1847,10 +1847,12 @@ class HomeActivity : Activity() {
                     return@runOnUiThread
                 }
             }
-            if (usesShelves && action.kind in listOf(5, 36, 39, 40)) {
+            if (usesShelves && action.kind in listOf(5, 36, 39, 40, 56)) {
                 // A failed background read must not resize the viewport or drop a later input.
                 busy = false
-                if (action.kind != 39) notifyViewer(R.string.yt_more_failed)
+                if (action.kind != 39 && action.kind != 56) notifyViewer(R.string.yt_more_failed)
+                // The page prefetch held back for the context reads starts once their chain ends.
+                if (!readContext(action.kind) && action.kind in listOf(39, 56) && selected >= tabs) prefetchPages(selected - tabs)
                 recheckEdge()
                 videoLayer?.let(::finishDirect)
                 return@runOnUiThread
@@ -2154,18 +2156,28 @@ class HomeActivity : Activity() {
                 warmedRows.shown(action.index)
             }
             39, 40 -> laterAvailable = result.optBoolean("more")
+            // The running time shelves own no cursor and leave the feed's untouched.
+            56 -> Unit
             else -> {
                 moreAvailable = result.optBoolean("more")
                 warmedPage = false
             }
         }
-        if (action.kind == 0 && showWatchLaterShelf(active, section, visibleCategories.any { it.key == "later" })) {
-            submit(39, 0)
-        }
+        val following = readContext(action.kind)
         recheckEdge()
         fillPreview(selected - tabs)
-        if (selected >= tabs) prefetchPages(selected - tabs)
+        // spec: docs/specs/tv-prefetch.spec.md#handover
+        // A queued context read would end a prefetch started here, so the last read of the chain starts it.
+        if (!following && selected >= tabs) prefetchPages(selected - tabs)
         refreshVideoSteps()
+    }
+
+    // screen: docs/screens/youtube-home.screen.md#tv-collections
+    /** Queue the context read that follows this one. False when the chain has ended. */
+    private fun readContext(finished: Int): Boolean {
+        val next = contextReadAfter(finished, active, section, visibleCategories.any { it.key == "later" }) ?: return false
+        submit(next, 0)
+        return true
     }
 
     private fun recheckEdge() {
@@ -2198,6 +2210,8 @@ class HomeActivity : Activity() {
             val row = video.optInt("row", -1)
             val shelf = when {
                 video.optBoolean("later") -> Shelf("later", message(R.string.yt_later))
+                video.optString("length") in lengthShelves ->
+                    Shelf(LENGTH_SHELF + video.getString("length"), message(lengthShelves.getValue(video.getString("length"))))
                 row >= 0 -> Shelf("yt:$row", (video.opt("shelf") as? String)?.takeIf { it.isNotBlank() }
                     ?: message(R.string.youtube), video.optBoolean("horizontal", true))
                 else -> Shelf("videos", message(R.string.youtube), false)

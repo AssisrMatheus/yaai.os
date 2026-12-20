@@ -20,7 +20,7 @@ pub(super) const BROADCASTS: i32 = 52;
 /// Actions that only read. Every other account action discards the buffer first.
 /// spec: docs/specs/tv-prefetch.spec.md#handover
 pub(super) fn reads(action: i32) -> bool {
-    matches!(action, 0 | 1 | 5 | 7 | 28 | 35..=44 | 46..=52)
+    matches!(action, 0 | 1 | 5 | 7 | 28 | 35..=44 | 46..=52 | 56)
 }
 
 /// Route reads that take a matching prefetched response before using the network.

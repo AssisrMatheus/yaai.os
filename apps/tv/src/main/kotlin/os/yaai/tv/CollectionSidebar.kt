@@ -15,6 +15,22 @@ internal val youtubeSections = listOf(R.string.yt_home, R.string.yt_subscription
 internal fun showWatchLaterShelf(active: Int, section: Int, visibleOnHome: Boolean): Boolean =
     (active == 0 && visibleOnHome) || (active == 1 && section == 0)
 
+// screen: docs/screens/youtube-home.screen.md#tv-collections
+/** Running time shelves of Videos → Home, by the name the account worker gives each tile. */
+internal val lengthShelves = mapOf("short" to R.string.yt_length_short, "medium" to R.string.yt_length_medium,
+    "long" to R.string.yt_length_long)
+
+internal const val LENGTH_SHELF = "length:"
+
+// screen: docs/screens/youtube-home.screen.md#tv-collections
+// spec: docs/specs/youtube-source.spec.md#collections
+/** The context read that follows a finished Home page (0) or Watch later row (39), whether or not that row loaded. */
+internal fun contextReadAfter(kind: Int, active: Int, section: Int, visibleOnHome: Boolean): Int? = when {
+    kind == 0 && showWatchLaterShelf(active, section, visibleOnHome) -> 39
+    (kind == 0 || kind == 39) && active == 1 && section == 0 -> 56
+    else -> null
+}
+
 // screen: docs/screens/tv-home.screen.md#library
 // screen: docs/screens/tv-search.screen.md#view
 // screen: docs/screens/youtube-home.screen.md#tv-collections

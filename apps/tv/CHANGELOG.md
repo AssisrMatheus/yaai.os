@@ -1,5 +1,12 @@
 # @yaai/tv
 
+## 0.3.1
+
+### Patch Changes
+
+- 93d930d: Choose a YouTube channel after connecting. Change it later in Settings under Connected services. Recommendations, Watch later and watch history follow the selected channel.
+- ceb37da: Show Watch later on Videos Home and read channel names and upload times directly from compact YouTube cards.
+
 ## 0.3.0
 
 ### Minor Changes

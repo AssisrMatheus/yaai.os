@@ -47,6 +47,8 @@ diesel::table! {
         client_id -> Text,
         /// Refresh token.
         credential -> Text,
+        /// Null until a viewer chooses the owner or a brand channel.
+        page_id -> Nullable<Text>,
     }
 }
 
@@ -201,7 +203,65 @@ fn grant_key(owner: ProfileId, provider: Provider<'_>) -> Result<i64, StoreError
     key(owner)
 }
 
+/// Preserve provider digits verbatim, including leading zeroes.
+// spec: docs/specs/profile-store.spec.md#provider-grants
+fn valid_page(page: &str) -> bool {
+    (1..=32).contains(&page.len()) && page.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 impl ProfileStore {
+    /// Return the chosen channel, an empty string for the owner, or no choice yet.
+    /// spec: docs/specs/profile-store.spec.md#provider-grants
+    ///
+    /// # Errors
+    /// Reports invalid data, a missing grant or a database failure.
+    pub fn youtube_page(
+        &mut self,
+        owner: ProfileId,
+        client: &ClientId,
+    ) -> Result<Option<String>, StoreError> {
+        use profile_youtube as y;
+        let id = grant_key(owner, Provider::YouTube(client))?;
+        let page = y::table
+            .find((id, &client.0))
+            .select(y::page_id)
+            .first::<Option<String>>(&mut self.connection)
+            .optional()?
+            .ok_or(StoreError::InvalidGrant)?;
+        match page.as_deref() {
+            Some("owner") => Ok(Some(String::new())),
+            Some(value) if !valid_page(value) => Err(StoreError::InvalidData),
+            _ => Ok(page),
+        }
+    }
+
+    /// Choose a brand channel, the owner (empty string), or clear the choice.
+    /// spec: docs/specs/profile-store.spec.md#provider-grants
+    ///
+    /// # Errors
+    /// Reports an invalid channel, a missing grant or a database failure.
+    pub fn set_youtube_page(
+        &mut self,
+        owner: ProfileId,
+        client: &ClientId,
+        page: Option<&str>,
+    ) -> Result<(), StoreError> {
+        use profile_youtube as y;
+        let id = grant_key(owner, Provider::YouTube(client))?;
+        let stored = match page {
+            Some("") => Some("owner"),
+            Some(value) if !valid_page(value) => return Err(StoreError::InvalidGrant),
+            _ => page,
+        };
+        let count = diesel::update(y::table.find((id, &client.0)))
+            .set(y::page_id.eq(stored))
+            .execute(&mut self.connection)?;
+        if count != 1 {
+            return Err(StoreError::InvalidGrant);
+        }
+        Ok(())
+    }
+
     /// Replace only this profile's grant, borrowing it so a failed save can be retried.
     /// spec: docs/specs/profile-store.spec.md#provider-grants
     ///
@@ -444,7 +504,7 @@ mod tests {
         store
             .save_grant(owner, &grant)
             .expect("save existing grant");
-        for version in ["20261219000000", "20261212000004"] {
+        for version in ["20261219000001", "20261219000000", "20261212000004"] {
             let reverted = store
                 .connection
                 .revert_last_migration(MIGRATIONS)
@@ -454,6 +514,7 @@ mod tests {
         drop(store);
 
         let mut store = ProfileStore::open(dir.path()).expect("upgrade");
+        assert_eq!(store.youtube_page(owner, &client).expect("unchosen"), None);
         assert_eq!(
             store
                 .load_grant(owner, Provider::YouTube(&client))
@@ -466,6 +527,83 @@ mod tests {
                 .expect("new provider"),
             None
         );
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#provider-grants
+    #[test]
+    fn youtube_page_follows_one_grant_until_disconnect() {
+        let dir = tempfile::tempdir().expect("private fixture");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let a = store.create("A").expect("viewer").id;
+        let b = store.create("B").expect("viewer").id;
+        let tv = ClientId("tv".into());
+        let other = ClientId("other".into());
+        for (owner, client) in [(a, &tv), (a, &other), (b, &tv)] {
+            store
+                .save_grant(owner, &youtube(client, "initial"))
+                .expect("grant");
+        }
+        let brand = "01234567890123456789012345678901";
+        store.set_youtube_page(a, &tv, Some(brand)).expect("brand");
+        store.set_youtube_page(a, &other, Some("")).expect("owner");
+        store
+            .save_grant(a, &youtube(&tv, "rotated"))
+            .expect("rotate");
+        drop(store);
+        let mut store = ProfileStore::open(dir.path()).expect("restart");
+        assert_eq!(store.youtube_page(a, &tv).unwrap().as_deref(), Some(brand));
+        assert_eq!(store.youtube_page(a, &other).unwrap().as_deref(), Some(""));
+        assert_eq!(store.youtube_page(b, &tv).unwrap(), None);
+        store.set_youtube_page(a, &other, None).expect("clear");
+        assert_eq!(store.youtube_page(a, &other).unwrap(), None);
+        store
+            .remove_grant(a, Provider::YouTube(&tv))
+            .expect("disconnect");
+        assert!(matches!(
+            store.youtube_page(a, &tv),
+            Err(StoreError::InvalidGrant)
+        ));
+        assert!(matches!(
+            store.set_youtube_page(a, &tv, Some("1")),
+            Err(StoreError::InvalidGrant)
+        ));
+        store
+            .save_grant(a, &youtube(&tv, "replacement"))
+            .expect("reconnect");
+        assert_eq!(store.youtube_page(a, &tv).unwrap(), None);
+    }
+
+    /// spec: docs/specs/profile-store.spec.md#provider-grants
+    #[test]
+    fn invalid_youtube_pages_fail_at_both_storage_boundaries() {
+        use super::profile_youtube as y;
+        let dir = tempfile::tempdir().expect("private fixture");
+        let mut store = ProfileStore::open(dir.path()).expect("open");
+        let a = store.create("A").expect("viewer").id;
+        let tv = ClientId("tv".into());
+        store
+            .save_grant(a, &youtube(&tv, "initial"))
+            .expect("grant");
+        store.set_youtube_page(a, &tv, Some("1")).expect("brand");
+        for page in [" 1", "1\0", "١", "12a", "012345678901234567890123456789012"] {
+            assert!(matches!(
+                store.set_youtube_page(a, &tv, Some(page)),
+                Err(StoreError::InvalidGrant)
+            ));
+            assert!(
+                diesel::update(y::table)
+                    .set(y::page_id.eq(page))
+                    .execute(&mut store.connection)
+                    .is_err()
+            );
+        }
+        assert!(store.set_youtube_page(a, &tv, Some("owner")).is_err());
+        assert_eq!(store.youtube_page(a, &tv).unwrap().as_deref(), Some("1"));
+        store.connection.batch_execute("PRAGMA ignore_check_constraints = ON; UPDATE profile_youtube SET page_id = 'invalid';").expect("corrupt fixture");
+        assert!(matches!(
+            store.youtube_page(a, &tv),
+            Err(StoreError::InvalidData)
+        ));
     }
 
     /// spec: docs/specs/profile-store.spec.md#provider-grants

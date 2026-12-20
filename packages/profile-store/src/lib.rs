@@ -959,6 +959,7 @@ mod tests {
         drop(store);
         let mut conn = fixture(dir.path());
         for version in [
+            "20261219000001",
             "20261219000000",
             "20261212000004",
             "20261212000003",

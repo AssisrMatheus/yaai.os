@@ -193,6 +193,7 @@ fn branding(token: &AccessToken, id: &str) -> Result<Value, SourceError> {
         endpoint: url.as_str(),
         body: None,
         bearer: Some(&token.bearer),
+        page: None,
         user_agent: None,
         timeout: THUMBNAIL_TIMEOUT,
         limit: RESPONSE_LIMIT,

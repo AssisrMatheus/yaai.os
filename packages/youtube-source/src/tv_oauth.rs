@@ -330,6 +330,7 @@ fn fetch_text(endpoint: &str, limit: usize) -> Result<String, SourceError> {
         endpoint,
         body: None,
         bearer: None,
+        page: None,
         user_agent: Some(TV_USER_AGENT),
         timeout: REQUEST_TIMEOUT,
         limit,

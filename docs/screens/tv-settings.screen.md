@@ -57,6 +57,8 @@ Settings → Shelf order lists Home, Library, Videos and Live. Select a shelf an
 Open Appearance for scale, density, material, motion and primary color. Preview each color while browsing. Confirm to save for this viewer alone or go Back to discard the preview. Open Playback for speed. Open Subtitles for everything about subtitles.
 YouTube has separate community choices. Home categories chooses which of Continue watching, Recently added, YouTube and Watch later appear on Home and manages pinned libraries. Shelf order alone sets where they appear. Watch later reads Hidden and offers no choice while YouTube is hidden. The only visible feed offers none either.
 Offer Switch profile and Connected services. Choose a service to connect, manage library shortcuts or confirm disconnection for this viewer only.
+Under Connected services → YouTube, offer Change channel for connected viewers. Open [[screens/youtube-channel-picker.screen]] without disconnecting.
+
 Connected services lists Plex, Jellyfin, YouTube, Twitch and Live TV. Show the active viewer’s saved connection status without contacting providers. Offer Connect through the same [[screens/service-pairing.screen]] flows, or Open and confirmed Disconnect for saved accounts. Retain library shortcut management. Return focus to the service on cancellation or disconnect. Background updates cannot move focus outside Settings. See [[screens/youtube-library.screen]].
 
 For Live TV offer Add source when empty. With a saved source, show M3U or Xtream, Open guide, Edit source, Replace source and Delete source. Reuse the private [[screens/live-tv.screen]] form. Confirm deletion with the effect on channels and saved choices. Default to Cancel. Refresh after changes.

@@ -24,6 +24,8 @@ The adapter reads and changes the signed-in household account for [[screens/yout
 
 ### Liked videos
 
+For a selected brand channel follow [[specs/youtube-source.spec#Channel selection]]. The following Data API contract applies to the owner.
+
 - Use authorized `videos.list` with `myRating=like` and `part=snippet`. Return the provider's order, video identifiers, titles, optional thumbnails and pagination token. Build an external watch URL from a validated identifier.
 
 ### Transport
@@ -35,6 +37,12 @@ On Android, cancel superseded collection reads while awaiting headers or body by
 - Keep the paired exchange separate. Use the existing OpenSSL and Hyper stack with a dedicated trust store and asynchronous TLS through tokio-openssl as specified in [[specs/television-oauth.spec]].
 - Send the bearer token only to `www.googleapis.com`, `www.youtube.com` and `s.youtube.com`.
 - Load optional JPEG video thumbnails from approved YouTube image hosts and video-thumbnail paths. Accept channel branding from HTTPS yt3.googleusercontent.com and yt3.ggpht.com only. Never send authorization headers or follow redirects for images. Limit the request duration and downloaded body. Treat absent, rejected and unavailable artwork as the same fallback.
+
+### Channel selection
+
+On Android TV request `account/accounts_list` with owner and brand accounts, without personas. Read enabled channel names, handles and page IDs only from direct account items in the first account section. Treat the selected owner without a page token as the default. Never expose page tokens to the UI. Bind each choice to the latest list for this viewer. After sign-in and on the first Home read without a saved choice, offer the picker in [[screens/youtube-channel-picker.screen]]. Settings can request it again.
+
+Persist the selection per grant under [[specs/profile-store.spec#Provider grants]]. Restore before the first read, preserve through renewal and discard account caches, cursors and playback state on change. As in MediaServiceCore YouTubeSignInService, send the selected numeric `X-Goog-Pageid` with authenticated YouTube TV requests including player, playback and watch time. Omit it for the owner, account enumeration, OAuth and public requests. Use the signed TV `VLLL` list for a brand channel’s likes to avoid reading the owner’s likes.
 
 ### Authorized TV endpoints
 
@@ -153,6 +161,8 @@ On explicit request resolve the selected video's live chat continuation from TV 
 - The signed-in YouTube Home feed is an explicitly configured source. Exclude unrelated suggestions outside it, related videos, advertising, inferred preferences or stream resolution.
 
 ## Covers
+
+- `packages/youtube-source/src/tv/identities.rs`
 
 - `apps/tv/build.gradle.kts`
 - `apps/tv/src/main/kotlin/os/yaai/tv/YouTubeRegistration.kt`

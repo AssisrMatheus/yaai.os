@@ -68,6 +68,7 @@ impl ChatRequest<'_> {
             endpoint: &format!("{INNERTUBE_URL}{path}?prettyPrint=false"),
             body: Some(Body::Json(&body)),
             bearer: Some(&token.bearer),
+            page: token.page.as_deref(),
             user_agent: Some(TV_USER_AGENT),
             timeout: REQUEST_TIMEOUT,
             limit: INNERTUBE_LIMIT,

@@ -454,6 +454,8 @@ pub(crate) const TV: &[Message<'static>] = &[
     Message::TvYtAddedLater,
     Message::TvYtChangeFailed,
     Message::TvYtChannel,
+    Message::TvYtChooseChannel,
+    Message::TvYtSwitchChannel,
     Message::TvYtCheck,
     Message::TvYtConnectionFailed,
     Message::TvYtUnpaired,

@@ -122,6 +122,7 @@ internal enum class Service(val title: Int, val key: String, val icon: Int) {
             else -> listOf(R.string.retry)
         }
         state.isNull(key) -> listOf(R.string.retry, R.string.disconnect)
+        this == YOUTUBE && state.optBoolean(key) -> listOf(R.string.open_item, R.string.yt_switch_channel, R.string.disconnect)
         state.optBoolean(key) -> listOf(R.string.open_item, R.string.disconnect)
         else -> listOf(R.string.connect)
     }
@@ -139,6 +140,7 @@ internal class ViewerSettings(
     private val renameViewer: (String, (Boolean) -> Unit) -> Unit,
     private val clearSearches: ((Boolean) -> Unit) -> Unit = { it(false) },
     private val youtube: (Boolean) -> Unit = {},
+    private val changeChannel: () -> Unit = {},
     private val twitch: (Int) -> Unit = {},
     private val remote: LanRemote? = null,
     private val saver: Screensaver? = null,
@@ -432,7 +434,7 @@ internal class ViewerSettings(
                     val disconnect = action == R.string.disconnect
                     when (service) {
                         Service.TV -> manageTv(action, false) {}
-                        Service.YOUTUBE -> youtube(disconnect)
+                        Service.YOUTUBE -> if (action == R.string.yt_switch_channel) changeChannel() else youtube(disconnect)
                         Service.TWITCH -> twitch(action)
                         Service.PLEX, Service.JELLYFIN -> services(service == Service.PLEX, disconnect)
                     }

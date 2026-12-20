@@ -17,7 +17,10 @@ mod comments;
 mod feeds;
 pub use feeds::SearchChannel;
 mod home;
+mod identities;
 pub use home::{HomePage, HomeRow, ShelfFeed};
+pub use identities::Identity;
+pub(super) use identities::{channel_likes, valid_page};
 
 pub use actions::{ChannelPage, PlaylistOption, RecordingLabels, VideoChannel};
 pub use comments::{Comment, CommentId, CommentPage, Comments};
@@ -328,6 +331,7 @@ impl super::YouTubeClient {
             endpoint: &format!("{INNERTUBE_URL}player?prettyPrint=false"),
             body: Some(Body::Json(body.as_bytes())),
             bearer: Some(&token.bearer),
+            page: token.page.as_deref(),
             user_agent: Some(HISTORY_AGENT),
             timeout: REQUEST_TIMEOUT,
             limit: INNERTUBE_LIMIT,
@@ -355,6 +359,7 @@ impl super::YouTubeClient {
                 endpoint: address.as_str(),
                 body: None,
                 bearer: Some(&token.bearer),
+                page: token.page.as_deref(),
                 user_agent: Some(TV_USER_AGENT),
                 timeout: REQUEST_TIMEOUT,
                 limit: INNERTUBE_LIMIT,
@@ -384,6 +389,7 @@ fn post_tv(token: &AccessToken, path: &str, request: &Value) -> Result<Value, So
         endpoint: &endpoint,
         body: Some(Body::Json(&body)),
         bearer: Some(&token.bearer),
+        page: token.page.as_deref(),
         user_agent: Some(TV_USER_AGENT),
         timeout: REQUEST_TIMEOUT,
         limit: INNERTUBE_LIMIT,

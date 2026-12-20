@@ -52,6 +52,8 @@ struct Account {
     client: YouTubeClient,
     /// Never returned to the presentation layer.
     token: AccessToken,
+    /// Most recent channel list for this session.
+    picker: Option<(i32, Vec<yaai_youtube_source::Identity>)>,
     /// Refresh before an expiring grant interrupts a long playback session.
     issued: std::time::Instant,
     /// Resolve activation against this batch only.
@@ -95,6 +97,7 @@ impl Account {
         Self {
             client,
             token,
+            picker: None,
             issued: worker_time(),
             videos: Vec::new(),
             channels: Vec::new(),
@@ -293,6 +296,25 @@ impl Account {
 
     /// Load a collection or query and verify an explicit vote.
     fn request(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
+        // spec: docs/specs/youtube-source.spec.md#channel-selection
+        if action == 54 {
+            use std::sync::atomic::{AtomicI32, Ordering};
+            static NEXT: AtomicI32 = AtomicI32::new(1);
+            self.picker = None;
+            let identities = self.token.identities()?;
+            let ticket = NEXT.fetch_add(1, Ordering::Relaxed);
+            let rows = identities
+                .iter()
+                .map(|item| {
+                    json!({
+                        "name":item.name, "handle":item.handle, "image":item.image,
+                        "selected": self.token.is_current(item)
+                    })
+                })
+                .collect::<Vec<_>>();
+            self.picker = Some((ticket, identities));
+            return Ok(json!({"identities":rows,"ticket":ticket}));
+        }
         // spec: docs/specs/tv-prefetch.spec.md#youtube-worker
         if !ahead::reads(action) {
             self.ahead.clear();

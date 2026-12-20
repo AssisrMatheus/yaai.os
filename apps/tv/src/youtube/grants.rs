@@ -283,6 +283,8 @@ pub(super) struct Viewer {
     challenge: Option<(DeviceCode, Instant)>,
     /// Retry an interrupted save before exchanging another credential.
     pending: Option<AccessToken>,
+    /// False until this grant has an explicit channel.
+    chosen: bool,
 }
 
 impl Viewer {
@@ -319,6 +321,7 @@ impl Viewer {
             session: None,
             challenge: None,
             pending: None,
+            chosen: false,
         })
     }
 
@@ -588,7 +591,13 @@ impl Viewer {
                 },
             )
             .map_err(|_| SourceError::InvalidResponse)?;
-        let token = self.pending.take().ok_or(SourceError::InvalidResponse)?;
+        let page = self
+            .store
+            .youtube_page(self.owner, &ClientId(self.client.client_id().to_owned()))
+            .map_err(|_| SourceError::InvalidResponse)?;
+        let mut token = self.pending.take().ok_or(SourceError::InvalidResponse)?;
+        token.select_page(page.as_deref().unwrap_or_default())?;
+        self.chosen = page.is_some();
         if let Some(account) = &mut self.session {
             account.token = token;
             account.issued = worker_time();
@@ -649,7 +658,7 @@ impl Viewer {
                 self.challenge = None;
                 self.pending = Some(token);
                 self.commit()?;
-                Ok(json!({"connected":true}))
+                Ok(json!({"connected":true,"chooseChannel":!self.chosen}))
             }
             PollOutcome::Pending => {
                 let (code, _) = self
@@ -739,6 +748,36 @@ impl Viewer {
         }
     }
 
+    /// Consume only this viewer's most recent channel list and reset all channel-bound state.
+    /// spec: docs/specs/youtube-source.spec.md#channel-selection
+    fn choose_channel(&mut self, index: i32, ticket: &str) -> Result<Value, SourceError> {
+        let invalid = SourceError::InvalidQuery;
+        let account = self.session.as_mut().ok_or(invalid)?;
+        let (_, rows) = account
+            .picker
+            .as_ref()
+            .filter(|(key, _)| ticket.parse::<i32>() == Ok(*key))
+            .ok_or(invalid)?;
+        let page = rows
+            .get(usize::try_from(index).map_err(|_| invalid)?)
+            .ok_or(invalid)?
+            .page();
+        let mut token = account.token.clone();
+        token.select_page(page)?;
+        self.store
+            .set_youtube_page(
+                self.owner,
+                &ClientId(self.client.client_id().to_owned()),
+                Some(page),
+            )
+            .map_err(|_| SourceError::InvalidResponse)?;
+        let issued = account.issued;
+        *account = Account::new(self.client.clone(), token);
+        account.issued = issued;
+        self.chosen = true;
+        Ok(json!({"channelSaved":true}))
+    }
+
     /// Only definitive revocation retires a stored grant. Client switches clear the active
     /// in-memory session so subsequent sign-in is unblocked and stale refresh tokens cannot
     /// be sent to the replacement client.
@@ -753,7 +792,21 @@ impl Viewer {
         if matches!(action, 10..=13) {
             return self.pairing(action, current);
         }
-        let result = self.request(action, index, term, handoff);
+        if action == 55 {
+            if !current() {
+                return Err(SourceError::InvalidQuery.into());
+            }
+            return self
+                .choose_channel(index, term)
+                .map_err(WorkerError::Source);
+        }
+        let mut result = self.request(action, index, term, handoff);
+        if action == 0
+            && !self.chosen
+            && let Ok(reply) = &mut result
+        {
+            reply["chooseChannel"] = json!(true);
+        }
         if let Err(error) = &result {
             match error {
                 WorkerError::Source(SourceError::Revoked) => {

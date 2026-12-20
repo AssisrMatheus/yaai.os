@@ -168,6 +168,8 @@ fn key(request: &Request<'_>) -> Key {
     let mut hash = Sha256::new();
     hash.update(request.endpoint.as_bytes());
     hash.update([0]);
+    hash.update(request.page.unwrap_or_default().as_bytes());
+    hash.update([0]);
     hash.update(request.user_agent.unwrap_or_default().as_bytes());
     hash.update([0]);
     match request.body {
@@ -292,6 +294,7 @@ mod tests {
             endpoint: "https://www.youtube.com/youtubei/v1/browse",
             body: Some(Body::Json(body)),
             bearer: Some("fixture"),
+            page: None,
             user_agent: Some("TV client"),
             timeout: crate::REQUEST_TIMEOUT,
             limit: crate::RESPONSE_LIMIT,
@@ -456,6 +459,13 @@ mod tests {
             ..request(b"a")
         };
         assert_eq!(key(&request(b"a")), key(&other));
+        assert_ne!(
+            key(&other),
+            key(&Request {
+                page: Some("123"),
+                ..other
+            })
+        );
         let form = Request {
             body: Some(Body::Form(b"a")),
             ..request(b"a")

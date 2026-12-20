@@ -398,6 +398,8 @@
   "yt-added-later": "Added to Watch later",
   "yt-change-failed": "Couldn’t confirm with YouTube. Try again.",
   "yt-channel": "Channel",
+  "yt-choose-channel": "Choose a YouTube channel",
+  "yt-switch-channel": "Change channel",
   "yt-check": "Checking YouTube…",
   "yt-connection-failed": "Couldn’t connect to YouTube. Check your connection and try again.",
   "yt-unpaired": "This build is missing the YouTube TV registration.",

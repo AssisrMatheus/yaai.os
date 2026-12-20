@@ -42,6 +42,12 @@ fn prepare(client: &Client, request: &Request<'_>) -> Result<HttpRequest, Source
     }
     if let Some(token) = request.bearer {
         builder = builder.bearer_auth(token);
+        if let Some(page) = request.page {
+            let mut value = reqwest::header::HeaderValue::from_str(page)
+                .map_err(|_| SourceError::InvalidResponse)?;
+            value.set_sensitive(true);
+            builder = builder.header("X-Goog-Pageid", value);
+        }
     }
     builder
         .timeout(request.timeout)
@@ -175,6 +181,7 @@ mod tests {
             endpoint: TOKEN_URL,
             body: Some(Body::Form(b"sample=a%26b")),
             bearer: None,
+            page: None,
             user_agent: None,
             timeout: REQUEST_TIMEOUT,
             limit: RESPONSE_LIMIT,
@@ -191,6 +198,7 @@ mod tests {
             endpoint: "https://www.youtube.com/youtubei/v1/browse",
             body: Some(Body::Json(b"{}")),
             bearer: Some("private-value"),
+            page: Some("123456789"),
             user_agent: Some("TV client"),
             ..form
         };
@@ -199,6 +207,8 @@ mod tests {
         assert_eq!(wire.headers()[USER_AGENT], "TV client");
         assert_eq!(wire.headers()[AUTHORIZATION], "Bearer private-value");
         assert!(wire.headers()[AUTHORIZATION].is_sensitive());
+        assert_eq!(wire.headers()["X-Goog-Pageid"], "123456789");
+        assert!(wire.headers()["X-Goog-Pageid"].is_sensitive());
         assert!(!format!("{wire:?}").contains("private-value"));
         assert_eq!(wire.timeout(), Some(&REQUEST_TIMEOUT));
         let invalid = Request {
@@ -218,6 +228,7 @@ mod tests {
             endpoint: "https://i.ytimg.com/vi/abc/hqdefault.jpg",
             body: None,
             bearer: None,
+            page: None,
             user_agent: None,
             timeout: THUMBNAIL_TIMEOUT,
             limit: THUMBNAIL_LIMIT,
@@ -247,6 +258,7 @@ mod tests {
             endpoint: "https://www.youtube.com/",
             body: None,
             bearer: Some("fixture"),
+            page: None,
             user_agent: None,
             timeout: REQUEST_TIMEOUT,
             limit: RESPONSE_LIMIT,

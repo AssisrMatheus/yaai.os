@@ -26,8 +26,8 @@ mod tv_oauth;
 
 pub use tv::{
     ChannelPage, Collection, Comment, CommentId, CommentPage, Comments, HomePage, HomeRow,
-    LiveChatMessage, LiveChatPage, PlaybackNonce, PlaybackSession, PlaylistOption, Rating,
-    RecordingLabels, SearchChannel, ShelfFeed, VideoChannel, VideoId,
+    Identity, LiveChatMessage, LiveChatPage, PlaybackNonce, PlaybackSession, PlaylistOption,
+    Rating, RecordingLabels, SearchChannel, ShelfFeed, VideoChannel, VideoId,
 };
 pub use tv_oauth::{CachedTvRegistration, TV_CLIENT_CACHE_TTL, TvOAuthCache};
 
@@ -116,6 +116,9 @@ pub struct AccessToken {
     /// Credential for authorized API calls.
     #[serde(rename = "access_token")]
     bearer: String,
+    /// Selected TV brand channel. The token endpoint cannot choose a page.
+    #[serde(skip)]
+    page: Option<String>,
     /// Optional credential for obtaining a replacement access token.
     refresh_token: Option<String>,
     /// Granted scopes when the provider includes them.
@@ -356,6 +359,9 @@ impl YouTubeClient {
         token: &AccessToken,
         page_token: Option<&str>,
     ) -> Result<VideoPage, SourceError> {
+        if token.page.is_some() {
+            return tv::channel_likes(token, page_token);
+        }
         Self::videos_page(token, page_token, ("myRating", "like"))
     }
 
@@ -380,6 +386,7 @@ impl YouTubeClient {
             endpoint: request.as_str(),
             body: None,
             bearer: Some(&token.bearer),
+            page: None,
             user_agent: None,
             timeout: REQUEST_TIMEOUT,
             limit: RESPONSE_LIMIT,
@@ -409,6 +416,7 @@ pub fn thumbnail(url: &str) -> Option<Vec<u8>> {
         endpoint: url.as_str(),
         body: None,
         bearer: None,
+        page: None,
         user_agent: None,
         timeout: THUMBNAIL_TIMEOUT,
         limit: THUMBNAIL_LIMIT,
@@ -465,6 +473,8 @@ struct Request<'a> {
     body: Option<Body<'a>>,
     /// Access token, sent only to approved account hosts.
     bearer: Option<&'a str>,
+    /// Numeric identity on signed `YouTube` TV requests only.
+    page: Option<&'a str>,
     /// Client identity the endpoint expects.
     user_agent: Option<&'a str>,
     /// Bound on connection and the whole transfer.
@@ -482,6 +492,7 @@ fn post_form(endpoint: &str, fields: &[(&str, &str)]) -> Result<Response, Source
         endpoint,
         body: Some(Body::Form(body.as_bytes())),
         bearer: None,
+        page: None,
         user_agent: None,
         timeout: REQUEST_TIMEOUT,
         limit: RESPONSE_LIMIT,
@@ -495,6 +506,13 @@ fn perform(request: &Request<'_>) -> Result<Response, SourceError> {
         return Err(SourceError::InvalidResponse);
     }
     if request.bearer.is_some() && !bearer_host(request.endpoint) {
+        return Err(SourceError::InvalidResponse);
+    }
+    if let Some(page) = request.page
+        && (request.bearer.is_none()
+            || !request.endpoint.starts_with("https://www.youtube.com/")
+            || !tv::valid_page(page))
+    {
         return Err(SourceError::InvalidResponse);
     }
     read_ahead::through(request, || transfer(request))
@@ -528,6 +546,11 @@ fn transfer(request: &Request<'_>) -> Result<Response, SourceError> {
     if let Some(token) = request.bearer {
         headers
             .append(&format!("Authorization: Bearer {token}"))
+            .map_err(redact_transport)?;
+    }
+    if let Some(page) = request.page {
+        headers
+            .append(&format!("X-Goog-Pageid: {page}"))
             .map_err(redact_transport)?;
     }
     easy.http_headers(headers).map_err(redact_transport)?;

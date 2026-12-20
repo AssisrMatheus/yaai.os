@@ -398,6 +398,8 @@
   "yt-added-later": "Ajoutée à À regarder plus tard",
   "yt-change-failed": "Impossible de confirmer avec YouTube. Réessayez.",
   "yt-channel": "Chaîne",
+  "yt-choose-channel": "Choisir une chaîne YouTube",
+  "yt-switch-channel": "Changer de chaîne",
   "yt-check": "Vérification auprès de YouTube…",
   "yt-connection-failed": "Impossible de se connecter à YouTube. Vérifiez votre connexion et réessayez.",
   "yt-unpaired": "La configuration YouTube TV manque dans cette version.",

@@ -55,6 +55,8 @@ Activate Sign in, then enter the code at the verification address. The address c
 
 ### TV connection
 
+After connecting, open [[screens/youtube-channel-picker.screen]] once before continuing. Keep the chosen channel for this viewer until they change it in Settings or disconnect.
+
 Use [[screens/service-pairing.screen]] for SmartTube’s TV activation flow. Show a large user code, the manual address yt.be/activate, and a locally generated QR for https://youtube.com/qr/activate/ followed by the hyphenated code. Scanning pre-fills the code. Offer to open the same link in a browser. Keep polling until approval, cancellation, failure or expiry. Never send the code to an external QR service.
 
 Connect goes directly to Google using [[specs/youtube-source.spec#Device authorization]] (retrieving YouTube TV’s OAuth credentials automatically as SmartTube does). Only if YouTube TV’s OAuth credentials are unavailable and no custom fallback client is saved, open the phone QR handoff ([[screens/service-pairing.screen#Data]]) so the viewer can create and paste their own Google Cloud OAuth Client ID and Client Secret, save it in local SQLite, and continue directly into Google sign-in. Never ask for files or enrollment.

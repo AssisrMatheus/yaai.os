@@ -1507,6 +1507,46 @@ class HomeActivity : Activity() {
     // screen: docs/screens/youtube-library.screen.md#tv-connection
     private var serviceRequest: Long? = null
 
+    // screen: docs/screens/youtube-channel-picker.screen.md
+    private var channelPicker: YouTubeChannelPicker? = null
+    private val channelPrompts = ChannelPrompts<Action>()
+
+    private fun chooseYouTubeChannel(fromSettings: Boolean = false, paired: Boolean = false) {
+        val viewerId = owner
+        val generation = request
+        channelPrompts.open(viewerId)
+        startAccount()
+        val picker = YouTubeChannelPicker(this, scale, viewerPrimary(), glass, { url, publish ->
+            artwork.execute {
+                val bitmap = thumbnail(url)?.let { videoBitmap(it, 352) }
+                if (bitmap != null) runOnUiThread { publish(bitmap) }
+            }
+        }, { kind, index, ticket ->
+            val action = Action(kind, index, generation, ticket, viewerId)
+            channelPrompts.pending = action
+            actions.offer(action)
+        }) { saved ->
+            channelPrompts.pending = null
+            channelPicker = null
+            if (owner == viewerId && request == generation && !isDestroyed) {
+                if (saved) {
+                    HeadStart.clear()
+                    preparedRecording = null
+                    tabIntent = null
+                    dropQueuedPrefetch()
+                }
+                when {
+                    fromSettings -> returnToYouTubeService()
+                    active == 7 -> refreshStreams()
+                    paired || active == 1 -> openFeed()
+                    else -> enterHome()
+                }
+            }
+        }
+        channelPicker = picker
+        dialog = picker.open()
+    }
+
     private fun youtubeService(disconnect: Boolean) {
         setupReturn = null
         if (disconnect) {
@@ -1630,7 +1670,12 @@ class HomeActivity : Activity() {
         when {
             result.optBoolean("savedClient") -> beginYouTube()
             result.optBoolean("needClient") -> setupYouTubePhone(action, denied = result.optBoolean("clientDenied"))
-            result.optBoolean("connected") -> { setupReturn = null; signedIn = true; if (active == 7) refreshStreams() else openFeed() }
+            result.optBoolean("connected") -> {
+                setupReturn = null
+                signedIn = true
+                if (result.optBoolean("chooseChannel")) chooseYouTubeChannel(paired = true)
+                else if (active == 7) refreshStreams() else openFeed()
+            }
             result.optBoolean("disconnected") -> {
                 rememberStream(forget = "youtube:")
                 signedIn = false
@@ -1676,6 +1721,10 @@ class HomeActivity : Activity() {
                 return@runOnUiThread
             }
             if (action.viewerId != owner || isDestroyed) return@runOnUiThread
+            if (action.kind == 54 || action.kind == 55) {
+                if (channelPrompts.accepts(action, action.generation, request)) channelPicker?.reply(action.kind, result)
+                return@runOnUiThread
+            }
             if (action.kind == 46) {
                 receiveCredit(action, result)
                 return@runOnUiThread
@@ -1771,6 +1820,11 @@ class HomeActivity : Activity() {
             if (action.generation != request || isDestroyed) return@runOnUiThread
             if (action.kind == 0) signedIn = result.has("videos")
             if (action.kind == 0 && signedIn) serviceRequest = null
+            if (action.kind == 0 && signedIn && result.optBoolean("chooseChannel") &&
+                active in 0..1 && channelPrompts.shouldAsk(owner) && !settings.visible && videoLayer == null && dialog?.isShowing != true) {
+                chooseYouTubeChannel()
+                return@runOnUiThread
+            }
             if (action.kind in listOf(0, 5, 36, 39, 40) && result.has("videos")) {
                 if (usesShelves) {
                     status.postOnAnimation { presentVideos(action, result, 0) }
@@ -5206,7 +5260,8 @@ class HomeActivity : Activity() {
         { profilePicker() }, { plex, forget -> openLibrary(plex, forget = forget, fromSettings = true) },
         { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
         readServices = ::readServices, manageTv = ::manageTv,
-        renameViewer = ::renameViewer, clearSearches = ::clearSearches, youtube = ::youtubeService, twitch = ::twitchService, remote = remote, saver = saver, save = ::storePreferences)
+        renameViewer = ::renameViewer, clearSearches = ::clearSearches, youtube = ::youtubeService,
+        changeChannel = { chooseYouTubeChannel(fromSettings = true) }, twitch = ::twitchService, remote = remote, saver = saver, save = ::storePreferences)
 
     // screen: docs/screens/tv-settings.screen.md#edit-profile
     private fun clearSearches(done: (Boolean) -> Unit) {
@@ -6255,6 +6310,8 @@ class HomeActivity : Activity() {
     }
 
     private fun clearProfilePresentation() {
+        channelPrompts.pending = null
+        channelPicker = null
         HeadStart.clear()
         preparedRecording = null
         tabIntent = null

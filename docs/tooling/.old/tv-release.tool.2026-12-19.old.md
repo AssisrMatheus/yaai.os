@@ -2,7 +2,7 @@
 description: Build the signed universal TV APK locally and publish a verified Changesets release.
 tags: [tooling, tv, release, old]
 superseded_by: '[[tooling/tv-release.tool#Options]]'
-commit: pending
+commit: 2eee407
 ---
 
 ## Options

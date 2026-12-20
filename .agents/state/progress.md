@@ -1,5 +1,6 @@
 # Progress
 
+- T-160 open, main owns release and Shield verification. Open 3, blocked 1, done 156.
 - T-157 through T-159 accepted. [YouTube channels](handoff/2026-12-19-youtube-channels.md). Open 2, blocked 1, done 156.
 - T-155 and T-156 accepted. [YouTube registration](handoff/2026-12-19-youtube-registration.md). Open 2, blocked 1, done 153.
 - T-154 accepted. [Stable Home entry](handoff/2026-12-19-home-entry.md) installed on Shield. Open 2, blocked 1, done 151.

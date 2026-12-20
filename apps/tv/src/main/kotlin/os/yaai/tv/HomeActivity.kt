@@ -683,6 +683,7 @@ class HomeActivity : Activity() {
             else -> ""
         }
         shelves.order = shelfOrder(preferences, scope)
+        shelves.videos = scope == "videos"
         shelves.discovered = if (scope.isEmpty()) null else settings.discovered.getOrPut(scope) { linkedMapOf() }
     }
 
@@ -772,7 +773,10 @@ class HomeActivity : Activity() {
                 }
             }
             PrefetchRoute.LIBRARY -> warmLibrary("catalog", viewer = viewer)
-            PrefetchRoute.VIDEOS -> warmAccount(Warm.FEED, 0, viewer = viewer)
+            PrefetchRoute.VIDEOS -> {
+                warmAccount(Warm.FEED, 0, viewer = viewer)
+                warmAccount(Warm.FEED, 2, viewer = viewer)
+            }
             PrefetchRoute.LIVE -> {
                 warmAccount(Warm.BROADCASTS, 41, viewer = viewer)
                 if (viewer == owner) {
@@ -2101,7 +2105,9 @@ class HomeActivity : Activity() {
                 warmedPage = false
             }
         }
-        if (active == 0 && action.kind == 0 && visibleCategories.any { it.key == "later" }) submit(39, 0)
+        if (action.kind == 0 && showWatchLaterShelf(active, section, visibleCategories.any { it.key == "later" })) {
+            submit(39, 0)
+        }
         recheckEdge()
         fillPreview(selected - tabs)
         if (selected >= tabs) prefetchPages(selected - tabs)

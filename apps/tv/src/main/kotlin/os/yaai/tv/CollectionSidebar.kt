@@ -11,6 +11,10 @@ import android.widget.ScrollView
 internal val youtubeSections = listOf(R.string.yt_home, R.string.yt_subscriptions, R.string.yt_later,
     R.string.yt_history, R.string.yt_liked, R.string.yt_lives, R.string.yt_search)
 
+// screen: docs/screens/youtube-home.screen.md#tv-collections
+internal fun showWatchLaterShelf(active: Int, section: Int, visibleOnHome: Boolean): Boolean =
+    (active == 0 && visibleOnHome) || (active == 1 && section == 0)
+
 // screen: docs/screens/tv-home.screen.md#library
 // screen: docs/screens/tv-search.screen.md#view
 // screen: docs/screens/youtube-home.screen.md#tv-collections

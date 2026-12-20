@@ -58,6 +58,7 @@ internal fun shelfId(name: String) = java.util.UUID.nameUUIDFromBytes(name.toByt
 
 internal class BrowseShelves {
     var order = emptyList<String>()
+    var videos = false
     var discovered: MutableMap<String, KnownShelf>? = null
     val lead get() = rows.firstOrNull()?.indices?.firstOrNull() ?: 0
     // Keep variable-length provider headings out of profile storage.
@@ -66,7 +67,7 @@ internal class BrowseShelves {
         key.startsWith("tv:") -> shelfId(key)
         else -> key
     }
-    private val Shelf.rank get() = order.rank(preferenceKey, shelfFamily(key))
+    private val Shelf.rank get() = order.rank(preferenceKey, shelfFamily(key, videos))
     private class Row(val shelf: Shelf, val view: LinearLayout, val strip: HorizontalScrollView, var ordinal: Int) {
         val indices = mutableListOf<Int>()
     }
@@ -198,8 +199,8 @@ internal class BrowseShelves {
             val tail = tails[shelf]
             val target = if (tail != null && (shelf.horizontal || tail.indices.size < grid.columnCount)) tail else {
                 val key = shelf.preferenceKey
-                if (key != shelf.key || key == "videos") {
-                    discovered?.takeIf { it.size < 64 }?.put(key, KnownShelf(shelf.title, shelfFamily(shelf.key)))
+                if (key != shelf.key || key == "videos" || (videos && key == "later")) {
+                    discovered?.takeIf { it.size < 64 }?.put(key, KnownShelf(shelf.title, shelfFamily(shelf.key, videos)))
                 }
                 val rank = shelf.rank
                 val ordinal = tail?.let { it.ordinal + 1 } ?: shelfSlot(rows.map { it.shelf.rank }, rank)

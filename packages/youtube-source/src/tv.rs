@@ -616,8 +616,53 @@ fn tile_video(renderer: &Value) -> Option<Video> {
             video.views = Some(views);
             video.published = published;
         }
+    } else if !video.live {
+        compact_labels(metadata, &mut video);
     }
     Some(video)
+}
+
+/// A compact TV recording puts all labels on one line, separated by spaces.
+// spec: docs/specs/youtube-source.spec.md#video-tile-labels
+fn compact_labels(metadata: &Value, video: &mut Video) {
+    let Some([line]) = metadata
+        .get("lines")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+    else {
+        return;
+    };
+    let Some([owner, gap, icon, views, rest @ ..]) = line
+        .pointer("/lineRenderer/items")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+    else {
+        return;
+    };
+    let spacer = |item: &Value| {
+        line_text(item)
+            .and_then(|text| text.get("simpleText"))
+            .and_then(Value::as_str)
+            .is_some_and(|s| !s.is_empty() && s.chars().all(|c| matches!(c, ' ' | '\u{a0}')))
+    };
+    if !spacer(gap)
+        || icon
+            .pointer("/lineItemRenderer/icon/iconType")
+            .and_then(Value::as_str)
+            != Some("PLAY_ARROW_OUTLINED")
+    {
+        return;
+    }
+    video.channel = line_text(owner).and_then(tile_label);
+    let age = match rest {
+        [] => None,
+        [space, age] if spacer(space) => line_text(age).and_then(accessible_number),
+        _ => return,
+    };
+    if let Some(count) = line_text(views).and_then(accessible_number) {
+        video.views = Some(count);
+        video.published = age;
+    }
 }
 
 /// Longest display label accepted from the provider.
@@ -683,11 +728,8 @@ fn tile_lines(metadata: &Value) -> Option<(&Value, &[Value])> {
     Some((line_text(byline)?, items))
 }
 
-/// Require an accessible view count before assigning recording metadata.
-// spec: docs/specs/youtube-source.spec.md#accepted-couplings
-fn recording_labels(items: &[Value]) -> Option<(String, Option<String>)> {
-    let (count, rest) = items.split_first()?;
-    let count = line_text(count)?;
+/// Accessibility marks the numeric slot, but only display text belongs on the card.
+fn accessible_number(count: &Value) -> Option<String> {
     if count
         .pointer("/accessibility/accessibilityData/label")?
         .as_str()?
@@ -696,7 +738,14 @@ fn recording_labels(items: &[Value]) -> Option<(String, Option<String>)> {
     {
         return None;
     }
-    let views = numeric_label(count)?;
+    numeric_label(count)
+}
+
+/// Require an accessible view count before assigning recording metadata.
+// spec: docs/specs/youtube-source.spec.md#accepted-couplings
+fn recording_labels(items: &[Value]) -> Option<(String, Option<String>)> {
+    let (count, rest) = items.split_first()?;
+    let views = accessible_number(line_text(count)?)?;
     let published = match rest {
         [] => None,
         [separator, age]
@@ -1164,6 +1213,48 @@ mod tests {
             assert_eq!(video.channel.as_deref(), Some("Les pêches 🍑"));
             assert_eq!(video.views.as_deref(), expected);
             assert_eq!(video.published, None);
+        }
+    }
+
+    /// Signed TV recommendations and History can use one compact recording line.
+    // spec: docs/specs/youtube-source.spec.md#video-tile-labels
+    #[test]
+    fn compact_recordings_supply_credits_without_watch_requests() {
+        let mut tile = fixture(include_str!("../tests/fixtures/tile.json"));
+        let label = |value: &str| {
+            json!({"lineItemRenderer":{"text":{"simpleText":value,
+            "accessibility":{"accessibilityData":{"label":"spoken"}}}}})
+        };
+        let gap = json!({"lineItemRenderer":{"text":{"simpleText":"   "}}});
+        let icon = json!({"lineItemRenderer":{"icon":{"iconType":"PLAY_ARROW_OUTLINED"}}});
+        let owner = json!({"lineItemRenderer":{"text":{"simpleText":"Studio"}}});
+        for (items, channel, views, age) in [
+            (
+                json!([owner, gap, icon, label("1M"), gap, label("3mo ago")]),
+                Some("Studio"),
+                Some("1M"),
+                Some("3mo ago"),
+            ),
+            (
+                json!([owner, gap, icon, label("1M")]),
+                Some("Studio"),
+                Some("1M"),
+                None,
+            ),
+            (
+                json!([owner, gap, icon, label("unknown"), gap, label("3mo ago")]),
+                Some("Studio"),
+                None,
+                None,
+            ),
+            (json!([owner, gap, gap, label("1M")]), None, None, None),
+        ] {
+            tile["tileRenderer"]["metadata"]["tileMetadataRenderer"]["lines"] =
+                json!([{"lineRenderer":{"items":items}}]);
+            let video = &collection_page(&tile).videos[0];
+            assert_eq!(video.channel.as_deref(), channel);
+            assert_eq!(video.views.as_deref(), views);
+            assert_eq!(video.published.as_deref(), age);
         }
     }
 

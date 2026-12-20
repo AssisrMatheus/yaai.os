@@ -17,13 +17,14 @@ internal fun shelfOrder(prefs: JSONObject?, scope: String): List<String> {
 internal fun List<String>.rank(key: String) = indexOf(key).takeIf { it >= 0 } ?: size
 
 // screen: docs/screens/tv-home.screen.md#for-you
+// screen: docs/screens/youtube-home.screen.md#tv-collections
 /** Where a shelf without a saved position belongs, from its provider key. Equal families keep arrival order. */
-internal fun shelfFamily(key: String) = when {
+internal fun shelfFamily(key: String, videos: Boolean = false) = when {
     key == "library:resume" -> 0
     key == "streams:history" -> 1
     key == "library:recent" -> 2
     key.startsWith("library:") -> 3
-    key == "later" -> 5
+    key == "later" && !videos -> 5
     key.startsWith("tv:") -> 6
     else -> 4
 }
@@ -659,14 +660,14 @@ internal class ViewerSettings(
 
     private fun reorder(viewer: String, prefs: JSONObject, scope: String, title: String, parent: Int, focus: Int) {
         val known = linkedMapOf<String, KnownShelf>()
-        fun label(key: String, id: Int) { known[key] = KnownShelf(labelsContext.getString(id), shelfFamily(key)) }
+        fun label(key: String, id: Int) { known[key] = KnownShelf(labelsContext.getString(id), shelfFamily(key, videos = scope == "videos")) }
         if (scope == "home" || scope == "library") {
             label("library:resume", R.string.resume)
             label("library:recent", R.string.recent)
             label("library:for_you", R.string.for_you)
         }
         if (scope == "home") label("streams:history", R.string.streams_history)
-        if (scope == "videos" || scope == "home") label("later", R.string.yt_later)
+        if (scope == "home") label("later", R.string.yt_later)
         if (scope == "live") {
             label("HISTORY", R.string.streams_history)
             label("FOLLOWING", R.string.streams_following)
@@ -675,6 +676,7 @@ internal class ViewerSettings(
             label("DISCOVERY", R.string.streams_discovery)
         }
         known.putAll(discovered[scope].orEmpty())
+        if (scope == "videos") label("later", R.string.yt_later)
         val order = shelfOrder(prefs, scope)
         val keys = known.keys.sortedBy { order.rank(it, known.getValue(it).family) }.take(64).toMutableList()
         val rows = keys.map { SettingRow(known.getValue(it).title, opens = keys.size > 1) } +

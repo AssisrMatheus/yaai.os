@@ -79,6 +79,8 @@ The TV launcher restores the selected viewer’s grant on Home or explicit YouTu
 
 ### TV collections
 
+On TV, append a Watch later shelf after the first page of Videos → Home. Keep it ahead of later pages unless the viewer saves another order. Show it even when the viewer hides that shelf on the main Home tab. Omit empty shelves. Keep the separate Watch later collection complete and leave Lives unchanged.
+
 Offer Lives after Liked videos and before Search. Preview YouTube’s signed-in Live destination with its own shelves and paging, using the same focus and cancellation rules as Home. Mark a video live only when its tile confirms the broadcast is live.
 
 Start on the collection list. Focus or pointer hover previews the highlighted feed in place. Cancel superseded reads on movement or departure. Search and Disconnect require activation. Keep list focus and its width while loading. Reserve the final heading and card geometry. While the list is open, use the first shelf name in the heading slot. Return it to the shelf on grid entry. OK or Right enters the loaded grid once, waiting for a nonempty result before sliding the list away. Empty and failed reads keep the list available. Back from the grid or Left at the first card expands the list and restores the collection. Keep the scrolled row behind the list background from the first frame of Back and restore the focused card fully inside the content insets on re-entry. Back from the list leaves YouTube. Keep native shelf names and horizontal rails alongside vertical video rows. Fetch more as focus approaches the end. Short OK plays immediately. Hold OK for actions. Watch later saves directly and reports the result. Channel opens a page with banner, avatar, subscription action, featured video, recommendations and latest uploads first. Back restores the source.
@@ -104,6 +106,10 @@ Keep each comment one vertical step. Indent replies beside a thread line. Keep t
 Play opens [[screens/youtube-playback-controls.screen]] on the native video surface. The selection stays on its video when the viewer cancels or returns. A failed stream offers retry. A late result must never start playback.
 
 ## Covers
+
+- `apps/tv/src/main/kotlin/os/yaai/tv/BrowseShelves.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/ViewerSettings.kt`
+- `apps/tv/src/test/kotlin/os/yaai/tv/BrowseShelvesTest.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackChoices.kt`
 - `apps/tv/src/library/bridge/queue.rs`

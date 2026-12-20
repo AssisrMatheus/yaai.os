@@ -10,6 +10,20 @@ class BrowseShelvesTest {
     private val first = Any()
     private val second = Any()
 
+    // screen: docs/screens/youtube-home.screen.md#tv-collections
+    @Test fun videosHomeIncludesWatchLaterIndependentlyOfMainHome() {
+        val arrival = listOf("yt:0", "later", "yt:1")
+        assertEquals(arrival, arrival.sortedBy { shelfFamily(it, videos = true) })
+        assertEquals("later", arrival.sortedBy { shelfFamily(it) }.last())
+        for (visible in listOf(true, false)) {
+            assertEquals(visible, showWatchLaterShelf(0, 0, visible))
+            assertTrue(showWatchLaterShelf(1, 0, visible))
+            for (section in youtubeSections.indices.drop(1)) {
+                assertFalse(showWatchLaterShelf(1, section, visible))
+            }
+        }
+    }
+
     // screen: docs/screens/tv-home.screen.md#for-you
     @Test fun videoContinuationsNeverMountMoreThanOneRowPerFrame() {
         for (columns in 3..6) {

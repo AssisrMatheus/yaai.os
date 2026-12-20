@@ -55,6 +55,8 @@ On mixed Home share displayed video IDs across discovery and Watch later, includ
 
 ### Video tile labels
 
+For a compact recording line, read the channel, whitespace, play-arrow icon and accessible numeric views, optionally followed by whitespace and an accessible numeric upload age. Keep the existing two-line layout. Read both directly from the signed browse response before requesting missing details.
+
 - Return optional channel, views, publication and duration labels from the same playable TV tile. Leave them absent in the initial Data API results. Keep the video when labels are missing or ambiguous.
 - A `lockupViewModel` entry carries the same labels in its own rows. Read the channel from a first metadata row of exactly one part. Read the single thumbnail badge: the live style marks a broadcast, the default style with a valid clock gives the duration. On a broadcast, read the audience from a second row of one numeric part. On a recording, read views then publication from a second row of exactly two numeric parts. Any other shape leaves those labels absent. Ignore row badges. Mark an accepted music entry as music.
 - For a visible TV recording missing a channel or upload age, the TV worker may fill gaps one at a time using a read-only signed `next` call (action 46). Allow the same fallback for the current recording missing playback labels. Match the requested video and primary owner. Read only the owner title, relative `dateText` and recording view count, ignoring live counts, absolute dates, suggestions, tracking and account controls. Never report play or change history. Discard stale results on viewer or feed changes.

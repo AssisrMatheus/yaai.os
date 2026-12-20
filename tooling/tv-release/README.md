@@ -12,6 +12,6 @@ Keep a private directory at `~/.config/yaai.os/tv-signing` with mode 0700. Its e
 - `password` is a 0600 file with the shared store and key password on one line.
 
 Commit a TV changeset on main, then run `bin/tv-release --publish`. It versions the package,
-builds, tests, signs and verifies locally, then pushes main and publishes on private GitHub.
+builds, tests, signs and verifies locally, then pushes main and publishes on GitHub regardless of repository visibility.
 If interrupted after the version commit, retry with `bin/tv-release --resume` on that commit.
 Never delete an existing tag or replace a published APK.

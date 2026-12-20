@@ -9,7 +9,7 @@ use std::{
     process::{Command, ExitCode, Stdio},
 };
 
-/// Private release destination. Never inherit a different repository from `GH_REPO`.
+/// Pinned release destination. Never inherit a different repository from `GH_REPO`.
 const REPO: &str = "AssisrMatheus/yaai.os";
 /// App signature already trusted by installed televisions.
 const CERT: &str = "f32eb7f95f61a88f20bf27bccf05fc7a5e3917486253f33377ccb6b7d4a422cf";
@@ -120,6 +120,14 @@ fn version() -> io::Result<String> {
     Ok(value.to_owned())
 }
 
+/// Pin the push destination independently of GitHub visibility.
+fn upstream(origin: &str) -> bool {
+    matches!(
+        origin.strip_suffix(".git").unwrap_or(origin),
+        "git@github.com:AssisrMatheus/yaai.os" | "https://github.com/AssisrMatheus/yaai.os"
+    )
+}
+
 /// Prepare a retryable local commit before spending time on the Android build.
 fn prepare(publish: bool) -> io::Result<String> {
     clean()?;
@@ -128,23 +136,7 @@ fn prepare(publish: bool) -> io::Result<String> {
         "release from main",
     )?;
     let origin = git(&["remote", "get-url", "--push", "origin"])?;
-    require(
-        matches!(
-            origin.trim_end_matches(".git"),
-            "git@github.com:AssisrMatheus/yaai.os" | "https://github.com/AssisrMatheus/yaai.os"
-        ),
-        "check the origin push URL",
-    )?;
-    let private = run(Command::new("gh").args([
-        "repo",
-        "view",
-        REPO,
-        "--json",
-        "isPrivate",
-        "--jq",
-        ".isPrivate",
-    ]))?;
-    require(private == "true", "release repository must be private")?;
+    require(upstream(&origin), "check the origin push URL")?;
     if publish {
         let plan = "work/tv-release/plan.json";
         let _ = run(Command::new("pnpm").args([
@@ -354,6 +346,16 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn release_destination_depends_only_on_the_upstream_url() {
+        for prefix in ["git@github.com:", "https://github.com/"] {
+            assert!(upstream(&format!("{prefix}{REPO}")));
+            assert!(upstream(&format!("{prefix}{REPO}.git")));
+            assert!(!upstream(&format!("{prefix}{REPO}-fork.git")));
+        }
+        assert!(!upstream("https://example.org/AssisrMatheus/yaai.os"));
+    }
 
     #[test]
     fn only_tv_can_be_versioned() {

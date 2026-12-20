@@ -19,7 +19,7 @@ The default builds and signs the current package locally without changing Git or
 
 ## Options
 
-- `--publish` requires clean main, the private upstream repository and a TV-only Changesets plan. Commit the version locally, build, then push that exact commit to main without force. Publish the stable version tag with the matching changelog entry and verify the uploaded digest per [[repo/ci#TV releases]].
+- `--publish` requires clean main, the configured upstream repository (public or private) and a TV-only Changesets plan. Commit the version locally, build, then push that exact commit to main without force. Publish the stable version tag with the matching changelog entry and verify the uploaded digest per [[repo/ci#TV releases]].
 - `--resume` retries from a clean matching release commit without applying a second bump. Existing tags are never overwritten.
 - `--json` emits one machine-readable result.
 - `--help` shows usage without building an APK.

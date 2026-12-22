@@ -1,5 +1,6 @@
 # Progress
 
+- T-162 accepted. [HY450 Max sleep timer](handoff/2026-12-21-projector-sleep.md) powered down the projector via SSH. Signed app update awaits installation. Open 2, blocked 1, done 159.
 - T-161 accepted. [Running time shelves](handoff/2026-12-20-length-shelves.md) installed on Shield. Open 2, blocked 1, done 158.
 - T-160 accepted. [TV 0.3.1](handoff/2026-12-19-tv-release.md) published and verified on Shield. Open 2, blocked 1, done 157.
 - T-157 through T-159 accepted. [YouTube channels](handoff/2026-12-19-youtube-channels.md). Open 2, blocked 1, done 156.

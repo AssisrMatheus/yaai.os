@@ -5,6 +5,16 @@ import org.junit.Test
 
 // screen: docs/screens/tv-settings.screen.md#device-controls
 class SleepTimerTest {
+    @Test fun projectorOwnsTheCountdownAndOffCancelsIt() {
+        val firmware = "Projector_20261201.110743"
+        for (hour in 1..10) {
+            assertEquals(hour * 3600, projectorTimerSeconds(firmware, hour))
+        }
+        assertEquals(-1, projectorTimerSeconds(firmware, 0))
+        assertNull(projectorTimerSeconds("Projector_20261201.110744", 1))
+        assertNull(projectorTimerSeconds("SHIELD", 0))
+    }
+
     @Test fun eachWholeHourExpiresAtItsOwnDeadline() {
         for (hour in 1..10) {
             val end = sleepDeadline(hour, 500L)

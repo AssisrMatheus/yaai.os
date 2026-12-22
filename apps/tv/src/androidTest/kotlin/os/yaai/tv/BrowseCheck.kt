@@ -25,6 +25,18 @@ internal fun Instrumentation.checkBrowse() {
         val earlyHome = context.packageManager.queryIntentActivities(homeIntent,
             android.content.pm.PackageManager.MATCH_DIRECT_BOOT_AWARE).single().activityInfo
         check(earlyHome.name == HomeActivity::class.java.name && earlyHome.directBootAware)
+        // screen: docs/screens/tv-settings.screen.md#device-controls
+        val timers = mutableListOf<Intent>()
+        for (seconds in listOf(3600, 36000, -1)) {
+            check(requestProjectorTimer(seconds, { true }) { timers.add(it); it.component })
+        }
+        check(timers.map { it.getIntExtra("timeOffTime", 0) } == listOf(3600, 36000, -1))
+        check(timers.map { it.getBooleanExtra("timeOffStatus", false) } == listOf(true, true, false))
+        check(timers.all { it.component?.flattenToShortString() == "com.htc.closedialog/.TimeOffService" })
+        check(!requestProjectorTimer(3600, { false }) { error("Unavailable service") })
+        check(!requestProjectorTimer(3600, { true }) { null })
+        check(!requestProjectorTimer(-1, { true }) { throw SecurityException() })
+        check(!requestProjectorTimer(3600, { true }) { throw IllegalStateException() })
         // screen: docs/screens/tv-settings.screen.md#behaviours
         val services = JSONObject().put("source", "none")
         check(Service.TV.actions(services) == listOf(R.string.source_add))

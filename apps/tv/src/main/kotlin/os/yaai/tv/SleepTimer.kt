@@ -3,13 +3,18 @@ package os.yaai.tv
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.widget.Toast
+import java.util.concurrent.Executor
 
 // screen: docs/screens/tv-settings.screen.md#device-controls
 internal fun sleepDeadline(hours: Int, now: Long): Long {
@@ -19,6 +24,35 @@ internal fun sleepDeadline(hours: Int, now: Long): Long {
 
 internal fun sleepDue(deadline: Long, ticket: Long, now: Long) =
     deadline > 0 && deadline == ticket && now >= deadline
+
+// screen: docs/screens/tv-settings.screen.md#device-controls
+internal fun projectorTimerSeconds(display: String, hours: Int): Int? {
+    require(hours in 0..10)
+    if (display != "Projector_20261201.110743") return null
+    return if (hours == 0) -1 else hours * 3600
+}
+
+// MagcubicOS hands the countdown to the system while the caller is in the foreground.
+internal fun requestProjectorTimer(seconds: Int, available: (ComponentName) -> Boolean,
+                                  start: (Intent) -> ComponentName?): Boolean = try {
+    val service = ComponentName("com.htc.closedialog", "com.htc.closedialog.TimeOffService")
+    available(service) && start(Intent().setComponent(service)
+        .putExtra("timeOffStatus", seconds > 0).putExtra("timeOffTime", seconds)) == service
+} catch (_: PackageManager.NameNotFoundException) {
+    false
+} catch (_: SecurityException) {
+    false
+} catch (_: IllegalStateException) {
+    false
+}
+
+private fun Context.timerAvailable(service: ComponentName): Boolean {
+    val info = packageManager.getServiceInfo(service, 0)
+    val system = ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP
+    return info.exported && info.enabled && info.applicationInfo.enabled &&
+        info.applicationInfo.flags and system != 0 &&
+        (info.permission == null || checkSelfPermission(info.permission) == PackageManager.PERMISSION_GRANTED)
+}
 
 // One elapsed-time deadline shared by all viewers. The broadcast survives process eviction.
 internal object SleepTimer {
@@ -43,8 +77,24 @@ internal object SleepTimer {
         return String.format(context.resources.configuration.locales[0], "%d:%02d", minutes / 60, minutes % 60)
     }
 
-    fun set(context: Context, hours: Int) {
+    fun set(context: Context, hours: Int, worker: Executor, done: (Boolean) -> Unit) {
         val app = context.applicationContext
+        val seconds = projectorTimerSeconds(Build.DISPLAY, hours)
+        if (seconds == null) {
+            replace(app, hours, projector = false)
+            done(true)
+            return
+        }
+        worker.execute {
+            val accepted = requestProjectorTimer(seconds, app::timerAvailable, app::startService)
+            handler.post {
+                if (accepted) replace(app, hours, projector = true)
+                done(accepted)
+            }
+        }
+    }
+
+    private fun replace(app: Context, hours: Int, projector: Boolean) {
         val alarms = requireNotNull(app.getSystemService(AlarmManager::class.java))
         val end = sleepDeadline(hours, SystemClock.elapsedRealtime())
         val intent = Intent(app, SleepAlarm::class.java).putExtra("end", end)
@@ -54,14 +104,19 @@ internal object SleepTimer {
         alarms.cancel(alarm)
         prefs(app).edit().clear().apply()
         if (end == 0L) return
-        alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, end, alarm)
-        prefs(app).edit().putLong("end", end).putInt("hours", hours).putInt("boot", boot(app)).apply()
+        // Keep the deadline for the label only when the projector owns expiry.
+        if (!projector) alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, end, alarm)
+        prefs(app).edit().putLong("end", end).putInt("hours", hours).putInt("boot", boot(app))
+            .putBoolean("projector", projector).apply()
         resume(app)
     }
 
+    private fun localDeadline(context: Context) =
+        if (prefs(context).getBoolean("projector", false)) 0L else deadline(context)
+
     fun resume(context: Context) {
         val app = context.applicationContext
-        val end = deadline(app)
+        val end = localDeadline(app)
         wake?.let(handler::removeCallbacks)
         if (end == 0L) return
         val task = Runnable { expire(app, end) }
@@ -70,8 +125,8 @@ internal object SleepTimer {
     }
 
     fun expire(context: Context, ticket: Long) {
-        if (!sleepDue(deadline(context), ticket, SystemClock.elapsedRealtime())) return
-        set(context, 0)
+        if (!sleepDue(localDeadline(context), ticket, SystemClock.elapsedRealtime())) return
+        replace(context.applicationContext, 0, projector = false)
         val intent = Intent(ACTION).setPackage("android").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("android.intent.extra.KEY_CONFIRM", false)
             .putExtra("android.intent.extra.USER_REQUESTED_SHUTDOWN", true)

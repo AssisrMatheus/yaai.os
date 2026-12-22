@@ -375,9 +375,15 @@ internal class ViewerSettings(
                     }
                     display(labelsContext.getString(R.string.sleep_timer), times, selected,
                         { show(viewer, prefs, index) }, selected) { hours ->
-                        SleepTimer.set(host, hours)
-                        show(viewer, prefs, index)
-                        if (hours != 0) android.widget.Toast.makeText(host, R.string.sleep_notice, android.widget.Toast.LENGTH_LONG).show()
+                        val ticket = generation
+                        saving = true
+                        SleepTimer.set(host, hours, worker) { accepted ->
+                            if (ticket != generation || host.isDestroyed) return@set
+                            show(viewer, prefs, index)
+                            if (!accepted || hours != 0) android.widget.Toast.makeText(labelsContext,
+                                if (accepted) R.string.sleep_notice else R.string.sleep_change_failed,
+                                android.widget.Toast.LENGTH_LONG).show()
+                        }
                     }
                 }
                 Group.UPDATES -> updates()

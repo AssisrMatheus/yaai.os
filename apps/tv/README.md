@@ -134,6 +134,10 @@ it can recover the TV registration. A new TV requires no household service or pa
 Choose Off or 1–10 hours in Settings. At expiry the app requests full device shutdown. Some Android
 firmware restricts this to system apps or asks for confirmation. The timer does not substitute standby.
 
+On HY450 Max build `Projector_20261201.110743`, yaai.os uses the projector’s own timed shutdown.
+It keeps running when you switch apps. Choose Off to cancel, or select Cancel during the projector’s
+15-second countdown at the end.
+
 ## Control the TV on your LAN
 
 Turn on Settings → Local network remote and note the address and temporary key. Dismiss the dialog

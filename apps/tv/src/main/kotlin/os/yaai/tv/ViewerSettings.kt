@@ -377,12 +377,30 @@ internal class ViewerSettings(
                         { show(viewer, prefs, index) }, selected) { hours ->
                         val ticket = generation
                         saving = true
-                        SleepTimer.set(host, hours, worker) { accepted ->
+                        SleepTimer.set(host, hours, worker) { change ->
                             if (ticket != generation || host.isDestroyed) return@set
+                            if (change == TimerChange.NEEDS_SETUP) {
+                                saving = false
+                                page?.checkChoice(SleepTimer.selected(host))
+                                sheet = AlertDialog.Builder(labelsContext)
+                                    .setTitle(R.string.sleep_service)
+                                    .setMessage(R.string.sleep_setup)
+                                    .setNegativeButton(R.string.cancel, null)
+                                    .setPositiveButton(R.string.settings) { _, _ ->
+                                        val accessibility = android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                        if (!openDestination(accessibility, host::firmwareActivity, launch = host::startActivity))
+                                            device()
+                                    }.show()
+                                return@set
+                            }
                             show(viewer, prefs, index)
-                            if (!accepted || hours != 0) android.widget.Toast.makeText(labelsContext,
-                                if (accepted) R.string.sleep_notice else R.string.sleep_change_failed,
-                                android.widget.Toast.LENGTH_LONG).show()
+                            val message = when (change) {
+                                TimerChange.SLEEP -> R.string.sleep_player
+                                TimerChange.SHUTDOWN -> R.string.sleep_notice
+                                TimerChange.FAILED -> R.string.sleep_change_failed
+                                else -> return@set
+                            }
+                            android.widget.Toast.makeText(labelsContext, message, android.widget.Toast.LENGTH_LONG).show()
                         }
                     }
                 }

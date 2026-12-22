@@ -43,6 +43,14 @@
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/updates"/>
         </provider>
         <receiver android:name=".SleepAlarm" android:exported="false" />
+        <!-- screen: docs/screens/tv-settings.screen.md#device-controls -->
+        <service android:name=".SleepTimerService" android:label="@string/sleep_service"
+            android:exported="true" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data android:name="android.accessibilityservice" android:resource="@xml/sleep_timer" />
+        </service>
         <activity android:name=".HdmiActivity" android:exported="false" android:screenOrientation="landscape" />
         <!-- screen: docs/screens/tv-home.screen.md#lifecycle -->
         <activity android:name=".HomeActivity" android:exported="true" android:directBootAware="true"

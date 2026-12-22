@@ -1,0 +1,7 @@
+<!-- screen: docs/screens/tv-settings.screen.md#device-controls -->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/sleep_service_description"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:canRetrieveWindowContent="false"
+    android:canRequestFilterKeyEvents="false"
+    android:canPerformGestures="false" />

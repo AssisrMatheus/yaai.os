@@ -27,6 +27,7 @@ import androidx.media3.ui.SubtitleView
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class DialogueCheck : Instrumentation() {
     private var saver = false
+    private var prepareSleep = false
     private var scopes = false
     private var details = false
     private var browse = false
@@ -41,6 +42,7 @@ class DialogueCheck : Instrumentation() {
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         saver = arguments?.getString("check") == "screensaver"
+        prepareSleep = arguments?.getString("check") == "prepareSleep"
         promotions = arguments?.takeIf { it.getString("check") == "promotions" }
         scopes = arguments?.getString("check") == "scopes"
         details = arguments?.getString("check") == "details"
@@ -57,6 +59,19 @@ class DialogueCheck : Instrumentation() {
     override fun onStart() {
         var stage = "load"
         try {
+            // screen: docs/screens/tv-settings.screen.md#device-controls
+            if (prepareSleep) {
+                stage = "prepareSleep"
+                val app = targetContext
+                check(projectorTimerSeconds(android.os.Build.DISPLAY, 1) == null)
+                check(SleepTimer.selected(app) == 0)
+                val boot = android.provider.Settings.Global.getInt(app.contentResolver, android.provider.Settings.Global.BOOT_COUNT)
+                val end = SystemClock.elapsedRealtime() + 20_000L
+                check(app.getSharedPreferences("sleep-timer", 0).edit().clear()
+                    .putInt("boot", boot).putInt("hours", 1).putLong("end", end).commit())
+                finish(Activity.RESULT_OK, Bundle().apply { putLong("deadline", end) })
+                return
+            }
             promotions?.let {
                 stage = "promotions"
                 finish(Activity.RESULT_OK, checkPromotions(it))

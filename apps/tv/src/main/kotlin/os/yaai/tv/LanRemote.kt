@@ -53,7 +53,8 @@ internal class LanRemote(private val host: Activity) {
             report.put(pkg, state)
         }
         for (action in listOf(android.provider.Settings.ACTION_SETTINGS, android.provider.Settings.ACTION_WIFI_SETTINGS,
-                android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS, SleepTimer.ACTION)) {
+                android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS,
+                "com.android.internal.intent.action.REQUEST_SHUTDOWN")) {
             val info = manager.resolveActivity(Intent(action), android.content.pm.PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo
             val permitted = info != null && info.exported && (info.permission == null ||
                 host.checkSelfPermission(info.permission) == android.content.pm.PackageManager.PERMISSION_GRANTED)

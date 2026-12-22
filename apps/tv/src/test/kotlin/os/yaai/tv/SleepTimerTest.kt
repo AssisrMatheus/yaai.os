@@ -5,6 +5,21 @@ import org.junit.Test
 
 // screen: docs/screens/tv-settings.screen.md#device-controls
 class SleepTimerTest {
+    @Test fun playersSleepOnlyAfterSetupAndOffNeverNeedsPermission() {
+        for (display in listOf("SHIELD", "Android TV")) {
+            assertEquals(TimerChange.OFF, timerChange(0, display, false))
+            assertEquals(TimerChange.NEEDS_SETUP, timerChange(1, display, false))
+            assertEquals(TimerChange.SLEEP, timerChange(10, display, true))
+        }
+    }
+
+    @Test fun projectorStillShutsDownRegardlessOfAccessibility() {
+        for (connected in listOf(false, true)) {
+            assertEquals(TimerChange.SHUTDOWN, timerChange(1, "Projector_20261201.110743", connected))
+            assertEquals(TimerChange.OFF, timerChange(0, "Projector_20261201.110743", connected))
+        }
+    }
+
     @Test fun projectorOwnsTheCountdownAndOffCancelsIt() {
         val firmware = "Projector_20261201.110743"
         for (hour in 1..10) {

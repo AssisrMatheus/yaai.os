@@ -2,7 +2,7 @@
 description: Adjust the active viewer’s preferences in a dedicated Settings destination.
 tags: [screens, tv, old]
 superseded_by: '[[screens/tv-settings.screen#Device controls]]'
-commit: pending
+commit: a8304a0c
 ---
 
 ### Device controls

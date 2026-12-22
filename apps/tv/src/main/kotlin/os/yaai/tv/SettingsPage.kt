@@ -50,6 +50,8 @@ internal class SettingsPage(private val host: Activity) {
 
     fun returnToParent() = back()
 
+    fun checkChoice(position: Int) = list.setItemChecked(position, true)
+
     fun focus() {
         if (list.isInTouchMode) list.requestFocusFromTouch() else list.requestFocus()
     }
@@ -129,7 +131,7 @@ internal class SettingsPage(private val host: Activity) {
             visibility = if (viewer.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
         list.setOnItemClickListener { _, _, index, _ -> activate(index) }
-        if (checked != null) list.setItemChecked(checked, true)
+        if (checked != null) checkChoice(checked)
         focus()
         list.setSelection(target)
     }

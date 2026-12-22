@@ -1,5 +1,6 @@
 package os.yaai.tv
 
+import android.accessibilityservice.AccessibilityService
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
@@ -13,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
+import android.view.accessibility.AccessibilityEvent
 import android.widget.Toast
 import java.util.concurrent.Executor
 
@@ -54,9 +56,46 @@ private fun Context.timerAvailable(service: ComponentName): Boolean {
         (info.permission == null || checkSelfPermission(info.permission) == PackageManager.PERMISSION_GRANTED)
 }
 
+// screen: docs/screens/tv-settings.screen.md#device-controls
+// Android owns the service binding. No event or key subscriptions are needed for screen lock.
+class SleepTimerService : AccessibilityService() {
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+    override fun onInterrupt() = Unit
+
+    override fun onServiceConnected() {
+        connected = this
+    }
+
+    override fun onUnbind(intent: Intent): Boolean {
+        if (connected === this) connected = null
+        return super.onUnbind(intent)
+    }
+
+    companion object {
+        private var connected: SleepTimerService? = null
+        internal val ready get() = connected != null
+
+        // The HDMI playback device sends CEC Standby during Android's normal sleep transition.
+        internal fun sleep(): Boolean = try {
+            connected?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
+        } catch (_: SecurityException) {
+            false
+        }
+    }
+}
+
+// screen: docs/screens/tv-settings.screen.md#device-controls
+internal enum class TimerChange { OFF, SHUTDOWN, SLEEP, NEEDS_SETUP, FAILED }
+
+internal fun timerChange(hours: Int, display: String, connected: Boolean): TimerChange = when {
+    hours == 0 -> TimerChange.OFF
+    projectorTimerSeconds(display, hours) != null -> TimerChange.SHUTDOWN
+    connected -> TimerChange.SLEEP
+    else -> TimerChange.NEEDS_SETUP
+}
+
 // One elapsed-time deadline shared by all viewers. The broadcast survives process eviction.
 internal object SleepTimer {
-    const val ACTION = "com.android.internal.intent.action.REQUEST_SHUTDOWN"
     private val handler = Handler(Looper.getMainLooper())
     private var wake: Runnable? = null
 
@@ -77,19 +116,20 @@ internal object SleepTimer {
         return String.format(context.resources.configuration.locales[0], "%d:%02d", minutes / 60, minutes % 60)
     }
 
-    fun set(context: Context, hours: Int, worker: Executor, done: (Boolean) -> Unit) {
+    fun set(context: Context, hours: Int, worker: Executor, done: (TimerChange) -> Unit) {
         val app = context.applicationContext
+        val change = timerChange(hours, Build.DISPLAY, SleepTimerService.ready)
         val seconds = projectorTimerSeconds(Build.DISPLAY, hours)
         if (seconds == null) {
-            replace(app, hours, projector = false)
-            done(true)
+            if (change != TimerChange.NEEDS_SETUP) replace(app, hours, projector = false)
+            done(change)
             return
         }
         worker.execute {
             val accepted = requestProjectorTimer(seconds, app::timerAvailable, app::startService)
             handler.post {
                 if (accepted) replace(app, hours, projector = true)
-                done(accepted)
+                done(if (accepted) change else TimerChange.FAILED)
             }
         }
     }
@@ -127,10 +167,7 @@ internal object SleepTimer {
     fun expire(context: Context, ticket: Long) {
         if (!sleepDue(localDeadline(context), ticket, SystemClock.elapsedRealtime())) return
         replace(context.applicationContext, 0, projector = false)
-        val intent = Intent(ACTION).setPackage("android").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            .putExtra("android.intent.extra.KEY_CONFIRM", false)
-            .putExtra("android.intent.extra.USER_REQUESTED_SHUTDOWN", true)
-        runCatching { context.startActivity(intent) }.onFailure {
+        if (!SleepTimerService.sleep()) {
             Toast.makeText(context, R.string.sleep_denied, Toast.LENGTH_LONG).show()
         }
     }

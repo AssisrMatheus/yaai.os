@@ -1,5 +1,15 @@
 # @yaai/tv
 
+## 0.4.0
+
+### Minor Changes
+
+- df78cb8: Find YouTube subscriptions grouped by video length below Watch later on Videos → Home. Reorder these shelves in Settings → Shelf order → Videos.
+
+### Patch Changes
+
+- df78cb8: Choose Off or 1–10 hours in Settings → Sleep timer. On the HY450 Max, the projector shuts down after a 15-second cancellation window. On Android TV players, enable yaai.os Sleep timer in Accessibility when prompted, then choose the duration again. SHIELD also sends the TV a standby command when HDMI-CEC power control is on and SHIELD is the active input.
+
 ## 0.3.1
 
 ### Patch Changes

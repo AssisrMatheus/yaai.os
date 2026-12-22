@@ -469,5 +469,6 @@
   "sleep-hour": "1 hora",
   "sleep-hours": "{number} horas",
   "sleep-notice": "Temporizador ativado. O Android pode bloquear o desligamento automático.",
+  "sleep-change-failed": "Não foi possível alterar o temporizador. Tente de novo.",
   "sleep-denied": "O Android não conseguiu desligar este dispositivo."
 }

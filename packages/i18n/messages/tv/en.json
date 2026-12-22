@@ -469,5 +469,6 @@
   "sleep-hour": "1 hour",
   "sleep-hours": "{number} hours",
   "sleep-notice": "Timer set. Android may block automatic power off.",
+  "sleep-change-failed": "Couldn’t change the sleep timer. Try again.",
   "sleep-denied": "Android couldn’t power off this device."
 }

@@ -469,5 +469,6 @@
   "sleep-hour": "1 heure",
   "sleep-hours": "{number} heures",
   "sleep-notice": "Minuterie réglée. Android peut bloquer l’arrêt automatique.",
+  "sleep-change-failed": "Impossible de modifier la minuterie de veille. Réessayez.",
   "sleep-denied": "Android n’a pas pu éteindre cet appareil."
 }

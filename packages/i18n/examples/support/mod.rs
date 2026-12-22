@@ -185,6 +185,7 @@ pub(crate) const TV: &[Message<'static>] = &[
     Message::TvSleepHour,
     Message::TvSleepHours { number: "%1$d" },
     Message::TvSleepNotice,
+    Message::TvSleepChangeFailed,
     Message::TvSleepDenied,
     Message::TvLanRemote,
     Message::TvLanKey,

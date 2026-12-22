@@ -99,3 +99,9 @@ For a crash, check `adb -s "$tv" logcat -b crash -d`. Record the starting state,
 ## Check the Shield
 
 Use the Shield serial from `adb devices -l` with `adb -s` for remote input. Use the normal household build for deployment. Capture the actual HDMI output with [[tooling/elgato.tool#Commands]] after each known sequence. Record a clip when the transition itself matters.
+
+### Sleep timer on an Android TV player
+
+This check can put the TV and player to sleep. Use an idle player with permission to turn off its display. Install the matching Android test APK. With no active timer, run `adb -s "$tv" shell am instrument -w -e check prepareSleep os.yaai.tv.test/os.yaai.tv.DialogueCheck`. The fixture represents a timer with 20 seconds remaining.
+
+Instrumentation restarts the app process. With the viewer’s consent, enable or reconnect only yaai.os Sleep timer under Accessibility after the fixture finishes. Leave other services unchanged. Start `os.yaai.tv/.HomeActivity` before the deadline. Verify the service is bound with `dumpsys accessibility`. Home handles expiry. Check `dumpsys power` for sleep and `dumpsys hdmi_control` for a new outgoing Standby (opcode 36). On the Shield, expect Standby only when it was the active HDMI source. Remove the test APK when finished.

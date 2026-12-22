@@ -91,7 +91,11 @@ it is chosen. Confirm saves for this viewer; Back keeps the saved look.
 
 Open Screensaver to choose Off (default), 1, 2, 5, 10 or 15 minutes of inactivity, toggle dimming before it starts, or preview now. Save on this TV across profiles. Preview works even when disabled. The idle delay does not affect the automatic NASA and Dusk background in [[screens/tv-home.screen#Featured artwork]]. Back returns to the same row.
 
-Sleep timer is device-wide. Offer Off and every whole hour from 1 through 10. Show remaining time. Replace or cancel the prior alarm when selected. At expiry request full shutdown from Android once. Never simulate shutdown with standby, open Settings or replay an expired alarm after reboot. Explain that firmware can refuse the request. Report rejection when Android returns an error.
+Sleep timer is device-wide. Offer Off and every whole hour from 1 through 10. Show remaining time. Replace or cancel the prior alarm when selected. Act once at expiry. Never open Settings at expiry or replay an expired alarm after reboot.
+
+On the Shield and other Android TV players, use normal device sleep. Android handles TV standby over HDMI-CEC as part of sleep when power control is enabled. The Shield sends Standby only when it is the active HDMI source. Never toggle TV power.
+
+If the viewer has yet to enable the yaai.os Sleep timer accessibility service, explain its lock-screen action and offer Accessibility settings or Cancel before scheduling. Keep the checkmark on the saved choice. Ask the viewer to select a duration again after setup. Off always works without setup. The service must not read the screen, observe input or subscribe to accessibility events. Report failure if Android refuses sleep.
 
 On HY450 Max firmware `Projector_20261201.110743`, hand the selected duration to the system’s MagcubicOS timed shutdown service while Settings is open. It owns the countdown and gives the viewer 15 seconds to cancel at expiry. Off cancels the same timer. Keep the previous choice if the service refuses a change. Never arm a second alarm or restart the countdown when returning Home.
 
@@ -140,10 +144,12 @@ Keep underlying content out of focus and accessibility traversal.
 - `apps/tv/src/main/kotlin/os/yaai/tv/LiveTv.kt`
 - `apps/tv/src/library/bridge.rs`
 - `apps/tv/src/androidTest/kotlin/os/yaai/tv/BrowseCheck.kt`
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/DialogueCheck.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/TvUpdate.kt`
 - `apps/tv/src/test/kotlin/os/yaai/tv/TvUpdateTest.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/SleepTimer.kt`
+- `apps/tv/src/main/res/xml/sleep_timer.xml`
 - `apps/tv/src/main/AndroidManifest.xml`
 - `apps/tv/src/test/kotlin/os/yaai/tv/SleepTimerTest.kt`
 - `apps/tv/src/remote.rs`

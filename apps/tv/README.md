@@ -131,8 +131,13 @@ it can recover the TV registration. A new TV requires no household service or pa
 
 ## Sleep timer
 
-Choose Off or 1–10 hours in Settings. At expiry the app requests full device shutdown. Some Android
-firmware restricts this to system apps or asks for confirmation. The timer does not substitute standby.
+Choose Off or 1–10 hours in Settings. On Android TV players, enable **yaai.os Sleep timer** in Android
+Accessibility when prompted, then choose the duration again. The service requests screen lock at
+expiry so the player goes to sleep. It doesn't read the screen or monitor key presses.
+
+On SHIELD, turn on **Turn off TV when SHIELD sleeps** under Device Preferences → Display & Sound →
+Power control. Enable HDMI-CEC on the TV too. SHIELD sends Standby as it goes to sleep when it is
+the active HDMI source. If you switch to another input, only SHIELD goes to sleep.
 
 On HY450 Max build `Projector_20261201.110743`, yaai.os uses the projector’s own timed shutdown.
 It keeps running when you switch apps. Choose Off to cancel, or select Cancel during the projector’s

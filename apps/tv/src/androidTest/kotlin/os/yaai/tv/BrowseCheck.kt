@@ -34,7 +34,10 @@ internal fun Instrumentation.checkBrowse() {
         }
         for (service in Service.entries.filterNot { it == Service.TV }) {
             check(service.actions(services.put(service.key, false)) == listOf(R.string.connect))
-            check(service.actions(services.put(service.key, true)) == listOf(R.string.open_item, R.string.disconnect))
+            val connected = if (service == Service.YOUTUBE)
+                listOf(R.string.open_item, R.string.yt_switch_channel, R.string.disconnect)
+            else listOf(R.string.open_item, R.string.disconnect)
+            check(service.actions(services.put(service.key, true)) == connected)
         }
         // screen: docs/screens/tv-home.screen.md#getting-started-and-recovery
         val firstRun = SearchPage(1, "", libraryEnabled = false)

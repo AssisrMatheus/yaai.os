@@ -1,6 +1,6 @@
 # Progress
 
-- T-164 underway. Main owns TV 0.4.0 publication. Open 4, blocked 1, done 159.
+- T-164 accepted. [TV 0.4.0](handoff/2026-12-21-tv-release.md) published and verified. Open 3, blocked 1, done 160.
 - T-163 needs the owner to choose Update on the projector. [Android TV power](handoff/2026-12-21-tv-power.md) installed on Shield. Main owns verification. Open 3, blocked 1, done 159.
 - T-162 accepted. [HY450 Max sleep timer](handoff/2026-12-21-projector-sleep.md) powered down the projector via SSH. Signed app update awaits installation. Open 2, blocked 1, done 159.
 - T-161 accepted. [Running time shelves](handoff/2026-12-20-length-shelves.md) installed on Shield. Open 2, blocked 1, done 158.

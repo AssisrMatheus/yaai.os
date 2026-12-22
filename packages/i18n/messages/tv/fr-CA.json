@@ -468,7 +468,11 @@
   "sleep-timer": "Minuterie de veille",
   "sleep-hour": "1 heure",
   "sleep-hours": "{number} heures",
-  "sleep-notice": "Minuterie réglée. Android peut bloquer l’arrêt automatique.",
+  "sleep-notice": "Minuterie réglée. Le projecteur s’éteindra.",
+  "sleep-service": "Minuterie de veille yaai.os",
+  "sleep-service-description": "Verrouille l’écran à la fin du délai pour mettre le lecteur en veille. Ce service ne lit pas l’écran et ne surveille pas les touches.",
+  "sleep-setup": "Pour mettre le lecteur en veille, activez Minuterie de veille yaai.os dans Accessibilité, puis choisissez la durée de nouveau. Le service sert uniquement à verrouiller l’écran à la fin du délai.",
+  "sleep-player": "Minuterie réglée. Le lecteur passera en veille. Activez la commande d’alimentation HDMI-CEC pour éteindre aussi le téléviseur.",
   "sleep-change-failed": "Impossible de modifier la minuterie de veille. Réessayez.",
-  "sleep-denied": "Android n’a pas pu éteindre cet appareil."
+  "sleep-denied": "Impossible de mettre le lecteur en veille. Vérifiez Minuterie de veille yaai.os dans Accessibilité."
 }

@@ -468,7 +468,11 @@
   "sleep-timer": "Sleep timer",
   "sleep-hour": "1 hour",
   "sleep-hours": "{number} hours",
-  "sleep-notice": "Timer set. Android may block automatic power off.",
+  "sleep-notice": "Timer set. The projector will shut down.",
+  "sleep-service": "yaai.os Sleep timer",
+  "sleep-service-description": "Locks the screen when your timer ends so the player goes to sleep. It doesn’t read your screen or monitor key presses.",
+  "sleep-setup": "To put this player to sleep, turn on yaai.os Sleep timer in Accessibility, then choose the duration again. The service only locks the screen when the timer ends.",
+  "sleep-player": "Timer set. The player will sleep. Turn on HDMI-CEC power control to switch off the TV too.",
   "sleep-change-failed": "Couldn’t change the sleep timer. Try again.",
-  "sleep-denied": "Android couldn’t power off this device."
+  "sleep-denied": "Couldn’t put the player to sleep. Check yaai.os Sleep timer in Accessibility."
 }

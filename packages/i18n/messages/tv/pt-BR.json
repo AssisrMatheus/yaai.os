@@ -468,7 +468,11 @@
   "sleep-timer": "Temporizador",
   "sleep-hour": "1 hora",
   "sleep-hours": "{number} horas",
-  "sleep-notice": "Temporizador ativado. O Android pode bloquear o desligamento automático.",
+  "sleep-notice": "Temporizador ativado. O projetor vai desligar.",
+  "sleep-service": "Temporizador do yaai.os",
+  "sleep-service-description": "Bloqueia a tela quando o tempo acaba para colocar o aparelho em repouso. O serviço não lê a tela nem monitora as teclas.",
+  "sleep-setup": "Para colocar o aparelho em repouso, ative o Temporizador do yaai.os em Acessibilidade e escolha a duração de novo. O serviço só bloqueia a tela quando o tempo acaba.",
+  "sleep-player": "Temporizador ativado. O aparelho entrará em repouso. Ative o controle de energia HDMI-CEC para desligar a TV também.",
   "sleep-change-failed": "Não foi possível alterar o temporizador. Tente de novo.",
-  "sleep-denied": "O Android não conseguiu desligar este dispositivo."
+  "sleep-denied": "Não foi possível colocar o aparelho em repouso. Confira o Temporizador do yaai.os em Acessibilidade."
 }

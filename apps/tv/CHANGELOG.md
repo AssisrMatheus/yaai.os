@@ -1,5 +1,15 @@
 # @yaai/tv
 
+## 0.4.1
+
+### Patch Changes
+
+- 7de6370: Hold OK in Queue or Play next to remove an item. Watched items leave the queue at 90%. After the queue finishes, playback returns to the original list.
+
+  Keep the screensaver running while idle and restore it if Android restarts Home.
+
+- 6663b75: Reduce memory use when browsing channel results and switching videos. Stop old video and subtitle downloads when playback changes, including reads stalled on the network.
+
 ## 0.4.0
 
 ### Minor Changes

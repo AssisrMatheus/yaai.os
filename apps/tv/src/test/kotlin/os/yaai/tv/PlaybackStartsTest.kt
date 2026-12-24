@@ -6,6 +6,37 @@ import org.junit.Test
 
 // screen: docs/screens/tv-home.screen.md#lifecycle
 class PlaybackStartsTest {
+    // screen: docs/screens/tv-queue.screen.md#behaviours
+    @Test fun onlyTheObservedLastTenthOfKnownMediaCountsAsWatched() {
+        assertFalse(watchedEnough(90_000, 0))
+        assertFalse(watchedEnough(89_999, 100_000))
+        assertTrue(watchedEnough(90_000, 100_000))
+        assertFalse(watchedEnough(90, 101))
+        assertTrue(watchedEnough(91, 101))
+    }
+
+    @Test fun aFailureAfterRemovalWaitsForTheNextReadAndKeepsTheReturnPoint() {
+        var resumed = 0
+        val run = QueueRun { resumed++ }
+        assertTrue(watchedEnough(91, 100))
+        assertTrue(shouldAdvance("failed", run))
+        assertFalse(shouldAdvance("failed", null))
+        assertFalse(shouldAdvance("ready", run))
+        assertTrue(directCompletion(null, false, false) == CompletionAction.WAIT)
+        assertTrue(directCompletion(run.steps(7), true, false) == CompletionAction.WAIT)
+        assertTrue(run.steps(7).entry == 7L && resumed == 0)
+        if (directCompletion(run.steps(null), false, false) == CompletionAction.NEXT) run.resume?.invoke()
+        assertTrue(resumed == 1)
+    }
+
+    @Test fun queueKeepsPriorityUntilTheSavedNextTitleCanResume() {
+        val run = QueueRun {}
+        assertTrue(run.steps(4L).entry == 4L)
+        assertTrue(run.steps(5L).entry == 5L)
+        assertTrue(directCompletion(run.steps(null), false, false) == CompletionAction.NEXT)
+        assertTrue(directCompletion(QueueRun(null).steps(null), false, false) == CompletionAction.CLOSE)
+    }
+
     // screen: docs/screens/tv-queue.screen.md#events
     @Test fun completionWaitsForEditsAndNeverAdvancesAReplacement() {
         val event = QueueCompletion()

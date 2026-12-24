@@ -135,15 +135,37 @@ class PlaybackControlsTest {
         assertEquals(20000, recording.buffered)
     }
 
-    @Test fun nextSkipsFailuresAndRetainsRepeatedTitlesByOccurrenceWithoutWrapping() {
+    @Test fun nextSkipsFailuresAndChecksEarlierRemainingOccurrencesBeforeLeavingQueue() {
         fun pick(id: Long) = QueuePick(id, "Track", "plex", id == 3L)
         val queue = (1L..4L).map(::pick)
         val result = upcoming(queue, 2)
         assertEquals(listOf(1L, 4L), result.items.map { it.entry })
         assertEquals(1, result.next)
-        assertNull(upcoming(queue, 4).next)
+        assertEquals(0, upcoming(queue, 4).next)
         assertEquals(0, upcoming(queue, 0).next)
         assertNull(upcoming(listOf(pick(3)), 0).next)
+    }
+
+    @Test fun watchedRemovalKeepsTheNextOccurrenceAheadOfAnEarlierStop() {
+        val a = QueuePick(1, "A", "plex", false)
+        val b = QueuePick(2, "B", "plex", false, selected = true)
+        val c = QueuePick(3, "C", "plex", false)
+        val d = QueuePick(4, "D", "plex", false)
+        fun next(order: Upcoming) = order.next?.let { order.items[it].entry }
+        assertEquals(3L, next(upcoming(listOf(a, b, c), 2)))
+        val remaining = listOf(a, c.copy(selected = true))
+        assertEquals(3L, next(upcoming(remaining, 0, removed = true)))
+        assertEquals(1L, next(upcoming(remaining, 0)))
+        val failed = c.copy(selected = true, failed = true)
+        assertEquals(4L, next(upcoming(listOf(a, failed, d), 0, removed = true)))
+        assertEquals(1L, next(upcoming(listOf(a, failed), 0, removed = true)))
+    }
+
+    @Test fun removingAnOccurrenceFocusesTheNextOneThenThePreviousOne() {
+        assertEquals(3L, focusAfterRemoval(listOf(1, 2, 3), 2))
+        assertEquals(2L, focusAfterRemoval(listOf(1, 2, 3), 3))
+        assertNull(focusAfterRemoval(listOf(1), 1))
+        assertNull(focusAfterRemoval(listOf(1, 2), 9))
     }
 
     // INV-PRODUCT-001

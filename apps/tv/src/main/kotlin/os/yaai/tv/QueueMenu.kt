@@ -18,6 +18,7 @@ internal class QueueMenu(
     private val send: (String, Long, Int) -> Unit
 ) {
     private var sheet: AlertDialog? = null
+    val visible get() = sheet?.isShowing == true
     private var focus: Long? = null
 
     fun dismiss() {
@@ -48,6 +49,10 @@ internal class QueueMenu(
         }
         val selected = items.indexOfFirst { it.getBoolean("selected") }
         val target = items.indexOfFirst { it.getLong("entry") == focus }.takeIf { it >= 0 } ?: selected
+        fun remove(entry: Long, index: Int) {
+            focus = focusAfterRemoval(items.map { it.getLong("entry") }, entry)
+            send("remove", entry, index)
+        }
         val adapter = object : BaseAdapter() {
             override fun getCount() = items.size
             override fun getItem(position: Int) = items[position]
@@ -97,18 +102,14 @@ internal class QueueMenu(
                         R.string.yt_history_remove -> if (video != null) history(video, names[index].first)
                         R.string.queue_up -> send("move", entry, index - 1)
                         R.string.queue_down -> send("move", entry, index + 1)
-                        R.string.queue_remove -> {
-                            focus = items.getOrNull(index + 1)?.getLong("entry") ?: items.getOrNull(index - 1)?.getLong("entry")
-                            send("remove", entry, index)
-                        }
+                        R.string.queue_remove -> remove(entry, index)
                     }
                 }.setOnCancelListener { show(rows, dearrow) }.show().anchorTo(Anchor.QUEUE)
         }.show().anchorTo(Anchor.QUEUE)
         surface.listView.apply {
-            // screen: docs/screens/youtube-home.screen.md#watch-history
+            // screen: docs/screens/tv-queue.screen.md#behaviours
             setOnItemLongClickListener { _, _, index, _ ->
-                val video = items[index].opt("video") as? String ?: return@setOnItemLongClickListener false
-                history(video, names[index].first)
+                remove(items[index].getLong("entry"), index)
                 true
             }
             post {

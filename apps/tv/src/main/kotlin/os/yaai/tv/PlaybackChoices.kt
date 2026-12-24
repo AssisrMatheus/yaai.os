@@ -11,7 +11,7 @@ import android.widget.TextView
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
 // screen: docs/screens/now-playing.screen.md#behaviours
 internal data class QueuePick(val entry: Long, val title: String, val provider: String, val failed: Boolean,
-                              val video: String? = null)
+                              val selected: Boolean = false)
 internal data class Upcoming(val items: List<QueuePick>, val next: Int?)
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
@@ -40,11 +40,24 @@ internal fun directCompletion(steps: DirectSteps?, queueBusy: Boolean, loadingSh
     else -> CompletionAction.CLOSE
 }
 
-internal fun upcoming(queue: List<QueuePick>, playing: Long): Upcoming {
-    val current = queue.indexOfFirst { it.entry == playing }
+// screen: docs/screens/tv-queue.screen.md#behaviours
+internal fun upcoming(queue: List<QueuePick>, playing: Long, removed: Boolean = false): Upcoming {
+    // Removing the playing occurrence selects its successor, which may itself be unavailable.
+    val start = when {
+        removed -> queue.indexOfFirst { it.selected }.coerceAtLeast(0)
+        playing != 0L -> queue.indexOfFirst { it.entry == playing } + 1
+        else -> 0
+    }
     val items = queue.filter { !it.failed && it.entry != playing }
-    val before = if (current < 0) 0 else queue.subList(0, current).count { !it.failed }
-    return Upcoming(items, before.takeIf { it < items.size })
+    val before = queue.subList(0, start).count { !it.failed && it.entry != playing }
+    return Upcoming(items, if (items.isEmpty()) null else before.takeIf { it < items.size } ?: 0)
+}
+
+// screen: docs/screens/tv-queue.screen.md#behaviours
+/** Occurrence to focus once [removed] leaves [entries]: the one after it, else the one before it. */
+internal fun focusAfterRemoval(entries: List<Long>, removed: Long): Long? {
+    val index = entries.indexOf(removed)
+    return if (index < 0) null else entries.getOrNull(index + 1) ?: entries.getOrNull(index - 1)
 }
 
 // INV-PRODUCT-001: only a collection, explicit search or the same YouTube channel.
@@ -79,6 +92,7 @@ internal class PlaybackChoices(
     private val scale: Float,
     private val history: (String, String) -> Unit,
     private val artwork: (PlaybackChoice, ImageView) -> Unit,
+    private val remove: (PlaybackChoice) -> Unit = {},
     private val activate: (PlaybackChoice) -> Unit
 ) {
     private val queue = root.findViewById<RecyclerView>(R.id.queueShelf)
@@ -99,10 +113,10 @@ internal class PlaybackChoices(
         }
     }
 
-    fun queue(items: List<PlaybackChoice>, next: Int?, error: Boolean) {
+    fun queue(items: List<PlaybackChoice>, target: Int?, error: Boolean) {
         queueReady = true
         bind(queue, R.id.queueStatus, items, if (error) R.string.playback_queue_error else R.string.queue_blank)
-        if (items.isNotEmpty()) focus(queue, next ?: 0) else focus(related, 0)
+        if (items.isNotEmpty()) focus(queue, target ?: 0) else focus(related, 0)
     }
 
     fun related(items: List<PlaybackChoice>, error: Boolean) {
@@ -153,13 +167,14 @@ internal class PlaybackChoices(
                 holder.image.setImageDrawable(null)
                 artwork(item, holder.image)
                 holder.itemView.setOnClickListener { activate(item) }
+                // screen: docs/screens/tv-queue.screen.md#behaviours
                 // screen: docs/screens/youtube-home.screen.md#watch-history
                 holder.itemView.setOnLongClickListener {
-                    val video = item.historyVideo ?: return@setOnLongClickListener false
-                    history(video, item.title)
+                    if (item.entry != 0L) remove(item)
+                    else history(item.historyVideo ?: return@setOnLongClickListener false, item.title)
                     true
                 }
-                holder.itemView.isLongClickable = item.historyVideo != null
+                holder.itemView.isLongClickable = item.entry != 0L || item.historyVideo != null
             }
         }
     }

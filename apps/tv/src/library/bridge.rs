@@ -14,7 +14,7 @@ use jni::{
 use serde_json::{Value, json};
 use std::{cell::RefCell, path::Path};
 use yaai_profile_store::{Appearance, PickerProfile, ProfileStore};
-use yaai_services::queue::ProfileId;
+use yaai_services::queue::{ProfileId, SourceId};
 
 thread_local! {
     /// Owned by the one activity-scoped library thread. No cross-activity handles.
@@ -34,6 +34,17 @@ struct Worker {
     /// Prefetch-only sessions of one profile. No screen action reaches them.
     /// spec: docs/specs/tv-prefetch.spec.md#library-worker
     spare: Option<Viewer>,
+}
+
+/// A queue detour may replace the transport, but never the original server binding.
+/// spec: docs/specs/tv-library.spec.md#queue
+struct Continuation {
+    /// Original direct playback session.
+    session: String,
+    /// Grant that verified membership in the ordered group.
+    source: SourceId,
+    /// Next server item, resolved afresh only when the queue drains.
+    key: String,
 }
 
 /// Both providers share the same immutable profile ID.
@@ -60,6 +71,8 @@ struct Viewer {
     siblings: Option<Vec<super::siblings::Sibling>>,
     /// Non-wrapping order belongs to this session alone.
     neighbors: Option<super::siblings::Neighbors>,
+    /// One return point for the entire queue, including mixed-provider playback.
+    continuation: Option<Continuation>,
     /// A successful timed lyric lookup for this session only.
     lyrics: Option<yaai_player::lyrics::Lyrics>,
     /// Untaken prefetched read and the generation alias of a taken one.
@@ -82,6 +95,7 @@ fn new_viewer(device: &str, owner: ProfileId) -> Viewer {
         timeline: None,
         siblings: None,
         neighbors: None,
+        continuation: None,
         lyrics: None,
         prefetch: warm::Prefetch::default(),
     }
@@ -607,11 +621,21 @@ fn set_watched(viewer: &mut Viewer, input: &Value) -> Option<Value> {
 /// Resolve direct playback only against the active session and its verified ordered group.
 /// spec: docs/specs/tv-library.spec.md#queue
 fn neighbors(viewer: &mut Viewer, store: &mut ProfileStore, input: &Value) -> Option<Value> {
+    let verb = input.get("verb")?.as_str()?;
+    if verb == "resume" {
+        let next = input.get("next")?.as_str()?;
+        let saved = viewer.continuation.as_ref()?;
+        if input.get("session")? != &saved.session || next.is_empty() || next == saved.session {
+            return None;
+        }
+        let origin = Origin::verified(store, viewer.id, saved.source)?;
+        let saved = viewer.continuation.take()?;
+        return play_member(viewer, store, origin.name(), &saved.key, next, None);
+    }
     let (provider, session) = viewer.timeline.as_ref()?;
     if input.get("session")? != session {
         return None;
     }
-    let verb = input.get("verb")?.as_str()?;
     if verb == "list" {
         if viewer.neighbors.is_none() {
             viewer.neighbors = match provider.as_str() {
@@ -621,6 +645,18 @@ fn neighbors(viewer: &mut Viewer, store: &mut ProfileStore, input: &Value) -> Op
             };
         }
         let order = viewer.neighbors.as_ref()?;
+        viewer.continuation = order.step(true).and_then(|key| {
+            let origin = match provider.as_str() {
+                "plex" => Origin::Plex,
+                "jellyfin" => Origin::Jellyfin,
+                _ => return None,
+            };
+            Some(Continuation {
+                session: session.clone(),
+                source: origin.source(store, viewer.id)?,
+                key: key.to_owned(),
+            })
+        });
         return Some(json!({"previous":order.has_previous(),"next":order.has_next()}));
     }
     let forward = match verb {

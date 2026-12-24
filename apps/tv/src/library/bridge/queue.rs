@@ -138,6 +138,34 @@ fn artwork(viewer: &mut Viewer, store: &mut ProfileStore, id: EntryId) -> Option
     Some(plan)
 }
 
+/// Compare stable identities only. A shared name or a different server cannot consume a title.
+/// spec: docs/specs/tv-library.spec.md#queue
+fn matching_entry(
+    viewer: &mut Viewer,
+    store: &mut ProfileStore,
+    queue: &Lineup,
+    input: &Value,
+) -> Option<EntryId> {
+    let owner = viewer.id;
+    let (origin, key) = if let Some(video) = input.get("video").and_then(Value::as_str) {
+        (Origin::YouTube, video)
+    } else {
+        let (provider, session) = viewer.timeline.as_ref()?;
+        if input.get("session")? != session {
+            return None;
+        }
+        match provider.as_str() {
+            "plex" => (Origin::Plex, viewer.plex.transport()?.playing_key()?),
+            "jellyfin" => (
+                Origin::Jellyfin,
+                viewer.jellyfin.transport()?.playing_key()?,
+            ),
+            _ => return None,
+        }
+    };
+    queue.matching(origin.source(store, owner)?, key)
+}
+
 /// One request performs at most one network resolution. The host schedules
 /// the next failure action separately so Back can cancel a sequence of failures.
 pub(super) fn handle(
@@ -166,7 +194,15 @@ pub(super) fn handle(
     } else {
         let action = match verb {
             "head" => {
-                return Some(json!({"kind":"head","entry":queue.first_available().map(|id|id.0)}));
+                let matching = if input.get("counted") == Some(&Value::Bool(true)) {
+                    None
+                } else {
+                    matching_entry(viewer, store, &queue, input)
+                };
+                return Some(
+                    json!({"kind":"head","entry":queue.first_available(matching).map(|id|id.0),
+                    "matching":matching.map(|id|id.0)}),
+                );
             }
             "list" => {
                 // screen: docs/screens/youtube-home.screen.md#watch-history
@@ -185,7 +221,7 @@ pub(super) fn handle(
                     .unwrap_or_default();
                 return Some(
                     json!({"kind":"queue","rows":rows,"current":snapshot.selected.map(|id|id.0),
-                "previous":previous,"next":next}),
+                "previous":previous,"next":next || previous}),
                 );
             }
             "add" => return add(viewer, store, queue, input),
@@ -201,7 +237,14 @@ pub(super) fn handle(
     };
     match change {
         Change::Edited => Some(json!({"kind":"edited"})),
-        Change::Boundary => Some(json!({"kind":"boundary"})),
+        Change::Boundary => {
+            let other = if matches!(verb, "next" | "failed") {
+                Lineup::load(store, viewer.id)?.first_available(id)
+            } else {
+                None
+            };
+            Some(json!({"kind":"boundary","entry":other.map(|entry|entry.0)}))
+        }
         Change::Play(entry) => {
             let busy = match Origin::decode(entry.media.source)? {
                 Origin::Plex => viewer.plex.busy(),
@@ -218,7 +261,7 @@ pub(super) fn handle(
                 .unwrap_or_else(|| json!({"kind":"unavailable","entry":entry.id.0}));
             let fields = result.as_object_mut()?;
             let _ = fields.insert("previous".into(), json!(previous));
-            let _ = fields.insert("next".into(), json!(next));
+            let _ = fields.insert("next".into(), json!(next || previous));
             Some(result)
         }
     }

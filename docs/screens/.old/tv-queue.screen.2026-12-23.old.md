@@ -2,7 +2,7 @@
 description: Add, order and play one viewer’s music and video across connected sources.
 tags: [screens, tv, playback, old]
 superseded_by: '[[screens/tv-queue.screen]]'
-commit: pending
+commit: 9b932d0b
 ---
 
 # TV queue
@@ -56,13 +56,13 @@ For a YouTube occurrence, hold OK or use its action list for [[screens/youtube-h
 
 During ordinary direct playback, the first available queued entry takes priority over automatic shelf or library continuation. Refresh this choice after edits. An explicit Shuffle keeps its own order until the viewer leaves playback or starts another title.
 
-**Add**  
+**Add**
 Hold OK on a result or use the playback icon row. On household items choose Add to queue in the details view. Choose the source for a matched result. Adding an occurrence keeps the current selection.
 
-**Manage**  
+**Manage**
 Open Queue in a trailing drawer, choose an occurrence and select Play, Move up, Move down or Remove. Omit moves that would leave the list.
 
-**Play**  
+**Play**
 Keep discovery covered when changing titles or switching sources in playback. If loading lasts more than a moment, show a Cancel action. Back and Stop cancel immediately. Restore the collection label and focus on return. Start playback from Queue. Offer Previous and Next only when there is an available occurrence on that side. Refresh the controls after edits. Never interrupt playback for a missing neighbor. At the end return to discovery without wrapping.
 
 ## Navigation

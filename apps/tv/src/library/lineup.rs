@@ -216,11 +216,29 @@ impl Lineup {
     /// First playable occurrence for a direct video. Reading it never changes the selected entry.
     /// spec: docs/specs/tv-library.spec.md#queue
     #[must_use]
-    pub fn first_available(&self) -> Option<EntryId> {
+    pub fn first_available(&self, playing: Option<EntryId>) -> Option<EntryId> {
         self.snapshot()?
             .entries
             .iter()
-            .find(|entry| entry.availability == yaai_services::queue::Availability::Available)
+            .find(|entry| {
+                Some(entry.id) != playing
+                    && entry.availability == yaai_services::queue::Availability::Available
+            })
+            .map(|entry| entry.id)
+    }
+
+    /// A direct play counts toward one available occurrence from the same grant.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[must_use]
+    pub fn matching(&self, source: SourceId, key: &str) -> Option<EntryId> {
+        self.snapshot()?
+            .entries
+            .iter()
+            .find(|entry| {
+                entry.availability == yaai_services::queue::Availability::Available
+                    && entry.media.source == source
+                    && entry.media.title.as_str() == key
+            })
             .map(|entry| entry.id)
     }
 
@@ -331,13 +349,17 @@ mod persistence {
         let queue = Lineup::load(&mut store, owner).unwrap();
         let first = queue.snapshot().unwrap().entries.first().unwrap();
         assert_eq!(queue.label(first), "Film");
-        assert_eq!(queue.first_available(), Some(first.id));
+        assert_eq!(queue.first_available(None), Some(first.id));
+        assert_eq!(queue.matching(first.media.source, "42"), Some(first.id));
+        assert_eq!(queue.matching(first.media.source, "43"), None);
         let before = store.load_queue(owner).unwrap();
         assert_eq!(
             Lineup::artwork(&mut store, owner, first.id),
             Some((Origin::Plex, first.media.clone()))
         );
         let second = queue.snapshot().unwrap().entries.last().unwrap();
+        assert_eq!(queue.first_available(Some(first.id)), Some(second.id));
+        assert_eq!(queue.first_available(Some(second.id)), Some(first.id));
         assert_eq!(
             Lineup::artwork(&mut store, owner, second.id),
             Some((Origin::YouTube, second.media.clone()))
@@ -350,6 +372,10 @@ mod persistence {
         );
         store.save_grant(owner, &grant("two")).unwrap();
         assert!(Lineup::artwork(&mut store, owner, first.id).is_none());
+        assert_eq!(
+            queue.matching(Origin::Plex.source(&mut store, owner).unwrap(), "42"),
+            None
+        );
         assert_ne!(
             Some(first.media.source),
             Origin::Plex.source(&mut store, owner)
@@ -362,7 +388,8 @@ mod persistence {
         assert_eq!(Origin::decode(next.media.source), Some(Origin::YouTube));
         let updated = Lineup::load(&mut store, owner).unwrap();
         assert_eq!(updated.neighbors(next.id), Some((false, false)));
-        assert_eq!(updated.first_available(), Some(next.id));
+        assert_eq!(updated.first_available(None), Some(next.id));
+        assert_eq!(updated.first_available(Some(next.id)), None);
         assert_ne!(
             Origin::YouTube.source(&mut store, owner),
             Origin::YouTube.source(&mut store, other)

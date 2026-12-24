@@ -1401,6 +1401,16 @@ impl Jellyfin {
             .ok()
     }
 
+    /// Exact playing title for matching a direct start to a saved occurrence.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[cfg(target_os = "android")]
+    pub(super) fn playing_key(&self) -> Option<&str> {
+        let State::Connected(browser) = &self.core.state else {
+            return None;
+        };
+        Some(browser.browse.active.as_ref()?.id().as_ref())
+    }
+
     /// spec: docs/specs/tv-library.spec.md#queue
     #[cfg(target_os = "android")]
     pub(super) fn neighbors(&self) -> Option<super::siblings::Neighbors> {

@@ -23,6 +23,20 @@ internal class PlaybackStarts {
         accepts(ticket) || (!switching && folder)
 }
 
+// screen: docs/screens/tv-queue.screen.md#behaviours
+/** Compare the media clock without multiplying a potentially unbounded duration. */
+internal fun watchedEnough(positionMs: Long, durationMs: Long) =
+    durationMs > 0 && positionMs >= durationMs - durationMs / 10
+
+/** A removed occurrence has no retry target. Its saved order still owns terminal events. */
+internal fun shouldAdvance(state: String, run: QueueRun?) =
+    state == "ended" || (state == "failed" && run != null)
+
+/** A detached player finishes its remaining time after its occurrence has been removed. */
+internal class QueueRun(val resume: (() -> Unit)?) {
+    fun steps(head: Long?) = DirectSteps(entry = head, next = resume != null)
+}
+
 // screen: docs/screens/tv-queue.screen.md#events
 /** Retain at most one terminal event while a queue edit is in flight. */
 internal class QueueCompletion {

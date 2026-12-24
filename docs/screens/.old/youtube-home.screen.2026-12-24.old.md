@@ -2,7 +2,7 @@
 description: Browse YouTube collections and manage saved videos and ratings on the signed-in account.
 tags: [screens, youtube, old]
 superseded_by: '[[screens/youtube-home.screen#Watch history]]'
-commit: pending
+commit: 9b932d0b
 ---
 
 # YouTube Home: Watch history

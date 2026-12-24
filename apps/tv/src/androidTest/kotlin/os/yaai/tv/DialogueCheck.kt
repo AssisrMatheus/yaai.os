@@ -27,6 +27,7 @@ import androidx.media3.ui.SubtitleView
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class DialogueCheck : Instrumentation() {
     private var saver = false
+    private var queue = false
     private var prepareSleep = false
     private var scopes = false
     private var details = false
@@ -42,6 +43,7 @@ class DialogueCheck : Instrumentation() {
     override fun onCreate(arguments: Bundle?) {
         super.onCreate(arguments)
         saver = arguments?.getString("check") == "screensaver"
+        queue = arguments?.getString("check") == "queue"
         prepareSleep = arguments?.getString("check") == "prepareSleep"
         promotions = arguments?.takeIf { it.getString("check") == "promotions" }
         scopes = arguments?.getString("check") == "scopes"
@@ -75,6 +77,12 @@ class DialogueCheck : Instrumentation() {
             promotions?.let {
                 stage = "promotions"
                 finish(Activity.RESULT_OK, checkPromotions(it))
+                return
+            }
+            if (queue) {
+                stage = "queue"
+                checkQueue()
+                finish(Activity.RESULT_OK, Bundle().apply { putString("queue", "passed") })
                 return
             }
             if (saver) {
@@ -179,6 +187,46 @@ class DialogueCheck : Instrumentation() {
             finish(Activity.RESULT_CANCELED, Bundle().apply {
                 putString("dialogue", "$stage: ${failure.javaClass.simpleName} at ${failure.stackTrace.firstOrNull()?.lineNumber}")
             })
+        }
+    }
+
+    // screen: docs/screens/tv-queue.screen.md#behaviours
+    private fun checkQueue() {
+        val host = startActivitySync(Intent(targetContext, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        waitForIdleSync()
+        val events = mutableListOf<String>()
+        val history = { _: String, _: String -> events.add("history"); Unit }
+        fun holdOk() {
+            waitForIdleSync()
+            val key = android.view.KeyEvent.KEYCODE_DPAD_CENTER
+            sendKeySync(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key))
+            SystemClock.sleep(android.view.ViewConfiguration.getLongPressTimeout() + 250L)
+            sendKeySync(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key))
+            waitForIdleSync()
+        }
+        lateinit var drawer: QueueMenu
+        lateinit var sheet: Dialog
+        runOnMainSync {
+            drawer = QueueMenu(host, { _, _ -> }, { 1f }, history) { verb, entry, _ -> events.add("$verb $entry") }
+            val rows = org.json.JSONArray()
+            for (entry in 1..2) rows.put(org.json.JSONObject().put("entry", entry).put("selected", entry == 2)
+                .put("provider", "youtube").put("video", "recording").put("title", "Repeated").put("failed", false))
+            drawer.show(rows, false)
+        }
+        holdOk()
+        runOnMainSync {
+            drawer.dismiss()
+            check(events == listOf("remove 2"))
+            val root = host.layoutInflater.inflate(R.layout.playback_shelf, null)
+            sheet = Dialog(host).apply { setContentView(root); show(); window?.placePlaybackShelf() }
+            val choices = PlaybackChoices(root, false, 1f, history, { _, _ -> },
+                { events.add("remove ${it.entry}") }) { events.add("play") }
+            choices.queue(listOf(PlaybackChoice("Repeated", "Plex", 3), PlaybackChoice("Repeated", "Plex", 4)), 0, false)
+        }
+        holdOk()
+        runOnMainSync {
+            sheet.dismiss()
+            check(events == listOf("remove 2", "remove 3"))
         }
     }
 

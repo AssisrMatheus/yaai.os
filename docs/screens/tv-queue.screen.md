@@ -52,7 +52,7 @@ Each play resolves the item afresh. Queue edits alone never start playback.
 
 Hold OK on an occurrence in Queue or the Play next queue row to remove just that occurrence. Keep playback running. For a YouTube occurrence, its action list still offers [[screens/youtube-home.screen#Watch history]].
 
-Play available queue entries before the original next title, including during Shuffle. Remember the next item on the original shelf, channel, library or shuffled list until the queue runs out. Discard it on exit or a new direct selection. Refresh after edits.
+Play available queue entries before the original next title, including during Shuffle. Remember the next item on the original shelf, channel, library or shuffled list until the queue runs out. Discard it on exit or a new direct selection. Refresh after edits. If no later item can play, check for other available occurrences before returning. A failure after removal advances just like an end.
 
 Remove the playing occurrence at 90% of a known duration or on normal completion. Let it finish. Keep earlier stops and failed entries available. Repeated titles have independent occurrences. When playback starts outside Queue, count the first available match from the same viewer and source once.
 

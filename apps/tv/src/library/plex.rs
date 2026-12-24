@@ -142,6 +142,21 @@ impl Plex {
         browser.client.set_watched(item, watched).ok()
     }
 
+    /// Exact playing title for matching a direct start to a saved occurrence.
+    /// spec: docs/specs/tv-library.spec.md#queue
+    #[cfg(target_os = "android")]
+    pub(super) fn playing_key(&self) -> Option<&str> {
+        Some(
+            self.worker
+                .as_ref()
+                .ok()?
+                .browser()?
+                .active
+                .as_ref()?
+                .as_str(),
+        )
+    }
+
     /// spec: docs/specs/tv-library.spec.md#queue
     #[cfg(target_os = "android")]
     pub(super) fn neighbors(&self) -> Option<super::siblings::Neighbors> {

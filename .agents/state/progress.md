@@ -1,5 +1,6 @@
 # Progress
 
+- T-172 accepted. [Channel return and recycling](handoff/2026-12-24-channel-return.md). Open 3, blocked 1, done 168.
 - T-171 accepted. [Channel pages](handoff/2026-12-24-channel-pages.md). Open 3, blocked 1, done 167.
 - T-170 accepted. [Videos recommendations](handoff/2026-12-24-recommendations.md). Open 3, blocked 1, done 166.
 - T-169 accepted. [TV performance and 0.4.1](handoff/2026-12-24-tv-performance.md) published and installed on Shield. Open 3, blocked 1, done 165.

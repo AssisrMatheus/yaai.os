@@ -33,7 +33,11 @@ Normal, dimmed, screensaver. With no picture, keep the time and media on black. 
 
 ## Lifecycle
 
-Count inactivity only while the app has focus. Exclude playing or loading video. Allow music and paused playback. Stop on focus loss or video resume. Leave Android power management in charge of sleep.
+Count inactivity only while the app has focus. Exclude playing or loading video. Allow music and paused playback. Keep the display awake and rotate scenes without a time limit while the screensaver is visible. Stop on viewer input, focus loss or video resume. Honour manual sleep and the sleep timer.
+
+If Android reclaims the foreground app and restarts Home during the same boot, resume the screensaver before opening the profile picker. On dismissal follow the normal Home entry rules. Save only the boot number while the screensaver is visible. A reboot or an explicit app launch starts normally.
+
+Check each photograph against the physical output mode, then decode for the visible canvas with room for the pan. Release the outgoing photograph after the dissolve.
 
 ## Props
 

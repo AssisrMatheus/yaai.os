@@ -50,9 +50,11 @@ Each play resolves the item afresh. Queue edits alone never start playback.
 
 ## Behaviours
 
-For a YouTube occurrence, hold OK or use its action list for [[screens/youtube-home.screen#Watch history]]. This targets only YouTube watch history. Preserve every occurrence and the current selection.
+Hold OK on an occurrence in Queue or the Play next queue row to remove just that occurrence. Keep playback running. For a YouTube occurrence, its action list still offers [[screens/youtube-home.screen#Watch history]].
 
-During ordinary direct playback, the first available queued entry takes priority over automatic shelf or library continuation. Refresh this choice after edits. An explicit Shuffle keeps its own order until the viewer leaves playback or starts another title.
+Play available queue entries before the original next title, including during Shuffle. Remember the next item on the original shelf, channel, library or shuffled list until the queue runs out. Discard it on exit or a new direct selection. Refresh after edits.
+
+Remove the playing occurrence at 90% of a known duration or on normal completion. Let it finish. Keep earlier stops and failed entries available. Repeated titles have independent occurrences. When playback starts outside Queue, count the first available match from the same viewer and source once.
 
 **Add**  
 Hold OK on a result or use the playback icon row. On household items choose Add to queue in the details view. Choose the source for a matched result. Adding an occurrence keeps the current selection.
@@ -61,7 +63,7 @@ Hold OK on a result or use the playback icon row. On household items choose Add 
 Open Queue in a trailing drawer, choose an occurrence and select Play, Move up, Move down or Remove. Omit moves that would leave the list.
 
 **Play**  
-Keep discovery covered when changing titles or switching sources in playback. If loading lasts more than a moment, show a Cancel action. Back and Stop cancel immediately. Restore the collection label and focus on return. Start playback from Queue. Offer Previous and Next only when there is an available occurrence on that side. Refresh the controls after edits. Never interrupt playback for a missing neighbor. At the end return to discovery without wrapping.
+Keep discovery covered when changing titles or switching sources in playback. If loading lasts more than a moment, show a Cancel action. Back and Stop cancel immediately. Restore the collection label and focus on return. Start playback from Queue. Offer Next for a playable successor or the saved continuation. Return to discovery when both run out.
 
 ## Navigation
 

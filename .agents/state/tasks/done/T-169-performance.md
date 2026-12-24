@@ -12,8 +12,8 @@ Reduce memory and UI pressure across video changes while preserving playback and
 
 ## Done when
 
-- [ ] Reproduce or simulate repeated changes, measure before and after, test cleanup and regressions.
-- [ ] Publish signed patch and verify Shield install.
+- [x] Reproduce or simulate repeated changes, measure before and after, test cleanup and regressions.
+- [x] Publish signed patch and verify Shield install.
 
 ## Notes / evidence
 
@@ -30,3 +30,9 @@ Reviewed changes from 1b089347 against BP-PERF-001 through 005, 008 through 010,
 Release comparison at 6663b758. Mean of six PSS samples 303.8 to 288.3 MiB. Native allocated bytes averaged 174.9 to 153.5 MiB. Android gfxinfo UI frames 288 to 258, median 18 to 16 ms, p90 unchanged at 48 ms, p95 69 to 85 ms, missed deadlines 191 to 196, slow UI thread counts 30 to 19. Software rendering dominated slow draw submissions. These timings are not input-to-presentation times. No general speedup established. The new run paired seven ExoPlayer initializations with seven releases including Back. Search restored focus and artwork. cargo test --locked -p yaai-tv -p tv-release passed 155 tests, one ignored.
 
 The full catalogue allocation case also passed separately with --ignored. Android instrumentation queue, browse, screensaver and dialogue returned -1 and passed. In the faster run (three seconds of playback and two seconds for the shelf, reverse build order), logcat recorded six replacements on the updated version and only five on baseline, so those are different workloads. Perfetto v60.0 captured FrameTimeline, UI traversal and input events over a partial window, with concurrent host test load. Do not use those frame distributions to claim a speedup. See frames.trace, frames.sql and rapid-*-final.log. AVD stopped.
+
+### Validation 2026-12-24, Claude Opus 5.6 High, attempt 1, PASS
+
+Independent review of 1b089347..6663b758 and recorded evidence passed the performance and cleanup criterion. Each of six samples showed 27 malloc-backed bitmaps (21766 KiB) before and 3 (560 KiB) after. Native memory still drifted up slightly within each run. The new code reloads nearby artwork on Back. No broad speed claim. Narrowed the channel-switch wording in b890dca because Shuffle may close first.
+
+Main verified the release criterion. bin/tv-release --publish --json pushed 5adee95b to main and published tv-v0.4.1. GitHub download, signed file and installed base.apk match SHA-256 8eee09543507d165c02cf6bddb891687f4f19f843d31512f4767aef8e2eb89b3. Shield adb install -r succeeded, version 4001, HomeActivity resumed and HDMI showed the profile picker. See work/t169/publication.json, hashes, device.sha, install.log, launch.log and version.log. No Shield playback benchmark. Cargo metadata confirmed private paths. Kept 20847236 KiB debug tree below threshold. Accepted.

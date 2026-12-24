@@ -75,7 +75,7 @@ private class ArtFrame(context: Context, private val ratio: Float) : FrameLayout
  */
 internal class SearchPanel(
     private val host: Activity,
-    private val art: (SearchHit, (Bitmap?) -> Unit) -> Unit,
+    private val art: (SearchHit, Int, () -> Boolean, (Bitmap?) -> Unit) -> Unit,
     private val submit: (String) -> Unit,
     private val open: (SearchHit) -> Unit,
     private val leave: () -> Boolean,
@@ -102,7 +102,51 @@ internal class SearchPanel(
     private lateinit var again: Button
     private lateinit var scroll: ScrollView
     private lateinit var grid: MasonryLayout
-    private val cards = LinkedHashMap<String, View>()
+    private val cards = LinkedHashMap<String, ResultCard>()
+    private var covered = false
+
+    // screen: docs/screens/tv-search.screen.md#lifecycle
+    private inner class ResultCard(private val image: ImageView) : LinearLayout(host) {
+        @Volatile private var request: Any? = null
+
+        fun artwork(needed: Boolean) {
+            if (needed == (request != null)) return
+            if (!needed) {
+                request = null
+                image.animate().cancel()
+                image.setImageDrawable(null)
+                image.background = null
+                return
+            }
+            val token = Any()
+            request = token
+            art(tag as SearchHit, image.width, { request === token }) { bitmap ->
+                if (bitmap != null && request === token) {
+                    image.setImageBitmap(bitmap)
+                    image.setBackgroundColor(color(R.color.surface))
+                    if (motion) {
+                        image.alpha = 0f
+                        image.animate().alpha(1f).setDuration(160).start()
+                    }
+                }
+            }
+        }
+    }
+
+    fun cover(value: Boolean) {
+        if (covered == value) return
+        covered = value
+        updateArtwork()
+    }
+
+    private fun updateArtwork() {
+        if (!visible) return
+        for (card in cards.values) {
+            card.artwork(!covered && card.width > 0 &&
+                nearbyResult(card.top, card.bottom, scroll.scrollY, scroll.height))
+        }
+    }
+
     private var lastFocus: View? = null
     private var motion = true
     private var backArmed = false
@@ -313,11 +357,13 @@ internal class SearchPanel(
         panel.addView(status, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16f) })
 
         grid = MasonryLayout(host, dp(14f)).apply {
+            addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateArtwork() }
             setPadding(dp(6f), dp(18f), dp(6f), dp(28f))
             clipChildren = false
             clipToPadding = false
         }
         scroll = ScrollView(host).apply {
+            setOnScrollChangeListener { _, _, _, _, _ -> updateArtwork() }
             isSmoothScrollingEnabled = motion
             isVerticalScrollBarEnabled = false
             clipToPadding = false
@@ -338,7 +384,9 @@ internal class SearchPanel(
     /** Present an empty panel focused on the field. A rebuilt layer follows a scale or surface change. */
     fun show(parent: ViewGroup, scale: Float, glass: Boolean, animate: Boolean) {
         layer?.let { parent.removeView(it) }
+        cards.values.forEach { it.artwork(false) }
         cards.clear()
+        opened = null
         lastFocus = null
         motion = animate
         val root = build(scale, glass)
@@ -357,12 +405,19 @@ internal class SearchPanel(
         val root = layer ?: return
         layer = null
         dropdown?.dismiss()
+        val departing = grid
+        val fading = cards.values.toList()
         cards.clear()
+        opened = null
         lastFocus = null
         keyboard(false)
         root.animate().cancel()
         root.animate().alpha(0f).setDuration(130).setInterpolator(ease)
-            .withEndAction { (root.parent as? ViewGroup)?.removeView(root) }.start()
+            .withEndAction {
+                (root.parent as? ViewGroup)?.removeView(root)
+                fading.forEach { it.artwork(false) }
+                departing.removeAllViews()
+            }.start()
     }
 
     fun term(text: String) {
@@ -536,7 +591,7 @@ internal class SearchPanel(
         (rows.firstOrNull { it.first != null && on(it.first) } ?: rows.first()).second.requestFocus()
     }
 
-    private fun card(hit: SearchHit): View {
+    private fun card(hit: SearchHit): ResultCard {
         val radius = dp(if (hit.frame == Frame.POSTER) 10f else 9f).toFloat()
         val frame = ArtFrame(host, hit.frame.ratio)
         val image = ImageView(host).apply {
@@ -617,7 +672,7 @@ internal class SearchPanel(
                 if (hit.frame == Frame.ROUND) gravity = Gravity.CENTER_HORIZONTAL
             }
         }
-        val box = LinearLayout(host).apply {
+        val box = ResultCard(image).apply {
             orientation = LinearLayout.VERTICAL
             tag = hit
             isFocusable = true
@@ -646,15 +701,6 @@ internal class SearchPanel(
                 frame.animate().scaleX(size).scaleY(size).setDuration(if (focused) 140 else 100).setInterpolator(ease).start()
             }
         }
-        art(hit) { bitmap ->
-            if (bitmap == null || cards[hit.key] !== box) return@art
-            image.setImageBitmap(bitmap)
-            image.setBackgroundColor(color(R.color.surface))
-            if (motion) {
-                image.alpha = 0f
-                image.animate().alpha(1f).setDuration(160).start()
-            }
-        }
         return box
     }
 
@@ -667,11 +713,11 @@ internal class SearchPanel(
         val retryFocused = again.hasFocus()
         val kept = hits.associate { hit ->
             val existing = cards[hit.key]?.takeIf { (it.tag as SearchHit).let { old -> old.frame == hit.frame && old.title == hit.title && old.context == hit.context && old.mark == hit.mark } }
-            hit.key to (existing?.also { it.tag = hit } ?: card(hit).also { cards[hit.key] = it })
+            hit.key to (existing?.also { it.tag = hit } ?: card(hit))
         }
-        cards.keys.retainAll(kept.keys)
-        // Fill the map first so a synchronous artwork answer finds its card.
-        for ((key, view) in kept) cards[key] = view
+        for ((key, view) in cards) if (kept[key] !== view) view.artwork(false)
+        cards.clear()
+        cards.putAll(kept)
         root().descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
         grid.removeAllViews()
         for (hit in hits) grid.addView(kept.getValue(hit.key))

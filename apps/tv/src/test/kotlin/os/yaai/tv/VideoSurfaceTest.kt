@@ -247,6 +247,34 @@ class VideoSurfaceTest {
     }
 
     // spec: docs/specs/android-video.spec.md#lifetime-and-playback
+    @Test fun retirementCancelsOpenBodiesAndRejectsLateStartsWithoutAffectingReplacement() {
+        val client = OkHttpClient()
+        val request = okhttp3.Request.Builder().url("https://media.example/video").build()
+        val old = PlaybackCalls()
+        val next = PlaybackCalls()
+        val completed = client.newCall(request)
+        val reading = client.newCall(request)
+        val replacement = client.newCall(request)
+        old.callStart(completed)
+        old.callEnd(completed)
+        old.callStart(reading)
+        next.callStart(replacement)
+        old.cancel(retire = true)
+        assertTrue(reading.isCanceled())
+        assertFalse(completed.isCanceled())
+        assertFalse(replacement.isCanceled())
+        val late = client.newCall(request)
+        old.callStart(late)
+        assertTrue(late.isCanceled())
+        next.cancel()
+        assertTrue(replacement.isCanceled())
+        val newTrack = client.newCall(request)
+        next.callStart(newTrack)
+        assertFalse(newTrack.isCanceled())
+        next.callEnd(newTrack)
+    }
+
+    // spec: docs/specs/android-video.spec.md#lifetime-and-playback
     @Test fun retiringPlaybackShutsDownOnlyItsOwnHttpDispatcher() {
         val old = OkHttpClient()
         val transport = old.newBuilder().build()

@@ -155,6 +155,13 @@ internal class PlaybackChoices(
                 return Holder(view)
             }
 
+            override fun onViewRecycled(holder: Holder) {
+                holder.image.tag = null
+                holder.image.setImageDrawable(null)
+                holder.itemView.setOnClickListener(null)
+                holder.itemView.setOnLongClickListener(null)
+            }
+
             override fun onBindViewHolder(holder: Holder, position: Int) {
                 val item = items[position]
                 holder.title.text = item.title

@@ -5,6 +5,14 @@ import org.junit.Test
 
 // screen: docs/screens/tv-search.screen.md#order
 class SearchResultsTest {
+    // screen: docs/screens/tv-search.screen.md#lifecycle
+    @Test fun artworkStaysWithinOneViewportOfTheVisibleGrid() {
+        val nearby = (0 until 1000).filter { nearbyResult(it * 100, it * 100 + 100, 500, 200) }
+        assertEquals((3..8).toList(), nearby)
+        assertEquals(false, nearbyResult(0, 100, 0, 0))
+        assertEquals(true, nearbyResult(20, 350, 500, 200))
+    }
+
     private fun hit(origin: Origin, title: String, position: Int) =
         SearchHit(origin, Frame.WIDE, "$origin:$position", title, "", position, position)
 

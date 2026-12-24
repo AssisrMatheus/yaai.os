@@ -1262,7 +1262,11 @@ class HomeActivity : Activity() {
     private fun nextAction(): Int {
         do {
             current = actions.take()
-            val skipped = (current.lookup != null || current.kind in Warm.kinds) && !itemCurrent()
+            val skipped = if (current.background && current.index == -1 &&
+                (current.kind == 1 || current.kind == 35 || current.kind == 44)) {
+                // Rating, channel shelf and audience reads belong to one player. Never drop writes.
+                current.generation != playbackGeneration
+            } else (current.lookup != null || current.kind in Warm.kinds) && !itemCurrent()
             if (skipped && current.kind == Warm.RECORDING) runOnUiThread { preparedRecording = null }
         } while (skipped)
         return current.kind
@@ -2300,6 +2304,7 @@ class HomeActivity : Activity() {
     private var musicView: NowPlaying? = null
     private var surface: VideoSurface? = null
     @Volatile private var playbackGeneration = 0L
+    private var cancelStartup: (() -> Unit)? = null
     private var playbackIndex = 0
     private var streamRetry: JSONObject? = null
     private var retryDirect: (() -> Unit)? = null
@@ -2815,13 +2820,13 @@ class HomeActivity : Activity() {
     private fun playVideo(index: Int, local: JSONObject? = null, queued: JSONObject? = null, prior: SourceTracks? = null,
                           channel: List<JSONObject> = emptyList(), shuffle: CatalogShuffle? = null) {
         if (!starts.resumed) return
-        closeVideo(keepQueue = (queued ?: local)?.optLong("entry")?.let { it != 0L } == true)
-        counted = false
-        shuffleOrder = shuffle
         val item = if (index >= 0) controls.getOrNull(index + tabs) else null
         val twitch = queued?.takeIf { it.optString("source") == "twitch" }
         val youtube = local == null && twitch == null
         val id = twitch?.getString("channel") ?: queued?.getString("video") ?: (item?.tag as? String) ?: if (local != null) "" else return
+        closeVideo(keepQueue = (queued ?: local)?.optLong("entry")?.let { it != 0L } == true, replacing = true)
+        counted = false
+        shuffleOrder = shuffle
         occurrence = (queued ?: local)?.optLong("entry") ?: 0L
         watchedEntry = occurrence
         directVideo = id.takeIf { youtube && occurrence == 0L }
@@ -2843,6 +2848,8 @@ class HomeActivity : Activity() {
         playbackState = "opening"
         val layer = layoutInflater.inflate(R.layout.playback, findViewById<ViewGroup>(android.R.id.content), false)
         videoLayer = layer
+        findViewById<View>(R.id.home_root).alpha = 0f
+        finder.cover(true)
         refreshBackdrops()
         channelRow = channel
         channelIndex = channel.indexOf(queued)
@@ -2910,10 +2917,16 @@ class HomeActivity : Activity() {
                 val key = java.util.UUID.randomUUID().toString()
                 val reply = CompletableFuture<JSONObject>()
                 val timeout = Runnable { reply.complete(JSONObject().put("temporary", true)) }
+                cancelStartup = {
+                    layer.removeCallbacks(timeout)
+                    reply.cancel(false)
+                }
                 layer.postDelayed(timeout, 5500)
                 reply.thenAccept { response ->
                     runOnUiThread {
                         layer.removeCallbacks(timeout)
+                        if (videoLayer !== layer) return@runOnUiThread
+                        cancelStartup = null
                         resolve(replacement ?: (response.opt("resume") as? Number)?.toLong(), play, lookup = if (response.optBoolean("available")) key else "",
                             accountTemporary = response.optBoolean("temporary"))
                     }
@@ -2931,7 +2944,13 @@ class HomeActivity : Activity() {
                 }
                 playerEvent(layer, "opening")
                 val publicOnly = retries.publicOnly
-                layer.postDelayed({ resolve(position, autoplay, lookup = if (publicOnly) "" else null) }, delay)
+                val retryOpen = Runnable {
+                    if (videoLayer !== layer) return@Runnable
+                    cancelStartup = null
+                    resolve(position, autoplay, lookup = if (publicOnly) "" else null)
+                }
+                cancelStartup = { layer.removeCallbacks(retryOpen) }
+                layer.postDelayed(retryOpen, delay)
             }
             resolver.execute {
                 if (ticket != playbackGeneration) return@execute
@@ -3426,7 +3445,7 @@ class HomeActivity : Activity() {
         }
     }
 
-    private fun closeVideo(keepQueue: Boolean = false) {
+    private fun closeVideo(keepQueue: Boolean = false, replacing: Boolean = false) {
         if (!keepQueue) queueRun = null
         shuffleOrder = null
         playingLabels = null
@@ -3438,6 +3457,11 @@ class HomeActivity : Activity() {
         channelIndex = -1
         checking = null
         val layer = videoLayer ?: return
+        cancelStartup?.invoke()
+        cancelStartup = null
+        channelReply = null
+        choicesSheet = null
+        subtitleSheet = null
         if (libraryBusy) starts.invalidate()
         playerStrip?.dismiss()
         playerStrip = null
@@ -3476,13 +3500,16 @@ class HomeActivity : Activity() {
         lastTransport = ""
         playbackGeneration++
         videoLayer = null
-        refreshBackdrops()
         layer.removeCallbacks(audienceCheck)
         layer.removeCallbacks(tick)
         surface?.release()
         surface = null
         dragging = false
         (layer.parent as? ViewGroup)?.removeView(layer)
+        if (replacing) return
+        findViewById<View>(R.id.home_root).alpha = 1f
+        finder.cover(false)
+        refreshBackdrops()
         scheduleCredits()
         if (active == 7) {
             streamPage.restore()
@@ -3661,6 +3688,11 @@ class HomeActivity : Activity() {
         optionSheet(AlertDialog.Builder(this).setView(content), contextual = true)
         val sheet = optionsDialog ?: return
         choicesSheet = sheet
+        val shelfOpen = java.util.concurrent.atomic.AtomicBoolean(true)
+        content.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(view: View) = Unit
+            override fun onViewDetachedFromWindow(view: View) { shelfOpen.set(false) }
+        })
         fun valid() = videoLayer === layer && owner == profile && sheet.isShowing && choicesSheet === sheet
         fun siblings(verb: String, index: Int = 0, next: String? = null): JSONObject {
             val payload = JSONObject().put("action", "siblings").put("owner", profile).put("term", "")
@@ -3675,9 +3707,10 @@ class HomeActivity : Activity() {
         val shelf = PlaybackChoices(content, youtube, scale, ::confirmHistory, { item, image ->
             item.sibling?.let { index ->
                 libraryThread.execute {
+                    if (!shelfOpen.get()) return@execute
                     val plan = siblings("artwork", index)
                     artwork.execute decode@{
-                        val bitmap = loadCardImage(plan) { !isDestroyed } ?: return@decode
+                        val bitmap = loadCardImage(plan) { shelfOpen.get() && !isDestroyed } ?: return@decode
                         val picture = if (audio) framedVideo(bitmap) else homeThumbnail(bitmap)
                         runOnUiThread { if (valid() && image.tag === item) image.setImageBitmap(picture) }
                     }
@@ -3687,7 +3720,9 @@ class HomeActivity : Activity() {
             item.index?.let { image.setImageBitmap((collection[it].compoundDrawables[1] as? TileArt)?.bitmap) }
             item.thumbnail?.let { url ->
                 artwork.execute {
-                    val bitmap = thumbnail(url)?.let { videoBitmap(it, 320) }?.let(::framedVideo) ?: return@execute
+                    if (!shelfOpen.get()) return@execute
+                    val bitmap = thumbnail(url)?.takeIf { shelfOpen.get() }?.let { videoBitmap(it, 320) }
+                        ?.let(::framedVideo) ?: return@execute
                     runOnUiThread {
                         if (valid() && image.tag === item) image.setImageBitmap(bitmap)
                     }
@@ -4752,9 +4787,9 @@ class HomeActivity : Activity() {
     }
 
     // spec: docs/specs/tv-library.spec.md#browse
-    private fun finderArt(hit: SearchHit, publish: (android.graphics.Bitmap?) -> Unit) {
+    private fun finderArt(hit: SearchHit, width: Int, needed: () -> Boolean, publish: (android.graphics.Bitmap?) -> Unit) {
         val ticket = request
-        fun current() = ticket == request && !isDestroyed
+        fun current() = needed() && ticket == request && !isDestroyed
         fun deliver(image: android.graphics.Bitmap?) = runOnUiThread { if (current()) publish(image) }
         when (val target = hit.target) {
             is SearchChoice -> {
@@ -4776,7 +4811,7 @@ class HomeActivity : Activity() {
                 val url = target.optString("image")
                 if (url.isBlank()) return
                 artwork.execute {
-                    if (current()) deliver(thumbnail(url)?.let { videoBitmap(it, 640) })
+                    if (current()) deliver(thumbnail(url)?.takeIf { current() }?.let { videoBitmap(it, width.coerceIn(1, 640)) })
                 }
             }
         }

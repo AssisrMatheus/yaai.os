@@ -67,7 +67,10 @@ internal class SeekPreview(
         if (lookup == null) owner.preview(position, valid, publish)
         else worker.execute {
             if (!valid()) return@execute
-            val frame = cell(lookup.invoke(position, sheetId))
+            val bytes = lookup.invoke(position, sheetId)
+            if (!valid()) return@execute
+            val frame = cell(bytes)
+            if (!valid()) return@execute
             layer.post {
                 if (valid() && owner === player()) {
                     if (frame == null) owner.preview(position, valid, publish) else publish(frame)
@@ -147,6 +150,8 @@ internal class SeekPreview(
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 16, bytes.size - 16, bounds)
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth.toLong() * bounds.outHeight > 4194304) return null
+            sheet = null
+            sheetId = -1
             sheet = BitmapFactory.decodeByteArray(bytes, 16, bytes.size - 16) ?: return null
             sheetId = id
         }
@@ -175,6 +180,7 @@ internal class SeekPreview(
 
     fun close() {
         generation++
+        if (lookup != null) worker.execute { sheet = null }
         layer.removeCallbacks(expire)
         layer.removeCallbacks(follow)
         layer.removeCallbacks(fetch)

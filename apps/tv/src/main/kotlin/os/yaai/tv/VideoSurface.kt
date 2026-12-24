@@ -61,6 +61,8 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.roundToInt
 import okhttp3.Headers.Companion.toHeaders
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
@@ -569,11 +571,8 @@ class VideoSurface(
                 else PlaybackCache.create(context, slot)
             } catch (_: PlaybackCache.Companion.RetiringCache) {
                 // Leave the executor free to run disposal. A stuck writer cannot block foreground playback.
-                if (attempt < 50) {
-                    disk.schedule({ prepare(attempt + 1) }, 40, TimeUnit.MILLISECONDS)
-                    return
-                }
-                null
+                disk.schedule({ prepare(attempt + 1) }, if (attempt < 50) 40L else 1000L, TimeUnit.MILLISECONDS)
+                return
             } catch (_: IOException) {
                 null
             } catch (_: RuntimeException) {
@@ -594,9 +593,10 @@ class VideoSurface(
         val session = current ?: return
         val make = session.previewSource ?: return
         session.frames.execute {
-            if (!valid()) return@execute
+            fun wanted() = !session.retired && valid()
+            if (!wanted()) return@execute
             val source = session.retriever ?: make().also { session.retriever = it }
-            val image = source.frame(position, valid) ?: return@execute
+            val image = source.frame(position, ::wanted) ?: return@execute
             main.post {
                 if (session === current && valid()) publish(image) else image.recycle()
             }
@@ -627,7 +627,7 @@ class VideoSurface(
     }
 
     // spec: docs/specs/android-video.spec.md#transport
-    fun cancelText() { current?.textCalls?.cancelAll() }
+    fun cancelText() { current?.textCalls?.cancel() }
 
     fun textFetcher(): ((String, String) -> ByteArray)? = current?.textFetcher
 
@@ -752,7 +752,8 @@ class VideoSurface(
             .setHandleAudioBecomingNoisy(true)
             .build()
         val cadence = if (provider == "iptv") StreamCadence() else null
-        private val client = OkHttpClient()
+        private val mediaCalls = PlaybackCalls()
+        private val client = OkHttpClient.Builder().eventListener(mediaCalls).build()
         private val frame = surface.parent as? View
         private val resize = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             if (current === this) fitSurface(player.videoSize)
@@ -854,7 +855,7 @@ class VideoSurface(
             player.playWhenReady = true
         }
 
-        val textCalls = okhttp3.Dispatcher()
+        val textCalls = PlaybackCalls()
         @Volatile private var textClosed = false
         var textFetcher: ((String, String) -> ByteArray)? = null
             private set
@@ -864,7 +865,7 @@ class VideoSurface(
             val upstream = if (DEVELOPMENT && specimenSource != null) specimenSource
                 else transport(client, inputs.first(), headers, agent, provider == "iptv" && headers.isEmpty(), provider == "twitch")
             if (headers.isNotEmpty()) {
-                val bounded = client.newBuilder().dispatcher(textCalls).readTimeout(35, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
+                val bounded = client.newBuilder().eventListener(textCalls).readTimeout(35, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
                 val text = transport(bounded, inputs.first(), headers, null)
                 textFetcher = { address, format ->
                     if (textClosed) byteArrayOf() else try {
@@ -1229,8 +1230,8 @@ class VideoSurface(
             helpers.forEach { it.release() }
             downloads.forEach { it.cancel() }
             textClosed = true
-            textCalls.cancelAll()
-            client.dispatcher.cancelAll()
+            textCalls.cancel(retire = true)
+            mediaCalls.cancel(retire = true)
             player.release()
             workers.shutdownNow()
         }
@@ -1297,6 +1298,36 @@ internal fun fitVideo(frameWidth: Int, frameHeight: Int, width: Int, height: Int
 internal fun OkHttpClient.closePlayback() {
     dispatcher.executorService.shutdown()
     connectionPool.evictAll()
+}
+
+// spec: docs/specs/android-video.spec.md#lifetime-and-playback
+/** Media3 keeps reading after OkHttp's asynchronous response callback leaves the dispatcher. */
+internal class PlaybackCalls : EventListener() {
+    private val active = mutableSetOf<Call>()
+    private var retired = false
+
+    override fun callStart(call: Call) {
+        val reject = synchronized(active) {
+            if (!retired) active.add(call)
+            retired
+        }
+        if (reject) call.cancel()
+    }
+
+    override fun callEnd(call: Call) {
+        synchronized(active) { active.remove(call) }
+    }
+
+    override fun callFailed(call: Call, ioe: IOException) = callEnd(call)
+
+    fun cancel(retire: Boolean = false) {
+        val pending = synchronized(active) {
+            if (retire) retired = true
+            active.toList().also { active.clear() }
+        }
+        // Cancellation can call back into OkHttp. Never hold the registry lock across it.
+        pending.forEach(Call::cancel)
+    }
 }
 
 // screen: docs/screens/youtube-playback-controls.screen.md#android-tv

@@ -3,6 +3,10 @@ package os.yaai.tv
 // screen: docs/screens/tv-search.screen.md#view
 internal enum class Origin { LIBRARY, TV, LIVE, VIDEOS }
 
+// screen: docs/screens/tv-search.screen.md#lifecycle
+internal fun nearbyResult(top: Int, bottom: Int, scroll: Int, height: Int): Boolean =
+    height > 0 && bottom > scroll - height && top < scroll + 2 * height
+
 /** Artwork height over width. Every card takes one column, so the proportion alone varies its height. */
 internal enum class Frame(val ratio: Float) {
     POSTER(1.5f), WIDE(9f / 16f), SQUARE(1f), LOGO(1f), ROUND(1f)

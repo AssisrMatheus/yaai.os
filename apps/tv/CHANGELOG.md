@@ -1,5 +1,11 @@
 # @yaai/tv
 
+## 0.4.4
+
+### Patch Changes
+
+- 269abd0: Back from playback returns to the video you picked, on the same row in Videos or on a channel. Long grids and carousels reuse nearby cards, and consecutive recordings reuse a small buffer pool.
+
 ## 0.4.3
 
 ### Patch Changes

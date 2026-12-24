@@ -86,6 +86,16 @@ private fun Bitmap.lightCentre(): Pair<Float, Float> {
 // screen: docs/screens/tv-screensaver.screen.md#data
 internal data class TvOutput(val width: Int, val height: Int) {
     fun accepts(w: Int, h: Int) = w >= width && h >= height
+
+    // screen: docs/screens/tv-screensaver.screen.md#lifecycle
+    fun decodeSize(w: Int, h: Int, canvas: TvOutput): TvOutput? {
+        if (!accepts(w, h) || canvas.width <= 0 || canvas.height <= 0) return null
+        val cover = maxOf(canvas.width.toDouble() / w, canvas.height.toDouble() / h)
+        val scale = minOf(1.0, cover * (1 + 2 * DRIFT),
+            2.0 * maxOf(canvas.width, canvas.height) / maxOf(w, h))
+        if (scale < cover) return null
+        return TvOutput(kotlin.math.ceil(w * scale).toInt(), kotlin.math.ceil(h * scale).toInt())
+    }
 }
 
 private const val SEARCH = "https://images-api.nasa.gov/search?media_type=image&nasa_id="
@@ -195,7 +205,7 @@ private class NasaArchive(private val context: Context) {
 
     // Stream potentially large originals to private scratch space. Check actual dimensions
     // before allocating pixels, then decode only the resolution the display can use.
-    private fun download(url: String, output: TvOutput): Bitmap? = request(url, PHOTO_LIMIT) { body ->
+    private fun download(url: String, output: TvOutput, canvas: TvOutput): Bitmap? = request(url, PHOTO_LIMIT) { body ->
         val file = File.createTempFile("orbit", null, context.cacheDir)
         try {
             file.outputStream().use { out ->
@@ -212,14 +222,9 @@ private class NasaArchive(private val context: Context) {
             }
             if (stopped || file.length() == 0L) return@request null
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(file)) { decoder, info, _ ->
-                val w = info.size.width
-                val h = info.size.height
-                if (!output.accepts(w, h)) throw IOException("Image smaller than TV output")
-                val cover = maxOf(output.width.toDouble() / w, output.height.toDouble() / h)
-                val scale = minOf(1.0, cover * (1 + 2 * DRIFT),
-                    2.0 * maxOf(output.width, output.height) / maxOf(w, h))
-                if (scale < cover) throw IOException("Cover crop exceeds decode limit")
-                decoder.setTargetSize(kotlin.math.ceil(w * scale).toInt(), kotlin.math.ceil(h * scale).toInt())
+                val size = output.decodeSize(info.size.width, info.size.height, canvas)
+                    ?: throw IOException("Image does not fit TV output or decode budget")
+                decoder.setTargetSize(size.width, size.height)
                 decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
             }
         } finally {
@@ -227,13 +232,13 @@ private class NasaArchive(private val context: Context) {
         }
     }
 
-    fun next(output: TvOutput): NasaPhoto? {
+    fun next(output: TvOutput, canvas: TvOutput): NasaPhoto? {
         if (images.isEmpty()) images.addAll(astronomyIds.shuffled())
         repeat(minOf(4, images.size)) {
             if (stopped) return null
             try {
                 val source = rendition(images.removeFirst(), output) ?: return@repeat
-                val photo = download(source.url, output) ?: return@repeat
+                val photo = download(source.url, output, canvas) ?: return@repeat
                 if (!hasBlackBorder(photo.width, photo.height, photo::getPixel)) return NasaPhoto(photo, source.credit)
                 photo.recycle()
             } catch (_: IOException) {
@@ -277,10 +282,11 @@ internal class OrbitPhotos(context: Context, attrs: AttributeSet?) : android.wid
             return
         }
         val mode = display?.mode
+        val canvas = TvOutput(width, height)
         val output = TvOutput(maxOf(width, mode?.physicalWidth ?: 0), maxOf(height, mode?.physicalHeight ?: 0))
         val move = if (moving) OrbitMove.entries[index] else OrbitMove.COVER
         worker.execute {
-            val photo = archive.next(output)
+            val photo = archive.next(output, canvas)
             val focus = if (move == OrbitMove.DETAIL) photo?.bitmap?.lightCentre() else null
             handler.post {
                 if (!isAttachedToWindow) return@post

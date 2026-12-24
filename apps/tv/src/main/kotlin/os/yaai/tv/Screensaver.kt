@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -129,6 +130,10 @@ private const val DIM_MS = 10_000L
 private const val CHECK_MS = 1_000L
 private const val DIM_ALPHA = .78f
 
+// screen: docs/screens/tv-screensaver.screen.md#lifecycle
+internal fun restoreSaver(home: Boolean, savedBoot: Int, boot: Int) =
+    home && boot >= 0 && savedBoot == boot
+
 // screen: docs/screens/tv-screensaver.screen.md
 internal class Screensaver(
     private val host: Activity,
@@ -137,6 +142,17 @@ internal class Screensaver(
     private val media: () -> IdleMedia?
 ) {
     private val preferences by lazy { host.getSharedPreferences("screensaver", Context.MODE_PRIVATE) }
+    private val boot by lazy { Settings.Global.getInt(host.contentResolver, Settings.Global.BOOT_COUNT, -1) }
+
+    // A foreground kill need not deliver onSaveInstanceState. Never persist a viewer or media identity.
+    fun interrupted(home: Boolean): Boolean {
+        val saved = preferences.getInt("visibleBoot", -1)
+        if (saved < 0) return false
+        // Consume the marker even if this launch loses focus before it can display a frame.
+        preferences.edit().remove("visibleBoot").apply()
+        return restoreSaver(home, saved, boot)
+    }
+
     val delays = listOf(0, 1, 2, 5, 10, 15)
     var minutes: Int
         get() = preferences.getInt("minutes", 0).takeIf { it in delays } ?: 0
@@ -149,7 +165,8 @@ internal class Screensaver(
     var onVisibilityChanged: () -> Unit = {}
 
     private val handler = Handler(Looper.getMainLooper())
-    private var active = false
+    var focused = false
+        private set
     private var since = 0L
     private var shade: View? = null
     private var scene: View? = null
@@ -178,22 +195,23 @@ internal class Screensaver(
                     }
                 }
             }
-            if (active && (scene != null || minutes > 0)) handler.postDelayed(this, CHECK_MS)
+            if (focused && (scene != null || minutes > 0)) handler.postDelayed(this, CHECK_MS)
         }
     }
 
     fun focus(value: Boolean) {
-        active = value
+        if (focused && value) return
+        focused = value
         wakeKey = null
         wakeTouch = false
         reset()
     }
 
-    private fun reset() {
+    fun reset() {
         clear()
         since = SystemClock.uptimeMillis()
         handler.removeCallbacks(tick)
-        if (active && minutes > 0) handler.postDelayed(tick, CHECK_MS)
+        if (focused && minutes > 0) handler.postDelayed(tick, CHECK_MS)
     }
 
     fun key(event: KeyEvent): Boolean {
@@ -224,12 +242,14 @@ internal class Screensaver(
     fun preview() {
         reset()
         show(media())
-        if (active && minutes == 0) handler.postDelayed(tick, CHECK_MS)
+        if (focused && minutes == 0) handler.postDelayed(tick, CHECK_MS)
     }
 
     private fun show(current: IdleMedia?) {
         val parent = host.findViewById<ViewGroup>(android.R.id.content)
         val view = host.layoutInflater.inflate(R.layout.screensaver, parent, false)
+        view.keepScreenOn = true
+        if (boot >= 0) preferences.edit().putInt("visibleBoot", boot).apply()
         scene = view
         onVisibilityChanged()
         parent.addView(view)
@@ -266,7 +286,10 @@ internal class Screensaver(
         shade = null
         scene = null
         shown = null
-        if (wasVisible) onVisibilityChanged()
+        if (wasVisible) {
+            preferences.edit().remove("visibleBoot").apply()
+            onVisibilityChanged()
+        }
     }
 
     private fun remove(view: View) {

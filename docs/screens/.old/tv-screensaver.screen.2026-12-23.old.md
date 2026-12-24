@@ -2,7 +2,7 @@
 description: Show NASA images and Dusk scenes while the TV is idle.
 tags: [screens, tv, old]
 superseded_by: '[[screens/tv-screensaver.screen#Lifecycle]]'
-commit: pending
+commit: 9b932d0b
 ---
 
 # TV screensaver: Lifecycle

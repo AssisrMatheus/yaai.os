@@ -209,7 +209,13 @@ class HomeActivity : Activity() {
         System.loadLibrary("yaai_tv")
         setContentView(R.layout.home)
         orbit.requestedMotion = ::backdropMotion
-        saver.onVisibilityChanged = ::refreshBackdrops
+        saver.onVisibilityChanged = {
+            refreshBackdrops()
+            if (!saver.visible && saverEntry == SaverEntry.RESTORE) {
+                saverEntry = SaverEntry.HOME
+                if (saver.focused) finishSaverRecovery()
+            }
+        }
         updates = TvUpdate(this)
         youtubePhone = YouTubePhoneSetup(this)
         controls = listOf(R.id.find, R.id.queue, R.id.feed, R.id.library, R.id.youtube, R.id.streams, R.id.live_tv, R.id.apps, R.id.settings)
@@ -278,12 +284,37 @@ class HomeActivity : Activity() {
             }
         }
         send(-3)
+        if (saver.interrupted(intent.hasCategory(Intent.CATEGORY_HOME))) saverEntry = SaverEntry.RESTORE
+        else enterHome()
+    }
+
+    // screen: docs/screens/tv-screensaver.screen.md#lifecycle
+    // The profile picker owns a separate window. Wait until wake to open it after a Home restart.
+    private enum class SaverEntry { NONE, RESTORE, HOME }
+    private var saverEntry = SaverEntry.NONE
+
+    private fun focusSaver(focused: Boolean) {
+        saver.focus(focused)
+        if (!focused) return
+        when (saverEntry) {
+            SaverEntry.RESTORE -> if (!saver.visible) saver.preview()
+            SaverEntry.HOME -> finishSaverRecovery()
+            SaverEntry.NONE -> Unit
+        }
+    }
+
+    private fun finishSaverRecovery() {
+        saverEntry = SaverEntry.NONE
         enterHome()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (unlockReceiver != null) return
+        // Android can deliver the same Home launch twice before granting window focus.
+        if (saverEntry == SaverEntry.RESTORE && !saver.visible && intent.hasCategory(Intent.CATEGORY_HOME)) return
+        saverEntry = SaverEntry.NONE
+        saver.reset()
         updates.dismiss()
         youtubePhone.dismiss()
         twitchAccount.cancel()
@@ -316,7 +347,7 @@ class HomeActivity : Activity() {
         updates.check()
         settings.detectProjector()
         starts.resume()
-        saver.focus(hasWindowFocus())
+        focusSaver(hasWindowFocus())
         liveTv.resume()
         if (active == 5) discover()
         if (active == 7 && streamPage.checkingReturns) checkReturns()
@@ -384,7 +415,7 @@ class HomeActivity : Activity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (unlockReceiver != null) return
-        saver.focus(hasFocus && starts.resumed)
+        focusSaver(hasFocus && starts.resumed)
         if (hasFocus && ::controls.isInitialized) restoreRemote()
     }
 

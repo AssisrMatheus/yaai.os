@@ -7,6 +7,26 @@ import org.junit.Test
 
 // screen: docs/screens/tv-screensaver.screen.md#behaviours
 class ScreensaverTest {
+    // screen: docs/screens/tv-screensaver.screen.md#lifecycle
+    @Test fun onlyRestartedHomeInTheSameBootRecoversTheSaver() {
+        assertTrue(restoreSaver(home = true, savedBoot = 20, boot = 20))
+        assertFalse(restoreSaver(home = false, savedBoot = 20, boot = 20))
+        assertFalse(restoreSaver(home = true, savedBoot = 20, boot = 21))
+        assertFalse(restoreSaver(home = true, savedBoot = -1, boot = -1))
+        assertFalse(restoreSaver(home = true, savedBoot = -1, boot = 20))
+    }
+
+    // screen: docs/screens/tv-screensaver.screen.md#lifecycle
+    @Test fun aFullHdCanvasOnAUhdTvKeepsTheSourceGateButBoundsDecodedPixels() {
+        val output = TvOutput(3840, 2160)
+        val canvas = TvOutput(1920, 1080)
+        assertEquals(null, output.decodeSize(1920, 1080, canvas))
+        val photo = requireNotNull(output.decodeSize(7680, 4320, canvas))
+        assertTrue(photo.width in 1920..2100 && photo.height in 1080..1180)
+        assertEquals(output, output.decodeSize(3840, 2160, output))
+        assertEquals(null, output.decodeSize(32768, 2160, canvas))
+    }
+
     @Test fun slowFirstSceneGetsAFullMinuteBeforeFallback() {
         var now = 0L
         var deadline = 0L

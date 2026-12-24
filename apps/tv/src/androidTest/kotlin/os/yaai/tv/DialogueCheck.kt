@@ -202,10 +202,20 @@ class DialogueCheck : Instrumentation() {
             var sample: IdleMedia? = null
             val primary = host.getColor(ViewerColor.SKY.color)
             val idle = Screensaver(host, { false }, { primary }) { sample }
+            // screen: docs/screens/tv-screensaver.screen.md#lifecycle
+            idle.focus(true)
+            idle.preview()
+            idle.focus(true)
+            check(idle.visible)
+            check(Screensaver(host, { false }) { null }.interrupted(home = true))
+            idle.focus(false)
+            check(!idle.visible)
+            idle.focus(true)
             for (item in listOf(null, IdleMedia("Film", false, true), IdleMedia("Track", true, false))) {
                 sample = item
                 idle.preview()
                 val orbit = host.findViewById<OrbitPhotos>(R.id.orbit)
+                check((orbit.parent as android.view.View).keepScreenOn)
                 check(orbit.primary == primary)
                 val clock = host.findViewById<android.widget.TextClock>(R.id.saver_clock)
                 val credit = host.findViewById<android.widget.TextView>(R.id.saver_credit)
@@ -243,8 +253,10 @@ class DialogueCheck : Instrumentation() {
                 check(idle.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, key)))
                 check(idle.key(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, key)))
                 check(host.findViewById<android.view.View>(R.id.orbit) == null)
+                check(!idle.interrupted(home = true))
                 check(host.currentFocus === original)
             }
+            idle.focus(false)
             checkPickerColor(host)
         }
     }

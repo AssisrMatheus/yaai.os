@@ -3,6 +3,29 @@
 
 use std::time::Duration;
 
+/// Limit additional reads on the shared account worker.
+const LENGTH_PAGES: usize = 3;
+
+/// A borrowed continuation leaves the viewer's browsing position intact.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Recommendation<'a> {
+    /// Next page of the signed-in Home feed.
+    Home(&'a str),
+    /// Next page of one of its shelves.
+    Row(&'a str),
+}
+
+/// Start beyond the already visible recommendations. Never restart an exhausted feed.
+pub(crate) fn recommendations<'a>(
+    home: Option<&'a str>,
+    rows: impl Iterator<Item = &'a str>,
+) -> impl Iterator<Item = Recommendation<'a>> {
+    home.into_iter()
+        .map(Recommendation::Home)
+        .chain(rows.map(Recommendation::Row))
+        .take(LENGTH_PAGES)
+}
+
 /// Longest running time on the short shelf.
 const SHORT_LIMIT: Duration = Duration::from_mins(15);
 /// Shortest running time on the long shelf.
@@ -78,7 +101,21 @@ pub(crate) fn shelve<T>(
 
 #[cfg(test)]
 mod tests {
-    use super::{Length, shelve};
+    use super::{Length, Recommendation, recommendations, shelve};
+
+    #[test]
+    fn recommendations_follow_home_then_its_shelves_within_the_read_budget() {
+        use Recommendation::{Home, Row};
+
+        let rows = ["a", "b", "c", "d"];
+        assert!(recommendations(Some("next"), rows.into_iter()).eq([
+            Home("next"),
+            Row("a"),
+            Row("b")
+        ]));
+        assert!(recommendations(None, rows.into_iter()).eq([Row("a"), Row("b"), Row("c")]));
+        assert!(recommendations(None, std::iter::empty()).next().is_none());
+    }
 
     #[test]
     fn running_time_boundaries_choose_the_shelf() {

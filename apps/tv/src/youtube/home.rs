@@ -2,12 +2,9 @@
 //! spec: docs/specs/youtube-source.spec.md#collections
 
 use super::{Account, Collection, ShelfFeed, SourceError, Video, VideoId};
-use crate::lengths::shelve;
+use crate::lengths::{Recommendation, recommendations, shelve};
 use serde_json::{Value, json};
 use std::collections::HashSet;
-
-/// Subscription pages read for the running time shelves. Bounds work on the shared account worker.
-const LENGTH_PAGES: usize = 3;
 
 /// Only the worker holds continuation tokens. Replacing the feed drops all of them.
 #[derive(Default)]
@@ -134,21 +131,20 @@ impl Account {
         Ok(json!({"videos":tiles,"more":self.home.later.is_some()}))
     }
 
-    /// Fill the running time shelves from a bounded part of the subscription feed.
+    /// Fill the running time shelves from the viewer's signed Home recommendations.
     /// spec: docs/specs/youtube-source.spec.md#collections
     pub(super) fn length_rows(&mut self) -> Result<Value, SourceError> {
         let mut found = Vec::new();
-        let mut cursor: Option<String> = None;
-        for _ in 0..LENGTH_PAGES {
-            let page = self.client.subscriptions(&self.token, cursor.as_deref())?;
+        let rows = self.home.rows.iter().filter_map(|row| row.next.as_deref());
+        for source in recommendations(self.next.as_deref(), rows) {
+            let page = match source {
+                Recommendation::Home(cursor) => {
+                    self.client
+                        .collection(&self.token, Collection::Home, Some(cursor))?
+                }
+                Recommendation::Row(cursor) => self.client.more_home_row(&self.token, cursor)?,
+            };
             found.extend(page.videos);
-            let next = page
-                .next_page_token
-                .filter(|key| Some(key) != cursor.as_ref());
-            if next.is_none() {
-                break;
-            }
-            cursor = next;
         }
         let recordings = found.into_iter().filter(|video| !video.live);
         let mut tiles = Vec::new();

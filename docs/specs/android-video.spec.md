@@ -71,6 +71,7 @@ Use the native subtitle parser for sample timing, alignment and position. For SS
 - Confirm speed changes against the player clock settings. Warn when the audio output reverts to normal speed and omit unachievable choices for that session.
 
 - The activity calls on the main thread. Replacing or releasing playback cancels read-ahead and network requests and detaches the old player. Ignore callbacks from old sessions. Release is terminal and repeatable.
+- Track media and subtitle requests until the response body closes. Cancel open bodies on retirement and reject late starts. Cancelling subtitles alone leaves media requests running. Stop obsolete preview reads. If the previous recording still holds the disk slot, keep trying at a reduced rate while the new session remains current.
 - Each session owns its HTTP dispatcher and connection pool. Shut down the dispatcher and evict idle connections when the session ends without affecting another session.
 - Start at the supplied nonnegative millisecond position, support pause and resume, absolute seek and finite positive speed through 1.75×. Report ready, buffering, ended or failed for the current player.
 - Report playing, position, duration and contiguous buffered end in milliseconds. Unknown times read as zero. Never infer playback time from a byte percentage. A fully cached recording can report its full known duration.

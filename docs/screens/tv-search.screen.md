@@ -91,6 +91,8 @@ Open on the field with recent searches below it and an empty grid. Announce load
 
 ## Lifecycle
 
+Keep artwork for the visible results and up to one viewport on either side. Release it while full-screen playback covers Search or when Search closes. Restore nearby artwork on return without changing focus or scroll position. Ignore work for cards that left this range.
+
 Cancel presentation on Back, Home, term replacement or a profile change. Ignore old completions. Keep the current focus when adding late results. Never open an item just because it appeared. Preserve the focused result when leaving playback or a dialog. If Back interrupts an open, refresh the results before allowing another selection. Opening a show, season or album closes the panel and hands navigation to that library. Tuning a station closes the panel and hands navigation to Live TV, as a station on Home does.
 
 ## Props

@@ -65,7 +65,7 @@ OK or Enter toggles playback, Left and Right seek five seconds, and Up and Down 
 
 ### Android TV
 
-Keep the underlying page out of the drawing pass during full-screen playback. Restore it only when leaving playback, including after a failed open. Switching directly to another video keeps the page covered.
+Keep the underlying page out of the drawing pass during full-screen playback. Restore it only when leaving playback, including after a failed open. Choosing another video from More from this channel keeps the page covered through the switch.
 
 For direct video, flank Play or Pause with available Previous and Next actions. During Shuffle, use the temporary order from [[screens/tv-show.screen#Behaviours]] until the viewer exits or chooses another title. A playable viewer queue takes precedence even during Shuffle, starting with its first available entry. Otherwise use only the originating YouTube row, numbered show order across seasons or the server movie collection. Skip unavailable queue entries. On normal completion follow Next once. Do not wrap, cross YouTube shelves or advance after stop or error. Ignore responses for replaced sessions.
 

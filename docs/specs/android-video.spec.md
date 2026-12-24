@@ -68,6 +68,7 @@ Use the native subtitle parser for sample timing, alignment and position. For SS
 ### Lifetime and playback
 
 - For on-demand video and music keep requesting up to fifteen minutes ahead. Target the smaller of three eighths of the managed heap or 72 MiB, reserving 120 MiB on the household Shield. Below 192 MiB or on live playback keep the smaller of one quarter or 48 MiB. Keep the one-second start and two-second restart thresholds. Only prepared Twitch alternatives change the live offset. Give the size target priority over time on high bitrate recordings. Keep the independent disk budget and lower download thread priority. The 192 MiB Shield heap reached 168 MiB with default buffering during 79 Mbps playback.
+- Reuse released Media3 sample blocks across consecutive recordings for the same viewer. Retain at most 2 MiB while browsing. Drop the pool on pause, memory pressure or viewer change. Never share the allocator with a concurrent player, a live alternative or an unfinished release.
 - Confirm speed changes against the player clock settings. Warn when the audio output reverts to normal speed and omit unachievable choices for that session.
 
 - The activity calls on the main thread. Replacing or releasing playback cancels read-ahead and network requests and detaches the old player. Ignore callbacks from old sessions. Release is terminal and repeatable.
@@ -113,6 +114,8 @@ Exercise the actual extractor with two consecutive large attachment headers and 
 Use an instrumentation-only ASS sample with adjacent four-second lines, an overlapping one-second phrase, duplicate drawing commands and mixed drawing and speech. Check the actual native parser and cue serialization before presenting text. Also pass styled separate dialogue through the streaming reader and native WebVTT decoder. Assert the exact foreground color, emphasis and escaped text. Exercise standalone ASS through the same subtitle cursor as external files, including seeks into and out of overlaps and the final clear. Verify half-second highlights through overlap and after simulated forward and backward seeks. Keep all fixtures and test controls outside the app APK.
 
 ## Covers
+
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/BrowseCheck.kt`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/PlaybackPreferences.kt`
 - `apps/tv/src/test/kotlin/os/yaai/tv/PlaybackPreferencesTest.kt`

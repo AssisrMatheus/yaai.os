@@ -87,6 +87,10 @@ Offer Lives after Liked videos and before Search. Preview YouTube’s signed-in 
 
 Start on the collection list. Focus or pointer hover previews the highlighted feed in place. Cancel superseded reads on movement or departure. Search and Disconnect require activation. Keep list focus and its width while loading. Reserve the final heading and card geometry. While the list is open, use the first shelf name in the heading slot. Return it to the shelf on grid entry. OK or Right enters the loaded grid once, waiting for a nonempty result before sliding the list away. Empty and failed reads keep the list available. Back from the grid or Left at the first card expands the list and restores the collection. Keep the scrolled row behind the list background from the first frame of Back and restore the focused card fully inside the content insets on re-entry. Back from the list leaves YouTube. Keep native shelf names and horizontal rails alongside vertical video rows. Fetch more as focus approaches the end. Short OK plays immediately. Hold OK for actions. Watch later saves directly and reports the result. Channel opens a page with banner, avatar, subscription action, featured video, recommendations and latest uploads first. Place the TV banner at the top and the avatar beside the name. Soften and dim the channel background behind the scrolling shelves. Keep the banner sharp. Frame the focused thumbnail above its caption and leave space below the active row. If there is no separate background, use the full TV artwork when available. Omit missing images. After uploads, show a separate horizontal shelf for each public playlist the channel owns. Use its title and play videos in shelf order. Omit empty shelves. Back restores the source, including the selected avatar in [[screens/tv-search.screen]].
 
+When Back closes the TV player or playback ends, return to the channel or Videos card that started playback. Keep the exact shelf and both scroll positions, even if the same video appears in another row or the player advanced to another video. Back again leaves the channel. Home and viewer changes clear this return destination.
+
+On lower-end TVs, keep only the channel data and scroll positions during playback. Release its views and artwork. In channels and every Videos collection, reuse cards near the viewport as the viewer scrolls through grids, shelves and horizontal carousels. Preserve focus, page order, actions and scroll geometry.
+
 ### Watch history
 
 On TV, hold OK on a YouTube recording in a collection, History, Home, Search, a channel or the related playback shelf to reach Remove from watch history. For a queued recording, open its occurrence in Queue and choose Remove from watch history. Holding OK in Queue or on the queue shelf removes that occurrence from the queue instead, as in [[screens/tv-queue.screen#Behaviours]]. Keep queue edits separate from watch history. Since watched markers can be missing, check membership on YouTube using the selected video ID. Preserve short OK for playback and normal queue actions. For a pointer or a remote without hold, select Manage history in Videos and activate a History card with OK to request removal. Show the mode in the heading and exit it when leaving the grid.
@@ -110,6 +114,7 @@ Play opens [[screens/youtube-playback-controls.screen]] on the native video surf
 ## Covers
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/BrowseShelves.kt`
+- `apps/tv/src/main/kotlin/os/yaai/tv/VideoWindow.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/ViewerSettings.kt`
 - `apps/tv/src/test/kotlin/os/yaai/tv/BrowseShelvesTest.kt`
 
@@ -131,6 +136,8 @@ Play opens [[screens/youtube-playback-controls.screen]] on the native video surf
 - `apps/tv/src/main/res/drawable/comment_vote.xml`
 
 - `apps/tv/src/main/kotlin/os/yaai/tv/ChannelPage.kt`
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/DetailsCheck.kt`
+- `apps/tv/src/androidTest/kotlin/os/yaai/tv/BrowseCheck.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/CollectionSidebar.kt`
 - `apps/tv/src/main/kotlin/os/yaai/tv/HomeActivity.kt`
 - `apps/tv/src/debug/kotlin/os/yaai/tv/VisionGallery.kt`

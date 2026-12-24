@@ -1,5 +1,6 @@
 # Progress
 
+- T-165 through T-168 complete. [Queue and screensaver](handoff/2026-12-24-shield-queue.md) installed on Shield. Open 3, blocked 1, done 164.
 - T-164 accepted. [TV 0.4.0](handoff/2026-12-21-tv-release.md) published and verified. Open 3, blocked 1, done 160.
 - T-163 needs the owner to choose Update on the projector. [Android TV power](handoff/2026-12-21-tv-power.md) installed on Shield. Main owns verification. Open 3, blocked 1, done 159.
 - T-162 accepted. [HY450 Max sleep timer](handoff/2026-12-21-projector-sleep.md) powered down the projector via SSH. Signed app update awaits installation. Open 2, blocked 1, done 159.

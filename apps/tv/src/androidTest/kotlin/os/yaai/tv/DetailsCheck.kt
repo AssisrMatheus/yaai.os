@@ -14,6 +14,7 @@ import org.json.JSONObject
 internal fun Instrumentation.checkDetails() {
     val host = startActivitySync(Intent(targetContext, HomeActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     waitForIdleSync()
+    checkChannelReturn(host)
     // screen: docs/screens/tv-home.screen.md#library
     for (watched in listOf(true, false)) {
         var result: Boolean? = null
@@ -68,6 +69,48 @@ internal fun Instrumentation.checkDetails() {
             panel.dismiss()
         }
     }
+}
+
+// screen: docs/screens/youtube-home.screen.md#tv-collections
+private fun Instrumentation.checkChannelReturn(host: android.app.Activity) {
+    val visit = ChannelVisit(JSONObject().put("ticket", 1).put("name", "Channel").put("subscribed", false), "", true)
+    repeat(40) { row ->
+        val items = org.json.JSONArray()
+        repeat(60) { column ->
+            items.put(JSONObject().put("id", "$column").put("video", "$column").put("title", "$row / $column"))
+        }
+        visit.playlist(JSONObject().put("videos", items).put("title", "Playlist $row"))
+    }
+    lateinit var panel: ChannelPage
+    var played: JSONObject? = null
+    fun open() {
+        runOnMainSync {
+            panel = ChannelPage(host, visit, 1.2f, false, false, { _, _, _ -> null }, { false }, { _, _ -> }) { item, row ->
+                check(row.size == 60)
+                played = item
+            }
+            panel.present()
+        }
+        awaitFocus { panel.window?.decorView?.hasWindowFocus() == true && panel.currentFocus != null }
+    }
+    fun location(): List<Int> {
+        val xy = IntArray(2)
+        runOnMainSync { checkNotNull(panel.currentFocus).getLocationOnScreen(xy) }
+        return xy.toList()
+    }
+    open()
+    repeat(12) { sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_DOWN) }
+    repeat(15) { sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_RIGHT) }
+    val expected = visit.rows[11].items[15]
+    awaitFocus { panel.currentFocus?.tag === expected }
+    val before = location()
+    sendKeyDownUpSync(KeyEvent.KEYCODE_DPAD_CENTER)
+    awaitFocus { played === expected && !panel.isShowing }
+    open()
+    awaitFocus { panel.currentFocus?.tag === expected }
+    check(location() == before) { "Returned to ${location()} instead of $before" }
+    sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+    awaitFocus { !panel.isShowing }
 }
 
 /** An idle looper may still be waiting for the window manager to assign focus. */

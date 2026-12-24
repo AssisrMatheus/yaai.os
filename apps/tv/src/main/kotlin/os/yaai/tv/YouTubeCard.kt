@@ -35,6 +35,17 @@ internal fun JSONObject.recordingLabels() = RecordingLabels(
 // screen: docs/screens/youtube-home.screen.md#behaviours
 // Keep the Button's actual text as the title for playback, queueing and community replacements.
 internal class YouTubeCard(context: Context, attrs: AttributeSet) : Button(context, attrs) {
+    // Every card uses the same Control font axes. Deriving the credit weight from each
+    // inflated variation separately retains a native font collection per card.
+    private companion object {
+        var controlFace: Typeface? = null
+        var creditFace: Typeface? = null
+    }
+
+    init {
+        typeface = controlFace ?: typeface.also { controlFace = it }
+    }
+
     var labels: RecordingLabels? = null
         set(value) {
             field = value
@@ -64,7 +75,7 @@ internal class YouTubeCard(context: Context, attrs: AttributeSet) : Button(conte
         val name = recording.channel.orEmpty()
         val suffix = if (name.isBlank() || age.isBlank()) age else separator + age
         val available = (space - ink.measureText(suffix)).coerceAtLeast(0f)
-        val emphasis = Typeface.create(ink.typeface, 650, false)
+        val emphasis = creditFace ?: Typeface.create(ink.typeface, 650, false).also { creditFace = it }
         val channelInk = TextPaint(ink).apply { typeface = emphasis }
         val channel = TextUtils.ellipsize(name, channelInk, available, TextUtils.TruncateAt.END)
         val label = SpannableString(if (channel.isBlank()) age else channel.toString() + suffix)

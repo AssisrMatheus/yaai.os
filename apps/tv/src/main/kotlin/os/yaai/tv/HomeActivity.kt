@@ -107,8 +107,10 @@ class HomeActivity : Activity() {
         shelves.detach()
         grid.removeAllViews()
         grid.columnCount = columns
-        if (setup.view.visibility != View.VISIBLE) controls.drop(tabs).forEach { addCard(grid, it, !grouped) }
-        if (grouped) mountShelves()
+        if (videoWindow != null) remountVideos(grid) else {
+            if (setup.view.visibility != View.VISIBLE) controls.drop(tabs).forEach { addCard(grid, it, !grouped) }
+            if (grouped) mountShelves()
+        }
         // Row alignment can cancel the grid animator while the sidebar is sliding.
         val viewport = grid.parent as View
         viewport.animate().cancel()
@@ -126,20 +128,20 @@ class HomeActivity : Activity() {
         enterResults = false
         resizeCollection(true)
         cancelPress()
-        if (sidebar.enter()) controls.getOrNull(selected)?.isSelected = false
+        if (sidebar.enter()) controlAt(selected)?.isSelected = false
     }
 
     private fun leaveSidebar(content: Boolean) {
         cancelCategoryPreview()
         if (active == 1 && !content) cancelFeedPreview()
-        val target = if (content && controls.size > tabs) selected.takeIf { it in tabs..controls.lastIndex } ?: (tabs + shelves.lead) else activeTab
+        val target = if (content && controlCount > tabs) selected.takeIf { it in tabs until controlCount } ?: (tabs + shelves.lead) else activeTab
         if (target >= tabs) send(-4, target)
         if (target < tabs) {
-            controls.getOrNull(selected)?.isSelected = false
+            controlAt(selected)?.isSelected = false
             selected = activeTab
         }
-        controls[selected].isSelected = true
-        controls[selected].requestFocusFromTouch()
+        selectedButton.isSelected = true
+        selectedButton.requestFocusFromTouch()
     }
 
     private fun sidebarKey(event: KeyEvent): Boolean {
@@ -273,13 +275,15 @@ class HomeActivity : Activity() {
                 return@setOnScrollChangeListener
             }
             val row = grid.getChildAt(0).layoutParams as GridLayout.LayoutParams
-            val pitch = row.height + row.topMargin + row.bottomMargin
+            val pitch = videoWindow?.pitch ?: row.height + row.topMargin + row.bottomMargin
             if (pitch <= 0) return@setOnScrollChangeListener
             val center = scroll.height / 2
             if ((old + center) / pitch != (y + center) / pitch) {
                 val anchor = (y + center) / pitch * grid.columnCount
                 if (active == 0 && scroll.isInTouchMode && y > old) attachHomeBatch(grid, anchor)
-                loadNearby(anchor)
+                // Remote navigation already moved the window in send(). A second, centred
+                // window would evict its entering row during the scroll animation.
+                if (videoWindow == null || scroll.isInTouchMode) loadNearby(anchor)
                 if (scroll.isInTouchMode) pageNear(anchor)
             }
         }
@@ -320,6 +324,7 @@ class HomeActivity : Activity() {
         twitchAccount.cancel()
         settings.close()
         cancelQueue()
+        clearChannelPages()
         closeVideo()
         dialog?.dismiss()
         pairing = null
@@ -347,6 +352,8 @@ class HomeActivity : Activity() {
         updates.check()
         settings.detectProjector()
         starts.resume()
+        if (playbackChannel != null && videoLayer == null) returnToChannel()
+        else if (videoWindow != null && channelPage == null && pictured.isEmpty()) loadNearby()
         focusSaver(hasWindowFocus())
         liveTv.resume()
         if (active == 5) discover()
@@ -368,10 +375,16 @@ class HomeActivity : Activity() {
         if (changing.visibility == View.VISIBLE) stopChange()
         cancelQueue()
         closeVideo()
+        recordingBuffers.clear()
         status.removeCallbacks(prepareFocused)
         HeadStart.clear()
         preparedRecording = null
         super.onPause()
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        recordingBuffers.clear()
     }
 
     override fun onStop() {
@@ -388,6 +401,7 @@ class HomeActivity : Activity() {
             unregisterReceiver(it)
             return super.onDestroy()
         }
+        clearChannelPages()
         remote.close()
         updates.close()
         youtubePhone.close()
@@ -424,7 +438,7 @@ class HomeActivity : Activity() {
         else if (videoLayer != null) playerStrip?.resumeRemote()
         else if (finder.visible) finder.resume()
         else if (active == 7) return
-        else if (!sidebar.focused) controls.getOrNull(selected)?.takeIf { it.isShown && it.isInTouchMode }?.requestFocusFromTouch()
+        else if (!sidebar.focused) controlAt(selected)?.takeIf { it.isShown && it.isInTouchMode }?.requestFocusFromTouch()
     }
 
     override fun dispatchGenericMotionEvent(event: android.view.MotionEvent): Boolean {
@@ -518,13 +532,13 @@ class HomeActivity : Activity() {
             val held = pressedCard
             if (event.action == KeyEvent.ACTION_UP && held != null) {
                 cancelPress()
-                if (!event.isCanceled && held === controls.getOrNull(selected)) send(key)
+                if (!event.isCanceled && held === controlAt(selected)) send(key)
                 return true
             }
-            if (active != 5 && selected >= tabs && controls[selected].tag !is HomeAction && event.action == KeyEvent.ACTION_DOWN) {
+            if (active != 5 && selected >= tabs && selectedButton.tag !is HomeAction && event.action == KeyEvent.ACTION_DOWN) {
                 if (event.repeatCount == 0) {
                     cancelPress()
-                    pressedCard = controls[selected]
+                    pressedCard = selectedButton
                     pressedCard?.isPressed = true
                     status.postDelayed(holdCard, android.view.ViewConfiguration.getLongPressTimeout().toLong())
                 } else if (event.isLongPress) holdCard.run()
@@ -558,7 +572,7 @@ class HomeActivity : Activity() {
             if (selected < tabs || key != KeyEvent.KEYCODE_DPAD_UP || event.action != KeyEvent.ACTION_DOWN) return false
             cancelPress()
             if (findViewById<Button>(R.id.feature_start).requestFocus()) {
-                controls[selected].isSelected = false
+                selectedButton.isSelected = false
                 return true
             }
             return false
@@ -580,12 +594,12 @@ class HomeActivity : Activity() {
     private val holdCard = Runnable {
         val held = pressedCard
         cancelPress()
-        if (held != null && held === controls.getOrNull(selected) && hasWindowFocus()) inspectCard()
+        if (held != null && held === controlAt(selected) && hasWindowFocus()) inspectCard()
     }
 
     // screen: docs/screens/tv-home.screen.md#queue
     private fun inspectCard(full: Boolean = false) {
-        val card = controls.getOrNull(selected) ?: return
+        val card = controlAt(selected) ?: return
         if (card.id == R.id.more || card.tag is HomeAction || libraryBusy) return
         (card.tag as? HomeLiveCard)?.let { live ->
             if (!live.station) {
@@ -611,7 +625,7 @@ class HomeActivity : Activity() {
             else {
                 val items = arrayOf(message(R.string.queue_add), message(R.string.yt_history_remove))
                 dialog = AlertDialog.Builder(this).setTitle(card.text).choices(items) { _, choice ->
-                    if (card === controls.getOrNull(index + tabs)) {
+                    if (card === controlAt(index + tabs)) {
                         if (choice == 0) addToQueue(index) else confirmHistory(video, card.text.toString())
                     }
                 }.show()
@@ -623,7 +637,7 @@ class HomeActivity : Activity() {
         if (active == 2 && shortcut != null) {
             val name = getString(R.string.setting_summary, providerTitle(), card.text.lineSequence().first())
             settings.libraryOptions(preferences ?: return, shortcut, name) {
-                if (ticket == request && card === controls.getOrNull(selected)) send(KeyEvent.KEYCODE_DPAD_CENTER)
+                if (ticket == request && card === controlAt(selected)) send(KeyEvent.KEYCODE_DPAD_CENTER)
             }
             return
         }
@@ -664,7 +678,7 @@ class HomeActivity : Activity() {
             if (ticket != request || libraryBusy) return@titleDetails
             val index = selected - tabs
             if (choice != null && choice !in rendered.getOrNull(index).orEmpty()) return@titleDetails
-            if (choice == null && card !== controls.getOrNull(selected)) return@titleDetails
+            if (choice == null && card !== controlAt(selected)) return@titleDetails
             if (queue) addToQueue(index)
             else if (combined) activateSearch(index, fromDetails = true)
             else send(KeyEvent.KEYCODE_DPAD_CENTER)
@@ -685,7 +699,7 @@ class HomeActivity : Activity() {
             shelves.align(grid, selected - tabs, animateRows)
             return
         }
-        val card = controls.getOrNull(selected) ?: return
+        val card = controlAt(selected) ?: return
         if (card.parent !== grid || !card.isLaidOut) {
             rail.clear()
             return
@@ -700,7 +714,7 @@ class HomeActivity : Activity() {
         val card = hoverTarget
         hoverTarget = null
         if (card != null && card.isHovered && card.isShown && hasWindowFocus() && videoLayer == null) {
-            val index = controls.indexOf(card)
+            val index = videoWindow?.indexOf(card)?.plus(tabs) ?: controls.indexOf(card)
             if (index >= tabs && index != selected) send(-4, index)
         }
     }
@@ -727,7 +741,7 @@ class HomeActivity : Activity() {
         val preview = active == 1 && sidebar.visible
         shelves.mount(findViewById(R.id.grid), controls.drop(tabs), scale, motion, preview, ::browseViewport)
         if (active == 1) status.text = if (preview) {
-            (controls.getOrNull(tabs + shelves.lead)?.getTag(R.id.browse_shelf) as? Shelf)?.title.orEmpty().ifBlank { message(R.string.youtube) }
+            (controlAt(tabs + shelves.lead)?.getTag(R.id.browse_shelf) as? Shelf)?.title.orEmpty().ifBlank { message(R.string.youtube) }
         } else ""
     }
 
@@ -742,12 +756,12 @@ class HomeActivity : Activity() {
     }
 
     private fun focusPrimary() {
-        if (!returning || active != 0 || controls.size <= tabs) return
+        if (!returning || active != 0 || controlCount <= tabs) return
         returning = false
         send(-4, tabs + shelves.lead)
         if (featureActions.isShown && findViewById<Button>(R.id.feature_start).requestFocusFromTouch()) {
             page?.followHomeLead = true
-            controls[selected].isSelected = false
+            selectedButton.isSelected = false
         }
     }
 
@@ -757,7 +771,7 @@ class HomeActivity : Activity() {
     // spec: docs/architecture/vision.md#collection-navigation
     // Library settles rows like Home: the focused row meets the viewport top and the next row stays clipped below.
     private fun alignLibrary(animateRows: Boolean = motion) {
-        val card = controls.getOrNull(selected) ?: return
+        val card = controlAt(selected) ?: return
         val grid = findViewById<GridLayout>(R.id.grid)
         if (card.parent !== grid || !card.isLaidOut) return
         val columns = grid.columnCount.coerceAtLeast(1)
@@ -868,7 +882,7 @@ class HomeActivity : Activity() {
 
     // Sustained focus prepares playback. Remote input never waits for it.
     private val prepareFocused = Runnable {
-        val card = controls.getOrNull(selected) ?: return@Runnable
+        val card = controlAt(selected) ?: return@Runnable
         if (selected < tabs || videoLayer != null || !hasWindowFocus() || managingHistory || owner == 0L) return@Runnable
         val live = (card.tag as? HomeLiveCard)?.takeUnless { it.station || it.alternatives.isNotEmpty() }?.record
         if (live != null) prepareBroadcast(live)
@@ -915,10 +929,10 @@ class HomeActivity : Activity() {
         if (catalog != null) return
         if (index < 0 || libraryBusy || videoLayer != null && !playing) return
         if (busy) {
-            if (usesShelves) pendingEdge = controls.getOrNull(index + tabs)
+            if (usesShelves) pendingEdge = controlAt(index + tabs)
             return
         }
-        val nearBottom = if (shelves.enabled) shelves.nearBottom(index) else controls.size - tabs - index <= columns * 2
+        val nearBottom = if (shelves.enabled) shelves.nearBottom(index) else controlCount - tabs - index <= columns * 2
         val key = shelves.key(index)
         val row = key?.removePrefix("yt:")?.toIntOrNull()
         when {
@@ -1003,22 +1017,23 @@ class HomeActivity : Activity() {
         if (key in 19..23 || key == -1) returning = false
         val destination = if (key in 19..22) shelves.move(selected - tabs, key) else null
         if (destination != null && destination >= 0) {
-            if (destination == selected - tabs && controls[selected].hasFocus()) {
+            if (destination == selected - tabs && selectedButton.hasFocus()) {
                 pageNear(destination)
-                if (key == KeyEvent.KEYCODE_DPAD_RIGHT && busy && usesShelves) waitingRight = controls[selected]
+                if (key == KeyEvent.KEYCODE_DPAD_RIGHT && busy && usesShelves) waitingRight = selectedButton
                 return
             }
             send(-4, tabs + destination, animateRows = animateRows)
             return
         }
-        val result = if (destination == -1) activeTab.toLong() else input(selected, activeTab, controls.size - tabs, findViewById<GridLayout>(R.id.grid).columnCount, key, index, restored)
-        controls.getOrNull(selected)?.isSelected = false
+        val result = if (destination == -1) activeTab.toLong() else input(selected, activeTab, controlCount - tabs, findViewById<GridLayout>(R.id.grid).columnCount, key, index, restored)
+        controlAt(selected)?.isSelected = false
         selected = result.toInt()
+        if (videoWindow != null && selected >= tabs && controlAt(selected)?.parent == null) loadNearby()
         if (active == 0 && selected >= tabs) {
             val grid = findViewById<GridLayout>(R.id.grid)
             attachHomeBatch(grid, selected - tabs)
         }
-        controls[selected].apply {
+        selectedButton.apply {
             isSelected = true
             requestFocus()
         }
@@ -1040,7 +1055,7 @@ class HomeActivity : Activity() {
         schedulePrepare()
         val command = (result ushr 32).toInt()
         if (command != 0) findViewById<NavigationBar>(R.id.navigation).dismissTip()
-        if (command != 0 && active != 0 && !(command == 4 && controls[selected].tag == HomeAction.YOUTUBE)) setupReturn = null
+        if (command != 0 && active != 0 && !(command == 4 && selectedButton.tag == HomeAction.YOUTUBE)) setupReturn = null
         when (command) {
             1 -> { if (active != 5) resetGrid(); active = 5; discover() }
             2 -> settings.show(viewer, preferences)
@@ -1055,12 +1070,12 @@ class HomeActivity : Activity() {
             7 -> enterSearch()
             8 -> showQueue()
             9 -> if (catalog == null && active == 0 && preferences != null) homeMenu() else enterHome()
-            4 -> if (active == 1 && controls[selected].tag == HomeAction.YOUTUBE) {
+            4 -> if (active == 1 && selectedButton.tag == HomeAction.YOUTUBE) {
                 beginYouTube()
             } else if (combined) activateSearch(selected - tabs) else if (active == 2) {
                 libraryRequest("open", selected - tabs)
             } else if (active == 1) {
-                val card = controls[selected]
+                val card = selectedButton
                 if (managingHistory) confirmHistory(card.tag as? String ?: return, card.text.toString())
                 else playVideo(selected - tabs)
             } else launch(tiles.getOrNull(selected - tabs)?.let { Intent.makeMainActivity(it.component) })
@@ -1315,7 +1330,7 @@ class HomeActivity : Activity() {
             actions.removeIf { it.kind == Warm.FEED }
             warmAccount(Warm.FEED, index + 1)
         }
-        if (index == section && (readingFeed || controls.size > tabs)) {
+        if (index == section && (readingFeed || controlCount > tabs)) {
             previewFeed?.let { status.removeCallbacks(it) }
             previewFeed = null
             return
@@ -1330,7 +1345,7 @@ class HomeActivity : Activity() {
 
     private fun enterFeed() {
         focusFeed = false
-        if (controls.size <= tabs) return
+        if (controlCount <= tabs) return
         resizeCollection(false)
         leaveSidebar(true)
     }
@@ -1346,7 +1361,7 @@ class HomeActivity : Activity() {
                 sections.lastIndex -> search()
                 section -> when {
                     readingFeed -> focusFeed = true
-                    controls.size > tabs -> enterFeed()
+                    controlCount > tabs -> enterFeed()
                     else -> openFeed(index, focus = true)
                 }
                 else -> openFeed(index, focus = true)
@@ -1442,6 +1457,8 @@ class HomeActivity : Activity() {
                 enterResults = false
             }
         }
+        videoWindow?.reset()
+        videoWindow = null
         shelves.clear()
         pendingEdge = null
         laterAvailable = false
@@ -1506,7 +1523,7 @@ class HomeActivity : Activity() {
         active = 1
         section = index
         term = query
-        controls.getOrNull(selected)?.isSelected = false
+        controlAt(selected)?.isSelected = false
         resetGrid(keepSidebar = keep)
         selected = activeTab
         focusFeed = focus
@@ -1662,7 +1679,7 @@ class HomeActivity : Activity() {
             else beginYouTube()
             return
         }
-        if (controls.size > tabs) resetGrid()
+        if (controlCount > tabs) resetGrid()
         showSetup(R.string.youtube, R.string.setup_youtube, listOf(HomeAction.YOUTUBE))
         send(-4, tabs)
     }
@@ -1777,17 +1794,26 @@ class HomeActivity : Activity() {
                 return@runOnUiThread
             }
             if (action.kind == 57 || action.kind == 38 || action.kind in 30..31) {
-                val page = channelPage ?: return@runOnUiThread
-                if (page.ticket != action.index) return@runOnUiThread
+                val page = channelPage?.takeIf { it.visit.ticket == action.index }
+                val visit = page?.visit ?: playbackChannel?.takeIf { it.ticket == action.index } ?: return@runOnUiThread
                 when {
-                    action.kind == 57 -> page.playlist(result)
+                    action.kind == 57 -> {
+                        val previous = visit.rows.size
+                        visit.playlist(result)
+                        page?.refreshPlaylists(previous)
+                    }
                     result.optBoolean("error") || result.optBoolean("signIn") -> {
-                        page.retry(action.kind)
+                        if (action.kind == 38) visit.pending = false else page?.subscription(visit.state.optBoolean("subscribed"))
                         notifyViewer(R.string.yt_change_failed)
                     }
-                    action.kind == 38 -> page.append(result)
+                    action.kind == 38 -> {
+                        val previous = visit.uploads.items.size
+                        visit.append(result)
+                        page?.refreshUploads(previous)
+                    }
                     else -> {
-                        page.subscription(result.getBoolean("subscribed"))
+                        visit.state.put("subscribed", result.getBoolean("subscribed"))
+                        page?.subscription(result.getBoolean("subscribed"))
                         notifyViewer(if (result.getBoolean("subscribed")) R.string.yt_subscribed else R.string.yt_unsubscribed)
                     }
                 }
@@ -2025,39 +2051,75 @@ class HomeActivity : Activity() {
 
     private var channelPage: ChannelPage? = null
     private var openingChannel: Action? = null
+    // screen: docs/screens/youtube-home.screen.md#tv-collections
+    private var playbackChannel: ChannelVisit? = null
+
+    private fun clearChannelPages() {
+        openingChannel = null
+        playbackChannel = null
+        channelPage?.dismiss()
+        channelPage = null
+    }
+
+    private fun returnToChannel() {
+        if (!starts.resumed) return
+        val visit = playbackChannel ?: return
+        clearChannelPages()
+        showChannel(visit)
+    }
 
     // screen: docs/screens/youtube-home.screen.md#tv-collections
     private fun channelMenu(index: Int?, state: JSONObject) {
-        val ticket = state.getInt("ticket")
         val origin = when {
             index == null -> null
-            index >= 0 -> controls.getOrNull(index + tabs)
+            index >= 0 -> controlAt(index + tabs)
             else -> videoLayer?.findViewById<TextView>(R.id.videoTitle)
         }
         val originId = if (index == -1) youtubePlaying else origin?.tag as? String
-        val banner = state.opt("banner") as? String
+        val source = origin?.text?.takeUnless { originId == state.optJSONObject("featured")?.optString("id") }
+        val subtitle = listOfNotNull(source, if (index == null) null else state.opt("published") as? String)
+            .joinToString(getString(R.string.metadata_separator))
+        showChannel(ChannelVisit(state, subtitle, index == null))
+    }
+
+    private fun showChannel(visit: ChannelVisit) {
+        val state = visit.state
+        val ticket = visit.ticket
+        val loading = java.util.concurrent.atomic.AtomicBoolean(true)
         val backdrop = state.opt("backdrop") as? String
-        val page = ChannelPage(this, ticket, scale, motion, dearrow, { url, publish ->
-            artwork.execute {
-                val full = url == backdrop || url == banner
-                val bitmap = thumbnail(url)?.let { videoBitmap(it, if (full) 1920 else 800) } ?: return@execute
+        val page = ChannelPage(this, visit, scale, motion, dearrow, { url, limit, publish ->
+            artwork.submit {
+                if (!loading.get()) return@submit
+                val bytes = thumbnail(url) ?: return@submit
+                if (!loading.get()) return@submit
+                val bitmap = videoBitmap(bytes, limit) ?: return@submit
                 val sample = if (url == backdrop) diffuse(bitmap) else null
-                runOnUiThread { publish(bitmap, sample) }
+                runOnUiThread { if (loading.get()) publish(bitmap, sample) }
             }
         }, { kind -> actions.offer(Action(kind, ticket, request, viewerId = owner)) }, ::confirmHistory, { item, row ->
+            loading.set(false)
+            playbackChannel = visit
+            channelPage = null
+            dialog = null
             playVideo(-1, queued = item, channel = row)
         })
         channelPage = page
         dialog = page
         page.setOnDismissListener {
+            loading.set(false)
+            if (dialog === page) dialog = null
             if (channelPage === page) {
                 channelPage = null
-                if (index == null && finder.visible && videoLayer == null) finder.resume()
+                if (videoLayer == null && starts.resumed) {
+                    if (visit.fromSearch && finder.visible) finder.resume()
+                    else {
+                        if (videoWindow != null) loadNearby()
+                        controlAt(selected)?.requestFocusFromTouch()
+                    }
+                }
             }
         }
-        val source = origin?.text?.takeUnless { originId == state.optJSONObject("featured")?.optString("id") }
-        page.present(state, listOfNotNull(source, if (index == null) null else state.opt("published") as? String)
-            .joinToString(getString(R.string.metadata_separator)))
+        page.present()
     }
 
     private fun playlistMenu(index: Int, state: JSONObject) {
@@ -2118,7 +2180,8 @@ class HomeActivity : Activity() {
                 if (item.optString("id") == action.term) item.remove("watchedPercent")
             }
         }
-        for (card in controls) {
+        videoWindow?.entries?.forEach { if (it.id == action.term) it.video.remove("watchedPercent") }
+        for (card in videoWindow?.mounted?.values ?: controls) {
             if (card.tag != action.term) continue
             val overlay = card.getTag(R.id.duration_label) as? VideoOverlay ?: continue
             card.setTag(R.id.duration_label, overlay.copy(watched = 0))
@@ -2128,6 +2191,7 @@ class HomeActivity : Activity() {
     }
 
     private fun showActions(index: Int, state: JSONObject) {
+        val card = if (index >= 0) controlAt(index + tabs) ?: return else null
         val liked = state.getBoolean("liked")
         val disliked = state.getBoolean("disliked")
         val labels = buildList {
@@ -2139,19 +2203,19 @@ class HomeActivity : Activity() {
             add(R.string.yt_channel)
             add(R.string.yt_playlists)
             if (index >= 0 && (sections[section] == R.string.yt_history ||
-                    (controls[index + tabs].getTag(R.id.duration_label) as? VideoOverlay)?.live == false))
+                    (card?.getTag(R.id.duration_label) as? VideoOverlay)?.live == false))
                 add(R.string.yt_history_remove)
         }
-        val title = if (index < 0) message(R.string.youtube) else controls[index + tabs].text
+        val title = card?.text ?: message(R.string.youtube)
         accountSheet(index, AlertDialog.Builder(this).setTitle(title)
             .choices(labels.map { message(it) }.toTypedArray()) { _, choice ->
                 when (labels[choice]) {
                     R.string.play -> playVideo(index)
-                    R.string.yt_history_remove -> (controls.getOrNull(index + tabs)?.tag as? String)?.let {
+                    R.string.yt_history_remove -> (controlAt(index + tabs)?.tag as? String)?.let {
                         confirmHistory(it, title.toString())
                     }
                     R.string.comments -> {
-                        val id = if (index < 0) youtubePlaying else controls.getOrNull(index + tabs)?.tag as? String
+                        val id = if (index < 0) youtubePlaying else controlAt(index + tabs)?.tag as? String
                         id?.let { discussion.open(it, scale = scale, motion = motion) }
                     }
                     R.string.yt_channel -> accountAction(29, index)
@@ -2197,7 +2261,7 @@ class HomeActivity : Activity() {
             bindVideos(batch, !initial)
         }
         val anchor = waitingRight
-        if (anchor != null && anchor.hasFocus() && anchor === controls.getOrNull(selected) &&
+        if (anchor != null && anchor.hasFocus() && anchor === controlAt(selected) &&
             hasWindowFocus() && videoLayer == null && !libraryBusy) {
             val right = shelves.move(selected - tabs, KeyEvent.KEYCODE_DPAD_RIGHT)
             if (right != null && right != selected - tabs) send(-4, tabs + right)
@@ -2244,67 +2308,120 @@ class HomeActivity : Activity() {
         val pending = pendingEdge ?: return
         pendingEdge = null
         if (videoLayer != null && reportingProvider == "youtube" && playbackIndex >= 0 &&
-            controls.getOrNull(playbackIndex + tabs) === pending) pageNear(playbackIndex, playing = true)
+            controlAt(playbackIndex + tabs) === pending) pageNear(playbackIndex, playing = true)
         else if (pending.hasFocus()) pageNear(selected - tabs)
-        else if (pending.isInTouchMode) pageNear(controls.indexOf(pending) - tabs)
+        else if (pending.isInTouchMode) pageNear(videoWindow?.indexOf(pending) ?: (controls.indexOf(pending) - tabs))
     }
 
     private val dearrow get() = preferences?.optBoolean("dearrow") == true
+
+    // screen: docs/screens/youtube-home.screen.md#tv-collections
+    private var videoWindow: VideoWindow? = null
+    private val controlCount get() = controls.size + (videoWindow?.entries?.size ?: 0)
+    private fun controlAt(index: Int): Button? = controls.getOrNull(index) ?: videoWindow?.mounted?.get(index - tabs)
+    private val selectedButton get() = checkNotNull(controlAt(selected))
+
+    private fun releaseVideo(card: YouTubeCard) {
+        if (hoverTarget === card) {
+            card.removeCallbacks(previewHover)
+            hoverTarget = null
+        }
+        if (pendingEdge === card) pendingEdge = null
+        if (waitingRight === card) waitingRight = null
+        pictured.remove(card)
+        (card.getTag(R.id.feature_art) as? ArtworkRequest)?.cancelled = true
+        card.setTag(R.id.feature_art, null)
+        card.setTag(R.id.community_frame, null)
+        card.setCompoundDrawables(null, null, null, null)
+        card.isSelected = false
+        card.isPressed = false
+    }
+
+    private fun remountVideos(grid: GridLayout) {
+        val window = videoWindow ?: return
+        window.reset()
+        if (usesShelves) appendShelves(grid, window.entries)
+        loadNearby()
+    }
+
+    private fun appendShelves(grid: GridLayout, entries: List<VideoWindow.Entry>) {
+        if (entries.isEmpty()) return
+        configureShelves()
+        shelves.append(grid, emptyList(), scale, motion, sidebar.visible, ::browseViewport, entries.map { requireNotNull(it.shelf) })
+        status.text = if (sidebar.visible) videoWindow?.entries?.getOrNull(shelves.lead)?.shelf?.title.orEmpty().ifBlank { message(R.string.youtube) } else ""
+    }
+
+    private fun videoShelf(video: JSONObject): Shelf {
+        val row = video.optInt("row", -1)
+        return when {
+            video.optBoolean("later") -> Shelf("later", message(R.string.yt_later))
+            video.optString("length") in lengthShelves ->
+                Shelf(LENGTH_SHELF + video.getString("length"), message(lengthShelves.getValue(video.getString("length"))))
+            row >= 0 -> Shelf("yt:$row", (video.opt("shelf") as? String)?.takeIf { it.isNotBlank() }
+                ?: message(R.string.youtube), video.optBoolean("horizontal", true))
+            else -> Shelf("videos", message(R.string.youtube), false)
+        }
+    }
+
+    private fun bindVideo(grid: GridLayout, entry: VideoWindow.Entry, index: Int, recycled: YouTubeCard?): YouTubeCard {
+        val button = recycled ?: layoutInflater.inflate(R.layout.youtube_card, grid, false) as YouTubeCard
+        val video = entry.video
+        val live = video.optBoolean("live")
+        val sameLayout = recycled != null && (recycled.labels == null) == live
+        val title = entry.title(dearrow)
+        button.text = if (active == 3) {
+            button.maxLines = 3
+            message(R.string.youtube) + "\n" + title
+        } else title
+        button.tag = video.getString("id")
+        button.setTag(R.id.browse_shelf, entry.shelf)
+        button.setTag(R.id.kicker, video.opt("channel") as? String)
+        val labels = video.recordingLabels()
+        button.labels = if (live) null else labels
+        button.requestedCredit = entry.creditRequested
+        button.setTag(R.id.videoMeta, playbackMetadata(video))
+        val clock = videoClock(video)
+        val progress = if (live) 0 else video.optInt("watchedPercent").takeIf { it in 1..100 } ?: 0
+        button.setTag(R.id.duration_label, VideoOverlay(clock, live, progress))
+        button.describe(button.text, clock)
+        button.setTag(R.id.byline, labels.byline(getString(R.string.metadata_separator), video.opt("duration") as? String))
+        button.setOnClickListener { send(-1, index) }
+        if (sameLayout) reserveArtwork(grid, button)
+        else addCard(grid, button, attach = active != 0 && active != 1 && entry.shelf == null)
+        button.setTag(R.id.thumbnail_address, video.optString("image", ""))
+        return button
+    }
 
     private fun bindVideos(result: JSONObject, append: Boolean) {
         val videos = result.getJSONArray("videos")
         val grid = findViewById<GridLayout>(R.id.grid)
         if (!append) community.clear()
-        val offset = controls.size
-        val buttons = List(videos.length()) { index ->
+        val entries = List(videos.length()) { index ->
             val video = videos.getJSONObject(index)
-            val button = layoutInflater.inflate(R.layout.youtube_card, grid, false) as YouTubeCard
-            val live = video.optBoolean("live")
-            val title = video.recordingTitle(dearrow)
-            button.text = if (active == 3) {
-                button.maxLines = 3
-                message(R.string.youtube) + "\n" + title
-            } else title
-            button.tag = video.getString("id")
-            val row = video.optInt("row", -1)
-            val shelf = when {
-                video.optBoolean("later") -> Shelf("later", message(R.string.yt_later))
-                video.optString("length") in lengthShelves ->
-                    Shelf(LENGTH_SHELF + video.getString("length"), message(lengthShelves.getValue(video.getString("length"))))
-                row >= 0 -> Shelf("yt:$row", (video.opt("shelf") as? String)?.takeIf { it.isNotBlank() }
-                    ?: message(R.string.youtube), video.optBoolean("horizontal", true))
-                else -> Shelf("videos", message(R.string.youtube), false)
-            }
-            if (usesShelves) button.setTag(R.id.browse_shelf, shelf)
-            button.setTag(R.id.kicker, video.opt("channel") as? String)
-            val labels = video.recordingLabels()
-            if (!live) button.labels = labels
-            button.setTag(R.id.videoMeta, playbackMetadata(video))
-            val clock = videoClock(video)
-            val progress = if (live) 0 else video.optInt("watchedPercent").takeIf { it in 1..100 } ?: 0
-            button.setTag(R.id.duration_label, VideoOverlay(clock, live, progress))
-            button.describe(button.text, clock)
-            button.setTag(R.id.byline, labels.byline(getString(R.string.metadata_separator), video.opt("duration") as? String))
-            button.setOnClickListener { send(-1, index + offset) }
-            addCard(grid, button, attach = active != 0 && button.getTag(R.id.browse_shelf) == null)
-            button.setTag(R.id.thumbnail_address, video.optString("image", ""))
-            button
-        }
-        controls = controls + buttons
-        if (append && shelves.enabled) {
-            shelves.append(grid, buttons, scale, motion, active == 1 && sidebar.visible, ::browseViewport)
-            loadNearby()
-            return
+            VideoWindow.Entry(video, if (usesShelves) videoShelf(video) else null)
         }
         if (active == 1) {
-            if (usesShelves && controls.size > tabs) mountShelves()
-            if (focusFeed) {
-                enterFeed()
-            } else if (videoLayer == null && selected >= tabs && !sidebar.focused) controls[selected].requestFocus()
+            val window = videoWindow ?: VideoWindow(grid, shelves, { index, entry, card ->
+                bindVideo(grid, entry, index + tabs, card)
+            }, ::releaseVideo).also { videoWindow = it }
+            window.entries.addAll(entries)
+            if (usesShelves) appendShelves(grid, entries)
             loadNearby()
+            if (append && shelves.enabled) return
+            if (focusFeed) enterFeed()
+            else if (videoLayer == null && selected >= tabs && !sidebar.focused) selectedButton.requestFocus()
+        } else {
+            val offset = controlCount
+            val buttons = entries.mapIndexed { index, entry -> bindVideo(grid, entry, offset + index, null) }
+            controls = controls + buttons
+            if (append && shelves.enabled) {
+                shelves.append(grid, buttons, scale, motion, false, ::browseViewport)
+                loadNearby()
+                return
+            }
         }
         status.text = when {
-            controls.size == tabs -> message(R.string.yt_empty)
+            controlCount == tabs -> message(R.string.yt_empty)
             term.isNotEmpty() -> term
             active == 1 && usesShelves -> status.text
             managingHistory && active == 1 -> message(R.string.yt_history_manage)
@@ -2326,6 +2443,7 @@ class HomeActivity : Activity() {
     private val resolver = Executors.newSingleThreadExecutor()
     private var videoLayer: View? = null
     private var musicView: NowPlaying? = null
+    private val recordingBuffers = RecordingBuffers()
     private var surface: VideoSurface? = null
     @Volatile private var playbackGeneration = 0L
     private var cancelStartup: (() -> Unit)? = null
@@ -2384,7 +2502,7 @@ class HomeActivity : Activity() {
         if (changing.visibility != View.VISIBLE) return
         changing.removeCallbacks(showChange)
         changing.visibility = View.GONE
-        controls.getOrNull(selected)?.requestFocus()
+        controlAt(selected)?.requestFocus()
     }
 
     private fun stopChange() {
@@ -2392,7 +2510,14 @@ class HomeActivity : Activity() {
         starts.invalidate()
         libraryBusy = false
         endChange()
-        if (combined) page?.let { renderSearch(it) }
+        restoreAfterQueue()
+        if (combined && channelPage == null) page?.let { renderSearch(it) }
+    }
+
+    private fun restoreAfterQueue() {
+        if (!starts.resumed || videoLayer != null || queueBusy || queueRun != null) return
+        if (playbackChannel != null) returnToChannel()
+        else if (videoWindow != null) loadNearby()
     }
 
     private fun cancelQueue() {
@@ -2448,7 +2573,12 @@ class HomeActivity : Activity() {
     }
 
     private fun addToQueue(index: Int) {
-        val card = controls.getOrNull(index + tabs) ?: return
+        videoWindow?.entries?.getOrNull(index)?.let { entry ->
+            if (owner != 0L && !libraryBusy) queueAction("add", index = index, data = JSONObject()
+                .put("provider", "youtube").put("video", entry.id).put("title", entry.title(dearrow)))
+            return
+        }
+        val card = controlAt(index + tabs) ?: return
         if (card.tag is HomeAction || card.id == R.id.more || owner == 0L || active == 5 || libraryBusy) return
         val video = card.tag as? String
         val choices = if (combined) rendered.getOrNull(index) else null
@@ -2571,6 +2701,7 @@ class HomeActivity : Activity() {
                         notifyViewer(R.string.storage_error)
                     }
                 }
+                if (starting) restoreAfterQueue()
                 finishQueueItem()
                 if (occurrence == 0L && shouldAdvance(playbackState, queueRun)) videoLayer?.let(::finishDirect)
             }
@@ -2594,6 +2725,9 @@ class HomeActivity : Activity() {
             val target = videoNeighbor(true) ?: return null
             val uploads = channelRow
             if (channelIndex >= 0) return { playVideo(-1, queued = uploads[target], channel = uploads) }
+            videoWindow?.let { feed ->
+                return { if (videoWindow === feed) playShelfVideo(target) }
+            }
             val card = controls.getOrNull(target + tabs) ?: return null
             val video = card.tag
             return {
@@ -2606,10 +2740,7 @@ class HomeActivity : Activity() {
     }
 
     private fun playShelfVideo(target: Int) {
-        controls.getOrNull(selected)?.isSelected = false
-        selected = target + tabs
-        controls[selected].isSelected = true
-        alignHomeRow(findViewById(R.id.grid), animateRows = false)
+        // Playback advances independently of the original browsing selection.
         playVideo(target)
     }
 
@@ -2665,6 +2796,10 @@ class HomeActivity : Activity() {
     private fun videoNeighbor(forward: Boolean): Int? {
         if (channelIndex >= 0) return shelfNeighbor(channelIndex, channelRow.size, forward,
             { null }, { channelRow[it].optString("video") })
+        videoWindow?.let { feed ->
+            return shelfNeighbor(playbackIndex, feed.entries.size, forward,
+                { feed.entries[it].shelf?.key }, { feed.entries[it].id })
+        }
         return shelfNeighbor(playbackIndex, controls.size - tabs, forward,
             { (controls[it + tabs].getTag(R.id.browse_shelf) as? Shelf)?.key },
             { controls[it + tabs].tag as? String })
@@ -2760,7 +2895,7 @@ class HomeActivity : Activity() {
         if (!steps.available(forward)) return
         steps.entry?.let { return queueAction("play", it) }
         queueRun?.let { run ->
-            closeVideo()
+            closeVideo(replacing = run.resume != null && playbackChannel != null)
             run.resume?.invoke()
             return
         }
@@ -2844,10 +2979,11 @@ class HomeActivity : Activity() {
     private fun playVideo(index: Int, local: JSONObject? = null, queued: JSONObject? = null, prior: SourceTracks? = null,
                           channel: List<JSONObject> = emptyList(), shuffle: CatalogShuffle? = null) {
         if (!starts.resumed) return
-        val item = if (index >= 0) controls.getOrNull(index + tabs) else null
+        val item = if (index >= 0) controlAt(index + tabs) else null
+        val entry = videoWindow?.entries?.getOrNull(index)
         val twitch = queued?.takeIf { it.optString("source") == "twitch" }
         val youtube = local == null && twitch == null
-        val id = twitch?.getString("channel") ?: queued?.getString("video") ?: (item?.tag as? String) ?: if (local != null) "" else return
+        val id = twitch?.getString("channel") ?: queued?.getString("video") ?: entry?.id ?: (item?.tag as? String) ?: if (local != null) "" else return
         closeVideo(keepQueue = (queued ?: local)?.optLong("entry")?.let { it != 0L } == true, replacing = true)
         counted = false
         shuffleOrder = shuffle
@@ -2872,6 +3008,16 @@ class HomeActivity : Activity() {
         playbackState = "opening"
         val layer = layoutInflater.inflate(R.layout.playback, findViewById<ViewGroup>(android.R.id.content), false)
         videoLayer = layer
+        if (videoWindow != null) {
+            val grid = findViewById<GridLayout>(R.id.grid)
+            for (card in pictured) {
+                (card.getTag(R.id.feature_art) as? ArtworkRequest)?.cancelled = true
+                card.setTag(R.id.feature_art, null)
+                card.setTag(R.id.community_frame, null)
+                reserveArtwork(grid, card)
+            }
+            pictured.clear()
+        }
         findViewById<View>(R.id.home_root).alpha = 0f
         finder.cover(true)
         refreshBackdrops()
@@ -2890,9 +3036,9 @@ class HomeActivity : Activity() {
         }
         playerStrip = PlayerStrip(layer, ::playbackAction, ::reveal, this.scale, glass)
         val heading = layer.findViewById<TitleHeadline>(R.id.videoTitle)
-        heading.text = local?.getString("title") ?: queued?.recordingTitle(youtube && dearrow) ?: item?.text
+        heading.text = local?.getString("title") ?: queued?.recordingTitle(youtube && dearrow) ?: entry?.title(dearrow) ?: item?.text
         val recording = if (youtube && queued?.optString("source") != "youtube" && queued?.optBoolean("live") != true)
-            (item as? YouTubeCard)?.labels ?: queued?.recordingLabels() else null
+            (item as? YouTubeCard)?.labels ?: queued?.recordingLabels() ?: entry?.video?.takeUnless { it.optBoolean("live") }?.recordingLabels() else null
         if (recording != null && signedIn && (recording.incomplete || recording.views == null)) {
             playingLabels = recording
             scheduleCredits()
@@ -2905,7 +3051,7 @@ class HomeActivity : Activity() {
             }
             else -> null
         }
-            ?: item?.getTag(R.id.videoMeta) as? String
+            ?: entry?.video?.let(::playbackMetadata) ?: item?.getTag(R.id.videoMeta) as? String
         layer.findViewById<TextView>(R.id.videoMeta).apply {
             this.text = detail
             visibility = if (detail.isNullOrBlank()) View.GONE else View.VISIBLE
@@ -3036,6 +3182,7 @@ class HomeActivity : Activity() {
                             }
                         }
                     }
+                    player.recordingBuffers = recordingBuffers
                     surface = player
                     val heights = result.optJSONArray("heights")
                     val names = result.optJSONArray("audioNames")
@@ -3535,11 +3682,16 @@ class HomeActivity : Activity() {
         finder.cover(false)
         refreshBackdrops()
         scheduleCredits()
+        if (!keepQueue && playbackChannel != null) {
+            returnToChannel()
+            return
+        }
+        if (videoWindow != null && starts.resumed && !keepQueue) loadNearby()
         if (active == 7) {
             streamPage.restore()
             if (starts.resumed) checkReturns()
         } else {
-            if (finder.visible) finder.resume() else controls.getOrNull(selected)?.requestFocus()
+            if (finder.visible) finder.resume() else controlAt(selected)?.requestFocus()
             if (starts.resumed) homeLive?.let { checkHomeReturns(it) }
         }
         if (active == 2 && selected >= tabs) {
@@ -3557,7 +3709,7 @@ class HomeActivity : Activity() {
         if (event.action != KeyEvent.ACTION_DOWN || (!step && event.repeatCount > 0)) return true
         if (key == KeyEvent.KEYCODE_MEDIA_STOP) {
             closeVideo()
-            if (combined) page?.let { renderSearch(it) }
+            if (combined && channelPage == null) page?.let { renderSearch(it) }
             return true
         }
         val player = surface ?: return true
@@ -3630,7 +3782,7 @@ class HomeActivity : Activity() {
                 videoLayer?.let(::renderPlayback)
                 return
             }
-            -1L -> { closeVideo(); if (combined) page?.let { renderSearch(it) } }
+            -1L -> { closeVideo(); if (combined && channelPage == null) page?.let { renderSearch(it) } }
             -2L -> if (queueRun != null && occurrence == 0L) videoLayer?.let(::finishDirect)
                 else if (retryDirect != null) retryDirect?.invoke()
                 else if (shuffleOrder != null) shuffleOrder?.let { closeVideo(); openShuffled(it) }
@@ -3652,6 +3804,21 @@ class HomeActivity : Activity() {
     // screen: docs/screens/youtube-playback-controls.screen.md#android-tv
     private fun relatedChoices(): List<PlaybackChoice> {
         if (playbackIndex < 0) return emptyList()
+        videoWindow?.let { feed ->
+            val entries = feed.entries
+            val playing = entries.getOrNull(playbackIndex) ?: return emptyList()
+            val separator = getString(R.string.metadata_separator)
+            return (1 until entries.size).mapNotNull { step ->
+                val index = (playbackIndex + step) % entries.size
+                val entry = entries[index]
+                val labels = entry.video.recordingLabels()
+                if (entry.id == playing.id || !relatedPlayback(true, false, section == sections.lastIndex,
+                        playing.video.optString("channel", ""), labels.channel.orEmpty())) return@mapNotNull null
+                val byline = labels.byline(separator, entry.video.opt("duration") as? String)
+                val detail = listOfNotNull(labels.channel, byline, message(R.string.youtube)).filter { it.isNotBlank() }
+                PlaybackChoice(entry.title(dearrow), detail.joinToString(separator), index = index + tabs, historyVideo = entry.id)
+            }
+        }
         val playing = controls.getOrNull(tabs + playbackIndex) ?: return emptyList()
         val youtube = playing.tag is String
         val search = active == 3 || active == 1 && section == sections.lastIndex
@@ -3784,6 +3951,11 @@ class HomeActivity : Activity() {
                 playVideo(-1, queued = picked, channel = uploads)
             } else if (item.index != null && controls === collection && !libraryBusy) {
                 val index = item.index - tabs
+                if (videoWindow != null || collection[item.index].tag is String) {
+                    sheet.dismiss()
+                    playVideo(index)
+                    return@select
+                }
                 val target = collection[item.index]
                 if (item.source != null && page == null) return@select
                 sheet.dismiss()
@@ -3791,7 +3963,6 @@ class HomeActivity : Activity() {
                 selected = item.index
                 target.isSelected = true
                 when {
-                    target.tag is String -> playVideo(index)
                     item.source != null -> openChoice(item.source)
                     active == 2 -> libraryRequest("open", index)
                 }
@@ -4252,7 +4423,8 @@ class HomeActivity : Activity() {
             if (!signedIn) return
             if (stopped && player.positionMs > 0) {
                 val percent = (player.positionMs.toDouble() / player.durationMs * 100).toInt().coerceIn(1, 100)
-                val card = controls.getOrNull(playbackIndex + tabs)
+                videoWindow?.entries?.getOrNull(playbackIndex)?.takeIf { it.id == video }?.video?.put("watchedPercent", percent)
+                val card = controlAt(playbackIndex + tabs)
                 if (card != null && card.tag == video) {
                     val previous = card.getTag(R.id.duration_label) as? VideoOverlay
                     if (previous != null && !previous.live) {
@@ -4363,7 +4535,7 @@ class HomeActivity : Activity() {
 
     private fun enterHome() {
         if (owner == 0L) { profilePicker(forHome = true); return }
-        controls.getOrNull(selected)?.isSelected = false
+        controlAt(selected)?.isSelected = false
         resetGrid()
         active = 0
         selected = activeTab
@@ -4389,7 +4561,7 @@ class HomeActivity : Activity() {
         loadHomeLive(home, account)
     }
 
-    private fun featuredCard(): Button? = if (selected >= tabs) controls.getOrNull(selected)
+    private fun featuredCard(): Button? = if (selected >= tabs) controlAt(selected)
         else controls.getOrNull(tabs + shelves.lead)
 
     // screen: docs/screens/tv-home.screen.md#queue
@@ -4560,7 +4732,7 @@ class HomeActivity : Activity() {
     private fun enterSearch() {
         if (owner == 0L) { profilePicker(forSearch = true); return }
         val ticket = ++request
-        controls.getOrNull(selected)?.isSelected = false
+        controlAt(selected)?.isSelected = false
         resetGrid()
         page = null
         rendered = emptyList()
@@ -4615,7 +4787,7 @@ class HomeActivity : Activity() {
     }
 
     private fun findMedia(query: String) {
-        controls.getOrNull(selected)?.isSelected = false
+        controlAt(selected)?.isSelected = false
         selected = activeTab
         controls[activeTab].isSelected = true
         pictured.forEach { (it.getTag(R.id.feature_art) as? ArtworkRequest)?.cancelled = true }
@@ -4968,7 +5140,7 @@ class HomeActivity : Activity() {
 
     // The next Home row can finish decoding before its first layout pass.
     private fun ownsCard(grid: GridLayout, card: Button) =
-        card.parent === grid || ((active == 0 || shelves.enabled) && card in pictured && card in controls)
+        card.parent === grid || ((active == 0 || shelves.enabled) && card in pictured && (videoWindow != null || card in controls))
 
     private data class VideoOverlay(val clock: String?, val live: Boolean, val watched: Int)
 
@@ -4990,6 +5162,7 @@ class HomeActivity : Activity() {
             community.replace(id, ::current) { title, image ->
                 if (current() && ownsCard(grid, button)) {
                     if (title != null) {
+                        videoWindow?.let { feed -> feed.indexOf(button)?.let { feed.entries[it].replacement = title } }
                         button.text = if (active == 3) message(R.string.youtube) + "\n" + title else title
                         (button as? YouTubeCard)?.describe(button.text, video?.clock)
                     }
@@ -5002,12 +5175,13 @@ class HomeActivity : Activity() {
             }
         }
         val original = button.getTag(R.id.thumbnail_address) as? String
+        val limit = if (videoWindow == null) 640 else thumbnailWidth(grid).coerceIn(1, 640)
         artwork.execute {
             fun decode(url: String?): android.graphics.Bitmap? {
                 if (url.isNullOrEmpty() || !current()) return null
                 val bytes = thumbnail(url) ?: return null
                 if (!current()) return null
-                return videoBitmap(bytes, 640)?.let(::framedVideo)
+                return videoBitmap(bytes, limit)?.let(::framedVideo)
             }
             val image = decode(middle) ?: decode(original)
             if (image == null) {
@@ -5040,6 +5214,7 @@ class HomeActivity : Activity() {
             val card = pictured.asSequence().filterIsInstance<YouTubeCard>()
                 .filter { !it.requestedCredit && it.labels?.incomplete == true && it.getLocalVisibleRect(bounds) }
                 .maxByOrNull { if (it.hasFocus()) 1 else 0 } ?: return@Runnable
+            videoWindow?.let { feed -> feed.indexOf(card)?.let { feed.entries[it].creditRequested = true } }
             card.requestedCredit = true
             card.tag as String
         }
@@ -5067,6 +5242,12 @@ class HomeActivity : Activity() {
                 visibility = View.VISIBLE
             }
         }
+        if (extra.channel != null) videoWindow?.entries?.forEach { entry ->
+            if (entry.id == action.term) {
+                val labels = entry.video.recordingLabels().fill(extra)
+                entry.video.put("channel", labels.channel).put("published", labels.age).put("views", labels.views)
+            }
+        }
         if (extra.channel != null) for (card in pictured) {
             if (card !is YouTubeCard || card.tag != action.term) continue
             val labels = card.labels?.fill(extra) ?: continue
@@ -5084,15 +5265,17 @@ class HomeActivity : Activity() {
 
     private fun loadNearby(anchor: Int = selected - tabs) {
         if (!combined && active != 2 && active != 1) return
+        if (videoWindow != null && (videoLayer != null || channelPage != null || playbackChannel != null)) return
         scheduleCredits()
         val grid = findViewById<GridLayout>(R.id.grid)
         val width = grid.columnCount
         val ticket = request
         val range = if (shelves.enabled) shelves.nearby(if (anchor < 0) shelves.lead else anchor, width)
-            else nearbyRows(controls.size - tabs, anchor, width).toList()
+            else nearbyRows(controlCount - tabs, anchor, width).toList()
+        videoWindow?.display(range, selected - tabs)
         // Touch scrolling may report a neighbouring row while the focused card is still visible.
-        val visible = range.map { controls[tabs + it] }
-        val focused = controls.getOrNull(selected)
+        val visible = range.mapNotNull { controlAt(tabs + it) }
+        val focused = controlAt(selected)
         pictured.removeIf { card ->
             val mark = card.getTag(R.id.feature_art) as? ArtworkRequest
             if ((card === focused || card in visible) && (mark?.ticket == ticket || card.compoundDrawables[1] is TileArt)) false else {
@@ -5106,7 +5289,7 @@ class HomeActivity : Activity() {
         // Shelf indices follow arrival, not visual order. Keep the focused strip first.
         val ordered = if (shelves.enabled) range else range.sortedBy { kotlin.math.abs(it / width - maxOf(0, anchor) / width) }
         for (index in ordered) {
-            val card = controls[index + tabs]
+            val card = controlAt(index + tabs) ?: continue
             if (card.tag is HomeAction || card.id == R.id.more || card.getTag(R.id.library_section) != null || card.getTag(R.id.feature_art) != null) continue
             val video = card.tag as? String
             val mark = ArtworkRequest(ticket)
@@ -5230,15 +5413,15 @@ class HomeActivity : Activity() {
         }.toMap()
         val first = if (previous.isEmpty()) null else rendered.firstOrNull()?.firstOrNull()
         val old = rendered.getOrNull(selected - tabs)?.firstOrNull()
-        val held = pressedCard?.takeIf { it === controls.getOrNull(selected) }
+        val held = pressedCard?.takeIf { it === controlAt(selected) }
         val previousTicket = boundPage?.ticket
-        val previousAction = controls.getOrNull(selected)?.tag as? HomeAction
-        val video = controls.getOrNull(selected)?.tag as? String
+        val previousAction = controlAt(selected)?.tag as? HomeAction
+        val video = controlAt(selected)?.tag as? String
         val videoShelf = shelves.key(selected - tabs)
-        val liveFocus = controls.getOrNull(selected)?.tag as? HomeLiveCard
+        val liveFocus = controlAt(selected)?.tag as? HomeLiveCard
         val focusedAction = featureActions.focusedChild
         val grid = findViewById<GridLayout>(R.id.grid)
-        controls.getOrNull(selected)?.isSelected = false
+        controlAt(selected)?.isSelected = false
         rail.clear()
         shelves.detach()
         grid.removeAllViews()
@@ -5334,7 +5517,7 @@ class HomeActivity : Activity() {
             if (match != null) selected = match
             if (match != null || !search.pending) showReturn = null
         }
-        if (held != null && held !== controls.getOrNull(selected)) {
+        if (held != null && held !== controlAt(selected)) {
             if (continuesPress(previousTicket, search.ticket, old, rendered.getOrNull(selected - tabs))) {
                 held.isPressed = false
                 pressedCard = controls[selected]
@@ -5405,11 +5588,11 @@ class HomeActivity : Activity() {
             if (row != null && row.optString("path").isNotBlank()) return openFolder(row)
         }
         if (catalog == null && !fromDetails && shelves.key(index) == "library:recent" &&
-            (controls.getOrNull(index + tabs)?.getTag(R.id.detail_summary) as? JSONObject)?.optBoolean("playable") == true) {
+            (controlAt(index + tabs)?.getTag(R.id.detail_summary) as? JSONObject)?.optBoolean("playable") == true) {
             inspectCard()
             return
         }
-        (controls.getOrNull(index + tabs)?.tag as? HomeLiveCard)?.let { live ->
+        (controlAt(index + tabs)?.tag as? HomeLiveCard)?.let { live ->
             if (live.station) liveTv.tune(live.shelf.title, live.key)
             else if (live.alternatives.isEmpty()) watchStream(live.record)
             else {
@@ -5420,7 +5603,7 @@ class HomeActivity : Activity() {
             }
             return
         }
-        val action = controls.getOrNull(index + tabs)?.tag as? HomeAction
+        val action = controlAt(index + tabs)?.tag as? HomeAction
         if (action != null) {
             when (action) {
                 HomeAction.RETRY -> reloadCollection()
@@ -5519,7 +5702,7 @@ class HomeActivity : Activity() {
 
     private val settings: ViewerSettings = ViewerSettings(this, { updates.manual() }, { openSystem(Intent(Settings.ACTION_SETTINGS)) },
         { profilePicker() }, { plex, forget -> openLibrary(plex, forget = forget, fromSettings = true) },
-        { controls.getOrNull(selected)?.requestFocusFromTouch() }, libraryThread,
+        { controlAt(selected)?.requestFocusFromTouch() }, libraryThread,
         readServices = ::readServices, manageTv = ::manageTv,
         renameViewer = ::renameViewer, clearSearches = ::clearSearches, youtube = ::youtubeService,
         changeChannel = { chooseYouTubeChannel(fromSettings = true) }, twitch = ::twitchService, remote = remote, saver = saver, save = ::storePreferences)
@@ -5576,7 +5759,8 @@ class HomeActivity : Activity() {
                     if (active == 6) liveTv.preferences()
                     if (refresh) enterHome()
                     else {
-                        if (resize && setup.view.visibility != View.VISIBLE) {
+                        if (resize && videoWindow != null) remountVideos(grid)
+                        else if (resize && setup.view.visibility != View.VISIBLE) {
                             val grouped = controls.getOrNull(tabs)?.getTag(R.id.browse_shelf) != null
                             controls.drop(tabs).forEachIndexed { index, card -> addCard(grid, card, !grouped && index < attached) }
                             if (grouped) mountShelves()
@@ -5614,7 +5798,7 @@ class HomeActivity : Activity() {
             if (glass) R.drawable.player_label else R.drawable.player_label_solid)
         findViewById<Button>(R.id.feature_start).background = getDrawable(R.drawable.primary_action)
         for (tab in controls.take(tabs)) tab.background = getDrawable(R.drawable.navigation)
-        for (card in controls.drop(tabs)) {
+        for (card in videoWindow?.mounted?.values ?: controls.drop(tabs)) {
             (card.compoundDrawables[1] as? TileArt)?.accent(getColor(accent.color))
         }
         theme.applyStyle(if (glass) R.style.GlassSheets else R.style.SolidSheets, true)
@@ -5635,7 +5819,7 @@ class HomeActivity : Activity() {
     private var pairing: ServicePairing? = null
 
     private fun focusLibrary() {
-        controls.getOrNull(selected)?.isSelected = false
+        controlAt(selected)?.isSelected = false
         active = 2
         selected = activeTab
         controls[selected].isSelected = true
@@ -5718,7 +5902,7 @@ class HomeActivity : Activity() {
 
     private fun enterStreams() {
         libraryBusy = false
-        controls.getOrNull(selected)?.isSelected = false
+        controlAt(selected)?.isSelected = false
         resetGrid()
         active = 7
         twitchConnected = false
@@ -6019,7 +6203,7 @@ class HomeActivity : Activity() {
         if (active != 6) {
             request++
             libraryBusy = false
-            controls.getOrNull(selected)?.isSelected = false
+            controlAt(selected)?.isSelected = false
             resetGrid()
             active = 6
         }
@@ -6028,7 +6212,7 @@ class HomeActivity : Activity() {
     }
 
     private fun focusTv(navbar: Boolean) {
-        controls.getOrNull(selected)?.isSelected = false
+        controlAt(selected)?.isSelected = false
         selected = activeTab
         controls[selected].isSelected = navbar
         if (navbar) controls[selected].requestFocusFromTouch()
@@ -6038,7 +6222,7 @@ class HomeActivity : Activity() {
         if (active != 6) {
             request++
             libraryBusy = false
-            controls.getOrNull(selected)?.isSelected = false
+            controlAt(selected)?.isSelected = false
             resetGrid()
             active = 6
             focusTv(false)
@@ -6046,6 +6230,7 @@ class HomeActivity : Activity() {
         starts.invalidate()
         if (surface?.autoplay == true) surface?.toggle()
         settings.close()
+        clearChannelPages()
         dialog?.dismiss()
         closeVideo()
     } }
@@ -6080,7 +6265,7 @@ class HomeActivity : Activity() {
 
     private fun openLibrary(plex: Boolean, shortcut: String? = null, forget: Boolean = false, fromSettings: Boolean = false) {
         libraryService = if (!fromSettings) null else if (plex) Service.PLEX else Service.JELLYFIN
-        setupReturn = if (fromSettings) null else controls.getOrNull(selected)?.tag as? HomeAction
+        setupReturn = if (fromSettings) null else controlAt(selected)?.tag as? HomeAction
         request++
         libraryBusy = false
         focusLibrary()
@@ -6174,7 +6359,7 @@ class HomeActivity : Activity() {
         val keep = catalog != null && sidebar.visible && destination.path.isEmpty() && sectionsByName.isNotEmpty()
         val search = SearchPage(++request, destination.section, accountEnabled = false)
         if (!more && !refresh) {
-            controls.getOrNull(selected)?.isSelected = false
+            controlAt(selected)?.isSelected = false
             resetGrid(keepSidebar = keep)
             catalog = destination
             active = if (destination.home) 0 else 2
@@ -6571,6 +6756,8 @@ class HomeActivity : Activity() {
     }
 
     private fun clearProfilePresentation() {
+        recordingBuffers.clear()
+        clearChannelPages()
         channelPrompts.pending = null
         channelPicker = null
         HeadStart.clear()
@@ -6698,7 +6885,7 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-home.screen.md#library
     private fun presentLibraryTitle() {
         if (libraryArt != LibraryArt.POSTER && catalog?.path.isNullOrEmpty()) return
-        val card = controls.getOrNull(selected) ?: return
+        val card = controlAt(selected) ?: return
         if (card === previewCard || card.id == R.id.more) return
         val preview = libraryPreview ?: LibraryPreview(findViewById<android.view.ViewStub>(R.id.library_preview).inflate(),
             findViewById(R.id.backdrop), findViewById(R.id.navigation)).also { libraryPreview = it }

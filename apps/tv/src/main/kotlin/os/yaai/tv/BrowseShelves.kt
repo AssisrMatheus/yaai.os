@@ -16,12 +16,22 @@ internal val browseEase = PathInterpolator(0.215f, 0.61f, 0.355f, 1f)
 
 internal data class Shelf(val key: String, val title: String, val horizontal: Boolean = true)
 
+private var shelfTypeface: android.graphics.Typeface? = null
+
+internal fun TextView.useShelfTypeface() {
+    val face = shelfTypeface
+    if (face != null) typeface = face else {
+        typeface = resources.getFont(R.font.allo)
+        fontVariationSettings = "'wght' 720"
+        shelfTypeface = typeface
+    }
+}
+
 private fun shelfHeading(context: android.content.Context, title: String, scale: Float): TextView = TextView(context).apply {
     val density = resources.displayMetrics.density
     text = title
     setTextColor(context.getColor(R.color.foreground))
-    typeface = resources.getFont(R.font.allo)
-    fontVariationSettings = "'wght' 720"
+    useShelfTypeface()
     textSize = 19 * scale
     isAccessibilityHeading = true
     maxLines = 1
@@ -68,9 +78,20 @@ internal class BrowseShelves {
         else -> key
     }
     private val Shelf.rank get() = order.rank(preferenceKey, shelfFamily(key, videos))
-    private class Row(val shelf: Shelf, val view: LinearLayout, val strip: HorizontalScrollView, var ordinal: Int) {
+    private class Body(val view: LinearLayout, val strip: HorizontalScrollView)
+    private class Row(val shelf: Shelf, var ordinal: Int, val heading: Boolean) {
+        var body: Body? = null
+        val view get() = checkNotNull(body).view
+        val strip get() = checkNotNull(body).strip
+        var top = 0
         val indices = mutableListOf<Int>()
+        var gap: android.widget.Space? = null
     }
+    private val visible = mutableSetOf<Row>()
+    private var makeRow: ((Row, Int) -> Unit)? = null
+    private var headingHeight = 0
+    private var totalHeight = 0
+    private var firstOutside = false
     private val rows = mutableListOf<Row>()
     private val tails = mutableMapOf<Shelf, Row>()
     private val positions = mutableMapOf<String, Int>()
@@ -106,7 +127,11 @@ internal class BrowseShelves {
     }
 
     fun visibleRow(y: Int, old: Int, height: Int): Int? {
-        fun at(top: Int) = rows.lastOrNull { it.view.top <= top + height / 2 }
+        fun at(top: Int): Row? {
+            if (makeRow == null) return rows.lastOrNull { it.view.top <= top + height / 2 }
+            val found = rows.binarySearchBy(top + height / 2) { it.top }
+            return rows.getOrNull(if (found < 0) -found - 2 else found)
+        }
         val visible = at(y) ?: return null
         if (visible === at(old)) return null
         return visible.indices.getOrNull(positions[visible.shelf.key] ?: 0) ?: visible.indices.first()
@@ -142,8 +167,9 @@ internal class BrowseShelves {
         return listOf(0, 1, -1, 2, -2).flatMap { delta ->
             val row = rows.getOrNull(anchor + delta) ?: return@flatMap emptyList()
             val column = if (delta == 0) byIndex.getOrNull(index)?.column ?: 0 else positions[row.shelf.key] ?: 0
-            val pitch = row.strip.pitch(width)
-            val first = if (pitch > 0) row.strip.scrollX / pitch else null
+            val strip = row.body?.strip
+            val pitch = strip?.pitch(width) ?: 0
+            val first = if (strip != null && pitch > 0) strip.scrollX / pitch else null
             row.indices.slice(shelfWindow(first, column, width, row.indices.size))
         }
     }
@@ -167,6 +193,9 @@ internal class BrowseShelves {
             card.layoutParams = params
         }
         original.clear()
+        reservedRows = 0
+        visible.clear()
+        makeRow = null
         byIndex.clear()
         tails.clear()
         rows.clear()
@@ -185,7 +214,11 @@ internal class BrowseShelves {
 
     // A continuation only attaches its new cards. Their action indices follow provider arrival,
     // even when a page extends an older shelf above a newer one.
-    fun append(grid: GridLayout, cards: List<Button>, scale: Float, motion: Boolean, firstHeadingOutside: Boolean, browse: (Int) -> Unit) {
+    fun append(grid: GridLayout, cards: List<Button>, scale: Float, motion: Boolean, firstHeadingOutside: Boolean,
+               browse: (Int) -> Unit) = append(grid, cards, scale, motion, firstHeadingOutside, browse, null)
+
+    fun append(grid: GridLayout, cards: List<Button>, scale: Float, motion: Boolean, firstHeadingOutside: Boolean,
+               browse: (Int) -> Unit, models: List<Shelf>?) {
         val root = grid.rootView.findViewById<ViewGroup>(R.id.home_content)
         val pane = root.findViewById<View>(R.id.collection_pane)
         // Reserve edge previews before the first short page grows past the viewport.
@@ -194,8 +227,35 @@ internal class BrowseShelves {
         if (extended == null) {
             extended = (pane.parent as View).also { extend(it, start, end) }
         }
-        for (card in cards) {
-            val shelf = card.getTag(R.id.browse_shelf) as Shelf
+        fun create(row: Row, slot: Int) {
+            val container = LinearLayout(grid.context).apply { orientation = LinearLayout.VERTICAL }
+            if (row.heading) container.addView(shelfHeading(grid.context, row.shelf.title, scale).apply {
+                if (firstHeadingOutside && row.ordinal == 0) visibility = View.GONE
+            }, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply { marginStart = start; marginEnd = end })
+            val strip = HorizontalScrollView(grid.context).apply {
+                isHorizontalScrollBarEnabled = false
+                isSmoothScrollingEnabled = false
+                isFocusable = false
+                addView(LinearLayout(context).apply { setPaddingRelative(start, 0, end, 0) })
+            }
+            container.addView(strip)
+            grid.addView(container, slot, GridLayout.LayoutParams().apply {
+                columnSpec = GridLayout.spec(0, grid.columnCount, GridLayout.FILL, 1f)
+                width = 0
+                height = ViewGroup.LayoutParams.WRAP_CONTENT
+            })
+            row.body = Body(container, strip)
+            if (row.shelf.horizontal) trackStrip(grid, row, motion, browse)
+        }
+        if (models != null && makeRow == null) {
+            firstOutside = firstHeadingOutside
+            makeRow = ::create
+            headingHeight = shelfHeading(grid.context, " ", scale).apply { measure(0, 0) }.measuredHeight
+        }
+        for (offset in 0 until (models?.size ?: cards.size)) {
+            val shelf = models?.get(offset) ?: cards[offset].getTag(R.id.browse_shelf) as Shelf
             val tail = tails[shelf]
             val target = if (tail != null && (shelf.horizontal || tail.indices.size < grid.columnCount)) tail else {
                 val key = shelf.preferenceKey
@@ -205,50 +265,94 @@ internal class BrowseShelves {
                 val rank = shelf.rank
                 val ordinal = tail?.let { it.ordinal + 1 } ?: shelfSlot(rows.map { it.shelf.rank }, rank)
                 if (ordinal == 0 && firstHeadingOutside) {
-                    (rows.firstOrNull()?.view?.getChildAt(0) as? TextView)?.visibility = View.VISIBLE
+                    (rows.firstOrNull()?.body?.view?.getChildAt(0) as? TextView)?.visibility = View.VISIBLE
                 }
                 val heading = tail == null && shelf.title.isNotEmpty()
-                val container = LinearLayout(grid.context).apply { orientation = LinearLayout.VERTICAL }
-                if (heading) container.addView(shelfHeading(grid.context, shelf.title, scale).apply {
-                    if (firstHeadingOutside && ordinal == 0) visibility = View.GONE
-                }, LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { marginStart = start; marginEnd = end })
-                val strip = HorizontalScrollView(grid.context).apply {
-                    isHorizontalScrollBarEnabled = false
-                    isSmoothScrollingEnabled = false
-                    isFocusable = false
-                    addView(LinearLayout(context).apply { setPaddingRelative(start, 0, end, 0) })
-                }
-                container.addView(strip)
-                grid.addView(container, ordinal, GridLayout.LayoutParams().apply {
-                    columnSpec = GridLayout.spec(0, grid.columnCount, GridLayout.FILL, 1f)
-                    width = 0
-                    height = ViewGroup.LayoutParams.WRAP_CONTENT
-                })
-                val next = Row(shelf, container, strip, ordinal)
+                val next = Row(shelf, ordinal, heading)
+                if (models == null) create(next, ordinal)
                 rows.add(ordinal, next)
                 for (i in ordinal + 1 until rows.size) rows[i].ordinal = i
                 tails[shelf] = next
-                if (shelf.horizontal) trackStrip(grid, next, motion, browse)
                 next
             }
             val index = byIndex.size
             byIndex.add(Position(target, target.indices.size))
             target.indices.add(index)
-            val params = card.layoutParams as GridLayout.LayoutParams
-            original[card] = params
-            val line = target.strip.getChildAt(0) as LinearLayout
-            line.addView(card, LinearLayout.LayoutParams(params.width, params.height).apply {
-                setMargins(params.leftMargin, params.topMargin, params.rightMargin, params.bottomMargin)
-            })
+            if (models == null) attach(target, cards[offset], -1)
+        }
+    }
+
+    private fun attach(row: Row, card: Button, at: Int) {
+        val params = card.layoutParams as GridLayout.LayoutParams
+        original[card] = params
+        val line = row.strip.getChildAt(0) as LinearLayout
+        line.addView(card, at, LinearLayout.LayoutParams(params.width, params.height).apply {
+            setMargins(params.leftMargin, params.topMargin, params.rightMargin, params.bottomMargin)
+        })
+    }
+
+    fun recycle(card: Button) {
+        (card.parent as? ViewGroup)?.removeView(card)
+        original.remove(card)?.let { card.layoutParams = it }
+    }
+
+    // Keep the strip's real insets for pitch calculations. Only the unmounted prefix needs a spacer.
+    private var reservedRows = 0
+
+    fun display(grid: GridLayout, cards: Map<Int, YouTubeCard>, range: List<Int>, reserve: (Int, Int) -> Unit) {
+        val groups = range.groupBy { byIndex[it].row }
+        val orderedRows = groups.keys.sortedBy { it.ordinal }
+        if (reservedRows != rows.size) {
+            val sample = cards.getValue(range.first())
+            val params = original[sample] ?: sample.layoutParams as GridLayout.LayoutParams
+            val pitch = params.height + params.topMargin + params.bottomMargin
+            totalHeight = 0
+            for (row in rows) {
+                row.top = totalHeight
+                if (row.heading && (!firstOutside || row.ordinal != 0)) totalHeight += headingHeight
+                totalHeight += pitch
+            }
+            reservedRows = rows.size
+        }
+        visible.removeIf { row ->
+            if (row in groups) return@removeIf false
+            grid.removeView(row.view)
+            row.body = null
+            row.gap = null
+            true
+        }
+        val top = orderedRows.first().top
+        val end = rows.getOrNull(orderedRows.last().ordinal + 1)?.top ?: totalHeight
+        reserve(top, totalHeight - end)
+        for ((slot, row) in orderedRows.withIndex()) {
+            if (visible.add(row)) checkNotNull(makeRow)(row, slot + if (top > 0) 1 else 0)
+            val indices = groups.getValue(row)
+            val line = row.strip.getChildAt(0) as LinearLayout
+            val ordered = indices.sortedBy { byIndex[it].column }
+            val sample = cards.getValue(ordered.first())
+            val params = original[sample] ?: sample.layoutParams as GridLayout.LayoutParams
+            val pitch = params.width + params.leftMargin + params.rightMargin
+            val gap = row.gap ?: android.widget.Space(line.context).also {
+                row.gap = it
+                line.addView(it, 0, LinearLayout.LayoutParams(0, 0))
+            }
+            val space = byIndex[ordered.first()].column * pitch
+            if (gap.layoutParams.width != space) gap.layoutParams = LinearLayout.LayoutParams(space, 0)
+            val width = line.paddingLeft + line.paddingRight + row.indices.size * pitch
+            if (line.minimumWidth != width) line.minimumWidth = width
+            val height = params.height + params.topMargin + params.bottomMargin
+            if (line.minimumHeight != height) line.minimumHeight = height
+            for ((offset, index) in ordered.withIndex()) {
+                val card = cards.getValue(index)
+                if (card.parent == null) attach(row, card, offset + 1)
+            }
         }
     }
 
     private fun trackStrip(grid: GridLayout, row: Row, motion: Boolean, browse: (Int) -> Unit) {
         val strip = row.strip
         strip.setOnScrollChangeListener { _, x, _, old, _ ->
-            if (!strip.isInTouchMode || strip.width == 0 || row.view.parent !== grid) return@setOnScrollChangeListener
+            if (!strip.isInTouchMode || strip.width == 0 || row.body?.view?.parent !== grid) return@setOnScrollChangeListener
             val pitch = strip.pitch(grid.columnCount).coerceAtLeast(1)
             if (x / pitch == old / pitch) return@setOnScrollChangeListener
             val column = (x / pitch + grid.columnCount / 2).coerceAtMost(row.indices.lastIndex)
@@ -281,7 +385,7 @@ internal class BrowseShelves {
         }
         val scroll = grid.parent as ScrollView
         if (row.view.isLaidOut) settleScroll(scroll, row.view.top, motion)
-        else row.view.post { if (row(index) === row && row.view.hasFocus()) settleScroll(scroll, row.view.top, false) }
+        else row.view.post { if (row(index) === row && row.body?.view?.hasFocus() == true) settleScroll(scroll, row.view.top, false) }
     }
 }
 

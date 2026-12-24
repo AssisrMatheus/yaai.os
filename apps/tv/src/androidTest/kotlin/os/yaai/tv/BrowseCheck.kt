@@ -20,6 +20,23 @@ import org.json.JSONObject
 internal fun Instrumentation.checkBrowse() {
     runOnMainSync {
         val context = targetContext
+        // spec: docs/specs/android-video.spec.md#lifetime-and-playback
+        val buffers = RecordingBuffers()
+        val firstPool = buffers.take()
+        firstPool.setTargetBufferSize(8 * 1024 * 1024)
+        val samples = List(64) { firstPool.allocate() }
+        samples.forEach { firstPool.release(it) }
+        buffers.recycle(firstPool)
+        val reused = buffers.take()
+        check(reused === firstPool && reused.unusedBytesAllocated == 2 * 1024 * 1024)
+        val block = reused.allocate()
+        check(samples.any { it === block })
+        buffers.recycle(reused)
+        check(buffers.take() !== reused)
+        reused.release(block)
+        buffers.recycle(reused)
+        buffers.clear()
+        check(buffers.take() !== reused)
         // screen: docs/screens/tv-home.screen.md#lifecycle
         val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).setPackage(context.packageName)
         val earlyHome = context.packageManager.queryIntentActivities(homeIntent,
@@ -245,5 +262,45 @@ internal fun Instrumentation.checkBrowse() {
         check(feed.cards(null).first().key == "youtube:a")
         feed.receive("youtube", JSONObject())
         check(feed.cards(null).all { it.station })
+
+        // screen: docs/screens/youtube-home.screen.md#tv-collections
+        for (grouped in listOf(false, true)) {
+            shelves.clear()
+            grid.removeAllViews()
+            val allocated = mutableSetOf<YouTubeCard>()
+            val window = VideoWindow(grid, shelves, { index, entry, recycled ->
+                val card = recycled ?: LayoutInflater.from(context).inflate(R.layout.youtube_card, grid, false) as YouTubeCard
+                allocated.add(card)
+                card.tag = entry.id
+                card.text = "Card $index"
+                card.layoutParams = GridLayout.LayoutParams().apply { width = 200; height = 120; setMargins(0, 0, 0, 0) }
+                card.isFocusableInTouchMode = true
+                card
+            }, { it.tag = null })
+            repeat(2400) { index ->
+                val row = index / 60
+                val shelf = if (grouped) Shelf("yt:$row", "Row $row") else null
+                window.entries.add(VideoWindow.Entry(JSONObject().put("id", "$index"), shelf))
+            }
+            if (grouped) shelves.append(grid, emptyList(), 1f, false, false, {}, window.entries.map { checkNotNull(it.shelf) })
+            for (anchor in listOf(0, 4, 10, 59, 60, 460, 1200, 1219, 2399, 100, 0)) {
+                val range = if (grouped) shelves.nearby(anchor, 4) else nearbyRows(2400, anchor, 4).toList()
+                window.display(range, anchor)
+                layout()
+                val card = window.mounted.getValue(anchor)
+                check(card.tag == "$anchor" && card.requestFocus())
+                if (grouped) {
+                    shelves.align(grid, anchor, false)
+                    val parent = card.parent.parent as HorizontalScrollView
+                    check(card.left - parent.scrollX in 0..600) { "Card $anchor at ${card.left} with scroll ${parent.scrollX}" }
+                    check(grid.childCount <= 7)
+                } else {
+                    check(card.top == anchor / 4 * 120) { "Card $anchor at ${card.top}" }
+                    check(grid.childCount <= 22)
+                }
+                check(window.mounted.size <= 55)
+                check(allocated.size <= if (grouped) 90 else 60) { "Allocated ${allocated.size} cards" }
+            }
+        }
     }
 }

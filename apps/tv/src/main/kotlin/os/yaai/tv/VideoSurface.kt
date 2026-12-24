@@ -41,6 +41,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.offline.DefaultDownloaderFactory
@@ -463,6 +464,28 @@ private class RecordingLoads(
     }
 }
 
+// spec: docs/specs/android-video.spec.md#lifetime-and-playback
+/** Only idle sample blocks cross player lifetimes. The main thread owns the single spare slot. */
+@UnstableApi
+internal class RecordingBuffers {
+    private var spare: DefaultAllocator? = null
+
+    fun take(): DefaultAllocator {
+        val ready = spare
+        spare = null
+        return ready ?: DefaultAllocator(false, C.DEFAULT_BUFFER_SEGMENT_SIZE)
+    }
+
+    fun recycle(allocator: DefaultAllocator) {
+        if (allocator.totalBytesAllocated != 0) return
+        allocator.setTargetBufferSize(2 * MIB)
+        allocator.trim()
+        spare = allocator
+    }
+
+    fun clear() { spare = null }
+}
+
 /** The Android surface host. The activity calls on the main thread and supplies validated plans. */
 // spec: docs/specs/android-video.spec.md#lifetime-and-playback
 @UnstableApi
@@ -477,6 +500,7 @@ class VideoSurface(
     private val alternative: ((String, Boolean) -> String?)? = null,
     private val onState: (String) -> Unit,
 ) {
+    internal var recordingBuffers: RecordingBuffers? = null
     private val startup = RecordingStartup(refreshRecording != null)
     private val context = activity.applicationContext
     private val main = Handler(Looper.getMainLooper())
@@ -737,11 +761,13 @@ class VideoSurface(
         var beforePromotion: Float? = null
         private val trace = if (DEVELOPMENT && context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
             PlaybackTrace(android.os.SystemClock.elapsedRealtime()) else null
+        private val blocks = if (broadcast) null else recordingBuffers?.take()
         var player = buildPlayer()
             private set
 
         private fun buildPlayer() = ExoPlayer.Builder(context)
             .setLoadControl(DefaultLoadControl.Builder()
+                .apply { blocks?.let(::setAllocator) }
                 .setBufferDurationsMsForStreaming(bufferWindow(broadcast), bufferWindow(broadcast),
                     DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
                     DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
@@ -1233,6 +1259,7 @@ class VideoSurface(
             textCalls.cancel(retire = true)
             mediaCalls.cancel(retire = true)
             player.release()
+            blocks?.let { recordingBuffers?.recycle(it) }
             workers.shutdownNow()
         }
     }

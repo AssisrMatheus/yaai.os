@@ -31,12 +31,6 @@ internal class SearchPage(
     val broadcasts = mutableMapOf<String, List<HomeLiveCard>>()
     val broadcastFailures = mutableSetOf<String>()
     var broadcastsExpected = 0
-    /** The channel whose uploads narrow the grid until Back. */
-    var scope: JSONObject? = null
-    /** Uploads already read for a channel, by channel id, as positions in the video list. */
-    val uploads = mutableMapOf<String, List<Int>>()
-    /** Uploads the search itself did not return. They stay out of the unscoped grid. */
-    val uploadOnly = HashSet<Int>()
     val searching get() = pending || youtube == "pending" || broadcasts.size < broadcastsExpected
     /** Videos in the first answer. Later pages follow the ranked grid instead of joining it. */
     var firstVideos = 0
@@ -70,15 +64,6 @@ internal class SearchPage(
         channels = if (found == null) emptyList() else List(found.length(), found::getJSONObject)
         firstVideos = videos?.optJSONArray("videos")?.length() ?: 0
         laterPages = 0
-    }
-
-    /** Keep a channel's uploads playable beside the results without showing them among those. */
-    fun uploads(channel: String, result: JSONObject) {
-        val start = videos?.optJSONArray("videos")?.length() ?: return
-        append(result)
-        uploadOnly += start until (videos?.optJSONArray("videos")?.length() ?: start)
-        val order = result.getJSONArray("order")
-        uploads[channel] = List(order.length(), order::getInt)
     }
 
     fun append(result: JSONObject) {

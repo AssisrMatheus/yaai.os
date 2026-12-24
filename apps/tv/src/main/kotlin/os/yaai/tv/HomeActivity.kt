@@ -499,6 +499,10 @@ class HomeActivity : Activity() {
         if (updates.key(event)) return true
         // screen: docs/screens/tv-search.screen.md#input-and-accessibility
         if (finder.visible) {
+            if (openingChannel != null && event.action == KeyEvent.ACTION_DOWN) {
+                openingChannel = null
+                if (key == KeyEvent.KEYCODE_BACK) return true
+            }
             if (libraryBusy) {
                 if (key == KeyEvent.KEYCODE_BACK && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) send(key)
                 return true
@@ -1764,18 +1768,29 @@ class HomeActivity : Activity() {
                 receiveCredit(action, result)
                 return@runOnUiThread
             }
-            // spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
+            // screen: docs/screens/tv-search.screen.md#hooks-and-callbacks
             if (action.kind == 47) {
-                val search = page
-                if (action.generation != request || search == null) return@runOnUiThread
-                busy = false
-                if (result.has("videos")) search.uploads(action.term, result)
-                else if (search.scope?.optString("id") == action.term) {
-                    search.scope = null
-                    finder.scoped = false
-                    notifyViewer(R.string.find_failed)
+                if (openingChannel !== action) return@runOnUiThread
+                openingChannel = null
+                if (action.generation != request || !finder.visible || videoLayer != null) return@runOnUiThread
+                if (result.has("ticket")) channelMenu(null, result) else notifyViewer(R.string.find_failed)
+                return@runOnUiThread
+            }
+            if (action.kind == 57 || action.kind == 38 || action.kind in 30..31) {
+                val page = channelPage ?: return@runOnUiThread
+                if (page.ticket != action.index) return@runOnUiThread
+                when {
+                    action.kind == 57 -> page.playlist(result)
+                    result.optBoolean("error") || result.optBoolean("signIn") -> {
+                        page.retry(action.kind)
+                        notifyViewer(R.string.yt_change_failed)
+                    }
+                    action.kind == 38 -> page.append(result)
+                    else -> {
+                        page.subscription(result.getBoolean("subscribed"))
+                        notifyViewer(if (result.getBoolean("subscribed")) R.string.yt_subscribed else R.string.yt_unsubscribed)
+                    }
                 }
-                renderSearch(search)
                 return@runOnUiThread
             }
             if (action.kind in 10..14 && active == 7) {
@@ -1920,7 +1935,7 @@ class HomeActivity : Activity() {
                         action = action
                     )
                 }
-                action.kind in 7..9 || action.kind in 29..33 || action.kind == 38 -> accountResult(action, result)
+                action.kind in 7..9 || action.kind in 29..33 -> accountResult(action, result)
                 action.kind == 0 && serviceRequest == request && result.optBoolean("error") -> {
                     sidebar.hide()
                     leaveSidebar(false)
@@ -1966,7 +1981,7 @@ class HomeActivity : Activity() {
             if (busy) return false
             if (kind in 7..9 || kind in 29..33) checking = null
             busy = true
-            if (kind != 38) notifyViewer(R.string.yt_check)
+            notifyViewer(R.string.yt_check)
             return actions.offer(Action(kind, index, request, "", owner, choice = choice))
         }
         val video = youtubePlaying ?: return false
@@ -1974,7 +1989,7 @@ class HomeActivity : Activity() {
         if (accountPending) return false
         if (kind in 7..9 || kind in 29..33) checking = null
         accountPending = true
-        if (kind != 38) notifyViewer(R.string.yt_check)
+        notifyViewer(R.string.yt_check)
         return actions.offer(Action(kind, -1, playbackGeneration, video, owner, choice = choice))
     }
 
@@ -1984,10 +1999,9 @@ class HomeActivity : Activity() {
 
     private fun accountResult(action: Action, state: JSONObject) {
         val index = action.index
-        if (action.kind == 38) channelPage?.retry()
         when {
             state.optBoolean("signIn") -> notifyViewer(R.string.yt_account)
-            state.optBoolean("error") -> { channelPage?.retry(); notifyViewer(R.string.yt_change_failed) }
+            state.optBoolean("error") -> notifyViewer(R.string.yt_change_failed)
             state.optBoolean("checking") -> scheduleCheck(action)
             index >= 0 && selected != index + tabs -> return
             index == -1 && action.kind in 1..4 -> {
@@ -2001,11 +2015,6 @@ class HomeActivity : Activity() {
             }
             action.kind == 1 -> showActions(index, state)
             action.kind == 29 -> channelMenu(index, state)
-            action.kind == 38 -> channelPage?.append(state)
-            action.kind in 30..31 -> {
-                channelPage?.subscription(state.getBoolean("subscribed"))
-                notifyViewer(if (state.getBoolean("subscribed")) R.string.yt_subscribed else R.string.yt_unsubscribed)
-            }
             action.kind == 32 -> playlistMenu(index, state)
             action.kind == 33 -> notifyViewer(if (state.getBoolean("saved")) R.string.yt_in_list else R.string.yt_out_list)
             action.kind == 8 -> notifyViewer(R.string.yt_added_later)
@@ -2015,24 +2024,39 @@ class HomeActivity : Activity() {
     }
 
     private var channelPage: ChannelPage? = null
+    private var openingChannel: Action? = null
 
     // screen: docs/screens/youtube-home.screen.md#tv-collections
-    private fun channelMenu(index: Int, state: JSONObject) {
-        val origin = if (index >= 0) controls.getOrNull(index + tabs)?.text
-            else videoLayer?.findViewById<TextView>(R.id.videoTitle)?.text
-        val page = ChannelPage(this, scale, motion, dearrow, { url, publish ->
+    private fun channelMenu(index: Int?, state: JSONObject) {
+        val ticket = state.getInt("ticket")
+        val origin = when {
+            index == null -> null
+            index >= 0 -> controls.getOrNull(index + tabs)
+            else -> videoLayer?.findViewById<TextView>(R.id.videoTitle)
+        }
+        val originId = if (index == -1) youtubePlaying else origin?.tag as? String
+        val banner = state.opt("banner") as? String
+        val backdrop = state.opt("backdrop") as? String
+        val page = ChannelPage(this, ticket, scale, motion, dearrow, { url, publish ->
             artwork.execute {
-                val bitmap = thumbnail(url)?.let { videoBitmap(it, 800) }
-                if (bitmap != null) runOnUiThread { publish(bitmap) }
+                val full = url == backdrop || url == banner
+                val bitmap = thumbnail(url)?.let { videoBitmap(it, if (full) 1920 else 800) } ?: return@execute
+                val sample = if (url == backdrop) diffuse(bitmap) else null
+                runOnUiThread { publish(bitmap, sample) }
             }
-        }, { kind -> accountAction(kind, index) }, ::confirmHistory, { item, row ->
+        }, { kind -> actions.offer(Action(kind, ticket, request, viewerId = owner)) }, ::confirmHistory, { item, row ->
             playVideo(-1, queued = item, channel = row)
         })
         channelPage = page
         dialog = page
-        page.setOnDismissListener { if (channelPage === page) channelPage = null }
-        val source = origin?.takeUnless { it.toString() == state.optJSONObject("featured")?.optString("title") }
-        page.present(state, listOfNotNull(source, state.opt("published") as? String)
+        page.setOnDismissListener {
+            if (channelPage === page) {
+                channelPage = null
+                if (index == null && finder.visible && videoLayer == null) finder.resume()
+            }
+        }
+        val source = origin?.text?.takeUnless { originId == state.optJSONObject("featured")?.optString("id") }
+        page.present(state, listOfNotNull(source, if (index == null) null else state.opt("published") as? String)
             .joinToString(getString(R.string.metadata_separator)))
     }
 
@@ -4568,17 +4592,8 @@ class HomeActivity : Activity() {
         findViewById<View>(R.id.browse_content).alpha = 1f
     }
 
-    /** Back first widens a channel scope, then leaves search for Home. */
     private fun leaveFinder(): Boolean {
-        val search = page
-        val channel = search?.scope
-        if (search != null && channel != null) {
-            search.scope = null
-            finder.scoped = false
-            showHits(search)
-            finder.focusHit("${search.ticket}:channel:" + channel.getString("id"))
-            return true
-        }
+        openingChannel = null
         request++
         busy = false
         cancelBrowsing()
@@ -4621,7 +4636,6 @@ class HomeActivity : Activity() {
         finder.filters(filterMenus(foundHits))
         findViewById<GridLayout>(R.id.grid).columnCount = columns
         recentTerms = rememberTerm(recentTerms, query)
-        finder.scoped = false
         finder.term(query)
         finder.recents(recentTerms)
         enterOnArrival = true
@@ -4643,12 +4657,9 @@ class HomeActivity : Activity() {
         if (!finder.visible || page !== search || search.ticket != request) return
         val gap = getString(R.string.metadata_separator)
         val today = java.time.LocalDate.now()
-        val scope = search.scope
         val videos = search.videos?.optJSONArray("videos")
         val hits = buildList {
-            val shown = scope?.let { search.uploads[it.getString("id")].orEmpty() } ?: (0 until (videos?.length() ?: 0))
-            for (index in shown) {
-                if (scope == null && index in search.uploadOnly) continue
+            for (index in 0 until (videos?.length() ?: 0)) {
                 val video = requireNotNull(videos).getJSONObject(index)
                 val live = video.optBoolean("live")
                 val labels = video.recordingLabels()
@@ -4659,7 +4670,6 @@ class HomeActivity : Activity() {
                     HitFacts(if (live) null else clockSeconds(video.opt("duration") as? String), if (live) 0 else ageDays(labels.age),
                         labels.channel, emptyList(), video.optBoolean("music"), namesPodcast(title.toString(), labels.channel), search.sponsored[id])))
             }
-            if (scope != null) return@buildList
             search.rows.forEachIndexed { index, row ->
                 val choice = search.choices(index).firstOrNull() ?: return@forEachIndexed
                 val frame = when (row.optString("media")) {
@@ -4692,8 +4702,8 @@ class HomeActivity : Activity() {
             }
         }.distinctBy(SearchHit::key)
         // A later page lands under the grid already shown, so no card moves under the viewer.
-        val (first, later) = hits.partition { scope != null || it.target !is JSONObject || it.frame == Frame.ROUND || it.position < search.firstVideos }
-        val found = if (scope == null) rankHits(first, search.text) + later else hits
+        val (first, later) = hits.partition { it.target !is JSONObject || it.frame == Frame.ROUND || it.position < search.firstVideos }
+        val found = rankHits(first, search.text) + later
         val filter = searchFilter()
         // Ask only while the viewer filters by sponsorship, and hold a video back until its answer lands.
         val reads = sponsorLookups && (Kind.SPONSORED in filter.kinds || Kind.OTHER in filter.kinds)
@@ -4717,17 +4727,15 @@ class HomeActivity : Activity() {
         val failed = search.failedServices().map(::message) +
             listOfNotNull(message(R.string.streams_twitch).takeIf { "twitch" in search.broadcastFailures },
                 message(R.string.live_tv).takeIf { "tv" in search.broadcastFailures })
-        val searching = search.searching || (scope != null && busy) || (reads && checking)
+        val searching = search.searching || (reads && checking)
         val label = when {
             ranked.isEmpty() && found.isNotEmpty() && !searching -> message(R.string.find_filtered_empty)
-            scope != null && ranked.isEmpty() && !searching -> message(R.string.find_empty)
-            scope != null -> scope.optString("title")
             failed.isNotEmpty() && !searching -> getString(R.string.find_unavailable, failed.joinToString(", "))
             ranked.isNotEmpty() || searching -> null
             search.feedback() == R.string.find_offline && search.broadcasts.values.all { it.isEmpty() } -> message(R.string.find_offline)
             else -> message(R.string.find_empty)
         }
-        finder.results(ranked, label, ranked.isEmpty() && !searching && failed.isNotEmpty() && scope == null, searching)
+        finder.results(ranked, label, ranked.isEmpty() && !searching && failed.isNotEmpty(), searching)
         if (enterOnArrival && ranked.isNotEmpty()) {
             enterOnArrival = false
             finder.enterResults()
@@ -4781,7 +4789,7 @@ class HomeActivity : Activity() {
     // screen: docs/screens/tv-search.screen.md#data
     private fun pageHits(): Boolean {
         val search = page ?: return false
-        if (!finder.visible || search.scope != null || !moreAvailable || busy || videoLayer != null) return false
+        if (!finder.visible || channelPage != null || !moreAvailable || busy || videoLayer != null) return false
         submit(5, sections.lastIndex)
         return true
     }
@@ -4830,15 +4838,10 @@ class HomeActivity : Activity() {
             }
             is HomeLiveCard -> if (target.station) liveTv.tune("", target.key) else watchStream(target.record)
             is JSONObject -> if (hit.frame == Frame.ROUND) {
-                if (busy) return
-                search.scope = target
-                finder.scoped = true
-                enterOnArrival = true
-                if (target.getString("id") !in search.uploads) {
-                    busy = true
-                    actions.offer(Action(47, -1, request, target.getString("id"), owner))
-                }
-                showHits(search)
+                val action = Action(47, -1, request, target.getString("id"), owner)
+                openingChannel = action
+                actions.offer(action)
+                notifyViewer(R.string.yt_check)
             } else {
                 val index = controls.indexOfFirst { it.tag == target.getString("id") }
                 if (index < tabs) return

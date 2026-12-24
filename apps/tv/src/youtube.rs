@@ -234,20 +234,6 @@ impl Account {
         Ok(json!({"saved":desired}))
     }
 
-    /// Insert a searched channel's uploads without changing the search cursor.
-    /// spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
-    fn uploads(&mut self, term: &str) -> Result<Value, SourceError> {
-        let channel = self
-            .channels
-            .iter()
-            .find(|hit| hit.id() == term)
-            .ok_or(SourceError::InvalidQuery)?;
-        let uploads = self.client.search_uploads(&self.token, channel)?;
-        let (start, order) = crate::uploads::keep(&mut self.videos, uploads, |video| &video.id);
-        let tiles = Self::tiles(self.videos.get(start..).unwrap_or_default());
-        Ok(json!({"videos": tiles, "order": order}))
-    }
-
     /// Resolve a recording for Play, reusing a fresh preparation of the same video.
     /// spec: docs/specs/tv-streams.spec.md#public-recording-request
     fn play(&mut self, term: &str) -> Result<Value, SourceError> {
@@ -333,14 +319,30 @@ impl Account {
         self.route(action, index, term)
     }
 
+    /// Bind an avatar to the current search without touching the playable batch.
+    // spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
+    fn search_channel(&mut self, id: &str) -> Result<Value, SourceError> {
+        let channel = self
+            .channels
+            .iter()
+            .find(|hit| hit.id() == id)
+            .ok_or(SourceError::InvalidQuery)?;
+        Ok(self
+            .choices
+            .open_channel(self.client.search_channel(&self.token, channel)?))
+    }
+
     /// Dispatch one action to its route, after the read-ahead mode is chosen.
     fn route(&mut self, action: i32, index: i32, term: &str) -> Result<Value, SourceError> {
-        // spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
-        if action == 47 && index == -1 {
-            return self.uploads(term);
-        }
         match action {
+            47 if index == -1 => return self.search_channel(term),
+            30 | 31 | 38 | 57 => {
+                return self
+                    .choices
+                    .channel_action(&self.client, &self.token, index, action);
+            }
             36 => return self.more_row(index),
+            20..=27 => return self.discuss(action, index, term),
             37 => return self.live_chat(index, term),
             39 | 40 => return self.watch_later_row(action == 40),
             56 => return self.length_rows(),
@@ -350,9 +352,6 @@ impl Account {
         // spec: docs/specs/youtube-source.spec.md#more-videos-from-this-channel
         if action == choices::CHANNEL_VIDEOS {
             return choices::channel_videos(&self.client, &self.token, index, term);
-        }
-        if matches!(action, 20..=27) {
-            return self.discuss(action, index, term);
         }
         // spec: docs/specs/tv-streams.spec.md#public-recording-request
         if action == 28 {
@@ -415,7 +414,7 @@ impl Account {
             self.client.remove_from_history(&self.token, &id, cursor)?;
             return Ok(json!({"removed":id.as_str()}));
         }
-        if matches!(action, 29..=34 | 38) {
+        if matches!(action, 29 | 32..=34) {
             return self
                 .choices
                 .request(&self.client, &self.token, &id, action, selection);
@@ -509,7 +508,7 @@ extern "system" fn Java_os_yaai_tv_HomeActivity_account<'local>(
                     }
                     active.as_mut()
                 }.ok_or(SourceError::InvalidResponse)?;
-                if matches!(action, 0 | 5 | 36 | 41..=43 | 46 | 47 | 28 | 48..=52 | 56) {
+                if matches!(action, 0 | 5 | 36 | 41..=43 | 46 | 47 | 28 | 48..=52 | 56 | 57) {
                     let vm = env.get_java_vm().map_err(|_| SourceError::Transport)?;
                     let receiver = env.new_global_ref(&host).map_err(|_| SourceError::Transport)?;
                     return yaai_youtube_source::collection_read(move || {

@@ -10,6 +10,8 @@ use crate::{
 };
 use serde_json::{Value, json};
 
+mod playlists;
+
 /// Maximum number of choices in the player.
 const LIMIT: usize = 12;
 /// `MediaServiceCore` channel Videos request and matching TV shelf discriminator.
@@ -18,20 +20,30 @@ const VIDEOS_TAB: &str = "EgZ2aWRlb3PyBgQKAjoA";
 const VIDEOS_SHELF: &str = "EgZ2aWRlb3MYAyAAcA";
 
 impl YouTubeClient {
-    /// Open the Videos shelf of a channel selected in Search.
-    /// spec: docs/specs/youtube-source.spec.md#search-and-subscriptions
+    /// Open a search hit without treating a browse ID as subscription authority.
+    // spec: docs/specs/youtube-source.spec.md#channel-page
     /// # Errors
-    /// Propagates account failures and rejects ambiguous channel shelves.
-    pub fn search_uploads(
+    /// Propagate browse failures so the account can renew an expired grant.
+    pub fn search_channel(
         &self,
         token: &AccessToken,
         channel: &crate::SearchChannel,
-    ) -> Result<Vec<Video>, SourceError> {
-        let response = signed(token).request(
-            "browse",
-            json!({"browseId":channel.id(),"params":VIDEOS_TAB}),
-        )?;
-        Ok(shelves(&response, channel.id(), &channel.title)?.videos)
+    ) -> Result<ChannelPage, SourceError> {
+        let mut page = signed(token).channel_shelves(channel.id(), &channel.title)?;
+        complete_page(
+            &mut page,
+            token,
+            channel.id(),
+            &channel.title,
+            None,
+            channel.image.as_deref(),
+        );
+        page.owner = page
+            .videos
+            .first()
+            .and_then(|video| self.video_channel(token, &video.id).ok())
+            .filter(|owner| owner.id() == channel.id());
+        Ok(page)
     }
 
     /// Read up to twelve other videos from the playing video's primary owner.
@@ -49,6 +61,13 @@ impl YouTubeClient {
 }
 
 impl<F: FnMut(&str, Value) -> Result<Value, SourceError>> Actions<F> {
+    /// Read the selected channel without losing an authorization or transport error.
+    // spec: docs/specs/youtube-source.spec.md#channel-page
+    fn channel_shelves(&mut self, id: &str, name: &str) -> Result<ChannelPage, SourceError> {
+        let response = self.request("browse", json!({"browseId":id,"params":VIDEOS_TAB}))?;
+        shelves(&response, id, name)
+    }
+
     /// Bind both reads to the same signed transport and verified owner.
     // spec: docs/specs/youtube-source.spec.md#more-videos-from-this-channel
     pub(super) fn uploads(&mut self, playing: &VideoId) -> Result<Vec<Video>, SourceError> {
@@ -75,7 +94,7 @@ fn upload(item: &Value, owner: &str) -> Option<Video> {
         || tile.get("isSponsored").is_some_and(|flag| flag != false)
         || tile.get("channelId").is_some_and(|id| id != owner)
         || tile.pointer("/onSelectCommand/browseEndpoint").is_some()
-        || conflicting_menu_owner(tile, owner)
+        || menu_owners(tile).any(|id| id != owner)
     {
         return None;
     }
@@ -97,7 +116,7 @@ fn upload(item: &Value, owner: &str) -> Option<Video> {
 
 /// A menu can contradict the shelf owner but can never supply a playback target.
 // spec: docs/specs/youtube-source.spec.md#more-videos-from-this-channel
-fn conflicting_menu_owner(tile: &Value, owner: &str) -> bool {
+fn menu_owners(tile: &Value) -> impl Iterator<Item = &str> {
     ["/menu", "/onLongPressCommand/showMenuCommand/menu"]
         .iter()
         .filter_map(|path| {
@@ -110,17 +129,27 @@ fn conflicting_menu_owner(tile: &Value, owner: &str) -> bool {
             item.pointer("/menuNavigationItemRenderer/navigationEndpoint/browseEndpoint/browseId")?
                 .as_str()
         })
-        .any(|id| id.starts_with("UC") && id != owner)
+        .filter(|id| id.starts_with("UC"))
 }
 
 /// Channel-scoped optional presentation data. The account retains the subscription target.
 // spec: docs/specs/youtube-source.spec.md#channel-page
 #[derive(Default)]
 pub struct ChannelPage {
+    /// Verified primary owner, required for subscription edits.
+    pub owner: Option<VideoChannel>,
+    /// Display name even when there is no upload to verify.
+    pub name: String,
+    /// Browse target for continuation and playlist reads.
+    id: String,
+    /// Independent public playlist progress for this page.
+    playlists: playlists::Playlists,
     /// Approved public channel avatar.
     pub avatar: Option<String>,
     /// Approved public channel banner.
     pub banner: Option<String>,
+    /// Full channel artwork behind the scrolling page.
+    pub backdrop: Option<String>,
     /// Verified uploads in provider order.
     pub videos: Vec<Video>,
     /// Other videos curated by the same owner.
@@ -144,15 +173,17 @@ impl YouTubeClient {
     #[must_use]
     pub fn channel_page(&self, token: &AccessToken, owner: &VideoChannel) -> ChannelPage {
         let mut page = signed(token)
-            .request("browse", json!({"browseId":owner.id(),"params":VIDEOS_TAB}))
-            .and_then(|response| catalog(&response, owner))
+            .channel_shelves(owner.id(), &owner.name)
             .unwrap_or_default();
-        if let Ok(response) = branding(token, owner.id()) {
-            apply_branding(&mut page, owner.id(), &response);
-        }
-        if page.avatar.is_none() {
-            page.avatar.clone_from(&owner.avatar);
-        }
+        complete_page(
+            &mut page,
+            token,
+            owner.id(),
+            &owner.name,
+            Some(owner.video()),
+            owner.avatar.as_deref(),
+        );
+        page.owner = Some(owner.clone());
         page
     }
 
@@ -162,7 +193,7 @@ impl YouTubeClient {
     pub fn more_channel_videos(
         &self,
         token: &AccessToken,
-        owner: &VideoChannel,
+        owner: &ChannelPage,
         cursor: &str,
     ) -> Result<VideoPage, SourceError> {
         if cursor.trim().is_empty() {
@@ -171,13 +202,35 @@ impl YouTubeClient {
         let response = signed(token).request("browse", json!({"continuation":cursor}))?;
         let list = continuation_list(&response).ok_or(SourceError::InvalidResponse)?;
         Ok(VideoPage {
-            videos: read_list(list, owner.id(), &owner.name)?,
+            videos: read_list(list, &owner.id, &owner.name)?,
             next_page_token: continuation(list),
         })
     }
 }
 
-/// Use only the requested account's channel resource and the two artwork fields.
+/// Both entry points keep branding independent of the Videos response.
+fn complete_page(
+    page: &mut ChannelPage,
+    token: &AccessToken,
+    id: &str,
+    name: &str,
+    origin: Option<&VideoId>,
+    avatar: Option<&str>,
+) {
+    id.clone_into(&mut page.id);
+    name.clone_into(&mut page.name);
+    recommend(page, origin);
+    if page.banner.is_none()
+        && let Ok(response) = branding(token, id)
+    {
+        apply_branding(page, id, &response);
+    }
+    if page.avatar.is_none() {
+        page.avatar = avatar.map(str::to_owned);
+    }
+}
+
+/// Use only the requested account's channel resource and its artwork fields.
 fn branding(token: &AccessToken, id: &str) -> Result<Value, SourceError> {
     let mut url = url::Url::parse("https://www.googleapis.com/youtube/v3/channels")
         .map_err(|_| SourceError::InvalidResponse)?;
@@ -187,8 +240,9 @@ fn branding(token: &AccessToken, id: &str) -> Result<Value, SourceError> {
         .append_pair("part", "snippet,brandingSettings")
         .append_pair(
             "fields",
-            "items(id,snippet/thumbnails,brandingSettings/image/bannerExternalUrl)",
+            "items(id,snippet/thumbnails,brandingSettings/image)",
         );
+
     let response = perform(&Request {
         endpoint: url.as_str(),
         body: None,
@@ -215,9 +269,23 @@ fn apply_branding(page: &mut ChannelPage, id: &str, response: &Value) {
             .filter(|url| approved_branding(url))
             .map(str::to_owned)
     };
-    page.banner = item
-        .pointer("/brandingSettings/image/bannerExternalUrl")
-        .and_then(art);
+    let image = item.pointer("/brandingSettings/image");
+    let tv = [
+        "bannerTvImageUrl",
+        "bannerTvHighImageUrl",
+        "bannerTvMediumImageUrl",
+        "bannerTvLowImageUrl",
+    ]
+    .iter()
+    .find_map(|key| image?.get(key).and_then(art));
+    page.banner = tv
+        .clone()
+        .or_else(|| image?.get("bannerExternalUrl").and_then(art));
+    page.backdrop = image
+        .and_then(|fields| fields.pointer("/backgroundImageUrl/default"))
+        .and_then(art)
+        .or(tv)
+        .or_else(|| page.banner.clone());
     page.avatar = ["high", "medium", "default"].iter().find_map(|key| {
         item.pointer("/snippet/thumbnails")?
             .get(key)?
@@ -240,6 +308,38 @@ fn read_list(list: &Value, id: &str, name: &str) -> Result<Vec<Video>, SourceErr
         .collect())
 }
 
+/// Accept the TV background and avatar only from the matching signed header.
+fn tv_branding(page: &mut ChannelPage, response: &Value, id: &str) {
+    let Some(header) = response.pointer(
+        "/contents/tvBrowseRenderer/content/tvSurfaceContentRenderer/header/channelHeaderRenderer",
+    ) else {
+        return;
+    };
+    let Ok(buttons) = array(header, "/buttons") else {
+        return;
+    };
+    let owner = unique(buttons.iter().filter_map(|button| {
+        button
+            .pointer("/subscribeButtonRenderer/channelId")?
+            .as_str()
+    }));
+    if owner.ok() != Some(id) {
+        return;
+    }
+    let best = |path| {
+        array(header, path)
+            .ok()?
+            .iter()
+            .filter_map(|image| Some((image.get("width")?.as_u64()?, image.get("url")?.as_str()?)))
+            .filter(|(_, url)| approved_branding(url))
+            .max_by_key(|(width, _)| (*width).min(1920))
+            .map(|(_, url)| url.to_owned())
+    };
+    page.avatar = best("/avatar/thumbnails");
+    page.backdrop = best("/backgroundImage/thumbnails");
+    page.banner.clone_from(&page.backdrop);
+}
+
 /// Resolve one unambiguous Videos shelf and same-owner alternatives.
 fn shelves(response: &Value, id: &str, name: &str) -> Result<ChannelPage, SourceError> {
     let rows = array(
@@ -247,6 +347,7 @@ fn shelves(response: &Value, id: &str, name: &str) -> Result<ChannelPage, Source
         "/contents/tvBrowseRenderer/content/tvSurfaceContentRenderer/content/sectionListRenderer/contents",
     )?;
     let mut page = ChannelPage::default();
+    tv_branding(&mut page, response, id);
     let mut found = false;
     for shelf in rows.iter().filter_map(|row| row.get("shelfRenderer")) {
         let Some(endpoint) = shelf.pointer("/endpoint/browseEndpoint") else {
@@ -268,7 +369,15 @@ fn shelves(response: &Value, id: &str, name: &str) -> Result<ChannelPage, Source
             .iter()
             .filter_map(|key| shelf.get("content")?.get(key)),
         );
-        if primary {
+        if endpoint
+            .get("params")
+            .and_then(Value::as_str)
+            .is_some_and(|params| params.starts_with("EglwbGF5bGlzdHM"))
+        {
+            if let Ok(list) = list {
+                page.playlists.add(list);
+            }
+        } else if primary {
             if found {
                 return Err(SourceError::InvalidResponse);
             }
@@ -286,7 +395,16 @@ fn shelves(response: &Value, id: &str, name: &str) -> Result<ChannelPage, Source
 /// Remove the current recording and featured upload from player suggestions.
 fn catalog(response: &Value, owner: &VideoChannel) -> Result<ChannelPage, SourceError> {
     let mut page = shelves(response, owner.id(), &owner.name)?;
-    let mut seen = std::collections::HashSet::from([owner.video().clone()]);
+    recommend(&mut page, Some(owner.video()));
+    Ok(page)
+}
+
+/// Keep the featured upload and the opening video out of recommendations.
+fn recommend(page: &mut ChannelPage, origin: Option<&VideoId>) {
+    let mut seen = origin
+        .into_iter()
+        .cloned()
+        .collect::<std::collections::HashSet<_>>();
     if let Some(featured) = page.videos.first() {
         let _ = seen.insert(featured.id.clone());
     }
@@ -301,13 +419,55 @@ fn catalog(response: &Value, owner: &VideoChannel) -> Result<ChannelPage, Source
                 .cloned(),
         );
     }
-    Ok(page)
 }
 
 #[cfg(test)]
 mod tests {
     use super::{ChannelPage, VIDEOS_SHELF, VideoChannel, VideoId, apply_branding, catalog, json};
     use crate::tv::actions::ChannelId;
+
+    /// Search must distinguish failed channel reads from legitimately empty pages.
+    #[test]
+    fn search_channel_browse_preserves_renewal_and_transport_failures() {
+        for error in [
+            super::SourceError::Unauthorized,
+            super::SourceError::Transport,
+        ] {
+            let mut service = super::Actions(|_: &str, _: super::Value| Err(error));
+            assert_eq!(
+                service
+                    .channel_shelves("owner", "Author")
+                    .expect_err("failed browse"),
+                error
+            );
+        }
+    }
+
+    /// Both channel entry points read the same signed TV artwork and playlist shelf.
+    #[test]
+    fn tv_channel_header_and_playlists_require_matching_targets() {
+        let art = "https://yt3.googleusercontent.com/header";
+        let response = json!({"contents":{"tvBrowseRenderer":{"content":{"tvSurfaceContentRenderer":{
+            "header":{"channelHeaderRenderer":{"buttons":[{"subscribeButtonRenderer":{"channelId":"owner"}}],
+                "backgroundImage":{"thumbnails":[{"url":art,"width":1920},{"url":"https://example.org/foreign","width":2400}]}}},
+            "content":{"sectionListRenderer":{"contents":[{"shelfRenderer":{
+                "endpoint":{"browseEndpoint":{"browseId":"owner","params":"EglwbGF5bGlzdHMYAyABcADyBgkKB0IAogECCAE%3D"}},
+                "content":{"horizontalListRenderer":{"items":[{"tileRenderer":{
+                    "contentType":"TILE_CONTENT_TYPE_PLAYLIST","contentId":"PLexample",
+                    "metadata":{"tileMetadataRenderer":{"title":{"simpleText":"Science"}}},
+                    "onSelectCommand":{"browseEndpoint":{"browseId":"VLPLexample"}}
+                }}]}}
+            }}]}}
+        }}}}});
+        let page = super::shelves(&response, "owner", "Author").expect("channel");
+        assert_eq!(page.banner.as_deref(), Some(art));
+        assert_eq!(page.backdrop, page.banner);
+        assert!(page.has_playlists());
+        assert_eq!(page.videos, Vec::<crate::Video>::new());
+        let other = super::shelves(&response, "other", "Other").expect("empty channel");
+        assert!(other.banner.is_none());
+        assert!(!other.has_playlists());
+    }
 
     /// Only the exact channel's own public artwork is eligible.
     #[test]
@@ -324,6 +484,14 @@ mod tests {
         apply_branding(&mut page, "owner", &body);
         assert_eq!(page.banner.as_deref(), Some(banner));
         assert_eq!(page.avatar.as_deref(), Some(avatar));
+        let tv = "https://yt3.ggpht.com/tv";
+        let background = "https://yt3.ggpht.com/background";
+        let branded = json!({"items":[{"id":"owner","brandingSettings":{"image":{
+            "bannerTvImageUrl":tv,"bannerExternalUrl":banner,"backgroundImageUrl":{"default":background}
+        }}}]});
+        apply_branding(&mut page, "owner", &branded);
+        assert_eq!(page.banner.as_deref(), Some(tv));
+        assert_eq!(page.backdrop.as_deref(), Some(background));
     }
 
     /// INV-PRODUCT-001. Keep alternate shelves and their continuations out of Videos.

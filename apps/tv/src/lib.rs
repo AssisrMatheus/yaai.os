@@ -340,8 +340,6 @@ mod broadcasts;
 mod lengths;
 #[cfg(any(test, target_os = "android"))]
 mod twitch;
-#[cfg(any(test, target_os = "android"))]
-mod uploads;
 
 #[cfg(any(test, target_os = "android"))]
 mod update;

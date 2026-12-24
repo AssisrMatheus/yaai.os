@@ -154,8 +154,6 @@ internal class SearchPanel(
     private var following = false
     /** The card whose result now covers the panel. Focus returns to it once. */
     private var opened: View? = null
-    /** The grid is narrowed to one channel, so Back in the results widens it again. */
-    var scoped = false
 
     val visible get() = layer?.visibility == View.VISIBLE
 
@@ -748,10 +746,6 @@ internal class SearchPanel(
         }
     }
 
-    fun focusHit(key: String) {
-        cards[key]?.requestFocus()
-    }
-
     /** Give focus back after playback, a station or a dialog covered the panel. */
     fun resume() {
         val root = layer ?: return
@@ -776,8 +770,7 @@ internal class SearchPanel(
                 if (event.action == KeyEvent.ACTION_DOWN) backArmed = true
                 else if (event.action == KeyEvent.ACTION_UP && !event.isCanceled && backArmed) {
                     backArmed = false
-                    if (scoped) leave()
-                    else if (grid.focusedChild != null || again.hasFocus()) {
+                    if (grid.focusedChild != null || again.hasFocus()) {
                         if (motion) scroll.smoothScrollTo(0, 0) else scroll.scrollTo(0, 0)
                         field.requestFocus()
                     } else leave()

@@ -1,5 +1,6 @@
 # Progress
 
+- T-171 in progress. Main owns Search channel pages and playlist shelves. Open 4, blocked 1, done 166.
 - T-170 accepted. [Videos recommendations](handoff/2026-12-24-recommendations.md). Open 3, blocked 1, done 166.
 - T-169 accepted. [TV performance and 0.4.1](handoff/2026-12-24-tv-performance.md) published and installed on Shield. Open 3, blocked 1, done 165.
 - T-165 through T-168 complete. [Queue and screensaver](handoff/2026-12-24-shield-queue.md) installed on Shield. Open 3, blocked 1, done 164.

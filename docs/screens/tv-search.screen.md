@@ -105,7 +105,7 @@ Listen for text confirmation, a chosen recent search, provider pages and failure
 
 ## Hooks and callbacks
 
-A submitted term starts one request per available service and moves the term to the front of the recent row at once. Choosing a channel loads its uploads and narrows the grid to that channel until Back.
+A submitted term starts one request per available service and moves the term to the front of the recent row at once. Choosing a YouTube avatar opens the same channel page as holding OK on a video and choosing Channel in [[screens/youtube-home.screen#TV collections]]. Back returns to the avatar with the term, filters and results intact.
 
 ## Behaviours
 

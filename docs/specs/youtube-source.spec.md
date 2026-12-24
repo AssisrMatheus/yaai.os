@@ -75,7 +75,7 @@ For a compact recording line, read the channel, whitespace, play-arrow icon and 
 
 - Use the signed-in TV client for both reads. Send a trimmed nonblank `query` to `search` or `browseId` of `FEsubscriptions` to `browse`. Subsequent calls send only the opaque continuation and client context to the same endpoint. Reject blank terms and blank cursors before sending.
 - Search reads the first result shelf's horizontal list and its own continuation. Skip one leading TV filter cluster when present. Never search past an empty or unknown first result row. Exclude later shelves, including recommendations and related searches. Continue through the horizontal list, grid or first shelf of a section continuation returned by the search endpoint.
-- Accept direct video tiles and direct `lockupViewModel` video entries only. For the latter require a title and matching content and tap target identifiers. In search also accept music entries with the same direct video watch action. Accept direct channel tiles and `lockupViewModel` channel entries when the canonical channel ID matches the primary browse action. Keep channels separate from playable indices. Selection (action 47) opens the verified Videos shelf of a channel from this account’s current search without changing the search cursor or subscription controls. List every upload on that shelf in shelf order, including one the search already returned. Skip sponsored entries, Shorts and nested menu targets.
+- Accept direct video tiles and direct `lockupViewModel` video entries only. For the latter require a title and matching content and tap target identifiers. In search also accept music entries with the same direct video watch action. Accept direct channel tiles and `lockupViewModel` channel entries when the canonical channel ID matches the primary browse action. Keep channels separate from playable indices. Selection (action 47) opens the [[specs/youtube-source.spec#Channel page]] for a channel in the current search. Leave the search batch and cursor intact.
 - Subscriptions reads the account's `FEsubscriptions` tab or its direct TV surface. Accept a standalone upload grid or untitled upload shelves of up to three items each. Ignore mixed-layout recommendation grids, titled shelves, long shelves and other tabs. Continue through the section list or grid using only the list's own token.
 - Keep playable video tiles with valid identifiers and titles in source order. Ignore ads, promotions, Shorts, subscription feed channels, nested menu actions and their cursors. Preserve empty lists, reject unrecognized roots and propagate request failures. Never substitute another feed.
 
@@ -94,6 +94,8 @@ For a compact recording line, read the channel, whitespace, play-arrow icon and 
 
 - Action 29 retains the verified subscription target. Fetch the matching channel's branding from Data API channels.list, and its signed TV Videos shelf in default newest-first order. Keep the primary channel controls and signed owner avatar available if either optional read fails. Validate image origins and exact channel identity before exposing artwork.
 - Highlight the newest upload and recommend other videos from the same verified owner, preferring the channel's own additional shelves. Never import another channel's tiles, ads, autoplay or a generic recommendation feed. Continue the Videos shelf with action 38 for the same target only. Changing subscription must preserve this cursor. Keep the player's separate action 35 bounded.
+- From Search use the exact selected channel ID. Offer subscription controls only when primary watch metadata for an upload confirms the same owner. Keep the page available without that confirmation.
+- After opening either page, read public playlists with playlists.list for that channel and playlistItems.list per playlist (action 57). Keep IDs and cursors on the worker. Check channel, playlist and video ownership. Skip unavailable entries and duplicates within each row. Load a preview of up to 50 videos per playlist in provider order. Continue through playlist pages on demand. An unavailable playlist leaves the other shelves intact.
 
 ### Playlist and channel controls
 
@@ -178,7 +180,6 @@ On explicit request resolve the selected video's live chat continuation from TV 
 
 - `packages/youtube-source/`
 - `apps/tv/src/youtube.rs`
-- `apps/tv/src/uploads.rs`
 - `apps/tv/src/lengths.rs`
 - `apps/tv/src/youtube/choices.rs`
 - `apps/tv/src/youtube/home.rs`
